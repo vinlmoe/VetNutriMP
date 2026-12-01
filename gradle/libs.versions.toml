@@ -2,7 +2,7 @@
 # les build.gradle.kts. Une entrée non référencée doit être supprimée.
 
 [versions]
-agp = "8.7.3"
+agp = "8.13.2"
 android-compileSdk = "36"
 android-minSdk = "28"
 android-targetSdk = "36"
