@@ -52,7 +52,7 @@ s'y prête déjà en grande partie.
 
 \textbf{Coût principal} : écrire l'API PHP et l'authentification, puis brancher le client
 web sur l'API via les interfaces \code{Repository} existantes. Ordre de grandeur pour un
-développeur : \textbf{3 à 4 mois} pour la version web, à préciser après un prototype.
+développeur : \textbf{3,5 à 4,5 mois} pour la version web, à préciser après un prototype.
 
 \section*{Méthode et limites}
 Comptages (\code{grep}, \code{wc}, \code{gzip}) sur \code{composeApp/src} et
@@ -134,7 +134,13 @@ sont gardées qu'en mémoire le temps de la session.
         identifiant envoyé par le client. C'est le point de sécurité principal, à couvrir
         par des tests automatiques (un utilisateur ne lit jamais les données d'un autre).
   \item Requêtes préparées PDO uniquement (pas d'injection SQL).
-  \item Double authentification : facultative, en seconde étape.
+  \item \textbf{Double authentification obligatoire pour les administrateurs} (code TOTP
+        d'une application d'authentification, avec codes de secours à usage unique) ;
+        proposée aux autres comptes. Un compte ne reçoit le rôle administrateur qu'une
+        fois sa double authentification activée.
+  \item \textbf{Plusieurs administrateurs} : rôle attribué ou retiré par un autre
+        administrateur ; chaque action d'administration est journalisée (qui, quand,
+        quoi) ; au moins un administrateur reste toujours actif.
 \end{itemize}
 Les clés \code{jsonbin} compilées dans l'application deviennent inutiles côté web : le
 partage d'un animal ou d'une copie d'examen peut passer par l'API (lien de partage stocké
@@ -167,14 +173,15 @@ Sauvegardes : celles d'OVH (rétention à vérifier selon l'offre) et un export
 Base & Qui la voit & Qui la modifie \\
 \midrule
 Partagée (standard) & Tous les comptes & Administrateurs uniquement \\
-Personnelle & Son propriétaire seul & Son propriétaire \\
+Personnelle & Son propriétaire, et les groupes avec qui il la partage & Son
+propriétaire \\
 Propositions & L'auteur et les administrateurs & L'auteur tant qu'elle est en attente ;
 décision par un administrateur \\
 \bottomrule
 \end{tabular}
 \end{center}
-Les listes d'aliments et de référentiels montrent les deux bases ensemble, avec une
-marque « partagé » ou « personnel » et un filtre. Sont concernés : aliments
+Les listes d'aliments et de référentiels montrent les bases ensemble, avec une marque
+« partagé », « groupe » ou « personnel » et un filtre. Sont concernés : aliments
 (\code{FOOD}, \code{NUTRIENT\_VALUES}, \code{ENERGY\_PER\_SPECIES},
 \code{ESPECES\_ALIMENTS}, \code{INDICATIONS\_ALIMENTS}), référentiels
 (\code{REFERENCE\_EV} et tables liées), équations, références bibliographiques et
@@ -218,7 +225,9 @@ nutriments personnalisés (\code{CUSTOM\_NUTRIENTS}).
         \code{NULL} pour la base partagée, l'identifiant du compte pour une base
         personnelle. Les identifiants restent des UUID, donc une fiche personnelle
         acceptée peut entrer dans la base partagée en gardant le sien.
-  \item \code{users.role} (\code{user} ou \code{admin}). L'API refuse toute écriture
+  \item \code{users.role} (\code{user} ou \code{admin}), \code{users.totp\_secret}
+        chiffré et table \code{recovery\_codes} (codes de secours hachés), table
+        \code{admin\_log}. L'API refuse toute écriture
         sur une ligne partagée hors rôle administrateur : la règle est appliquée par le
         serveur, le masquage des boutons n'est qu'un confort.
   \item Table \code{catalog\_proposals} : identifiant, auteur, type (nouvel aliment,
@@ -232,31 +241,69 @@ nutriments personnalisés (\code{CUSTOM\_NUTRIENTS}).
         l'instantané téléchargé par les clients porte ce numéro.
 \end{itemize}
 
-\subsection{Point d'attention : effet sur les consultations passées}
+\subsection{Une modification s'applique au futur}\label{sec:versions}
+\textbf{Décision} : modifier un aliment ne change pas les consultations passées.
+
 Les rations ne copient pas les valeurs des aliments : une ligne de ration
-(\code{ALIMENTS}) pointe vers l'aliment par \code{refAlimUnif}, et une consultation vers
-son référentiel par \code{referenceGeneraleId}. Corriger un aliment ou un référentiel
-partagé \textbf{change donc l'analyse de toutes les consultations passées} de tous les
-utilisateurs qui l'utilisent. Trois réponses possibles :
-\begin{enumerate}
-  \item accepter cet effet (correction d'erreur : c'est souhaitable) et l'indiquer dans
-        l'historique ;
-  \item ne jamais modifier une fiche publiée, mais la remplacer par une nouvelle et
-        marquer l'ancienne \code{deprecated} (colonne déjà présente dans \code{FOOD}) :
-        les anciennes rations gardent leurs valeurs, les nouvelles utilisent la fiche à
-        jour ;
-  \item figer dans la consultation, à sa clôture, les valeurs utilisées.
-\end{enumerate}
-Recommandation : la deuxième pour les changements de composition (nouvelle formule d'un
-aliment industriel), la première pour les corrections d'erreur, au choix de
-l'administrateur au moment d'accepter. Les comptes rendus et PDF déjà exportés ne
-changent pas.
+(\code{ALIMENTS.refAlimUnif}) est une clé étrangère vers \code{FOOD.uuid}. Une
+modification en place changerait donc l'analyse de toutes les consultations passées. On
+applique à la place des \textbf{versions} :
+\begin{itemize}
+  \item une fiche publiée n'est jamais modifiée : la modification crée une
+        \textbf{nouvelle fiche} (nouvel \code{uuid}, \code{version} incrémentée,
+        colonnes déjà présentes dans \code{FOOD}) et marque l'ancienne
+        \code{deprecated} avec un lien vers celle qui la remplace (colonne
+        \code{remplacePar} à ajouter) ;
+  \item les rations existantes gardent l'ancienne fiche, donc leurs valeurs : les
+        consultations passées, leurs analyses et leurs comptes rendus ne changent pas ;
+  \item la recherche et le choix d'un aliment ne proposent que la version à jour ; une
+        ration nouvelle ou une ration dupliquée utilise donc la nouvelle version ;
+  \item dans une ration qui contient une version remplacée, une marque « nouvelle version
+        disponible » et un bouton « Mettre à jour » laissent l'utilisateur basculer
+        lui-même, ration par ration ;
+  \item une fiche partagée n'est jamais supprimée (la clé étrangère est
+        \code{ON DELETE SET NULL} : supprimer viderait la ligne de ration) ; un aliment
+        retiré du marché est seulement marqué \code{deprecated} sans remplaçant ;
+  \item l'instantané de la base partagée contient aussi les versions remplacées
+        (nécessaires aux anciennes rations), masquées dans les listes.
+\end{itemize}
+La même règle est proposée pour les \textbf{référentiels} (une consultation pointe vers
+le sien par \code{referenceGeneraleId}) et pour les \textbf{aliments personnels}, pour
+que le comportement soit le même partout.
 
 \subsection{Accepter une proposition d'aliment personnel}
 Quand un aliment personnel est accepté dans la base partagée, il change de propriétaire
 (\code{owner\_id} passe à \code{NULL}) et garde son identifiant : les rations de son
 auteur continuent de le trouver, mais il ne peut plus le modifier seul. Si
-l'administrateur l'a retouché, l'auteur en est informé dans la réponse.
+l'administrateur l'a retouché avant d'accepter, c'est une nouvelle version
+(section~\ref{sec:versions}) : les rations déjà faites gardent les valeurs d'origine, et
+l'auteur en est informé dans la réponse.
+
+\subsection{Partage de bases personnelles}
+\textbf{Décision} : un utilisateur peut partager ses aliments et référentiels personnels
+avec d'autres comptes sans passer par la base partagée (cabinet, école, groupe de
+travail).
+\begin{itemize}
+  \item \textbf{Groupes} : un utilisateur crée un groupe et invite d'autres comptes par
+        leur adresse ; l'invité accepte ou refuse. Rôles dans le groupe : responsable
+        (gère les membres) et membre ; on peut quitter un groupe à tout moment.
+  \item \textbf{Partage} : le propriétaire choisit, fiche par fiche ou pour toute sa
+        base, les groupes qui la voient. Les membres la voient en lecture seule, avec
+        « Dupliquer dans ma base » ; seul le propriétaire la modifie (en créant une
+        nouvelle version, comme ci-dessus).
+  \item \textbf{Retrait} : si le propriétaire cesse de partager une fiche, ou si un
+        membre quitte le groupe, les rations déjà faites avec cette fiche doivent rester
+        analysables : la fiche reste lisible à travers ces rations, mais n'est plus
+        proposée dans les listes.
+  \item \textbf{Données} : tables \code{groups}, \code{group\_members} (rôle, état
+        de l'invitation) et \code{catalog\_shares} (fiche ou base entière, groupe).
+        L'API calcule la visibilité : partagée, ou personnelle à l'utilisateur, ou
+        personnelle à un autre et partagée avec un de ses groupes.
+  \item Une fiche de groupe peut, comme une fiche personnelle, être proposée pour la
+        base partagée par son propriétaire.
+\end{itemize}
+Ce mécanisme de groupes pourra servir plus tard au partage d'animaux entre vétérinaires
+d'un même cabinet, si ce besoin est confirmé.
 
 \subsection{Applications installées}
 Aujourd'hui, l'application desktop permet de modifier tous les aliments de la base
@@ -463,11 +510,27 @@ connexion dans les applications, gestion des conflits, tests sur plusieurs appar
         comportement Safari. Environ 2 à 3 semaines.
   \item \textbf{Décision} au vu du prototype.
   \item \textbf{Version complète} : toutes les ressources de l'API (avec les colonnes
-        de synchronisation), bases partagées et propositions (environ 3 à 4 semaines
-        de ce total), comptes complets, \code{actual} web, impression PDF, polices,
-        RGPD, tests de cloisonnement. Environ 2 à 3 mois.
+        de synchronisation), bases partagées, versions et propositions (environ 4 à 5
+        semaines de ce total), groupes et partage (environ 2 semaines), comptes complets
+        avec double authentification, \code{actual} web, impression PDF, polices,
+        RGPD, tests de cloisonnement. Environ 2,5 à 3,5 mois.
   \item \textbf{Synchronisation} des applications installées avec le compte.
         Environ 4 à 6 semaines.
+\end{enumerate}
+
+\section{Décisions prises}
+\begin{enumerate}
+  \item Hébergement OVH mutualisé (sans VPS), base SQL, comptes utilisateurs.
+  \item Version web entièrement en ligne : aucune donnée sur le poste, sauf les fichiers
+        exportés ou partagés par l'utilisateur.
+  \item Synchronisation possible à terme avec les applications installées.
+  \item Bases d'aliments et de référentiels partagées, modifiables par les seuls
+        administrateurs ; bases personnelles ; propositions et demandes de révision.
+  \item Plusieurs administrateurs possibles, double authentification obligatoire pour
+        eux.
+  \item Une modification d'aliment s'applique au futur : versions, les consultations
+        passées ne changent pas.
+  \item Partage de bases personnelles avec des groupes.
 \end{enumerate}
 
 \section{Questions ouvertes}
@@ -481,11 +544,10 @@ connexion dans les applications, gestion des conflits, tests sur plusieurs appar
   \item Quelle offre OVH (Perso, Pro, Performance) : elle fixe la taille de base, l'accès
         SSH et les performances PHP.
   \item Inscription libre, sur invitation, ou payante ?
-  \item Bases partagées : quels administrateurs (vous seul, un comité) ? Une correction
-        d'un aliment partagé doit-elle modifier les consultations passées, ou faut-il
-        créer une nouvelle version de la fiche (section~\ref{sec:partage}) ?
-  \item Un utilisateur peut-il partager sa base personnelle avec d'autres comptes (un
-        cabinet, une école) sans passer par la base partagée ?
+  \item La règle « s'applique au futur » vaut-elle aussi pour les référentiels et les
+        aliments personnels (proposé ici), ou seulement pour les aliments partagés ?
+  \item Double authentification : obligatoire seulement pour les administrateurs
+        (proposé ici), ou pour tous les comptes ?
 \end{enumerate}
 
 \section*{Sources}
