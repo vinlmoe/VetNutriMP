@@ -18,7 +18,9 @@
 \maketitle
 
 \section*{Résumé}
-\textbf{Cible} : un site \code{app.vetbrain.fr} hébergé sur une offre mutualisée OVH,
+\textbf{Cible} : la \textbf{version 3.4.0}, qui sort ensemble le site web et la
+synchronisation des applications installées. Un site \code{app.vetbrain.fr} hébergé sur
+l'offre mutualisée \textbf{OVH Pro},
 où chaque vétérinaire se connecte à son compte et retrouve ses animaux, consultations et
 rations depuis n'importe quel navigateur. Les données sont dans une base SQL (MySQL ou
 MariaDB) chez OVH.
@@ -53,13 +55,14 @@ MariaDB) chez OVH.
 besoin de base locale, donc \textbf{plus besoin de Room~3} (encore en alpha). Les
 applications Android, iOS et desktop gardent Room~2.7 sans changement.
 
-Les données étant sur le serveur, les applications installées pourront ensuite se
-\textbf{synchroniser} avec le même compte (section~\ref{sec:sync}) ; le schéma actuel
-s'y prête déjà en grande partie.
+Les données étant sur le serveur, les applications installées se
+\textbf{synchronisent} avec le même compte dès la 3.4.0 (section~\ref{sec:sync}) ; le
+schéma actuel s'y prête déjà en grande partie.
 
 \textbf{Coût principal} : écrire l'API PHP et l'authentification, puis brancher le client
 web sur l'API via les interfaces \code{Repository} existantes. Ordre de grandeur pour un
-développeur : \textbf{4,5 à 5,5 mois} pour la version web, à préciser après un prototype.
+développeur : \textbf{6 à 7,5 mois} pour la 3.4.0 complète (site, synchronisation,
+notation d'examen en ligne), à préciser après un prototype.
 
 \section*{Méthode et limites}
 Comptages (\code{grep}, \code{wc}, \code{gzip}) sur \code{composeApp/src} et
@@ -130,8 +133,22 @@ sont gardées qu'en mémoire le temps de la session.
 \section{Comptes et sécurité}
 \begin{itemize}
   \item Mots de passe : \code{password\_hash()} PHP (Argon2id ou bcrypt), jamais en clair.
-  \item Inscription avec validation par courriel ; mot de passe oublié par lien à usage
-        unique et durée limitée.
+  \item \textbf{Inscription libre, validée par un administrateur} :
+        \begin{itemize}
+          \item le formulaire demande nom, adresse, profession (vétérinaire, étudiant,
+                enseignant, autre) et, pour un vétérinaire, son numéro d'ordre ;
+          \item l'adresse est d'abord confirmée par courriel ; le compte passe ensuite
+                « en attente » : la personne peut se connecter mais ne voit qu'un écran
+                d'attente ;
+          \item une file « Comptes à valider » dans l'administration (avec les
+                informations saisies) permet de valider ou de refuser avec un motif ; la
+                personne est prévenue par courriel ;
+          \item proposition : un compte invité par une clinique ou une école déjà
+                validée (invitation par lien) est validé d'office, pour ne pas faire
+                valider chaque étudiant par l'administration ;
+          \item un compte non validé est supprimé après 30 jours (minimisation RGPD).
+        \end{itemize}
+  \item Mot de passe oublié par lien à usage unique et durée limitée.
   \item Sessions PHP côté serveur, cookie \code{HttpOnly}/\code{Secure}/\code{SameSite} ;
         jeton anti-CSRF pour les écritures.
   \item Limitation des tentatives de connexion (table de compteurs par adresse IP et par
@@ -323,9 +340,10 @@ référentiels, commune à ses membres, et peut elle aussi partager avec des gro
 
 \subsection{Applications installées}
 Aujourd'hui, l'application desktop permet de modifier tous les aliments de la base
-locale. Avec la synchronisation, la base partagée y deviendrait aussi en lecture seule
-(mise à jour par instantané), avec les mêmes boutons « Demander une révision » et
-« Proposer » quand l'utilisateur est connecté ; hors connexion, rien ne change.
+locale. Connectée à un compte, la base partagée y devient en lecture seule (mise à jour
+par instantané), avec les mêmes boutons « Demander une révision » et « Proposer » ;
+sans compte, rien ne change. Le passage des modifications locales existantes est décrit
+en section~\ref{sec:sync}.
 
 \section{Ce qui change dans l'application}
 \subsection{Points favorables}
@@ -392,6 +410,28 @@ migration des utilisateurs existants. \\
 \end{longtable}
 
 \section{Contraintes du mutualisé OVH}
+\paragraph{Offre retenue : OVH Pro.} D'après la page OVHcloud consultée le
+13~décembre 2026 : 1 vCore, 2~Go de mémoire, 250~Go de stockage SSD, 10 bases de données
+de 2~Go chacune, sauvegardes automatiques jusqu'à 30 jours. L'accès SSH n'est pas
+confirmé pour cette offre par la page consultée : à vérifier ; à défaut, déploiement par
+SFTP et migrations SQL lancées par un script PHP protégé. Les chiffres sont à revérifier
+au moment de la commande.
+
+Conséquences :
+\begin{itemize}
+  \item 2~Go par base suffisent largement au départ (une consultation pèse quelques
+        kilo-octets, même chiffrée) ; prévoir deux bases : bases partagées (catalogue,
+        versions, propositions) et données des espaces, pour sauvegarder et faire
+        évoluer séparément ;
+  \item 1 vCore et 2~Go de mémoire : correct pour quelques centaines d'utilisateurs
+        actifs, car l'API ne fait aucun calcul ; la génération de l'instantané de la
+        base partagée (20~Mo de JSON) doit se faire en flux, sans tout charger en
+        mémoire ; la synchronisation se fait par lots de taille bornée ;
+  \item au-delà, passage à l'offre Performance ou à une base Web Cloud Databases, sans
+        changer le code.
+\end{itemize}
+
+Contraintes générales du mutualisé :
 \begin{itemize}
   \item \textbf{PHP uniquement} côté serveur, sans processus permanent ni WebSocket :
         l'API est faite de requêtes courtes. Pas de synchronisation en temps réel entre
@@ -412,8 +452,11 @@ migration des utilisateurs existants. \\
 \end{itemize}
 
 \section{Comptes de clinique}\label{sec:clinique}
-\textbf{Décision} : une clinique peut avoir un compte commun, dont les vétérinaires
-partagent les animaux, consultations, rations et bases personnelles.
+\textbf{Décision} : chaque personne a un compte individuel, et peut \textbf{créer un
+cabinet} (elle en devient responsable) ou y être invitée. Un vétérinaire peut appartenir
+à \textbf{plusieurs cabinets} ; les animaux d'un cabinet, avec leurs consultations et
+rations, sont partagés entre les membres de ce cabinet seulement. La création d'un
+cabinet par un compte validé ne demande pas de nouvelle validation.
 
 \subsection{Principe : des espaces de travail}
 Chaque donnée appartient à un \textbf{espace de travail} : l'espace personnel d'un
@@ -460,9 +503,16 @@ Ces rôles sont vérifiés par l'API à chaque requête, comme le cloisonnement 
         adresse, téléphone, courriel) : à séparer.
   \item \textbf{Transfert} : un animal peut être déplacé de l'espace personnel vers la
         clinique (ou l'inverse, par un responsable), avec ses consultations.
-  \item \textbf{École} : une école vétérinaire est une clinique dont les étudiants sont
-        en lecture seule ou ont leur espace personnel ; la notation d'examen
-        s'y rattache.
+  \item \textbf{École et notation d'examen en ligne} (décision : oui) : une école est
+        un espace de type « école », dont les enseignants sont membres. Un examen est
+        publié dans cet espace ; chaque étudiant (compte personnel, invité par lien)
+        traite le cas dans son espace et \textbf{rend sa copie} par un bouton : une copie
+        figée (animal, consultation, rations) est déposée dans l'examen, sans donner à
+        l'enseignant accès au reste de l'espace de l'étudiant. La notation existante
+        (\code{ExamGradingViewModel}, \code{Data/NotationExamen.kt}) lit ces copies au
+        lieu du lot JSON ou du CSV Moodle de liens jsonbin, qui restent possibles pour
+        les examens hors ligne. Les notes peuvent être publiées aux étudiants. Les
+        identités des étudiants sont chiffrées (section~\ref{sec:chiffrement}).
   \item \textbf{Synchronisation} : l'application installée d'un vétérinaire synchronise
         les espaces dont il est membre ; les conflits entre membres suivent la même règle
         de version que ci-dessus.
@@ -620,8 +670,9 @@ données personnelles de clients des vétérinaires, en plus des adresses des co
 \end{itemize}
 
 \section{Synchronisation entre le site et les applications installées}\label{sec:sync}
-Stocker les données sur le serveur ouvre cette possibilité : l'utilisateur se connecte au
-même compte dans l'application desktop, Android ou iOS, et retrouve ce qu'il a saisi sur
+\textbf{Décision} : la synchronisation est livrée \textbf{dès la 3.4.0}, en même temps
+que le site. L'utilisateur se connecte au même compte dans l'application desktop, Android
+ou iOS, et retrouve ce qu'il a saisi sur
 le site, et inversement. Les applications gardent leur base Room locale et continuent de
 fonctionner hors ligne ; elles échangent les modifications avec l'API quand le réseau est
 disponible. Le site, lui, travaille directement sur le serveur et ne garde rien sur le
@@ -692,49 +743,81 @@ l'instantané de la dernière version publiée, comme \code{StartupService} le f
 premier lancement. Seules les données personnelles de l'utilisateur, y compris ses
 aliments et référentiels personnels, passent par la synchronisation.
 
-\subsection{Pour ne pas fermer la porte dès la version web}
-Même si la synchronisation est faite plus tard, trois choix sont à faire dès l'API web :
+\subsection{Passage à la 3.4.0 pour les utilisateurs actuels}
+\begin{itemize}
+  \item \textbf{Sans compte}, l'application installée continue de fonctionner en local,
+        comme aujourd'hui (proposition : le compte reste facultatif dans les
+        applications installées).
+  \item \textbf{Première connexion} : l'application propose d'envoyer ses données
+        locales vers l'espace personnel (ou un cabinet dont l'utilisateur est membre).
+        Les identifiants UUID étant conservés, rien n'est renuméroté.
+  \item \textbf{Aliments standard modifiés en local} : la version actuelle permet de
+        modifier tous les aliments de la base locale. À l'envoi, toute fiche standard
+        dont le contenu diffère de la base partagée est convertie en fiche personnelle
+        (nouvel identifiant, rations rattachées à cette copie), pour que les analyses de
+        l'utilisateur restent identiques ; il peut ensuite la proposer pour la base
+        partagée.
+  \item \textbf{Migration Room} v42 \(\to\) v43 : colonnes de synchronisation, espace,
+        version de ligne, opposition à la recherche, \code{remplacePar}.
+\end{itemize}
+
+\subsection{Choix de conception de l'API}
+Trois choix rendent la synchronisation simple :
 \begin{enumerate}
   \item garder dans MySQL les identifiants texte du client (pas d'auto-incrément) ;
   \item mettre \code{updated\_at}, \code{deleted} et la révision serveur sur toutes les
         tables de données dès leur création ;
   \item ne jamais supprimer physiquement une ligne dans l'API, seulement la marquer.
 \end{enumerate}
-Avec cela, ajouter la synchronisation consistera à écrire les deux points d'API et le
-module côté application, sans migrer les données du serveur.
+\paragraph{Ordre de grandeur} pour la synchronisation : 5 à 7 semaines (migration
+Room, module de synchronisation, écran de connexion et sélecteur d'espace dans les
+applications, envoi initial des données locales, conflits, tests sur plusieurs
+appareils et plusieurs membres d'un cabinet).
 
-\paragraph{Ordre de grandeur} pour la synchronisation elle-même, une fois la version
-web en place : 4 à 6 semaines (migration Room, module de synchronisation, écran de
-connexion dans les applications, gestion des conflits, tests sur plusieurs appareils).
-
-\section{Plan proposé}
+\section{Plan proposé : version 3.4.0}
 \begin{enumerate}
-  \item \textbf{Préparation dans le code actuel} (utile même sans web) : montées de
-        version, extraction des interfaces de repository, source set sans Room.
-        Vérifié par les tests existants. Environ 2 à 3 semaines.
-  \item \textbf{Prototype} : cible \code{wasmJs}, API PHP minimale (connexion + animaux +
-        consultations), trois écrans, sur un sous-domaine OVH de test. Mesures : temps de
-        chargement, chargement du catalogue, durée d'une exploration multiration,
-        comportement Safari. Environ 2 à 3 semaines.
+  \item \textbf{Préparation dans le code actuel} (peut sortir en 3.3.x) : montées de
+        version, extraction des interfaces de repository, source set sans Room,
+        identifiants \code{genUUID()} partout. Vérifié par les tests existants.
+        Environ 2 à 3 semaines.
+  \item \textbf{Prototype} sur un sous-domaine de test de l'hébergement OVH Pro : cible
+        \code{wasmJs}, API PHP minimale (inscription, connexion, animaux,
+        consultations), trois écrans, plus un premier aller-retour de synchronisation
+        depuis le desktop. Mesures : temps de chargement, instantané de la base partagée,
+        exploration multiration, Safari, temps de réponse PHP. Environ 3 semaines.
   \item \textbf{Décision} au vu du prototype.
-  \item \textbf{Version complète} : toutes les ressources de l'API (avec les colonnes
-        de synchronisation), bases partagées, versions et propositions (environ 4 à 5
-        semaines de ce total), groupes et partage (environ 2 semaines), comptes complets
-        avec double authentification, comptes de clinique et rôles (environ 3 semaines),
-        chiffrement des données personnelles (environ 1,5 semaine), \code{actual} web,
-        impression PDF, polices, RGPD, tests de cloisonnement. Environ 3,5 à 4,5 mois.
-  \item \textbf{Recherche} : accords, opposition par animal, script d'extraction
-        anonymisée et rapport. Environ 2 semaines ; peut suivre la mise en ligne.
-  \item \textbf{Synchronisation} des applications installées avec le compte.
-        Environ 4 à 6 semaines.
+  \item \textbf{Serveur et site} :
+        \begin{itemize}
+          \item comptes, validation par un administrateur, double authentification des
+                administrateurs : environ 2 semaines ;
+          \item espaces personnels et cabinets, rôles, invitations : environ 3 semaines ;
+          \item chiffrement des données personnelles : environ 1,5 semaine ;
+          \item bases partagées, versions, propositions, partage par groupes : environ
+                6 semaines ;
+          \item toutes les ressources de l'API, \code{actual} web, impression PDF,
+                polices, tests de cloisonnement : environ 5 à 6 semaines.
+        \end{itemize}
+  \item \textbf{Synchronisation} des applications installées : 5 à 7 semaines.
+  \item \textbf{Notation d'examen en ligne} (espace école, remise des copies,
+        publication des notes) : environ 2 semaines.
+  \item \textbf{Recherche} (accords, opposition, extraction anonymisée) : environ
+        2 semaines ; peut être activée après la sortie.
+  \item \textbf{Recette et sortie 3.4.0} : politique de confidentialité validée,
+        bêta fermée avec quelques cabinets, migration des utilisateurs existants.
+        Environ 3 semaines.
 \end{enumerate}
+Total : environ 6 à 7,5 mois pour un développeur, hors recherche.
 
 \section{Décisions prises}
 \begin{enumerate}
   \item Hébergement OVH mutualisé (sans VPS), base SQL, comptes utilisateurs.
   \item Version web entièrement en ligne : aucune donnée sur le poste, sauf les fichiers
         exportés ou partagés par l'utilisateur.
-  \item Synchronisation possible à terme avec les applications installées.
+  \item Synchronisation avec les applications installées dès la sortie, dans une
+        version finale 3.4.0 commune au site et aux applications.
+  \item Offre OVH Pro.
+  \item Inscription libre, validée par un administrateur.
+  \item Notation d'examen en ligne (espaces école).
   \item Bases d'aliments et de référentiels partagées, modifiables par les seuls
         administrateurs ; bases personnelles ; propositions et demandes de révision.
   \item Plusieurs administrateurs possibles, double authentification obligatoire pour
@@ -742,8 +825,8 @@ connexion dans les applications, gestion des conflits, tests sur plusieurs appar
   \item Une modification s'applique au futur, pour les aliments et les référentiels,
         partagés comme personnels : versions, les consultations passées ne changent pas.
   \item Partage de bases personnelles avec des groupes.
-  \item Comptes de clinique : espaces de travail partagés, rôles, un compte par
-        personne.
+  \item Comptes individuels ; chacun peut créer un cabinet ; un vétérinaire peut
+        appartenir à plusieurs cabinets, dont les animaux sont partagés entre membres.
   \item Données personnelles des vétérinaires, des clients (et textes libres) chiffrées
         dans la base.
   \item Réutilisation de données anonymisées pour la recherche, sur accord explicite,
@@ -752,17 +835,13 @@ connexion dans les applications, gestion des conflits, tests sur plusieurs appar
 
 \section{Questions ouvertes}
 \begin{enumerate}
-  \item Les rôles proposés pour une clinique (responsable, vétérinaire, assistant,
+  \item Les rôles proposés pour un cabinet (responsable, vétérinaire, assistant,
         lecture seule) conviennent-ils ?
   \item Recherche : qui sont les chercheurs (VetBrain seul, écoles vétérinaires
         partenaires) ? Les jeux de données peuvent-ils sortir de l'hébergement ?
-  \item La notation d'examen doit-elle fonctionner en ligne (enseignant et étudiants
-        avec des comptes) ?
-  \item Synchronisation des applications installées : dès la première version, ou dans
-        une seconde étape (le schéma est préparé dans les deux cas) ?
-  \item Quelle offre OVH (Perso, Pro, Performance) : elle fixe la taille de base, l'accès
-        SSH et les performances PHP.
-  \item Inscription libre, sur invitation, ou payante ?
+  \item Un compte invité par un cabinet ou une école déjà validé est-il validé
+        d'office (proposé), ou chaque compte passe-t-il par un administrateur ?
+  \item Les applications installées restent-elles utilisables sans compte (proposé) ?
 \end{enumerate}
 
 \appendix
@@ -835,6 +914,7 @@ signalant à votre vétérinaire. »
 \begin{itemize}
   \item Compose Multiplatform 1.9.0, web en bêta ---
         \url{https://blog.jetbrains.com/kotlin/2025/09/compose-multiplatform-1-9-0-compose-for-web-beta/}
+  \item Offres d'hébergement web OVHcloud --- \url{https://www.ovhcloud.com/fr/web-hosting/}
   \item Stabilité des plateformes --- \url{https://kotlinlang.org/docs/multiplatform/supported-platforms.html}
   \item Room 3.0 (pour mémoire : non nécessaire dans cette architecture) ---
         \url{https://android-developers.googleblog.com/2026/03/room-30-modernizing-room.html}
