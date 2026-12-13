@@ -242,7 +242,7 @@ nutriments personnalisés (\code{CUSTOM\_NUTRIENTS}).
 \end{itemize}
 
 \subsection{Une modification s'applique au futur}\label{sec:versions}
-\textbf{Décision} : modifier un aliment ne change pas les consultations passées.
+\textbf{Décision} : modifier un aliment ou un référentiel, partagé ou personnel, ne change pas les consultations passées.
 
 Les rations ne copient pas les valeurs des aliments : une ligne de ration
 (\code{ALIMENTS.refAlimUnif}) est une clé étrangère vers \code{FOOD.uuid}. Une
@@ -267,9 +267,13 @@ applique à la place des \textbf{versions} :
   \item l'instantané de la base partagée contient aussi les versions remplacées
         (nécessaires aux anciennes rations), masquées dans les listes.
 \end{itemize}
-La même règle est proposée pour les \textbf{référentiels} (une consultation pointe vers
-le sien par \code{referenceGeneraleId}) et pour les \textbf{aliments personnels}, pour
-que le comportement soit le même partout.
+La même règle s'applique aux \textbf{référentiels} (une consultation pointe vers le sien
+par \code{referenceGeneraleId}, et vers ses référentiels de maladie par
+\code{referencesMaladiesJson}) et aux \textbf{aliments et référentiels personnels} :
+le comportement est le même partout. Pour un référentiel, la nouvelle version porte aussi
+ses équations, coefficients et seuils (\code{REFERENCE\_EV\_EQUATIONS},
+\code{REFERENCE\_EV\_COEFFICIENTS}, \code{REFERENCE\_EV\_NUTRIENTS}), copiés sous le
+nouvel identifiant.
 
 \subsection{Accepter une proposition d'aliment personnel}
 Quand un aliment personnel est accepté dans la base partagée, il change de propriétaire
@@ -527,9 +531,9 @@ connexion dans les applications, gestion des conflits, tests sur plusieurs appar
   \item Bases d'aliments et de référentiels partagées, modifiables par les seuls
         administrateurs ; bases personnelles ; propositions et demandes de révision.
   \item Plusieurs administrateurs possibles, double authentification obligatoire pour
-        eux.
-  \item Une modification d'aliment s'applique au futur : versions, les consultations
-        passées ne changent pas.
+        eux seuls (proposée, non imposée, aux autres comptes).
+  \item Une modification s'applique au futur, pour les aliments et les référentiels,
+        partagés comme personnels : versions, les consultations passées ne changent pas.
   \item Partage de bases personnelles avec des groupes.
 \end{enumerate}
 
@@ -544,10 +548,6 @@ connexion dans les applications, gestion des conflits, tests sur plusieurs appar
   \item Quelle offre OVH (Perso, Pro, Performance) : elle fixe la taille de base, l'accès
         SSH et les performances PHP.
   \item Inscription libre, sur invitation, ou payante ?
-  \item La règle « s'applique au futur » vaut-elle aussi pour les référentiels et les
-        aliments personnels (proposé ici), ou seulement pour les aliments partagés ?
-  \item Double authentification : obligatoire seulement pour les administrateurs
-        (proposé ici), ou pour tous les comptes ?
 \end{enumerate}
 
 \section*{Sources}
