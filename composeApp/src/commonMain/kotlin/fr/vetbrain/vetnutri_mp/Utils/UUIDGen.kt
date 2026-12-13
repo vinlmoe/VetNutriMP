@@ -1,7 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Utils
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 
 @OptIn(ExperimentalUuidApi::class)
 fun genUUID():String{

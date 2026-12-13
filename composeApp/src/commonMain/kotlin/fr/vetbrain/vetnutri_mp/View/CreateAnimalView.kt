@@ -38,7 +38,7 @@ import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.ViewModel.CreateAnimalViewModel
 import fr.vetbrain.vetnutri_mp.Data.ExamSession
 import kotlin.uuid.ExperimentalUuidApi
-import kotlinx.datetime.Instant
+import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -304,7 +304,7 @@ fun CreateAnimalView(
                                 TextButton(
                                         onClick = {
                                                 val today =
-                                                        kotlinx.datetime.Clock.System.now()
+                                                        kotlin.time.Clock.System.now()
                                                                 .toLocalDateTime(
                                                                         kotlinx.datetime.TimeZone
                                                                                 .currentSystemDefault()

@@ -1098,7 +1098,7 @@ private fun AnimalDetailLayout(
                                                                                         .Export
                                                                                         .HtmlSection(
                                                                                                 id =
-                                                                                                        "section_${kotlinx.datetime.Clock.System.now().toEpochMilliseconds()}",
+                                                                                                        "section_${kotlin.time.Clock.System.now().toEpochMilliseconds()}",
                                                                                                 title =
                                                                                                         translate(
                                                                                                                 AnimalDetail.CUSTOM_SECTION_TITLE,

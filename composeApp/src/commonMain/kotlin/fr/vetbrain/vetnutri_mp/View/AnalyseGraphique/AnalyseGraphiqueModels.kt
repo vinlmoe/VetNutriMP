@@ -1,7 +1,7 @@
 package fr.vetbrain.vetnutri_mp.View.AnalyseGraphique
 
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import fr.vetbrain.vetnutri_mp.Data.Ration
 import fr.vetbrain.vetnutri_mp.Data.RationAggregator

@@ -2,31 +2,35 @@
 # les build.gradle.kts. Une entrée non référencée doit être supprimée.
 
 [versions]
-agp = "8.7.3"
-android-compileSdk = "36"
+agp = "9.4.1"
+android-compileSdk = "37"
+android-compileSdkMinor = "1"
 android-minSdk = "28"
 android-targetSdk = "36"
 androidx-activityCompose = "1.10.0"
 androidx-graphics = "1.0.1"
-androidx-lifecycle = "2.8.4"
-compose = "1.7.8"
-compose-multiplatform = "1.7.0"
+androidx-lifecycle = "2.11.0"
+compose = "1.13.0"
+compose-multiplatform = "1.13.0"
+# Material 3 et les icônes étendues ne suivent plus la version de Compose Multiplatform :
+# material-icons-extended n'est plus publié après 1.7.3.
+compose-material3 = "1.13.0"
 compose-material-icons = "1.7.3"
 junit = "4.13.2"
 koalaPlot = "0.8.0"
-kotlin = "2.2.20"
+kotlin = "2.5.0"
 kotlinx-coroutines = "1.11.0"
-kotlinxDatetime = "0.6.1"
-kotlinxSerialization = "1.9.0"
-ksp = "2.3.0"
-ktor = "3.3.3"
+kotlinxDatetime = "0.7.1"
+kotlinxSerialization = "1.13.0"
+ksp = "2.3.15"
+ktor = "3.6.2"
 okio = "3.10.2"
 openhtmltopdf = "1.0.10"
 qrcodeKotlin = "4.5.0"
 qrKit = "3.0.0"
-room = "2.7.0"
+room = "2.8.5"
 slf4j = "2.0.16"
-sqliteBundled = "2.5.0"
+sqliteBundled = "2.6.2"
 sqliteJdbc = "3.53.4.0"
 sqliterDriver = "1.2.3"
 
@@ -40,6 +44,15 @@ androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "
 androidx-sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sqliteBundled" }
 compose-material-icons-extended = { module = "org.jetbrains.compose.material:material-icons-extended", version.ref = "compose-material-icons" }
 compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest", version.ref = "compose" }
+compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "compose-multiplatform" }
+compose-components-ui-tooling-preview = { module = "org.jetbrains.compose.components:components-ui-tooling-preview", version.ref = "compose-multiplatform" }
+compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "compose-multiplatform" }
+compose-material = { module = "org.jetbrains.compose.material:material", version.ref = "compose-multiplatform" }
+compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "compose-material3" }
+compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose-multiplatform" }
+compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "compose-multiplatform" }
+compose-ui-test-junit4 = { module = "org.jetbrains.compose.ui:ui-test-junit4", version.ref = "compose-multiplatform" }
+compose-ui-tooling = { module = "org.jetbrains.compose.ui:ui-tooling", version.ref = "compose-multiplatform" }
 compose-ui-util = { module = "org.jetbrains.compose.ui:ui-util", version.ref = "compose-multiplatform" }
 junit = { module = "junit:junit", version.ref = "junit" }
 koalaPlot-core = { module = "io.github.koalaplot:koalaplot-core", version.ref = "koalaPlot" }

@@ -72,7 +72,7 @@ class LruCache<K, V>(
     private val maxSize: Int = 100,
     private val ttlMs: Long = 5 * 60 * 1000L, // 5 minutes par défaut
     private val clock: () -> Long = {
-        kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+        kotlin.time.Clock.System.now().toEpochMilliseconds()
     }
 ) {
     private val cache = mutableMapOf<K, CacheEntry<V>>()

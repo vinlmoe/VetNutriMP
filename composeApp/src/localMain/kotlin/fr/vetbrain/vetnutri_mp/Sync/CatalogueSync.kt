@@ -423,7 +423,7 @@ internal object DatesSync {
 
     /** Instant ISO 8601 du serveur en millisecondes (null si illisible). */
     fun millisecondes(iso: String?): Long? = try {
-        iso?.let { kotlinx.datetime.Instant.parse(it).toEpochMilliseconds() }
+        iso?.let { kotlin.time.Instant.parse(it).toEpochMilliseconds() }
     } catch (e: Exception) {
         e.rethrowIfCancellation()
         null

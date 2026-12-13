@@ -477,7 +477,7 @@ internal fun TestersDialog(onDismiss: () -> Unit) {
 internal fun formatBackupDate(timestamp: Long): String =
         try {
                 val dateTime =
-                        kotlinx.datetime.Instant.fromEpochMilliseconds(timestamp)
+                        kotlin.time.Instant.fromEpochMilliseconds(timestamp)
                                 .toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
                 "${dateTime.dayOfMonth.toString().padStart(2, '0')}/" +
                         "${dateTime.monthNumber.toString().padStart(2, '0')}/${dateTime.year} " +

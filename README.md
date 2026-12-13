@@ -13,7 +13,7 @@ VetNutri MP permet aux vétérinaires et nutritionnistes de calculer et d'analys
 | Plateforme | Minimum | Détail |
 |------------|---------|--------|
 | Android | API 28 (Android 9) | arm64-v8a · armeabi-v7a · x86_64 · 16 KB page size |
-| iOS | — | iosArm64 · iosSimulatorArm64 · iosX64 |
+| iOS | — | iosArm64 · iosSimulatorArm64 |
 | Desktop | JVM 11 | DMG (macOS) · EXE (Windows) · DEB (Linux) |
 
 ---
@@ -48,16 +48,16 @@ VetNutri MP permet aux vétérinaires et nutritionnistes de calculer et d'analys
 
 | Domaine | Bibliothèque | Version |
 |---------|-------------|---------|
-| UI | Compose Multiplatform | 1.7.0 |
-| Langage | Kotlin Multiplatform | 2.2.20 |
-| UI Material | Material 1 + Material 3 | 1.7.8 / 1.3.1 |
-| Base de données | Room + SQLite Bundled | 2.7.0 / 2.5.0 |
+| UI | Compose Multiplatform | 1.13.0 |
+| Langage | Kotlin Multiplatform | 2.5.0 |
+| UI Material | Material 1 + Material 3 | 1.13.0 / 1.13.0 |
+| Base de données | Room + SQLite Bundled | 2.8.5 / 2.6.2 |
 | Préférences | DataStore | 1.1.2 |
-| Réseau | Ktor Client | 3.0.3 |
-| Sérialisation | Kotlin Serialization JSON | 1.8.0 |
-| Coroutines | kotlinx.coroutines | 1.7.3 |
-| ViewModel | AndroidX Lifecycle | 2.8.4 |
-| Graphiques | KoalaPlot | 0.9.0 |
+| Réseau | Ktor Client | 3.6.2 |
+| Sérialisation | Kotlin Serialization JSON | 1.13.0 |
+| Coroutines | kotlinx.coroutines | 1.11.0 |
+| ViewModel | AndroidX Lifecycle | 2.11.0 |
+| Graphiques | KoalaPlot | 0.8.0 |
 | QR Code | QR-Kit | 3.0.0 |
 | PDF (Desktop) | OpenHTML to PDF | 1.0.10 |
 | Tests | Kotlin Test · JUnit 5 · AssertK | — |

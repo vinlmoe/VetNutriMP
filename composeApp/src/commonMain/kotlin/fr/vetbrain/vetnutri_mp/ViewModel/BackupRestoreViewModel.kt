@@ -189,7 +189,7 @@ class BackupRestoreViewModel(
      */
     fun formatDate(timestamp: Long): String {
         return try {
-            val instant = kotlinx.datetime.Instant.fromEpochMilliseconds(timestamp)
+            val instant = kotlin.time.Instant.fromEpochMilliseconds(timestamp)
             val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
             val localDateTime = instant.toLocalDateTime(tz)
             "${localDateTime.date.enTexte()} ${localDateTime.hour.toString().padStart(2, '0')}:${localDateTime.minute.toString().padStart(2, '0')}"

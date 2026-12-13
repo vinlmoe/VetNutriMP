@@ -47,7 +47,7 @@ kotlin {
             jvmTarget.set(JvmTarget.JVM_11)
             // Optimisations sélectives pour réduire la complexité sans tout désactiver
             freeCompilerArgs.addAll(
-                    "-Xjvm-default=all",
+                    "-jvm-default=no-compatibility",
                     "-Xno-param-assertions",
                     "-Xno-call-assertions",
                     "-Xno-receiver-assertions",
@@ -59,7 +59,7 @@ kotlin {
         }
     }
 
-    listOf(iosX64(), iosArm64(), iosSimulatorArm64()).forEach { iosTarget ->
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { iosTarget ->
         iosTarget.binaries.framework {
             baseName = "ComposeApp"
             isStatic = true
@@ -102,15 +102,15 @@ kotlin {
         commonMain.dependencies {
             implementation(libs.koalaPlot.core)
             implementation(libs.compose.material.icons.extended)
-            implementation(compose.runtime)
-            implementation(compose.foundation)
-            implementation(compose.material)
-            implementation(compose.material3)
-            implementation(compose.ui)
+            implementation(libs.compose.runtime)
+            implementation(libs.compose.foundation)
+            implementation(libs.compose.material)
+            implementation(libs.compose.material3)
+            implementation(libs.compose.ui)
             implementation(libs.compose.ui.util)
             implementation(libs.kotlinx.coroutines.core)
-            implementation(compose.components.resources)
-            implementation(compose.components.uiToolingPreview)
+            implementation(libs.compose.components.resources)
+            implementation(libs.compose.components.ui.tooling.preview)
             implementation(libs.androidx.lifecycle.viewmodel)
             implementation(libs.androidx.lifecycle.runtime.compose)
             implementation(libs.okio)
@@ -123,22 +123,23 @@ kotlin {
 
         // Applications installées seulement (voir applyDefaultHierarchyTemplate) : Room et SQLite
         // n'existent pas en wasmJs.
-        val localMain by getting {
+        getByName("localMain") {
             dependencies {
                 implementation(libs.androidx.room.runtime)
                 implementation(libs.androidx.sqlite.bundled)
             }
         }
 
-        val wasmJsMain by getting {
+        getByName("wasmJsMain") {
             dependencies {
                 implementation(libs.ktor.client.js)
             }
         }
 
-        val desktopMain by getting {
+        getByName("desktopMain") {
             dependencies {
-                implementation(compose.desktop.currentOs) // ✅ auto-resolve skiko
+                // Compose publie un seul artefact desktop pour tous les systèmes (Skiko compris) ;
+                // l'empaquetage retire les binaires des autres systèmes.
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.coroutines.swing)
 
@@ -153,7 +154,7 @@ kotlin {
             }
         }
 
-        val iosMain by getting {
+        getByName("iosMain") {
             dependencies {
                 implementation(libs.sqliter.driver)
                 implementation(libs.ktor.client.darwin)
@@ -167,7 +168,7 @@ kotlin {
             implementation(libs.ktor.client.mock)
         }
 
-        val androidUnitTest by getting {
+        getByName("androidUnitTest") {
             dependencies {
                 implementation(libs.kotlin.test)
                 implementation(libs.kotlinx.coroutines.test)
@@ -175,10 +176,9 @@ kotlin {
             }
         }
 
-        val desktopTest by getting {
+        getByName("desktopTest") {
             dependencies {
-                implementation(compose.desktop.uiTestJUnit4)
-                implementation(compose.desktop.currentOs)
+                implementation(libs.compose.ui.test.junit4)
                 implementation(libs.kotlin.test)
                 implementation(libs.kotlinx.coroutines.test)
                 implementation(libs.junit)
@@ -189,7 +189,7 @@ kotlin {
 }
 
 // Génère AppSecretsGenerated.kt dans build/ (ignoré par git) depuis local.properties
-val generateSecrets by tasks.registering {
+val generateSecrets = tasks.register("generateSecrets") {
     val outputDir = layout.buildDirectory.dir("generated/secrets/commonMain/fr/vetbrain/vetnutri_mp/Utils")
     outputs.dir(outputDir)
     inputs.property("createKey", jsonbinCreateKey)
@@ -229,7 +229,7 @@ val commonResourcesDir = layout.projectDirectory.dir("src/commonMain/resources")
 val initialDataFile = commonResourcesDir.file("data/vetnutri_export_init.json")
 val initialDataAndroidAssetsDir = layout.buildDirectory.dir("generated/initialDataAssets").get().asFile
 
-val syncInitialDataAndroidAssets by tasks.registering(Sync::class) {
+val syncInitialDataAndroidAssets = tasks.register<Sync>("syncInitialDataAndroidAssets") {
     from(initialDataFile) { into("data") }
     from(commonResourcesDir) { include("strings_*.json") }
     into(initialDataAndroidAssetsDir)
@@ -238,7 +238,7 @@ val syncInitialDataAndroidAssets by tasks.registering(Sync::class) {
 // Langues proposées par l'application et référencées dans le projet Xcode
 val iosStringsFiles = listOf("strings_fr.json", "strings_en.json", "strings_zh.json")
 
-val syncInitialDataIos by tasks.registering(Copy::class) {
+val syncInitialDataIos = tasks.register<Copy>("syncInitialDataIos") {
     description = "Copie vetnutri_export_init.json et les traductions dans le bundle de l'app iOS (iosApp/iosApp)."
     from(initialDataFile)
     from(commonResourcesDir) { include(iosStringsFiles) }
@@ -297,7 +297,12 @@ tasks.register<JavaExec>("exportCatalogRows") {
 
 android {
     namespace = "fr.vetbrain.vetnutri_mp"
-    compileSdk = libs.versions.android.compileSdk.get().toInt()
+    // Compose Multiplatform 1.13 exige compileSdk 37.1 (niveau d'API mineur).
+    compileSdk {
+        version = release(libs.versions.android.compileSdk.get().toInt()) {
+            minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
+        }
+    }
 
     buildFeatures {
         buildConfig = true
@@ -319,7 +324,7 @@ android {
 
         // Configuration pour la compatibilité avec les pages mémoire de 16KB (Android 15+)
         // Référence: https://developer.android.com/guide/practices/page-sizes?hl=fr#compile-16-kb-alignment
-        // AGP 8.5.1+ (nous avons 8.7.3) applique automatiquement l'alignement 16KB
+        // AGP 8.5.1+ (nous avons AGP 9) applique automatiquement l'alignement 16KB
         // lors du packaging des bibliothèques partagées non compressées
         ndk {
             // Filtrer les ABI pour ne garder que celles compatibles avec 16KB
@@ -374,7 +379,7 @@ android {
 }
 
 dependencies {
-    debugImplementation(compose.uiTooling)
+    debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 }
 
@@ -394,6 +399,9 @@ compose.desktop {
                 "jdk.unsupported",
                 "jdk.xml.dom"
             )
+            // Compose 1.13 retire par défaut les polices du JRE embarqué : on les garde, comme avant
+            // la montée de version (export PDF et boîtes Swing sans dépendre des polices du système).
+            stripJreFonts = false
             packageName = "VetNutriMP"
             packageVersion = "3.3.19"
             description = "Application de nutrition vétérinaire multiplateforme"
@@ -423,7 +431,6 @@ dependencies {
     implementation(libs.androidx.sqlite.bundled)
     add("kspAndroid", libs.androidx.room.compiler)
     add("kspIosSimulatorArm64", libs.androidx.room.compiler)
-    add("kspIosX64", libs.androidx.room.compiler)
     add("kspIosArm64", libs.androidx.room.compiler)
     add("kspDesktop", libs.androidx.room.compiler)
 }
@@ -435,9 +442,10 @@ configurations.configureEach {
         exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-android")
     }
 }
-// Ktor 3.3.3 tire kotlin-stdlib 2.2.21 : simple avertissement sur JVM, mais erreur en Kotlin/Wasm
-// (« The version of the Kotlin/Wasm standard library differs from the version of the compiler ») :
-// la bibliothèque standard des configurations wasmJs suit la version du compilateur.
+// Une dépendance qui tire une kotlin-stdlib d'une autre version que le compilateur est un simple
+// avertissement sur JVM, mais une erreur en Kotlin/Wasm (« The version of the Kotlin/Wasm standard
+// library differs from the version of the compiler ») : la bibliothèque standard des configurations
+// wasmJs suit la version du compilateur.
 val versionKotlin = libs.versions.kotlin.get()
 configurations.configureEach {
     if (name.startsWith("wasmJs")) {

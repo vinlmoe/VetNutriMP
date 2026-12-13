@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -235,7 +235,7 @@ class ExamGradingViewModel(
 
     private fun formatDateDossier(epochMs: Long): String =
             try {
-                val d = kotlinx.datetime.Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
+                val d = kotlin.time.Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
                 "${d.dayOfMonth.toString().padStart(2, '0')}/${d.monthNumber.toString().padStart(2, '0')}/${d.year} " +
                         "${d.hour.toString().padStart(2, '0')}:${d.minute.toString().padStart(2, '0')}"
             } catch (e: Exception) {

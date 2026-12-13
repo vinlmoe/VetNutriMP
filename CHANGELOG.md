@@ -4,6 +4,11 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ## Non publié
 
+- Version web : la saisie de texte accentué fonctionne (« Embonpoint léger » n'est plus enregistré
+  « Embonpoint lger »), au clavier, avec les touches mortes, les méthodes de saisie et le collage.
+  Montée de Compose Multiplatform 1.13.0, Kotlin 2.5.0, Gradle 9.8.1, AGP 9.4.1 (compileSdk 37.1),
+  Room 2.8.5, Ktor 3.6.2, lifecycle 2.11.0, kotlinx-serialization 1.13.0, kotlinx-datetime 0.7.1.
+  La cible iOS x86_64 (simulateur sur Mac Intel) n'est plus construite : Compose ne la publie plus.
 - Version web plus sûre : une modification faite sur une fiche ouverte avant un changement fait
   ailleurs est refusée (conflit) au lieu de l'écraser, même après « Actualiser » ; le formulaire de
   la consultation reprend alors la version du serveur. Modifier l'identité d'un animal ne renvoie

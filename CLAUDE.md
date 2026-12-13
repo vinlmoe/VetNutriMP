@@ -9,14 +9,21 @@ Cibles : Android, iOS, Desktop (JVM ; Windows et macOS sont des paquets de la ci
 
 | Domaine | Technologie | Version |
 |---------|-------------|---------|
-| UI | Compose Multiplatform | 1.7.0 |
-| Langage | Kotlin | 2.2.20 |
-| Base de données | Room + BundledSQLiteDriver | 2.7.0 |
+| UI | Compose Multiplatform (Material 3 1.13.0 ; icônes étendues figées en 1.7.3) | 1.13.0 |
+| Langage | Kotlin (KSP 2.3.15) | 2.5.0 |
+| Build | Gradle / AGP (compileSdk 37.1) | 9.8.1 / 9.4.1 |
+| Base de données | Room + BundledSQLiteDriver | 2.8.5 / 2.6.2 |
 | Async | kotlinx.coroutines | 1.11.0 |
-| State | StateFlow + ViewModel (lifecycle) | 2.8.4 |
-| HTTP | Ktor | 3.3.3 (3.4+ exige Kotlin 2.3) |
-| Sérialisation | Kotlin Serialization JSON | 1.9.0 |
+| State | StateFlow + ViewModel (lifecycle) | 2.11.0 |
+| HTTP | Ktor | 3.6.2 |
+| Sérialisation | Kotlin Serialization JSON | 1.13.0 |
+| Dates | kotlinx-datetime (instants : `kotlin.time.Clock` / `kotlin.time.Instant`) | 0.7.1 |
 | DI | Manuel via `AppContainer` | — |
+
+AGP 9 et Kotlin Multiplatform partagent le module `composeApp` grâce à `android.newDsl=false` et
+`android.builtInKotlin=false` (`gradle.properties`) ; AGP 10 retirera ces options (il faudra un module
+Android à part). Room 3 (`androidx.room3`) et `androidx.sqlite` publient maintenant une cible web
+(wasmJs, `sqlite-web`) : non utilisée, la version web reste entièrement en ligne.
 
 ---
 
@@ -404,7 +411,8 @@ voir `server/README.md`).
 ./gradlew clean
 ```
 
-> Le build nécessite le plugin Android Gradle (AGP 8.7.3) et une installation SDK Android complète.
+> Le build nécessite le plugin Android Gradle (AGP 9.4.1, JDK 17+) et une installation SDK Android complète
+> (plateforme `android-37.1`).
 > Les builds iOS/Desktop n'ont pas cette contrainte.
 
 ---
