@@ -560,6 +560,12 @@ final class CatalogImporter
             if ($existante['workspace_id'] !== null) {
                 $existante = $this->reprendre($table, $cles[$i], $existante);
             }
+            if (!$versionneeServeur && in_array($table, DataSchema::VERSIONED_TABLES, true) && ($existante['remplacePar'] ?? null) !== null) {
+                // FOOD remplacé par une publication (règle des versions) : la colonne Room
+                // deprecated reste à 1 quoi que dise le fichier, comme remplacePar.
+                $room['deprecated'] = 1;
+                $stocke = $this->codec->toStored($table, '', $room);
+            }
             $avant = $this->codec->fromStored($table, $existante);
             $deprecieeVoulue = $versionneeServeur && $existante['remplacePar'] === null ? 0 : (int) ($existante['deprecated'] ?? 0);
             $identique = $avant === $room

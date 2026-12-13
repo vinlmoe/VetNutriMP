@@ -32,20 +32,24 @@ server/
 │   ├── Sync/            SyncService (GET/POST …/sync), RowCodec (format d'échange d'une ligne)
 │   ├── Catalog/         CatalogImporter (import de la base partagée), CatalogSnapshots
 │   │                    (instantanés gzip), JsonStreamReader (lecture JSON en flux),
-│   │                    ReservedIds (identifiants réservés à la base partagée)
+│   │                    ReservedIds (identifiants réservés à la base partagée),
+│   │                    Fiches (fiche versionnée : format, copie, comparaison), Citations,
+│   │                    Proposals (propositions, changements en attente), CatalogPublisher,
+│   │                    CatalogGroups (groupes, partages), GroupVisibility (fiches lisibles
+│   │                    par un autre espace), GroupCatalog (fiches de groupe, duplication)
 │   ├── Admin/           AdminLog, AdminBootstrap (premier administrateur)
 │   ├── Mail/            Mailer (mail() d'OVH, mémoire), MailTemplates
 │   ├── Maintenance/     Purger (tâche planifiée)
 │   ├── Schema/          DataSchema (règles), RoomSchemaConverter (schéma Room → SQL),
 │   │                    RoomTables (métadonnées des tables synchronisées, générées)
 │   └── Support/         Clock, Dates, Uuid, Tokens, Log
-├── migrations/          NNNN_nom.sql (0003 : générée depuis le schéma Room ; 0004 : à la main)
+├── migrations/          NNNN_nom.sql (0003 : générée depuis le schéma Room ; 0004 à 0006 : à la main)
 ├── bin/                 ligne de commande : migrate.php, cron.php, genkey.php,
 │                        make-admin.php, import-catalog.php,
 │                        generate-data-schema.php (développement)
 ├── var/catalog/         instantanés du catalogue par défaut (créé à la demande, ignoré par Git)
 ├── docs/
-│   └── schema-donnees.md   décisions du schéma des données (migrations 0003 et 0004)
+│   └── schema-donnees.md   décisions du schéma des données (migrations 0003 à 0006)
 └── tests/               PHPUnit (Unit/ sans base, Integration/ avec base)
 ```
 
@@ -311,7 +315,9 @@ lignes existent sous la fiche d'un autre espace). Les tables de `DataSchema::SCO
 une clé par espace : pas de collision entre espaces ; mais une création personnelle qui reprend la
 clé d'une ligne **partagée** vivante (`CUSTOM_NUTRIENTS.label`, `HTML_SECTIONS.id`,
 `HTML_SECTION_LIBRARIES.id`) est refusée (`id_unavailable`) : dans la base Room du client, partagé et
-personnel ont une seule clé primaire.
+personnel ont une seule clé primaire. Fiches versionnées (`versioned_row_in_use`,
+`pending_publication`, `server`, `movedToShared`) : voir « Base partagée : propositions et
+publication ».
 
 ### `GET /api/v1/workspaces/{id}/sync?since=N&limit=L`
 
@@ -443,7 +449,8 @@ Règles d'une modification :
 - **Clés étrangères** (création, mise à jour, restauration) : parent d'un lien d'appartenance
   absent ou supprimé dans l'espace → `rejected` / `parent_missing`. Fiche citée
   (`ALIMENTS.refAlimUnif → FOOD`, `EQUATIONS.bibRef`, `REFERENCE_EV_EQUATIONS.equationId`…) :
-  elle doit exister, ne pas être supprimée et être partagée ou personnelle de **cet** espace, sinon
+  elle doit exister, ne pas être supprimée et être partagée, personnelle de **cet** espace, ou fiche
+  de groupe lisible par l'espace (voir « Groupes et partage des bases personnelles »), sinon
   `rejected` / `reference_missing`, sans distinguer une fiche d'un autre espace d'une fiche
   inexistante. Une clé étrangère dont une colonne est nulle n'est pas vérifiée (comme en SQL).
 - **Index uniques Room** (`ALIMENTS (refAlimUnif, refRation)`, `ALIMENTS_RECETTES (refAlimUnif,
@@ -772,7 +779,332 @@ validés, comme le reste de l'API). Renvoie l'instantané de la dernière versio
 Apache (`public/.htaccess`) ne force pas `no-store` sur cette route et ne la recompresse pas
 (`no-gzip`).
 
-## Tables de données (migrations 0003 et 0004)
+## Base partagée : propositions et publication
+
+Les comptes proposent des fiches ; les administrateurs décident, puis publient les décisions
+ensemble, en une version (étude, « Bases partagées »). Code : `src/Catalog/Fiches.php` (fiche :
+lecture, validation, copie, comparaison), `Proposals.php` (propositions, décisions, changements en
+attente, nouvelles versions personnelles), `CatalogPublisher.php` (publication),
+`Citations.php` (fiches citées) ; routes `src/Routes/proposals.php` et
+`src/Routes/admin_catalog.php` ; migration `0005_propositions.sql`.
+
+### Format d'une fiche
+
+Une fiche est une ligne racine d'une table versionnée (`FOOD`, `REFERENCE_EV`, `EQUATIONS`,
+`BIBLIO_REFS`, `CUSTOM_NUTRIENTS`) et ses lignes enfants, **au format des lignes Room** (le même
+que la synchronisation et l'import, validé par `RowCodec`), et non au format domaine de l'export
+de l'application :
+
+```json
+{"table": "FOOD", "rowId": "<uuid>",
+ "rows": {"FOOD": [{"uuid": "<uuid>", "nameDef": "…", …}],
+          "NUTRIENT_VALUES": [{"refAliment": "<uuid>", "nutrientLabel": "Calcium", "value": 1.25}, …],
+          "ESPECES_ALIMENTS": [], "INDICATIONS_ALIMENTS": [], "ALIMENT_BIBLIO_REFS": [],
+          "ENERGY_PER_SPECIES": []}}
+```
+
+- Lignes enfants : `FOOD` → `ESPECES_ALIMENTS`, `INDICATIONS_ALIMENTS`, `NUTRIENT_VALUES`,
+  `ALIMENT_BIBLIO_REFS`, `ENERGY_PER_SPECIES` ; `REFERENCE_EV` → `REFERENCE_EV_EQUATIONS`,
+  `REFERENCE_EV_COEFFICIENTS`, `REFERENCE_EV_NUTRIENTS` ; les autres tables n'en ont pas. Une table
+  absente vaut `[]` ; toute autre table est refusée.
+- Exactement une ligne racine, dont l'identifiant (`uuid`, ou `label` pour `CUSTOM_NUTRIENTS`) est
+  `rowId` ; chaque ligne enfant pointe vers `rowId` ; pas de clé en double ; 5 000 lignes au plus.
+- Fiches citées (bibliographie d'un aliment, équations d'un référentiel, aliment d'une recette…) :
+  elles doivent être **partagées** et vivantes (`reference_not_shared`, `reference_missing`, 422) ;
+  pour une nouvelle version personnelle, partagées ou de l'espace.
+- Erreurs de format : 422 `validation_error`, champ `content`, message qui nomme la table et la
+  ligne fautives.
+- Le serveur renvoie la fiche **normalisée** : toutes les tables de la famille, lignes triées par
+  clé.
+
+### Règle des versions
+
+Une fiche publiée ne change jamais en place :
+
+- **Modification** = nouvelle fiche : nouvel identifiant généré par le serveur (uuid v4 ;
+  `CUSTOM_NUTRIENTS` : `<ÉTIQUETTE>_V<n>`, libre dans toutes les portées), `version + 1` (aussi dans
+  la colonne Room `FOOD.version`), lignes enfants copiées sous le nouvel identifiant (clés uuid
+  propres renouvelées). L'ancienne reçoit `deprecated = 1` et `remplacePar = <nouvelle>`. Les
+  rations, consultations et fiches qui la citaient la gardent, avec leurs valeurs.
+- **Retrait du marché** : `deprecated = 1`, `remplacePar` vide. Rien n'est jamais supprimé.
+- Les trois colonnes passent dans la réception de la synchronisation (clé `server`) et dans
+  l'instantané (`_server`).
+
+### Propositions (compte actif)
+
+| Route | Rôle |
+|-------|------|
+| `POST /api/v1/catalog/proposals` | nouvelle proposition → **201** `{proposal}` |
+| `GET /api/v1/catalog/proposals?mine=1&limit=&offset=` | mes propositions, plus récentes d'abord, sans le contenu |
+| `GET /api/v1/catalog/proposals/{id}` | détail (auteur ; administrateur validé par TOTP) ; **404** pour tout autre compte |
+| `PATCH /api/v1/catalog/proposals/{id}` | modification par l'auteur (`pending`, `needs_info`) ; repasse en `pending` |
+| `POST /api/v1/catalog/proposals/{id}/withdraw` | retrait par l'auteur (`pending`, `needs_info`) |
+
+Corps de création :
+
+```json
+{"kind": "revision", "targetTable": "FOOD", "targetId": "<uuid partagé>",
+ "content": {…fiche…}, "justification": "Calcium corrigé", "source": "Fiche fabricant 2026"}
+```
+
+- `kind: "revision"` : fiche partagée vivante, non dépréciée (`fiche_not_found` 404,
+  `fiche_replaced` 409) ; `content` obligatoire, avec le même identifiant.
+- `kind: "creation"` avec `workspaceId` et `targetId` : proposer une **fiche personnelle** de cet
+  espace (`Access::require`, vétérinaire ou responsable ; non-membre : 404). Le contenu est **lu
+  sur le serveur** (`content` refusé) ; une seule proposition ouverte ou acceptée non publiée par
+  fiche (`proposal_exists`, 409).
+- `kind: "creation"` sans espace : contenu libre, `targetId` refusé ; l'identifiant définitif sera
+  généré à l'acceptation.
+- `justification` obligatoire (≤ 5 000 caractères), `source` facultative (≤ 2 000).
+  Justification, source et réponse sont **chiffrées** avec la clé système ; le contenu (données du
+  catalogue) ne l'est pas.
+- `PATCH` : `rowVersion` obligatoire (verrou optimiste : **409 `row_version_mismatch`** avec la
+  `rowVersion` actuelle) ; `justification`, `source` (null l'efface), `content` (révision ou
+  création libre ; pour une fiche personnelle, le contenu est relu sur le serveur à chaque
+  modification).
+- États : `pending`, `needs_info`, `accepted`, `refused`, `withdrawn` (action impossible dans
+  l'état : 409 `invalid_status`). `accepted` dès la décision ; `published: true` et
+  `catalogVersion` une fois publiée ; `resultId` : identifiant de la fiche qui sera publiée.
+- **Courriel** à l'auteur à chaque changement d'état décidé par un administrateur (acceptée,
+  refusée, complément demandé avec la réponse, remise en attente) et à la publication (lien vers
+  `base_url/mes-propositions`). Aucun courriel pour ses propres actions.
+
+### Administration (`AUTH_ADMIN` : rôle admin et session validée par TOTP ; sinon 403)
+
+| Route | Rôle |
+|-------|------|
+| `GET /api/v1/admin/catalog/proposals?status=pending&kind=&table=&limit=&offset=` | file, plus anciennes d'abord (`status=all` : tout) ; `{proposals, total}`, avec l'auteur |
+| `GET /api/v1/admin/catalog/proposals/{id}/diff` | comparaison avec la fiche actuelle |
+| `POST /api/v1/admin/catalog/proposals/{id}/accept` `{content?, response?}` | accepte (avec retouche si `content`) → changement en attente |
+| `POST /api/v1/admin/catalog/proposals/{id}/refuse` `{response}` | refuse (réponse obligatoire) |
+| `POST /api/v1/admin/catalog/proposals/{id}/request-info` `{response}` | demande un complément (`needs_info`) |
+| `POST /api/v1/admin/catalog/fiches` `{table, content}` | nouvelle fiche partagée → 201 `{pendingChange}` |
+| `POST /api/v1/admin/catalog/fiches/{table}/{rowId}/new-version` `{content}` | nouvelle version directe → 201 |
+| `POST /api/v1/admin/catalog/fiches/{table}/{rowId}/deprecate` `{reason?}` | retrait du marché → 201 |
+| `GET /api/v1/admin/catalog/pending` | changements en attente de publication |
+| `DELETE /api/v1/admin/catalog/pending/{id}` | annule un changement non publié → 204 ; sa proposition repasse en `pending` |
+| `POST /api/v1/admin/catalog/publish` `{notes}` | publie tout ce qui attend → 201 |
+
+- **Comparaison** : `{proposal, base, tables: [{table, rows: [{key, status, columns | row}],
+  unchanged}], summary: {added, removed, changed, unchanged}}`. `base` : `shared` (révision, comparée à
+  la fiche partagée actuelle) ou `null` (création : toutes les lignes sont ajoutées). Ligne `changed` :
+  colonnes changées `{column, before, after, deltaPercent}` (écart relatif en %, nombres seulement,
+  null si l'avant vaut 0) ; `added` / `removed` : la ligne entière.
+- **Accepter ne publie rien** : la décision devient un **changement en attente**
+  (`catalog_pending_changes`), un seul par fiche (`pending_change_exists`, 409). Actions :
+  `new_version` (révision acceptée, ou modification directe), `create` (création libre, fiche
+  personnelle retouchée, création directe), `retire`, `accept_personal` (fiche personnelle sans
+  retouche). Le nouvel identifiant est choisi et **réservé** (`catalog_reserved_ids`) dès la
+  décision ; il figure dans `newId` et dans `resultId` de la proposition.
+- **Fiche personnelle sans retouche** : elle doit être encore identique au contenu proposé
+  (`personal_fiche_changed`, 409 : l'auteur met sa proposition à jour). À la publication, elle
+  **change de propriétaire** et garde son identifiant (voir « Synchronisation » plus bas). Tant
+  qu'elle attend, la synchronisation et `new-version` la refusent (`pending_publication`).
+- **Avec retouche** (`content` à l'acceptation) : nouvelle fiche partagée (nouvel identifiant,
+  version 1) ; la fiche personnelle reste à son auteur, inchangée.
+- **Publication** : verrou `GET_LOCK` de l'import (`CatalogImporter::lockName`), pris sans
+  attendre : une autre publication ou un import en cours → **409 `catalog_busy`**. Puis une seule
+  transaction : nouvelle ligne `catalog_versions` (administrateur, notes, empreinte du fichier
+  importé reprise de la version précédente), chaque changement appliqué et revérifié (fiche visée
+  encore vivante, références encore partagées, identifiant encore libre ; sinon **409
+  `pending_change_invalid`** avec `pendingChangeId` et **rien n'est publié**), une ligne
+  `catalog_history` par fiche (`create`, `new_version` avec la fiche avant et après, `retire`,
+  `accept_personal`), propositions marquées `catalog_version`, changements en attente supprimés,
+  instantané écrit. Après validation : instantané installé (nouvel `ETag`), courriel à chaque
+  auteur. Rien à publier : 409 `nothing_to_publish`. Réponse : `{version, publishedAt, sha256,
+  changes, proposals}`.
+- **Journal** (`admin_log`, dans la transaction de l'action, identifiants seulement, jamais la
+  réponse ni le motif) : `catalog_proposal_accept`, `catalog_proposal_refuse`,
+  `catalog_proposal_request_info`, `catalog_fiche_create`, `catalog_fiche_new_version`,
+  `catalog_fiche_retire`, `catalog_pending_cancel`, `catalog_publish`.
+- **Import après une publication** : l'import planifié du **même** fichier s'arrête sur son
+  empreinte (reprise par la publication). Un **nouveau** fichier remplace le catalogue : il doit
+  contenir les fiches publiées par les administrateurs, sinon l'import les déprécie (et refuse un
+  retrait massif). Un aliment remplacé (`remplacePar` renseigné) garde `deprecated = 1` même si le
+  fichier le donne actif.
+
+### Nouvelle version d'une fiche personnelle
+
+`POST /api/v1/workspaces/{id}/catalog/{table}/{rowId}/new-version` `{content}` (vétérinaire ou
+responsable ; non-membre : 404 ; lecture, assistant : 403) : même règle des versions pour une fiche
+**personnelle** de l'espace. Une révision de l'espace (`Revisions::next`), une transaction :
+nouvelle fiche (identifiant du serveur, `version + 1`), ancienne dépréciée avec `remplacePar`.
+Réponse **201** `{id, replaces, version, revision}` ; les lignes arrivent par la réception de la
+synchronisation. Fiche absente ou d'un autre espace : 404 `fiche_not_found` ; supprimée : 409
+`fiche_deleted` ; déjà remplacée : 409 `fiche_replaced` ; en attente de publication dans la base
+partagée : 409 `pending_publication`.
+
+### Synchronisation et fiches versionnées
+
+- **`versioned_row_in_use`** (`rejected`) : une fiche versionnée personnelle (racine ou ligne
+  enfant) **citée** par une ligne vivante (ligne de ration ou de recette pour un aliment,
+  consultation pour un référentiel — `referenceGeneraleId` et `referencesMaladiesJson` —,
+  référentiel pour une équation, aliment, équation ou besoin pour une référence bibliographique,
+  valeur nutritionnelle pour un nutriment personnalisé) ne se modifie plus en place : passer par
+  `new-version`. Une citation créée dans le même envoi ne compte pas (fiche et ration créées
+  ensemble) ; une suppression de la ligne qui cite, dans le même envoi, lève le refus. Supprimer
+  la racine reste permis (règles habituelles, `still_referenced` compris), sauf si une ligne d'un
+  **autre** espace la cite (fiche de groupe : `still_referenced`).
+- **`pending_publication`** (`rejected`) : fiche personnelle acceptée telle quelle, en attente de
+  publication.
+- Ligne enfant (création comprise) sous une fiche **partagée** : `read_only` / `shared_row`.
+- **Réception** : les lignes des tables versionnées portent `server: {version, deprecated,
+  remplacePar}` (à côté de `row`, jamais renvoyé dans un envoi). Une fiche personnelle passée dans
+  la base partagée revient une fois dans la réception de son espace d'origine, dans une révision de
+  l'espace prise à la publication : chaque ligne (racine et enfants) avec `deleted: false` et
+  `movedToShared: <version du catalogue>`. Le client ne la supprime pas (les rations la citent) :
+  il la considère comme partagée (lecture seule) et la retrouve dans l'instantané de cette version.
+  Les envois suivants sur ces lignes reçoivent `read_only`.
+
+## Groupes et partage des bases personnelles
+
+Un compte partage ses fiches personnelles (aliments, référentiels, équations, références
+bibliographiques, nutriments personnalisés) avec d'autres comptes sans passer par la base partagée
+(étude, « Partage de bases personnelles »). Code : `src/Catalog/CatalogGroups.php` (groupes,
+membres, invitations, partages), `GroupVisibility.php` (règle de visibilité, citations),
+`GroupCatalog.php` (fiches de groupe, duplication) ; routes `src/Routes/catalog_groups.php` ;
+migration `0006_visibilite_groupes.sql`.
+
+**Un membre de groupe est un espace** : l'espace personnel d'un compte invité par son adresse, ou un
+cabinet / une école (tous ses membres, lecture comprise, voient alors les partages). Les décisions
+d'un espace (créer un groupe en son nom, accepter, refuser, quitter) sont prises par un
+**responsable de l'espace** ; partager, arrêter un partage et dupliquer : vétérinaire ou
+responsable. Un compte est **responsable du groupe** s'il est responsable d'un espace membre accepté
+avec le rôle `responsable` du groupe.
+
+### Groupes (compte actif)
+
+| Route | Rôle |
+|-------|------|
+| `POST /api/v1/catalog/groups` `{name, workspaceId?}` | crée un groupe ; l'espace (défaut : espace personnel ; responsable de l'espace, sinon 404/403) en est responsable → **201** `{group}` |
+| `GET /api/v1/catalog/groups` | groupes où l'un de mes espaces est invité ou membre : `{id, name, myRole, myWorkspaces: [{workspaceId, role, status, canDecide, invitedBy, invitedAt}], memberCount, createdAt}` |
+| `GET /api/v1/catalog/groups/{id}` | même chose, avec `members` (membres acceptés) si l'un de mes espaces est membre accepté ; `null` pour un invité |
+| `PATCH /api/v1/catalog/groups/{id}` `{name}` | renomme (responsable du groupe) |
+| `DELETE /api/v1/catalog/groups/{id}` | supprime le groupe, ses membres et ses partages (responsable du groupe) → 204 |
+| `POST /api/v1/catalog/groups/{id}/invitations` `{email}` | invite l'espace personnel du compte de cette adresse (responsable du groupe) → **202** toujours identique |
+| `POST /api/v1/catalog/groups/{id}/invitations` `{workspaceId}` | invite un espace dont l'invitant est membre (sinon 404) → **201** `{member}` ; déjà membre : 409 `already_member` |
+| `POST /api/v1/catalog/groups/{id}/invitations/cancel` `{email}` | annule l'invitation en attente de cette adresse → 204 (même réponse si l'adresse est inconnue) |
+| `POST /api/v1/catalog/groups/{id}/accept` `{workspaceId?}` | accepte (responsable de l'espace invité ; sans `workspaceId` : le seul espace invité dont on est responsable) |
+| `POST /api/v1/catalog/groups/{id}/decline` `{workspaceId?}` | refuse |
+| `POST /api/v1/catalog/groups/{id}/leave` `{workspaceId?}` | quitte (responsable de l'espace ; défaut : espace personnel) → 204 |
+| `PATCH /api/v1/catalog/groups/{id}/members/{workspaceId}` `{role}` | `responsable` ou `membre` d'un membre accepté (responsable du groupe) |
+| `DELETE /api/v1/catalog/groups/{id}/members/{workspaceId}` | retire un espace, invitation en attente comprise (responsable du groupe) → 204 |
+
+- Groupe dont aucun de mes espaces n'est invité ou membre : **404 `group_not_found`**, comme un groupe
+  inexistant. Action de gestion par un simple membre : 403 `insufficient_group_role`.
+- **Jamais sans responsable** : rétrograder, retirer ou faire partir le dernier espace responsable
+  accepté alors qu'il reste d'autres membres : 409 `last_responsable`. Le dernier membre accepté qui
+  part (ou est retiré) supprime le groupe. Les changements de membres verrouillent la ligne du groupe.
+- **Invitation par adresse** (prudence RGPD) : réponse 202 identique que l'adresse ait un compte actif
+  ou non, qu'elle soit déjà invitée ou membre ; courriel (`catalogGroupInvitation` : nom du groupe et
+  de l'invitant, lien `base_url/groupes`) seulement au compte actif nouvellement invité. Rien n'est
+  stocké pour une adresse inconnue. Une invitation **n'apparaît pas** dans la liste des membres tant
+  qu'elle n'est pas acceptée : sinon la liste dirait à l'invitant que l'adresse a un compte. Elle
+  s'annule par l'adresse (`invitations/cancel`). Un espace qui a refusé peut être invité de nouveau
+  (nouveau courriel).
+- **Aucune adresse électronique** n'est jamais renvoyée, pas même celle que l'invitant a saisie.
+  Un membre est affiché par le nom du cabinet ou de l'école, ou par le **nom affiché** du titulaire
+  d'un espace personnel (`{workspaceId, type, name, role, status, mine, since}`), seulement aux membres
+  acceptés ; l'invité voit le nom du groupe, le nom de son invitant et le nombre de membres.
+- Nom du groupe chiffré avec la clé système (`catalog_groups.name_enc`).
+- Quitter un groupe ou en être retiré supprime les partages de l'espace avec ce groupe.
+
+### Partages (`/api/v1/workspaces/{id}/catalog/shares`)
+
+| Route | Rôle |
+|-------|------|
+| `POST …/catalog/shares` `{groupId, table?, rowId?}` | partage une fiche personnelle de l'espace (`table` versionnée et `rowId`) ou toute sa base (ni l'un ni l'autre) → **201** `{share}` (200 si déjà partagé) |
+| `GET …/catalog/shares` | partages de l'espace (tout membre) : `{id, groupId, groupName, scope: fiche\|base, table, rowId, createdBy, createdAt}` |
+| `DELETE …/catalog/shares/{shareId}` | arrête un partage → 204 |
+
+Vétérinaire ou responsable de l'espace propriétaire, membre **accepté** du groupe (sinon 404
+`group_not_found`) ; fiche absente, supprimée ou d'un autre espace : 404 `fiche_not_found`. Une
+**nouvelle version** (`new-version`) d'une fiche partagée fiche par fiche est partagée avec les mêmes
+groupes (l'ancienne aussi, pour les rations qui la citent).
+
+### Visibilité (calculée par le serveur)
+
+Une fiche est lisible par un espace V si elle est partagée (base partagée), personnelle de V, ou
+personnelle d'un autre espace O et :
+
+- **`shared`** : partagée par O, fiche par fiche ou base entière, avec un groupe dont O **et** V sont
+  membres **acceptés** (une invitation en attente ne voit rien) ; fiche vivante (dépréciée comprise :
+  les anciennes rations la citent) ;
+- **`reference`** : fiche de O citée par une fiche lisible de O (référence bibliographique d'un
+  aliment, équation d'un référentiel…), nécessaire pour la lire ; seules les fiches du même
+  propriétaire sont ajoutées ainsi (une fiche d'un troisième espace n'est fournie que si elle est
+  lisible par V pour son propre compte ; sinon la citation arrive seule, à afficher comme
+  indisponible) ;
+- **`withdrawn`** : plus partagée (partage arrêté, départ ou suppression du groupe), mais **citée par
+  une ligne vivante de V** (ligne de ration, recette, consultation — `referenceGeneraleId`,
+  `referencesMaladiesJson` —, fiche personnelle) qui l'a citée pendant qu'elle était visible. Une fiche
+  retirée qui n'est plus citée n'est plus lisible.
+
+« Citée pendant qu'elle était visible » : chaque écriture d'une ligne qui cite une fiche d'un autre
+espace visible à ce moment (synchronisation, nouvelle version, duplication) l'inscrit dans
+`catalog_share_grants`. Sans cette trace, une colonne non vérifiée (`CONSULTATIONS.referenceGeneraleId`)
+suffirait à lire la fiche de n'importe quel espace.
+
+### `GET /api/v1/workspaces/{id}/catalog/visible?since=<empreinte>`
+
+Tout membre de l'espace. Fiches de groupe lisibles, au format des lignes de la synchronisation, en
+lecture seule :
+
+```json
+{"unchanged": false, "fingerprint": "<sha256>",
+ "owners": [{"workspaceId": "…", "type": "personal", "name": "Dr Alice Durand"}],
+ "groups": [{"id": "…", "name": "Club"}],
+ "fiches": [{"table": "FOOD", "rowId": "…", "ownerWorkspaceId": "…", "access": "shared",
+             "groups": ["…"], "listed": true}],
+ "changes": [{"table": "FOOD", "row": {…}, "deleted": false, "rowVersion": 1, "revision": 7,
+              "updatedAt": "…", "server": {"version": 1, "deprecated": false, "remplacePar": null},
+              "owner": {"kind": "group", "workspaceId": "…", "name": "Dr Alice Durand"},
+              "access": "shared"}]}
+```
+
+- `changes` : ligne principale de chaque fiche et ses lignes enfants vivantes, dans l'ordre
+  topologique des tables (`RoomTables::ORDER`). `revision` est celle de l'espace propriétaire (sans
+  signification pour le client). `listed` : à proposer dans les listes (`shared` et ni remplacée ni
+  retirée) ; les autres fiches servent seulement aux lignes qui les citent.
+- **Choix : liste complète + empreinte**, pas de réception par révision. La liste mêle des fiches de
+  plusieurs espaces propriétaires (chacun sa suite de révisions) et change aussi sans écriture de
+  ligne (partage ajouté ou arrêté, invitation acceptée, départ). `fingerprint` = sha256 du contenu ;
+  c'est aussi l'`ETag` (`If-None-Match` correspondant : **304**) et la valeur de `since` : contenu
+  inchangé → `{"fingerprint": "…", "unchanged": true}` sans les lignes. Le client remplace alors sa
+  copie des fiches de groupe par la liste reçue (une fiche absente de la liste n'est plus lisible).
+  Les bases personnelles sont petites devant la base partagée ; le calcul relit tout à chaque appel.
+- Ces lignes ne passent **jamais** par `GET …/sync` de l'espace qui les voit.
+
+### `POST /api/v1/workspaces/{id}/catalog/duplicate` `{table, rowId}`
+
+« Dupliquer dans ma base » (vétérinaire ou responsable) : copie personnelle d'une fiche **partagée**
+ou d'une fiche de groupe **lisible** par l'espace (sinon 404 `fiche_not_found`, sans dire si elle
+existe ailleurs). Nouvel identifiant (uuid v4 ; nutriment personnalisé : son étiquette si elle est
+libre partout, sinon `<ÉTIQUETTE>_V<n>`), version 1, lignes enfants copiées (clés uuid propres
+renouvelées), fiches citées gardées (elles doivent rester citables par l'espace), dans une révision
+de l'espace → **201** `{id, table, source, revision}` ; la copie arrive par la synchronisation et se
+modifie librement.
+
+### Synchronisation et fiches de groupe
+
+- **Citer** une fiche de groupe lisible : ligne de ration ou de recette (`refAlimUnif`), fiche
+  personnelle (`REFERENCE_EV_EQUATIONS.equationId`, `ALIMENT_BIBLIO_REFS.biblioRefUuid`,
+  `EQUATIONS.bibRef`, `REFERENCE_EV_NUTRIENTS.biblioRefId`), consultation (non vérifiée, comme
+  avant) : permis. Fiche non lisible : `reference_missing`, comme une fiche inexistante. Une citation
+  existante reste valide après le retrait (mise à jour de la ligne qui cite).
+- **Seul le propriétaire modifie** une fiche de groupe : les envois des autres espaces reçoivent
+  `id_unavailable` (ligne principale) ou `parent_missing` (ligne enfant), sans rien révéler ; idem
+  `new-version` et les partages (404). « Proposer pour la base partagée » : son propriétaire seulement
+  (fiche personnelle de l'espace de la proposition).
+- Une fiche citée par un membre (ration, fiche…) ne se modifie plus en place
+  (`versioned_row_in_use`, la règle compte les citations de tous les espaces) et sa ligne principale
+  **ne se supprime pas** (`still_referenced`) : arrêter le partage suffit à la retirer des listes.
+- Limites : un nutriment personnalisé partagé se lit mais ne se cite pas d'un autre espace (sa clé est
+  une étiquette propre à chaque base, comme dans la base Room du client) ; une fiche de groupe passée
+  dans la base partagée (proposition acceptée telle quelle) sort des fiches de groupe et se lit dans
+  l'instantané.
+
+## Tables de données (migrations 0003 à 0006)
 
 `migrations/0003_donnees.sql` (38 tables) est **générée** depuis le schéma Room exporté
 par l'application (v43, 29 tables de données) et contient aussi les tables des bases
@@ -787,10 +1119,14 @@ php bin/generate-data-schema.php           # écrit la migration et RoomTables.p
 php bin/generate-data-schema.php --check   # code 1 si l'un des deux n'est pas à jour
 ```
 
-Une nouvelle version du schéma Room demande une nouvelle migration (0005…), pas une
+Une nouvelle version du schéma Room demande une nouvelle migration (0007…), pas une
 régénération de 0003 une fois déployée. `0004_synchronisation.sql`, écrite à la main,
 ajoute `catalog_reserved_ids`, `catalog_versions.source_sha256` et la colonne générée
-`unique_live` des index uniques Room (seules les lignes non supprimées y comptent) ; la
+`unique_live` des index uniques Room (seules les lignes non supprimées y comptent).
+`0005_propositions.sql` (à la main) chiffre les textes libres des propositions, ajoute
+`catalog_pending_changes`, `catalog_transfers` et l'action `retire` de l'historique ;
+`0006_visibilite_groupes.sql` (à la main, appliquée après elle : ordre des noms) ajoute
+`catalog_share_grants` et un index de `catalog_shares`. La
 vérification `--check` ne porte que sur 0003. Décisions et détail :
 [docs/schema-donnees.md](docs/schema-donnees.md).
 

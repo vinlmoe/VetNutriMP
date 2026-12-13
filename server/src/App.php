@@ -12,7 +12,14 @@ use VetNutri\Auth\RateLimiter;
 use VetNutri\Auth\SessionManager;
 use VetNutri\Auth\TwoFactor;
 use VetNutri\Catalog\CatalogImporter;
+use VetNutri\Catalog\CatalogPublisher;
 use VetNutri\Catalog\CatalogSnapshots;
+use VetNutri\Catalog\Citations;
+use VetNutri\Catalog\CatalogGroups;
+use VetNutri\Catalog\Fiches;
+use VetNutri\Catalog\GroupCatalog;
+use VetNutri\Catalog\GroupVisibility;
+use VetNutri\Catalog\Proposals;
 use VetNutri\Catalog\ReservedIds;
 use VetNutri\Crypto\BlindIndex;
 use VetNutri\Crypto\FieldCipher;
@@ -226,6 +233,96 @@ final class App
             $this->revisions(),
             $this->clock(),
             $this->reservedIds(),
+            $this->citations(),
+            $this->groupVisibility(),
+        ));
+    }
+
+    /** Lignes qui citent une fiche versionnée (règle des versions du catalogue personnel). */
+    public function citations(): Citations
+    {
+        return $this->service('citations', fn (): Citations => new Citations($this->db()));
+    }
+
+    /** Fiches versionnées : format, lecture, comparaison, règle des versions. */
+    public function fiches(): Fiches
+    {
+        return $this->service('fiches', fn (): Fiches => new Fiches($this->db(), $this->rowCodec(), $this->groupVisibility()));
+    }
+
+    /** Visibilité des fiches personnelles d'autres espaces à travers les groupes. */
+    public function groupVisibility(): GroupVisibility
+    {
+        return $this->service('groupVisibility', fn (): GroupVisibility => new GroupVisibility($this->db(), $this->citations(), $this->clock()));
+    }
+
+    /** Groupes de partage des bases personnelles, membres, invitations, partages. */
+    public function catalogGroups(): CatalogGroups
+    {
+        return $this->service('catalogGroups', fn (): CatalogGroups => new CatalogGroups(
+            $this->db(),
+            $this->cipher(),
+            $this->workspaces(),
+            $this->users(),
+            $this->access(),
+            $this->fiches(),
+            $this->mailer(),
+            $this->mailTemplates(),
+            $this->clock(),
+        ));
+    }
+
+    /** Fiches de groupe lisibles par un espace (GET …/catalog/visible) et duplication. */
+    public function groupCatalog(): GroupCatalog
+    {
+        return $this->service('groupCatalog', fn (): GroupCatalog => new GroupCatalog(
+            $this->db(),
+            $this->groupVisibility(),
+            $this->fiches(),
+            $this->sync(),
+            $this->catalogGroups(),
+            $this->revisions(),
+            $this->reservedIds(),
+            $this->clock(),
+        ));
+    }
+
+    /** Propositions, décisions, changements en attente, nouvelles versions personnelles. */
+    public function proposals(): Proposals
+    {
+        return $this->service('proposals', fn (): Proposals => new Proposals(
+            $this->db(),
+            $this->fiches(),
+            $this->cipher(),
+            $this->reservedIds(),
+            $this->adminLog(),
+            $this->access(),
+            $this->users(),
+            $this->revisions(),
+            $this->mailer(),
+            $this->mailTemplates(),
+            $this->clock(),
+            $this->catalogGroups(),
+            $this->groupVisibility(),
+        ));
+    }
+
+    /** Publication des changements en attente (nouvelle version de la base partagée). */
+    public function catalogPublisher(): CatalogPublisher
+    {
+        return $this->service('catalogPublisher', fn (): CatalogPublisher => new CatalogPublisher(
+            $this->db(),
+            $this->fiches(),
+            $this->rowCodec(),
+            $this->catalogSnapshots(),
+            $this->catalogImporter(),
+            $this->reservedIds(),
+            $this->revisions(),
+            $this->adminLog(),
+            $this->users(),
+            $this->mailTemplates(),
+            $this->proposals(),
+            $this->clock(),
         ));
     }
 

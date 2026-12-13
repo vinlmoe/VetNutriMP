@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace VetNutri\Sync;
 
+use VetNutri\Catalog\Citations;
+use VetNutri\Catalog\Fiches;
+use VetNutri\Catalog\GroupVisibility;
 use VetNutri\Catalog\ReservedIds;
 use VetNutri\Db\Database;
 use VetNutri\Http\ApiException;
@@ -42,7 +45,7 @@ final class SyncService
      * d'une ligne qui gênait, cascade qui libère une référence) : rejoués
      * tant que le lot progresse. Ils sont levés avant toute écriture.
      */
-    private const REFUS_A_REJOUER = ['still_referenced', 'unique_violation'];
+    private const REFUS_A_REJOUER = ['still_referenced', 'unique_violation', 'versioned_row_in_use'];
 
     /** Tables de saisie : tout rôle d'édition (assistant compris). Les autres : vétérinaires. */
     private const TABLES_SAISIE = ['ANIMALS', 'WEIGHT', 'CONSULTATIONS', 'SUPPLEMENTAL_VARIABLES', 'WEIGHT_FORECAST_LOGS'];
@@ -56,6 +59,8 @@ final class SyncService
         private readonly Revisions $revisions,
         private readonly Clock $clock,
         private readonly ReservedIds $reservedIds,
+        private readonly Citations $citations,
+        private readonly GroupVisibility $visibility,
     ) {
     }
 
@@ -118,6 +123,17 @@ final class SyncService
                     $parRevision[(int) $c['r']] = ($parRevision[(int) $c['r']] ?? 0) + (int) $c['n'];
                 }
             }
+            // Lignes passées dans la base partagée (fiche personnelle acceptée) :
+            // une entrée par ligne, datée d'une révision de l'espace.
+            $comptes = $this->db->fetchAll(
+                'SELECT server_revision AS r, COUNT(*) AS n FROM catalog_transfers'
+                . ' WHERE workspace_id = ? AND server_revision > ? AND server_revision <= ?'
+                . ' GROUP BY server_revision ORDER BY server_revision LIMIT ' . ($limit + 1),
+                [$workspaceId, $since, $courante]
+            );
+            foreach ($comptes as $c) {
+                $parRevision[(int) $c['r']] = ($parRevision[(int) $c['r']] ?? 0) + (int) $c['n'];
+            }
             ksort($parRevision);
 
             $total = 0;
@@ -149,6 +165,28 @@ final class SyncService
                             'change' => $this->changeOf($table, $ligne),
                         ];
                     }
+                }
+                $transferts = $this->db->fetchAll(
+                    'SELECT * FROM catalog_transfers WHERE workspace_id = ? AND server_revision > ? AND server_revision <= ? ORDER BY id',
+                    [$workspaceId, $since, $fin]
+                );
+                foreach ($transferts as $transfert) {
+                    $table = (string) $transfert['table_name'];
+                    $cle = (array) json_decode((string) $transfert['key_json'], true, 8, JSON_THROW_ON_ERROR);
+                    $ligne = $this->db->fetchOne(
+                        'SELECT * FROM ' . self::q($table) . ' WHERE ' . self::condition(array_keys($cle)),
+                        array_values($cle)
+                    );
+                    if ($ligne === null) {
+                        continue;
+                    }
+                    $change = $this->changeOf($table, $ligne);
+                    $change['revision'] = (int) $transfert['server_revision'];
+                    $change['movedToShared'] = (int) $transfert['catalog_version'];
+                    $changements[] = [
+                        'tri' => [(int) $transfert['server_revision'], $rangs[$table], self::cleTexte($table, $ligne)],
+                        'change' => $change,
+                    ];
                 }
                 usort($changements, static fn (array $a, array $b): int => $a['tri'] <=> $b['tri']);
             }
@@ -446,6 +484,7 @@ final class SyncService
                     'Cet identifiant est réservé à la base partagée : créez la fiche sous un nouvel identifiant.'
                 );
             }
+            $this->verifierFicheVersionnee($ctx, $table, $room, null, false);
             return $this->creer($ctx, $table, $room) + $ligne;
         }
 
@@ -466,6 +505,7 @@ final class SyncService
                 'serverRow' => $this->changeOf($table, $existante),
             ];
         }
+        $this->verifierFicheVersionnee($ctx, $table, $room, $existante, $supprimer);
         return ($supprimer
             ? $this->supprimer($ctx, $table, $existante)
             : $this->mettreAJour($ctx, $table, $room, $existante)) + $ligne;
@@ -500,6 +540,82 @@ final class SyncService
             }
         }
         return null;
+    }
+
+    /**
+     * Règle des versions sur le catalogue personnel (fiche versionnée et ses
+     * lignes enfants) :
+     *  - fiche dont l'acceptation dans la base partagée attend la publication
+     *    (catalog_pending_changes, accept_personal) : aucune écriture
+     *    (rejected / pending_publication) ;
+     *  - fiche déjà citée (Citations : ration, recette, consultation, autre
+     *    fiche) avant cet envoi : ni mise à jour ni restauration de la fiche,
+     *    ni écriture d'une de ses lignes enfants (rejected /
+     *    versioned_row_in_use) : en créer une nouvelle version
+     *    (POST /workspaces/{id}/catalog/{table}/{rowId}/new-version).
+     * Restent permises : la création d'une fiche, sa suppression (logique),
+     * l'écriture d'une fiche créée dans le même envoi ou dont la fiche est
+     * supprimée. Les citations créées par ce même envoi ne comptent pas.
+     * Exception : une fiche citée par une ligne d'un AUTRE espace (fiche de
+     * groupe dans la ration d'un membre) ne se supprime pas (still_referenced).
+     *
+     * @param array<string, mixed> $room
+     * @param array<string, mixed>|null $existante
+     * @throws ChangeRejected
+     */
+    private function verifierFicheVersionnee(SyncContext $ctx, string $table, array $room, ?array $existante, bool $supprimer): void
+    {
+        if (!DataSchema::isCatalog($table)) {
+            return;
+        }
+        $fiches = [];
+        foreach ([$existante === null ? null : $this->codec->fromStored($table, $existante), $supprimer ? null : $room] as $valeurs) {
+            $fiche = $valeurs === null ? null : Fiches::ficheOf($table, $valeurs);
+            if ($fiche !== null) {
+                $fiches[$fiche[0] . "\0" . $fiche[1]] = $fiche;
+            }
+        }
+        foreach ($fiches as $cle => [$racine, $id]) {
+            $estRacine = $racine === $table;
+            if ($estRacine && $existante === null) {
+                $ctx->createdFiches[$cle] = true; // nouvelle fiche : rien ne la cite encore
+                continue;
+            }
+            $attente = $this->db->fetchValue(
+                "SELECT 1 FROM catalog_pending_changes WHERE action = 'accept_personal' AND source_workspace_id = ? AND target_table = ? AND target_id = ? LIMIT 1",
+                [$ctx->workspaceId, $racine, $id]
+            );
+            if ($attente !== null) {
+                throw ChangeRejected::rejected(
+                    'pending_publication',
+                    'Cette fiche a été acceptée dans la base partagée et attend sa publication : elle ne se modifie plus.'
+                );
+            }
+            if ($estRacine && $supprimer && $this->citations->countOutside($racine, $id, $ctx->workspaceId) > 0) {
+                // Fiche de groupe citée par un autre espace (ration d'un membre) : la
+                // supprimer rendrait ses analyses impossibles. Arrêter le partage suffit.
+                throw ChangeRejected::rejected('still_referenced', 'Cette fiche est encore utilisée par d\'autres données : elle ne se supprime pas.');
+            }
+            if (($estRacine && $supprimer) || isset($ctx->createdFiches[$cle])) {
+                continue;
+            }
+            if (!$estRacine) {
+                $cleRacine = $this->codec->serverKey($racine, $ctx->workspaceId, [Fiches::idColumn($racine) => $id]);
+                $supprimee = $this->db->fetchValue(
+                    'SELECT `deleted` FROM ' . self::q($racine) . ' WHERE ' . self::condition(array_keys($cleRacine)) . ' AND `workspace_id` = ?',
+                    [...array_values($cleRacine), $ctx->workspaceId]
+                );
+                if ($supprimee === null || (int) $supprimee === 1) {
+                    continue;
+                }
+            }
+            if ($this->citations->count($racine, $id, $ctx->workspaceId) > ($ctx->createdCitations[$cle] ?? 0)) {
+                throw ChangeRejected::rejected(
+                    'versioned_row_in_use',
+                    'Cette fiche est déjà utilisée (ration, consultation ou autre fiche) : elle ne se modifie plus en place, créez-en une nouvelle version.'
+                );
+            }
+        }
     }
 
     private static function identifiantIndisponible(): ChangeRejected
@@ -541,6 +657,12 @@ final class SyncService
             throw $e;
         }
         $ctx->writes++;
+        $this->visibility->grantCitations($ctx->workspaceId, $table, $room);
+        // Citations créées par cet envoi : elles ne figent pas la fiche citée.
+        foreach (Citations::citedBy($table, $room) as [$citee, $id]) {
+            $cle = $citee . "\0" . $id;
+            $ctx->createdCitations[$cle] = ($ctx->createdCitations[$cle] ?? 0) + 1;
+        }
         return ['status' => self::STATUS_APPLIED, 'rowVersion' => 1];
     }
 
@@ -568,6 +690,7 @@ final class SyncService
             [...array_values($valeurs), ...array_values($cle)]
         );
         $ctx->writes++;
+        $this->visibility->grantCitations($ctx->workspaceId, $table, $room);
         return ['status' => self::STATUS_APPLIED, 'rowVersion' => (int) $existante['row_version'] + 1];
     }
 
@@ -725,6 +848,20 @@ final class SyncService
                 'SELECT 1 FROM ' . self::q($parent) . ' WHERE ' . implode(' AND ', $conditions) . ' LIMIT 1' . $verrou,
                 $params
             );
+            if ($trouve === null && !$fk['ownership'] && DataSchema::isCatalog($parent) && count($valeurs) === 1
+                && $this->visibility->isCitable($ctx->workspaceId, $parent, (string) $valeurs[0])) {
+                // Fiche personnelle d'un autre espace, lisible par celui-ci à travers
+                // un groupe (partagée, ou retirée mais encore citée par l'espace).
+                $trouve = 1;
+            }
+            if ($trouve === null && $fk['ownership'] && DataSchema::isCatalog($parent) && $this->db->fetchValue(
+                'SELECT 1 FROM ' . self::q($parent) . ' WHERE ' . self::condition($fk['referencedColumns']) . ' AND `workspace_id` IS NULL LIMIT 1',
+                $valeurs
+            ) !== null) {
+                // Ligne enfant d'une fiche de la base partagée (fiche personnelle
+                // acceptée qui a changé de propriétaire, par exemple) : lecture seule.
+                throw ChangeRejected::readOnly();
+            }
             if ($trouve === null) {
                 throw $fk['ownership']
                     ? ChangeRejected::rejected('parent_missing', sprintf('Ligne parente absente ou supprimée (%s).', $parent))
@@ -861,14 +998,15 @@ final class SyncService
     }
 
     /**
-     * Ligne serveur au format d'échange (pull, serverRow d'un conflit).
+     * Ligne serveur au format d'échange (pull, serverRow d'un conflit, fiches
+     * de groupe de GET …/catalog/visible).
      *
      * @param array<string, mixed> $ligne
      * @return array<string, mixed>
      */
-    private function changeOf(string $table, array $ligne): array
+    public function changeOf(string $table, array $ligne): array
     {
-        return [
+        $change = [
             'table' => $table,
             'row' => $this->codec->fromStored($table, $ligne),
             'deleted' => (int) $ligne['deleted'] === 1,
@@ -876,6 +1014,16 @@ final class SyncService
             'revision' => (int) $ligne['server_revision'],
             'updatedAt' => self::iso((string) $ligne['updated_at']),
         ];
+        if (Fiches::isVersioned($table)) {
+            // Colonnes serveur de la fiche versionnée, HORS de « row » (qui garde
+            // exactement les colonnes Room) : version, dépréciation, remplaçante.
+            $change['server'] = [
+                'version' => (int) $ligne['version'],
+                'deprecated' => (int) $ligne['deprecated'] !== 0,
+                'remplacePar' => $ligne['remplacePar'] === null ? null : (string) $ligne['remplacePar'],
+            ];
+        }
+        return $change;
     }
 
     /** @return array<string, mixed> */

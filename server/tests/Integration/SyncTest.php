@@ -452,9 +452,10 @@ final class SyncTest extends IntegrationTestCase
         self::assertSame('Croquettes partagées', $this->db()->fetchValue('SELECT nameDef FROM FOOD'));
         self::assertSame(25.0, (float) $this->db()->fetchValue('SELECT value FROM NUTRIENT_VALUES'));
         self::assertSame(0, (int) $this->db()->fetchValue('SELECT deleted FROM FOOD'));
-        // Une valeur nutritionnelle nouvelle sur un aliment partagé : pas d'aliment parent dans l'espace.
+        // Une valeur nutritionnelle nouvelle sur un aliment partagé : la fiche est en lecture seule.
         $r = $this->envoyer($client, $ws, [$this->creation('NUTRIENT_VALUES', $this->ligne('NUTRIENT_VALUES', ['refAliment' => $partage['uuid'], 'nutrientLabel' => 'FAT']))])->json();
-        self::assertSame('parent_missing', $r['results'][0]['error']['code']);
+        self::assertSame('read_only', $r['results'][0]['status']);
+        self::assertSame('shared_row', $r['results'][0]['error']['code']);
     }
 
     // --- Validation des lignes ----------------------------------------------

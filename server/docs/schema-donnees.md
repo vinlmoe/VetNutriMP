@@ -1,7 +1,9 @@
-# Schéma serveur des données de l'application (migrations 0003 et 0004)
+# Schéma serveur des données de l'application (migrations 0003 à 0006)
 
-Ce document explique `migrations/0003_donnees.sql` (générée) et `migrations/0004_synchronisation.sql`
-(écrite à la main, voir § 5 « Index » et § 7) : les tables des données de
+Ce document explique `migrations/0003_donnees.sql` (générée), `migrations/0004_synchronisation.sql`
+(écrite à la main, voir § 5 « Index » et § 7), `migrations/0005_propositions.sql` (écrite à la
+main, § 6 et § 7) et `migrations/0006_visibilite_groupes.sql` (écrite à la main, § 7 : partage des
+bases personnelles par des groupes) : les tables des données de
 l'application (animaux, consultations, rations, catalogue d'aliments et de référentiels…)
 côté MySQL/MariaDB, et les tables des bases partagées et de la recherche. Étude de
 référence : `docs/ETUDE_HEBERGEMENT_WEB_2026-12-13.tex` (sections « Base de données »,
@@ -307,6 +309,15 @@ consultations passées gardent l'ancienne fiche et leurs valeurs.
   logiquement, sauf celles qui appartiennent à une fiche dépréciée. L'instantané publié garde
   les fiches dépréciées et porte leurs colonnes serveur dans `_server`. Détail :
   `server/README.md`, « Catalogue partagé : import et instantané ».
+- Décisions des administrateurs (0005) : propositions acceptées, créations, nouvelles versions et
+  retraits directs passent par `catalog_pending_changes` puis sont publiés ensemble, en une
+  version. Une fiche personnelle acceptée sans retouche change de portée (`workspace_id NULL`,
+  `workspace_scope ''`, la clé étrangère `ON UPDATE CASCADE` des lignes enfants suit) et garde son
+  identifiant, réservé ensuite dans `catalog_reserved_ids`.
+- Fiches personnelles : même règle (`POST /workspaces/{id}/catalog/{table}/{rowId}/new-version`) ;
+  une fiche citée par une ligne vivante ne se modifie plus en place par la synchronisation
+  (`versioned_row_in_use`). Nouvelle étiquette d'un nutriment personnalisé : `<ÉTIQUETTE>_V<n>`.
+  Détail : `server/README.md`, « Base partagée : propositions et publication ».
 
 ## 7. Tables du serveur sans équivalent Room
 
@@ -316,12 +327,15 @@ tables Room dans 0003.
 | Table | Contenu |
 |-------|---------|
 | `catalog_versions` | publications de la base partagée : numéro (auto-incrémenté, côté serveur seulement), date, administrateur, notes, empreinte de l'instantané ; `source_sha256` (0004) : empreinte du fichier importé, réimport du même fichier sans rien écrire |
-| `catalog_proposals` | proposition de création ou de révision : auteur, espace d'origine, table et fiche visées, contenu JSON complet (format de l'export, `CHECK JSON_VALID`), justification, source, état (`pending`, `needs_info`, `accepted`, `refused`, `withdrawn`), réponse, administrateur, version de publication, `row_version` (l'auteur la modifie tant qu'elle est en attente) |
-| `catalog_history` | modifications de la base partagée : version, proposition d'origine, table, fiche, action, JSON avant et après, auteur, date ; retour arrière possible. L'import en écrit une ligne par fiche et par table (création : avant `NULL`, après `{}` ; modification : colonnes changées seulement ; suppression : ligne complète avant), les lignes enfants regroupées sous leur fiche ; gardé pour les `catalog.history_versions` dernières versions (`bin/cron.php`) |
+| `catalog_proposals` | proposition de création ou de révision : auteur, espace d'origine, table et fiche visées, contenu JSON complet (`CHECK JSON_VALID`) **au format des lignes Room** `{table, rowId, rows: {TABLE: [lignes]}}` (fiche racine et lignes enfants, validées par `RowCodec` ; pas le format domaine de l'export de l'application), état (`pending`, `needs_info`, `accepted`, `refused`, `withdrawn`), administrateur et date de la décision, version de publication, `row_version` (l'auteur la modifie tant qu'elle est en attente). 0005 : `justification_enc`, `source_enc`, `response_enc` (textes libres chiffrés avec la clé **système**, à la place des colonnes en clair de 0003) et `result_id` (identifiant de la fiche qui sera publiée, choisi à l'acceptation) |
+| `catalog_pending_changes` (0005) | changements décidés, pas encore publiés : action (`create`, `new_version`, `retire`, `accept_personal`), table, fiche visée, nouvel identifiant, espace d'origine (fiche personnelle), proposition, contenu JSON (fiche, ou `{"reason"}` d'un retrait), administrateur, date. `fiche_key` (fiche visée, ou nouvel identifiant d'une création) unique par table : une seule décision en attente par fiche ; une seule par proposition. Annulables ; la publication les applique toutes puis les supprime, si bien que l'historique ne garde que des faits publiés |
+| `catalog_transfers` (0005) | fiches personnelles passées dans la base partagée (acceptées sans retouche) : espace d'origine, révision de cet espace prise à la publication, version du catalogue, table et clé (JSON) de chaque ligne transférée. La réception de la synchronisation de l'espace d'origine les renvoie (`movedToShared`) : les lignes ont quitté l'espace sans être supprimées. `RESTRICT` sur la version |
+| `catalog_history` | modifications de la base partagée : version, proposition d'origine, table, fiche, action, JSON avant et après, auteur, date ; retour arrière possible. L'import en écrit une ligne par fiche et par table (création : avant `NULL`, après `{}` ; modification : colonnes changées seulement ; suppression : ligne complète avant), les lignes enfants regroupées sous leur fiche ; gardé pour les `catalog.history_versions` dernières versions (`bin/cron.php`). La publication des décisions écrit une ligne par fiche : `create` (après = fiche), `new_version` (avant = ancienne fiche, après = nouvelle), `retire` (0005 ; avant = fiche, après = motif), `accept_personal` (avant = `{"workspaceId"}`, après = fiche) |
 | `catalog_reserved_ids` (0004) | identifiants de fiches du catalogue (`table_name`, `row_id`) réservés avant leur publication (`bin/import-catalog.php --reserve`, puis chaque import) : une synchronisation ne peut plus créer une ligne personnelle sous cet identifiant |
 | `catalog_groups` | groupes de partage des bases personnelles ; nom chiffré avec la clé **système** (un groupe réunit plusieurs espaces) |
 | `catalog_group_members` | membres d'un groupe : des **espaces** (l'espace personnel d'un compte invité par son adresse, ou un cabinet), rôle `responsable`/`membre`, état de l'invitation |
-| `catalog_shares` | ce qu'un espace partage avec un groupe : une fiche (`table_name`, `row_id`) ou toute sa base (`''`, `''` ; chaînes vides plutôt que `NULL` pour que la clé unique s'applique, `CHECK` sur la cohérence des deux) |
+| `catalog_shares` | ce qu'un espace partage avec un groupe : une fiche (`table_name`, `row_id`) ou toute sa base (`''`, `''` ; chaînes vides plutôt que `NULL` pour que la clé unique s'applique, `CHECK` sur la cohérence des deux). 0006 (`0006_visibilite_groupes`) : index `(owner_workspace_id, table_name, row_id)` (copie des partages à la nouvelle version d'une fiche, contrôle d'une fiche citée) |
+| `catalog_share_grants` (0006) | fiches d'un autre espace citées par un espace pendant qu'elles lui étaient visibles (espace qui cite, table, fiche, espace propriétaire, date ; une ligne par espace et par fiche, `FOOD`, `REFERENCE_EV`, `EQUATIONS`, `BIBLIO_REFS`). Après l'arrêt du partage ou un départ, la fiche reste lisible tant qu'une ligne vivante de l'espace la cite (« retirée ») ; sans cette trace, une colonne non vérifiée (`CONSULTATIONS.referenceGeneraleId`) suffirait à lire la fiche de n'importe qui. `CASCADE` sur les deux espaces |
 | `research_consents` | journal des accords et retraits d'un espace pour la recherche (accord en vigueur = dernière ligne ; version de la règle) |
 | `research_exports` | journal des extractions (administrateur) : finalité, critères JSON, seuil k, version de la règle, nombres d'animaux et d'exclusions, rapport, empreinte du fichier ; aucun identifiant d'animal ou d'espace |
 | `research_export_transmissions` | transmissions d'un jeu de données : destinataire chiffré (clé système), référence et date de l'engagement signé, administrateur, date ; `RESTRICT` sur l'extraction |
@@ -333,9 +347,12 @@ graves, piège pour chaque module. Les tables s'appellent `catalog_groups` et
 
 **Membres = espaces.** L'étude dit que les groupes « s'appuient sur les mêmes espaces » et
 qu'une clinique peut partager avec des groupes : un membre de groupe est un espace. La
-visibilité d'une fiche personnelle d'un autre espace se calcule ainsi : fiche (ou base
-entière) partagée avec un groupe dont l'un des espaces de l'utilisateur est membre
-`accepted`.
+visibilité d'une fiche personnelle d'un espace O pour un espace V se calcule ainsi : fiche (ou
+base entière) partagée par O avec un groupe dont O **et** V sont membres `accepted` ; plus les
+fiches de O que ces fiches citent ; plus les fiches de O citées par une ligne vivante de V et
+inscrites dans `catalog_share_grants` (retirées). Elle est calculée par l'API
+(`Catalog\GroupVisibility`), jamais stockée. Détail : `server/README.md`, « Groupes et partage des
+bases personnelles ».
 
 ## 8. Ce que l'API doit vérifier (la base ne le peut pas)
 

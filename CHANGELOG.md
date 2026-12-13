@@ -41,6 +41,28 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
   nouvel essai sur interblocage et réponse 503 `server_busy` (`Retry-After`) si le serveur reste
   occupé ; ligne (8 Mo) et corps de requête (16 Mo, réponse 413) bornés. `ESPECES_ALIMENTS.id`
   est toujours échangé à `null`.
+- Serveur web : propositions pour la base partagée et publication versionnée. Un compte propose la
+  révision d'une fiche partagée, une fiche de son espace ou une fiche nouvelle (justification
+  obligatoire, chiffrée), la suit, la modifie ou la retire ; les administrateurs (double
+  authentification) comparent valeur par valeur, acceptent (avec ou sans retouche), refusent ou
+  demandent un complément, créent, modifient ou retirent des fiches, puis publient toutes les
+  décisions ensemble en une version (historique, instantané régénéré, courriel aux auteurs ; une
+  publication à la fois, jamais pendant un import). Une fiche publiée ne change jamais : la
+  modifier crée une nouvelle fiche (`version + 1`), l'ancienne est dépréciée et pointe vers elle,
+  les anciennes rations gardent leurs valeurs. Même règle pour les fiches personnelles (route
+  `new-version`) : une fiche citée ne se modifie plus en place par la synchronisation
+  (`versioned_row_in_use`). Une fiche personnelle acceptée telle quelle passe dans la base partagée
+  sous le même identifiant (signalée par `movedToShared` à son espace). Migration 0005.
+- Serveur web : partage des bases personnelles par des groupes. Un espace (personnel, cabinet ou
+  école) crée un groupe et invite d'autres espaces, par l'adresse d'un compte (réponse identique que
+  l'adresse ait un compte ou non) ou parmi ses propres espaces ; l'invité accepte ou refuse ; rôles
+  responsable et membre, jamais sans responsable, départ à tout moment. Un espace partage une fiche
+  ou toute sa base avec ses groupes ; les membres la voient en lecture seule
+  (`GET /workspaces/{id}/catalog/visible`, liste complète avec empreinte, réponse 304), la citent
+  dans leurs rations et leurs fiches, ou la dupliquent dans leur base. Après l'arrêt du partage ou un
+  départ, une fiche déjà citée reste lisible à travers ces citations ; une fiche citée par un membre
+  ne se modifie plus en place et ne se supprime pas ; une nouvelle version reste partagée. Migration
+  `0006_visibilite_groupes`.
 - Application desktop : la tâche `exportCatalogRows` est compatible avec le cache de configuration de
   Gradle et l'outil d'export construit ses repositories comme l'application (`RoomRepositories`).
 - Serveur web : les nombres à virgule sont écrits en base sans arrondi (ils perdaient leurs
