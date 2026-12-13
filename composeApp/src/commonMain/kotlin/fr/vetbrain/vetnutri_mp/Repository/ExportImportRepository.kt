@@ -40,7 +40,7 @@ class ExportImportRepository(
         private val animalRepository: AnimalRepository,
         private val foodRepository: FoodRepository? = null,
         private val equationRepository: EquationRepository? = null,
-        private val referenceRepository: DatabaseReferenceEvRepository? = null,
+        private val referenceRepository: ReferenceEvRepositoryInterface? = null,
         private val biblioRepository: BiblioRefRepository? = null,
         private val consultationRepository: ConsultationRepository? = null,
         private val recipeRepository: RecipeRepository? = null,

@@ -12,7 +12,7 @@ import fr.vetbrain.vetnutri_mp.Components.TopBarSimple
 import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
 import fr.vetbrain.vetnutri_mp.Enumer.MainNutrientEnum
 import fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository
-import fr.vetbrain.vetnutri_mp.Repository.DatabaseReferenceEvRepository
+import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.Utils.PlatformDispatcher
 import fr.vetbrain.vetnutri_mp.ViewModel.NutrientRefViewModel
@@ -36,7 +36,7 @@ import fr.vetbrain.vetnutri_mp.Localization.translate
 fun ReferenceEvNutrientView(
         referenceEvViewModel: ReferenceEvViewModel,
         biblioRefRepository: BiblioRefRepository,
-        referenceEvRepository: DatabaseReferenceEvRepository,
+        referenceEvRepository: ReferenceEvRepositoryInterface,
         platformDispatcher: PlatformDispatcher,
         referenceEvId: String,
         onNavigateBack: () -> Unit,

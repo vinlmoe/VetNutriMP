@@ -66,8 +66,8 @@ class ExportImportRoundTripTest {
             referenceRepository = referentiels,
             biblioRepository = DatabaseBiblioRefRepository(db.biblioRefDao()),
             consultationRepository = consultations,
-            recipeRepository = RecipeRepository(db.recipeDao(), db.foodDao()),
-            conseilRepository = ConseilRepository(db.htmlSectionDao())
+            recipeRepository = DatabaseRecipeRepository(db.recipeDao(), db.foodDao()),
+            conseilRepository = DatabaseConseilRepository(db.htmlSectionDao())
         )
     }
 

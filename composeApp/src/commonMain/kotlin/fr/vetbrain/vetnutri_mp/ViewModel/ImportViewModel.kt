@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository
-import fr.vetbrain.vetnutri_mp.Repository.DatabaseReferenceEvRepository
+import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import fr.vetbrain.vetnutri_mp.Utils.ImportUtils
@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
  */
 class ImportViewModel(
         private val animalListViewModel: AnimalListViewModel,
-        val databaseReferenceEvRepository: DatabaseReferenceEvRepository? = null,
+        val referenceRepository: ReferenceEvRepositoryInterface? = null,
         val equationRepository: EquationRepository? = null,
         val biblioRefRepository: BiblioRefRepository? = null
 ) : ViewModel() {
@@ -69,7 +69,7 @@ class ImportViewModel(
                 val references =
                         ImportUtils.importNutritionalRequirementsFromJson(
                                 jsonContent = jsonContent,
-                                databaseReferenceEvRepository = databaseReferenceEvRepository,
+                                referenceRepository = referenceRepository,
                                 equationRepository = equationRepository,
                                 biblioRefRepository = biblioRefRepository,
                                 sauvegarderEnBase = true // Sauvegarde automatique activée

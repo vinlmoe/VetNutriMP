@@ -212,7 +212,7 @@ internal fun AppNavHost(
                 isExamMode = examSession != null,
                 biblioRefRepository = repos.biblioRefRepository,
                 equationRepository = repos.equationRepository,
-                referenceEvRepository = repos.databaseReferenceEvRepository,
+                referenceEvRepository = repos.referenceRepository,
                 platformDispatcher = repos.platformDispatcher
             )
         }
@@ -303,7 +303,7 @@ internal fun AppNavHost(
             ReferenceEvNutrientView(
                 referenceEvViewModel = models.referenceEvViewModel,
                 biblioRefRepository = repos.biblioRefRepository,
-                referenceEvRepository = repos.databaseReferenceEvRepository,
+                referenceEvRepository = repos.referenceRepository,
                 platformDispatcher = repos.platformDispatcher,
                 referenceEvId = nav.selectedReferenceEvId ?: "",
                 onNavigateBack = { nav.navigate(Screen.EquationList) },

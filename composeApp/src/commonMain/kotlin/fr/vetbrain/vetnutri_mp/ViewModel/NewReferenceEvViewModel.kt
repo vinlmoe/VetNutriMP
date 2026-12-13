@@ -13,7 +13,7 @@ import fr.vetbrain.vetnutri_mp.Enumer.StadePhysio
 import fr.vetbrain.vetnutri_mp.Enumer.UnitEnum
 import fr.vetbrain.vetnutri_mp.Enumer.UnitReqEnum
 import fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository
-import fr.vetbrain.vetnutri_mp.Repository.DatabaseReferenceEvRepository
+import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys
@@ -35,7 +35,7 @@ import kotlinx.datetime.Clock
  * @param biblioRefRepository Le repository pour les opérations sur les références bibliographiques
  */
 class NewReferenceEvViewModel(
-        private val repository: DatabaseReferenceEvRepository,
+        private val repository: ReferenceEvRepositoryInterface,
         private val equationRepository: EquationRepository? = null,
         private val biblioRefRepository: BiblioRefRepository? = null
 ) : ViewModel() {

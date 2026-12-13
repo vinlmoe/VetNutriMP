@@ -10,7 +10,7 @@ import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
 import fr.vetbrain.vetnutri_mp.Data.TypeAnimalTroupeau
 import fr.vetbrain.vetnutri_mp.Data.apportsTroupeauEntier
 import fr.vetbrain.vetnutri_mp.Data.parametresType
-import fr.vetbrain.vetnutri_mp.Repository.DatabaseReferenceEvRepository
+import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
  * la consultation affichée. Détenu par [AnimalDetailViewModel], qui décide quand recalculer.
  */
 internal class AnalyseTroupeauConsultation(
-        private val referenceRepository: DatabaseReferenceEvRepository,
+        private val referenceRepository: ReferenceEvRepositoryInterface,
         private val equationRepository: EquationSource?,
         private val referencesDisponibles: () -> List<ReferenceEv>,
         private val scope: CoroutineScope

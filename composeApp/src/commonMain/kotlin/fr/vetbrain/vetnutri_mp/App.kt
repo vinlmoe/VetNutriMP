@@ -94,7 +94,7 @@ fun App(appDatabase: AppDatabase) {
     val biblioRefRepository = appContainer.biblioRefRepository
     val equationRepository = appContainer.equationRepository
     val conseilRepository = appContainer.conseilRepository
-    val databaseReferenceEvRepository = appContainer.referenceRepository
+    val referenceRepository = appContainer.referenceRepository
     val exportImportRepository = appContainer.exportImportRepository
     val fileService = appContainer.fileService
     val startupService = appContainer.startupService
@@ -117,7 +117,7 @@ fun App(appDatabase: AppDatabase) {
             animalRepository = animalRepository,
             foodRepository = foodRepository,
             recipeRepository = recipeRepository,
-            referenceEvRepository = databaseReferenceEvRepository,
+            referenceEvRepository = referenceRepository,
             equationRepository = equationRepository,
             biblioRefRepository = biblioRefRepository,
             consultationRepository = consultationRepository,
@@ -135,7 +135,7 @@ fun App(appDatabase: AppDatabase) {
         AnimalDetailViewModel(
             consultationRepository,
             animalRepository,
-            databaseReferenceEvRepository,
+            referenceRepository,
             preferencesRepository,
             foodRepository,
             equationRepository,
@@ -149,7 +149,7 @@ fun App(appDatabase: AppDatabase) {
             animalRepository = animalRepository,
             foodRepository = foodRepository,
             recipeRepository = recipeRepository,
-            referenceEvRepository = databaseReferenceEvRepository,
+            referenceEvRepository = referenceRepository,
             equationRepository = equationRepository,
             biblioRefRepository = biblioRefRepository,
             consultationRepository = consultationRepository,
@@ -161,7 +161,7 @@ fun App(appDatabase: AppDatabase) {
     val biblioRefViewModel = rememberViewModel { BiblioRefViewModel(biblioRefRepository) }
     val referenceEvViewModel = rememberViewModel {
         ReferenceEvViewModel(
-            repository = databaseReferenceEvRepository,
+            repository = referenceRepository,
             equationRepository = equationRepository,
             platformDispatcher = platformDispatcher
         )
@@ -169,9 +169,8 @@ fun App(appDatabase: AppDatabase) {
     val equationViewModel = rememberViewModel {
         EquationViewModel(
             equationRepository = equationRepository,
-            biblioRefDao = appDatabase.biblioRefDao(),
             biblioRepository = biblioRefRepository,
-            referenceRepository = databaseReferenceEvRepository
+            referenceRepository = referenceRepository
         )
     }
     val foodEditViewModel = rememberViewModel(nav.selectedFoodUuid) {
@@ -184,7 +183,7 @@ fun App(appDatabase: AppDatabase) {
 
     val newReferenceEvViewModel = rememberViewModel {
         NewReferenceEvViewModel(
-            repository = databaseReferenceEvRepository,
+            repository = referenceRepository,
             equationRepository = equationRepository,
             biblioRefRepository = biblioRefRepository
         )
@@ -193,7 +192,7 @@ fun App(appDatabase: AppDatabase) {
         backupService?.let { service -> rememberViewModel(service) { BackupRestoreViewModel(service, platformDispatcher) } }
     val bulkReferenceEditorViewModel = rememberViewModel {
         BulkReferenceEditorViewModel(
-            referenceEvRepository = databaseReferenceEvRepository,
+            referenceEvRepository = referenceRepository,
             biblioRefRepository = biblioRefRepository,
             platformDispatcher = platformDispatcher
         )
@@ -201,7 +200,7 @@ fun App(appDatabase: AppDatabase) {
     val importViewModel = rememberViewModel {
         ImportViewModel(
             animalListViewModel = animalListViewModel,
-            databaseReferenceEvRepository = databaseReferenceEvRepository,
+            referenceRepository = referenceRepository,
             equationRepository = equationRepository,
             biblioRefRepository = biblioRefRepository
         )
@@ -219,7 +218,7 @@ fun App(appDatabase: AppDatabase) {
     }
     val previsionPoidsViewModel = rememberViewModel {
         fr.vetbrain.vetnutri_mp.ViewModel.PrevisionPoidsViewModel(
-            lireReference = { id -> databaseReferenceEvRepository.getReferenceEvById(id) },
+            lireReference = { id -> referenceRepository.getReferenceEvById(id) },
             equationRepository = equationRepository,
             depot = appContainer.previsionPoidsRepository
         )
@@ -227,7 +226,7 @@ fun App(appDatabase: AppDatabase) {
     val multiRationViewModel = rememberViewModel {
         MultiRationViewModel(
             foodRepository = foodRepository,
-            referenceEvRepository = databaseReferenceEvRepository,
+            referenceEvRepository = referenceRepository,
             equationRepository = equationRepository,
             explorationRepository = multiRationExplorationRepository,
             preferencesRepository = preferencesRepository
@@ -237,7 +236,7 @@ fun App(appDatabase: AppDatabase) {
         CrossConsultationAnalysisViewModel(
             animalRepository = animalRepository,
             consultationRepository = consultationRepository,
-            referenceEvRepository = databaseReferenceEvRepository,
+            referenceEvRepository = referenceRepository,
             equationRepository = equationRepository
         )
     }
@@ -312,7 +311,7 @@ fun App(appDatabase: AppDatabase) {
         recipeRepository = recipeRepository,
         conseilRepository = conseilRepository,
         biblioRefRepository = biblioRefRepository,
-        databaseReferenceEvRepository = databaseReferenceEvRepository,
+        referenceRepository = referenceRepository,
         platformDispatcher = platformDispatcher,
         preferencesRepository = preferencesRepository
     )
@@ -321,7 +320,7 @@ fun App(appDatabase: AppDatabase) {
         fr.vetbrain.vetnutri_mp.ViewModel.StartupViewModel(
             foodRepository = settingsViewModel.foodRepository,
             animalRepository = settingsViewModel.animalRepository,
-            referenceRepository = databaseReferenceEvRepository,
+            referenceRepository = referenceRepository,
             conseilRepository = settingsViewModel.conseilRepository
         )
     }

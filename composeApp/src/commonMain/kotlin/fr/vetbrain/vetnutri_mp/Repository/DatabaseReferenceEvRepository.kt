@@ -18,11 +18,11 @@ class DatabaseReferenceEvRepository(
         private val referenceEvDao: ReferenceEvDao,
         private val equationDao: EquationDao,
         private val biblioRefDao: BiblioRefDao
-) {
+) : ReferenceEvRepositoryInterface {
 
     // Méthodes principales du repository
 
-    suspend fun getAllReferenceEv(): List<ReferenceEv> {
+    override suspend fun getAllReferenceEv(): List<ReferenceEv> {
         return withContext(AppDispatchers.IO) {
             try {
                 val entities = referenceEvDao.getAllReferenceEv()
@@ -34,7 +34,7 @@ class DatabaseReferenceEvRepository(
         }
     }
 
-    suspend fun getReferenceEvById(id: String): ReferenceEv? {
+    override suspend fun getReferenceEvById(id: String): ReferenceEv? {
         return withContext(AppDispatchers.IO) {
             try {
                 val entity = referenceEvDao.getReferenceEvById(id)
@@ -46,7 +46,7 @@ class DatabaseReferenceEvRepository(
         }
     }
 
-    suspend fun saveReferenceEv(referenceEv: ReferenceEv): String {
+    override suspend fun saveReferenceEv(referenceEv: ReferenceEv): String {
         return withContext(AppDispatchers.IO) {
             val entity = convertReferenceEvToEntity(referenceEv)
             referenceEvDao.insertReferenceEv(entity)
@@ -57,7 +57,7 @@ class DatabaseReferenceEvRepository(
         }
     }
 
-    suspend fun updateReferenceEv(referenceEv: ReferenceEv) {
+    override suspend fun updateReferenceEv(referenceEv: ReferenceEv) {
         withContext(AppDispatchers.IO) {
             val entity = convertReferenceEvToEntity(referenceEv)
             referenceEvDao.updateReferenceEv(entity)
@@ -70,7 +70,7 @@ class DatabaseReferenceEvRepository(
         }
     }
 
-    suspend fun deleteReferenceEv(id: String) {
+    override suspend fun deleteReferenceEv(id: String) {
         withContext(AppDispatchers.IO) {
             referenceEvDao.deleteReferenceEvById(id)
         }
@@ -82,7 +82,7 @@ class DatabaseReferenceEvRepository(
         }
     }
 
-    suspend fun saveReferenceEvForImport(referenceEv: ReferenceEv): String {
+    override suspend fun saveReferenceEvForImport(referenceEv: ReferenceEv): String {
         return withContext(AppDispatchers.IO) {
             val entity = convertReferenceEvToEntity(referenceEv)
             referenceEvDao.insertReferenceEv(entity)
@@ -224,15 +224,15 @@ class DatabaseReferenceEvRepository(
     }
 
     // Méthodes de compatibilité avec ReferenceEvRepository
-    suspend fun getAll(): List<ReferenceEv> {
+    override suspend fun getAll(): List<ReferenceEv> {
         return getAllReferenceEv()
     }
 
-    suspend fun getById(id: String): ReferenceEv? {
+    override suspend fun getById(id: String): ReferenceEv? {
         return getReferenceEvById(id)
     }
 
-    suspend fun create(reference: ReferenceEv): Boolean {
+    override suspend fun create(reference: ReferenceEv): Boolean {
         return try {
             saveReferenceEv(reference)
             true
@@ -242,7 +242,7 @@ class DatabaseReferenceEvRepository(
         }
     }
 
-    suspend fun update(reference: ReferenceEv): Boolean {
+    override suspend fun update(reference: ReferenceEv): Boolean {
         return try {
             updateReferenceEv(reference)
             true
@@ -252,7 +252,7 @@ class DatabaseReferenceEvRepository(
         }
     }
 
-    suspend fun delete(id: String): Boolean {
+    override suspend fun delete(id: String): Boolean {
         return try {
             deleteReferenceEv(id)
             true
@@ -266,7 +266,7 @@ class DatabaseReferenceEvRepository(
      * Vide entièrement la base de données des références nutritionnelles
      * @return Le nombre de références supprimées
      */
-    suspend fun clearAllReferences(): Int {
+    override suspend fun clearAllReferences(): Int {
         return withContext(AppDispatchers.IO) {
             val allReferences = getAllReferenceEv()
             val count = allReferences.size
@@ -281,7 +281,7 @@ class DatabaseReferenceEvRepository(
     }
 
     // Méthodes de délégation pour les équations (compatibilité avec EquationViewModel)
-    suspend fun updateEquationBW(referenceId: String, equation: Equation): Boolean {
+    override suspend fun updateEquationBW(referenceId: String, equation: Equation): Boolean {
         return try {
             val reference = getReferenceEvById(referenceId)
             if (reference != null) {
@@ -297,7 +297,7 @@ class DatabaseReferenceEvRepository(
         }
     }
 
-    suspend fun updateEquationBEE(referenceId: String, equation: Equation): Boolean {
+    override suspend fun updateEquationBEE(referenceId: String, equation: Equation): Boolean {
         return try {
             val reference = getReferenceEvById(referenceId)
             if (reference != null) {
@@ -313,7 +313,7 @@ class DatabaseReferenceEvRepository(
         }
     }
 
-    suspend fun updateEquationDEcom(referenceId: String, equation: Equation): Boolean {
+    override suspend fun updateEquationDEcom(referenceId: String, equation: Equation): Boolean {
         return try {
             val reference = getReferenceEvById(referenceId)
             if (reference != null) {
@@ -329,7 +329,7 @@ class DatabaseReferenceEvRepository(
         }
     }
 
-    suspend fun updateEquationDEraw(referenceId: String, equation: Equation): Boolean {
+    override suspend fun updateEquationDEraw(referenceId: String, equation: Equation): Boolean {
         return try {
             val reference = getReferenceEvById(referenceId)
             if (reference != null) {
@@ -345,7 +345,7 @@ class DatabaseReferenceEvRepository(
         }
     }
 
-    suspend fun updateEquationME(referenceId: String, equation: Equation): Boolean {
+    override suspend fun updateEquationME(referenceId: String, equation: Equation): Boolean {
         return try {
             val reference = getReferenceEvById(referenceId)
             if (reference != null) {

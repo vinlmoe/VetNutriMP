@@ -1,0 +1,8 @@
+# Dépendances de développement (PHPUnit) : jamais déployées
+/vendor/
+# Configuration réelle et secrets : jamais dans le dépôt
+/config/config.php
+*.key
+# Caches de PHPUnit
+/.phpunit.cache/
+/.phpunit.result.cache

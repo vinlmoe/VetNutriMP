@@ -2,7 +2,7 @@ package fr.vetbrain.vetnutri_mp.Navigation
 
 import fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository
 import fr.vetbrain.vetnutri_mp.Repository.ConseilRepository
-import fr.vetbrain.vetnutri_mp.Repository.DatabaseReferenceEvRepository
+import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import fr.vetbrain.vetnutri_mp.Repository.PreferencesRepository
 import fr.vetbrain.vetnutri_mp.Repository.RecipeRepository
@@ -53,7 +53,7 @@ internal data class AppNavRepositories(
     val recipeRepository: RecipeRepository,
     val conseilRepository: ConseilRepository,
     val biblioRefRepository: BiblioRefRepository,
-    val databaseReferenceEvRepository: DatabaseReferenceEvRepository,
+    val referenceRepository: ReferenceEvRepositoryInterface,
     val platformDispatcher: PlatformDispatcher,
     val preferencesRepository: PreferencesRepository
 )

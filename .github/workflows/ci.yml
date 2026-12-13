@@ -159,6 +159,72 @@ jobs:
           if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
+  # Serveur PHP (server/) : PHPUnit contre une vraie base, MariaDB 10.11 ET
+  # MySQL 8.0 (l'hébergement OVH peut fournir l'un ou l'autre ; certaines
+  # constructions des migrations n'ont pas le même sort sur les deux).
+  # PHP 8.2, version minimale visée sur l'hébergement OVH. Indépendant de Gradle.
+  # ---------------------------------------------------------------------------
+  server-php:
+    name: Serveur PHP — tests (${{ matrix.db }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - db: mariadb-10.11
+            image: mariadb:10.11
+            health: healthcheck.sh --connect --innodb_initialized
+          - db: mysql-8.0
+            image: mysql:8.0
+            health: mysqladmin ping -h 127.0.0.1 -uroot -proot
+    services:
+      database:
+        image: ${{ matrix.image }}
+        # Variables des deux images (chacune ignore celles de l'autre).
+        env:
+          MARIADB_DATABASE: vetnutri_test
+          MARIADB_USER: vetnutri
+          MARIADB_PASSWORD: vetnutri
+          MARIADB_ROOT_PASSWORD: root
+          MYSQL_DATABASE: vetnutri_test
+          MYSQL_USER: vetnutri
+          MYSQL_PASSWORD: vetnutri
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="${{ matrix.health }}"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    env:
+      VETNUTRI_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=vetnutri_test;charset=utf8mb4
+      VETNUTRI_TEST_USER: vetnutri
+      VETNUTRI_TEST_PASSWORD: vetnutri
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - name: Checkout
+        # Pas de LFS : le serveur ne contient aucun binaire suivi par LFS.
+        uses: actions/checkout@v4
+
+      - name: Installer PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_mysql, sodium, mbstring, openssl
+          coverage: none
+          tools: composer:v2
+
+      - name: Dépendances de développement (PHPUnit)
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Tests PHPUnit
+        run: vendor/bin/phpunit
+
+  # ---------------------------------------------------------------------------
   # iOS : runner macOS facturé 10× — on ne le déclenche pas sur chaque PR.
   # Sur une PR, poser le label `ci:ios` pour forcer la compilation.
   # ---------------------------------------------------------------------------
@@ -236,7 +302,7 @@ jobs:
     name: Résultat CI
     runs-on: ubuntu-latest
     if: always()
-    needs: [tests-jvm, build-android, build-ios, package-deb]
+    needs: [tests-jvm, build-android, build-ios, package-deb, server-php]
     steps:
       - name: Contrôler le résultat des jobs
         run: |
@@ -245,6 +311,7 @@ jobs:
             [build-android]="${{ needs.build-android.result }}"
             [build-ios]="${{ needs.build-ios.result }}"
             [package-deb]="${{ needs.package-deb.result }}"
+            [server-php]="${{ needs.server-php.result }}"
           )
           status=0
           for job in "${!results[@]}"; do

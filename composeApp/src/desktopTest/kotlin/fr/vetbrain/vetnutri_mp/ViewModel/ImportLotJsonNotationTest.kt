@@ -56,10 +56,10 @@ class ImportLotJsonNotationTest {
                 referenceRepository = DatabaseReferenceEvRepository(db.referenceEvDao(), db.equationDao(), db.biblioRefDao()),
                 biblioRepository = DatabaseBiblioRefRepository(db.biblioRefDao()),
                 consultationRepository = DatabaseConsultationRepository(db.consultationDao(), aliments),
-                recipeRepository = RecipeRepository(db.recipeDao(), db.foodDao()),
-                conseilRepository = ConseilRepository(db.htmlSectionDao())
+                recipeRepository = DatabaseRecipeRepository(db.recipeDao(), db.foodDao()),
+                conseilRepository = DatabaseConseilRepository(db.htmlSectionDao())
         )
-        val vm = ExamGradingViewModel(ExamGradingRepository(db.examGradingDao()), exportImport, FileService())
+        val vm = ExamGradingViewModel(DatabaseExamGradingRepository(db.examGradingDao()), exportImport, FileService())
 
         val fini = CompletableDeferred<Unit>()
         vm.importerLotJson(

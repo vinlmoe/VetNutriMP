@@ -14,7 +14,7 @@ import fr.vetbrain.vetnutri_mp.Localization.translateEnum
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository
-import fr.vetbrain.vetnutri_mp.Repository.DatabaseReferenceEvRepository
+import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.Utils.PlatformDispatcher
@@ -46,7 +46,7 @@ fun ReferenceEvTabsView(
         equationViewModel: EquationViewModel,
         biblioRefRepository: BiblioRefRepository,
         equationRepository: EquationRepository,
-        referenceEvRepository: DatabaseReferenceEvRepository,
+        referenceEvRepository: ReferenceEvRepositoryInterface,
         platformDispatcher: PlatformDispatcher,
         referenceEvId: String,
         onNavigateBack: () -> Unit,

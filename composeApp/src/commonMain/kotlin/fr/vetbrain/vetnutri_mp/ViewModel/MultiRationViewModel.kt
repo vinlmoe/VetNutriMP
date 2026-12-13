@@ -29,7 +29,7 @@ import fr.vetbrain.vetnutri_mp.Enumer.Espece
 import fr.vetbrain.vetnutri_mp.Enumer.Nutrient
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientResolver
 import fr.vetbrain.vetnutri_mp.Enumer.Reflevel
-import fr.vetbrain.vetnutri_mp.Repository.DatabaseReferenceEvRepository
+import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import fr.vetbrain.vetnutri_mp.Repository.FoodRepository
 import fr.vetbrain.vetnutri_mp.Repository.MultiRationExplorationRepository
@@ -55,7 +55,7 @@ import fr.vetbrain.vetnutri_mp.Localization.translateEnum
  */
 class MultiRationViewModel(
         private val foodRepository: FoodRepository,
-        private val referenceEvRepository: DatabaseReferenceEvRepository,
+        private val referenceEvRepository: ReferenceEvRepositoryInterface,
         val equationRepository: EquationRepository,
         private val explorationRepository: MultiRationExplorationRepository,
         preferencesRepository: PreferencesRepository

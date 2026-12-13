@@ -46,9 +46,9 @@ import fr.vetbrain.vetnutri_mp.Utils.Recherche
 @OptIn(ExperimentalUuidApi::class)
 class AnimalListViewModel(
     private val animalRepository: AnimalRepository,
-    internal val foodRepository: fr.vetbrain.vetnutri_mp.Repository.DatabaseFoodRepository? = null,
+    internal val foodRepository: fr.vetbrain.vetnutri_mp.Repository.FoodRepository? = null,
     internal val recipeRepository: fr.vetbrain.vetnutri_mp.Repository.RecipeRepository? = null,
-    internal val referenceEvRepository: fr.vetbrain.vetnutri_mp.Repository.DatabaseReferenceEvRepository? = null,
+    internal val referenceEvRepository: fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface? = null,
     internal val equationRepository: fr.vetbrain.vetnutri_mp.Repository.EquationRepository? = null,
     internal val biblioRefRepository: fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository? = null,
     internal val consultationRepository: fr.vetbrain.vetnutri_mp.Repository.ConsultationRepository? = null,

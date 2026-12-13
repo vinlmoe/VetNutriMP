@@ -19,7 +19,7 @@ import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Localization.translateEnum
 import fr.vetbrain.vetnutri_mp.Repository.AnimalRepository
 import fr.vetbrain.vetnutri_mp.Repository.ConsultationRepository
-import fr.vetbrain.vetnutri_mp.Repository.DatabaseReferenceEvRepository
+import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import fr.vetbrain.vetnutri_mp.Utils.EquationEvaluator
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,7 +39,7 @@ import fr.vetbrain.vetnutri_mp.Utils.Recherche
  * renvoie déjà des kcal par gramme de ration (l'énergie de chaque ingrédient est mise à l'échelle
  * par sa quantité avant d'être divisée par la quantité totale) : pas de `/100` supplémentaire ici,
  * contrairement à une densité "pour 100g" classique. Extrait en fonction pure pour rester testable
- * indépendamment du ViewModel (qui dépend de `DatabaseReferenceEvRepository`, non substituable).
+ * indépendamment du ViewModel et de ses repositories.
  */
 internal fun energyTotalKcalFromDensity(densiteKcalParGramme: Double, quantiteTotaleGrammes: Double): Double =
         densiteKcalParGramme * quantiteTotaleGrammes
@@ -86,7 +86,7 @@ internal fun comparerStatistiques(
 class CrossConsultationAnalysisViewModel(
         private val animalRepository: AnimalRepository,
         private val consultationRepository: ConsultationRepository,
-        private val referenceEvRepository: DatabaseReferenceEvRepository,
+        private val referenceEvRepository: ReferenceEvRepositoryInterface,
         private val equationRepository: EquationRepository
 ) : ViewModel() {
 

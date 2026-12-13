@@ -26,7 +26,7 @@ import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.Ration as RationKey
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Repository.AnimalRepository
 import fr.vetbrain.vetnutri_mp.Repository.ConsultationRepository
-import fr.vetbrain.vetnutri_mp.Repository.DatabaseReferenceEvRepository
+import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import fr.vetbrain.vetnutri_mp.Repository.FoodRepository
 import fr.vetbrain.vetnutri_mp.Repository.PreferencesRepository
@@ -78,7 +78,7 @@ enum class AnimalDetailSection {
 class AnimalDetailViewModel(
         private val consultationRepository: ConsultationRepository,
         private val animalRepository: AnimalRepository,
-        private val databaseReferenceEvRepository: DatabaseReferenceEvRepository,
+        private val referenceRepository: ReferenceEvRepositoryInterface,
         private val preferencesRepository: PreferencesRepository,
         val foodRepository: FoodRepository,
         private val equationRepository: EquationRepository? = null,
@@ -162,7 +162,7 @@ class AnimalDetailViewModel(
 
     private val troupeau =
             AnalyseTroupeauConsultation(
-                    databaseReferenceEvRepository, equationRepository,
+                    referenceRepository, equationRepository,
                     { references.availableReferences.value }, viewModelScope
             )
     /** Répartition de la ration du groupe et synthèse des apports de chaque type. */
@@ -241,7 +241,7 @@ class AnimalDetailViewModel(
 
     // Référentiels et mots-clés proposés dans les consultations
     private val references =
-            ReferencesConsultation(databaseReferenceEvRepository, consultationRepository, viewModelScope)
+            ReferencesConsultation(referenceRepository, consultationRepository, viewModelScope)
     val availableReferences: StateFlow<List<ReferenceEv>> = references.availableReferences
     val isLoadingReferences: StateFlow<Boolean> = references.isLoadingReferences
     val availableKeywords: StateFlow<List<ConsultationKeyword>> = references.availableKeywords
@@ -1713,7 +1713,7 @@ class AnimalDetailViewModel(
         return try {
             // Priorité 1: Référence générale
             consultation.referenceGeneraleId?.let { referenceId ->
-                val reference = databaseReferenceEvRepository.getReferenceEvById(referenceId)
+                val reference = referenceRepository.getReferenceEvById(referenceId)
                 if (reference != null) {
                     return reference
                 }
@@ -1721,7 +1721,7 @@ class AnimalDetailViewModel(
 
             // Priorité 2: Première référence de maladie
             consultation.referencesMaladies.firstOrNull()?.let { referenceId ->
-                val reference = databaseReferenceEvRepository.getReferenceEvById(referenceId)
+                val reference = referenceRepository.getReferenceEvById(referenceId)
                 if (reference != null) {
                     return reference
                 }
@@ -1970,11 +1970,7 @@ class AnimalDetailViewModel(
             foodUuids: List<String>,
             nutrients: List<fr.vetbrain.vetnutri_mp.Enumer.Nutrient>
     ): Map<String, Map<fr.vetbrain.vetnutri_mp.Enumer.Nutrient, Double>> {
-            return if (foodRepository is fr.vetbrain.vetnutri_mp.Repository.DatabaseFoodRepository) {
-                    foodRepository.loadNutrientsForFoods(foodUuids, nutrients)
-            } else {
-                    emptyMap()
-            }
+            return foodRepository.loadNutrientsForFoods(foodUuids, nutrients)
     }
 
     // --- Troupeau ---------------------------------------------------------------------------

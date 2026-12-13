@@ -27,7 +27,7 @@ View/          ← Composables @Composable (99 fichiers)
   ↓
 ViewModel/     ← StateFlow, coroutineScope, logique présentation (26 fichiers)
   ↓
-Repository/    ← Interfaces + implémentations Room (18 fichiers)
+Repository/    ← Interfaces + implémentations Room Database* (24 fichiers)
   ↓
 DataBase/      ← DAO Room, Entity, Mappers (9 fichiers)
   ↓
@@ -37,6 +37,11 @@ Room/SQLite    ← ~29 tables, 25 migrations, schéma v42
 Règles à respecter :
 - Toute opération DB se fait dans `withContext(AppDispatchers.IO)`.
 - Les Composables ne touchent jamais les Repository directement.
+- ViewModels, vues, services et navigation typent leurs dépendances avec les **interfaces** de
+  repository. Hors `DataBase/`, `Repository/` et le code propre aux plateformes (`main.kt` et
+  `Service/LegacyV2Migration.kt` desktop, `MainActivity.kt` et `Database/AndroidDatabase.kt` Android,
+  `MainViewController.kt` iOS), seuls `App.kt`, `AppContainer.kt` et `AppWithDatabase.kt` connaissent
+  Room (`AppDatabase`, DAO, implémentations `DatabaseXxxRepository`).
 - La logique métier (calculs, équations) appartient au ViewModel, jamais au Composable.
 
 ---
@@ -240,6 +245,19 @@ Vérifier une mise en page : `GuideScreenshotDriver` avec `VETNUTRI_GUIDE_SIZE=4
 - `AppDispatchers.IO` → opérations DB et réseau
 - `AppDispatchers.Main` → mise à jour UI (StateFlow)
 - `withContext(AppDispatchers.IO)` **obligatoire** dans toutes les `suspend fun` de Repository
+
+---
+
+## Serveur web (`server/`)
+
+API PHP de la future version web et de la synchronisation (étude : `docs/ETUDE_HEBERGEMENT_WEB_2026-12-13.tex`).
+Cible : mutualisé OVH Pro, PHP 8.2+, MySQL 8 ou MariaDB, **aucune dépendance d'exécution** (PHPUnit en dev
+seulement). Comptes (validation par un administrateur, TOTP obligatoire pour les administrateurs), espaces
+personnels / cabinets / écoles avec rôles, clés d'invitation, données personnelles chiffrées (libsodium, une clé
+par espace). `migrations/0003_donnees.sql` est **générée** depuis le schéma Room exporté
+(`php bin/generate-data-schema.php`, vérifiée par `--check` et par un test) : après un changement d'entité
+Room, régénérer et commiter. Tests : `cd server && composer install && vendor/bin/phpunit` (base MariaDB/MySQL,
+voir `server/README.md`).
 
 ---
 

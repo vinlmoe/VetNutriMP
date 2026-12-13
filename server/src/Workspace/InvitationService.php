@@ -1,0 +1,291 @@
+<?php
+
+declare(strict_types=1);
+
+namespace VetNutri\Workspace;
+
+use DateTimeImmutable;
+use VetNutri\Auth\Base32;
+use VetNutri\Db\Database;
+use VetNutri\Http\ApiException;
+use VetNutri\Support\Clock;
+use VetNutri\Support\Dates;
+use VetNutri\Support\Uuid;
+
+/**
+ * Clés d'invitation d'un cabinet ou d'une école.
+ *
+ * La clé brute (160 bits, base32 par groupes : « VN-XXXX-XXXX-… ») n'est
+ * renvoyée qu'à la création ; la base n'en garde que l'empreinte SHA-256 de
+ * la forme normalisée. Une clé expirée, révoquée ou épuisée est refusée avec
+ * le même message, sans dire laquelle de ces raisons s'applique.
+ *
+ * L'appelant vérifie AVANT que le créateur est responsable de l'espace
+ * (Access::require(..., Role::MANAGERS)).
+ */
+final class InvitationService
+{
+    public const MAX_USES_LIMIT = 10000;
+    private const PREFIXE = 'VN';
+
+    public function __construct(
+        private readonly Database $db,
+        private readonly WorkspaceService $workspaces,
+        private readonly Clock $clock,
+    ) {
+    }
+
+    /**
+     * Crée une clé. Renvoie ['invitation' => (forme API), 'key' => clé brute].
+     *
+     * @return array{invitation: array<string, mixed>, key: string}
+     */
+    public function create(string $workspaceId, string $createurId, string $role, DateTimeImmutable $expiresAt, int $maxUses): array
+    {
+        if (!Role::isValid($role)) {
+            throw ApiException::validation('Rôle inconnu.', 'role');
+        }
+        if ($maxUses < 1 || $maxUses > self::MAX_USES_LIMIT) {
+            throw ApiException::validation(sprintf('Nombre d\'utilisations entre 1 et %d.', self::MAX_USES_LIMIT), 'maxUses');
+        }
+        $maintenant = $this->clock->now();
+        if ($expiresAt <= $maintenant) {
+            throw ApiException::validation('La date d\'expiration doit être dans le futur.', 'expiresAt');
+        }
+        if ($expiresAt > $maintenant->modify('+1 year')) {
+            throw ApiException::validation('Une clé d\'invitation expire au plus tard dans un an.', 'expiresAt');
+        }
+        $espace = $this->workspaces->get($workspaceId);
+        if (!in_array($espace['type'], WorkspaceType::SHARED, true)) {
+            throw ApiException::forbidden('personal_workspace', 'L\'espace personnel ne se partage pas.');
+        }
+
+        $cle = self::genererCle();
+        $id = Uuid::v4();
+        $this->db->insert('invitation_keys', [
+            'id' => $id,
+            'workspace_id' => $workspaceId,
+            'key_hash' => self::hash($cle),
+            'role' => $role,
+            'expires_at' => Dates::toDb($expiresAt),
+            'max_uses' => $maxUses,
+            'uses' => 0,
+            'revoked_at' => null,
+            'created_by' => $createurId,
+            'created_at' => Dates::toDb($maintenant),
+        ]);
+        return ['invitation' => $this->getForWorkspace($workspaceId, $id), 'key' => $cle];
+    }
+
+    /**
+     * Clé valide (non expirée, non révoquée, non épuisée) ou null.
+     *
+     * @return array{id: string, workspaceId: string, role: string}|null
+     */
+    public function findValid(string $cleBrute): ?array
+    {
+        $normalisee = self::normaliser($cleBrute);
+        if ($normalisee === null) {
+            return null;
+        }
+        $ligne = $this->db->fetchOne(
+            'SELECT id, workspace_id, role FROM invitation_keys
+             WHERE key_hash = ? AND revoked_at IS NULL AND expires_at > ? AND uses < max_uses',
+            [hash('sha256', $normalisee), Dates::toDb($this->clock->now())]
+        );
+        return $ligne === null ? null : [
+            'id' => (string) $ligne['id'],
+            'workspaceId' => (string) $ligne['workspace_id'],
+            'role' => (string) $ligne['role'],
+        ];
+    }
+
+    /**
+     * Un compte actif existant utilise une clé : il rejoint l'espace.
+     * 422 invalid_invitation si la clé n'est pas valide ; 409 already_member
+     * s'il est déjà membre (la clé n'est alors pas décomptée).
+     */
+    public function redeem(string $cleBrute, string $userId): Membership
+    {
+        $valide = $this->findValid($cleBrute) ?? throw self::invalide();
+        return $this->redeemById($valide['id'], $userId);
+    }
+
+    /**
+     * Utilise une clé connue par son identifiant (inscription : la clé fournie
+     * a été notée sur le compte, elle est consommée à la confirmation de
+     * l'adresse). Revérifie la validité sous verrou.
+     */
+    public function redeemById(string $invitationId, string $userId): Membership
+    {
+        return $this->db->transaction(function () use ($invitationId, $userId): Membership {
+            $ligne = $this->db->fetchOne(
+                'SELECT id, workspace_id, role, expires_at, max_uses, uses, revoked_at
+                 FROM invitation_keys WHERE id = ? FOR UPDATE',
+                [$invitationId]
+            );
+            if ($ligne === null || !$this->estValide($ligne)) {
+                throw self::invalide();
+            }
+            $appartenance = $this->workspaces->addMember((string) $ligne['workspace_id'], $userId, (string) $ligne['role']);
+            $this->db->execute('UPDATE invitation_keys SET uses = uses + 1 WHERE id = ?', [$invitationId]);
+            $this->db->insert('invitation_key_uses', [
+                'invitation_id' => $invitationId,
+                'user_id' => $userId,
+                'used_at' => Dates::toDb($this->clock->now()),
+            ]);
+            return $appartenance;
+        });
+    }
+
+    /**
+     * Vrai si la clé d'identifiant donné est encore utilisable. Avec
+     * $verrouiller (dans une transaction), la ligne reste verrouillée jusqu'à
+     * la fin : la décision ne peut pas être contredite par une autre requête.
+     */
+    public function isValidId(string $invitationId, bool $verrouiller = false): bool
+    {
+        $ligne = $this->db->fetchOne(
+            'SELECT expires_at, max_uses, uses, revoked_at FROM invitation_keys WHERE id = ?'
+                . ($verrouiller ? ' FOR UPDATE' : ''),
+            [$invitationId]
+        );
+        return $ligne !== null && $this->estValide($ligne);
+    }
+
+    /**
+     * Révoque une clé de l'espace (404 si elle n'appartient pas à cet espace).
+     */
+    public function revoke(string $workspaceId, string $invitationId): void
+    {
+        $touchees = $this->db->execute(
+            'UPDATE invitation_keys SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ? AND workspace_id = ?',
+            [Dates::toDb($this->clock->now()), $invitationId, $workspaceId]
+        );
+        if ($touchees === 0 && !$this->existeDansEspace($workspaceId, $invitationId)) {
+            throw ApiException::notFound('invitation_not_found', 'Clé d\'invitation introuvable.');
+        }
+    }
+
+    /**
+     * Clés d'un espace (sans la clé brute, jamais conservée).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function listForWorkspace(string $workspaceId): array
+    {
+        $lignes = $this->db->fetchAll(
+            'SELECT * FROM invitation_keys WHERE workspace_id = ? ORDER BY created_at DESC, id',
+            [$workspaceId]
+        );
+        return array_map(fn (array $l): array => $this->versTableau($l), $lignes);
+    }
+
+    /** @return array<string, mixed> */
+    public function getForWorkspace(string $workspaceId, string $invitationId): array
+    {
+        $ligne = $this->db->fetchOne(
+            'SELECT * FROM invitation_keys WHERE id = ? AND workspace_id = ?',
+            [$invitationId, $workspaceId]
+        ) ?? throw ApiException::notFound('invitation_not_found', 'Clé d\'invitation introuvable.');
+        return $this->versTableau($ligne);
+    }
+
+    /**
+     * Toutes les clés, avec leurs utilisations (administration).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function listAll(int $limite = 200, int $decalage = 0): array
+    {
+        $lignes = $this->db->fetchAll(
+            'SELECT * FROM invitation_keys ORDER BY created_at DESC, id LIMIT ? OFFSET ?',
+            [max(1, min($limite, 1000)), max(0, $decalage)]
+        );
+        if ($lignes === []) {
+            return [];
+        }
+        $ids = array_column($lignes, 'id');
+        $usages = $this->db->fetchAll(
+            'SELECT invitation_id, user_id, used_at FROM invitation_key_uses WHERE invitation_id IN ('
+                . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY used_at',
+            $ids
+        );
+        $parCle = [];
+        foreach ($usages as $u) {
+            $parCle[(string) $u['invitation_id']][] = [
+                'userId' => (string) $u['user_id'],
+                'usedAt' => Dates::dbToIso((string) $u['used_at']),
+            ];
+        }
+        return array_map(
+            fn (array $l): array => $this->versTableau($l) + ['usedBy' => $parCle[(string) $l['id']] ?? []],
+            $lignes
+        );
+    }
+
+    /** Empreinte stockée d'une clé brute (forme normalisée). */
+    public static function hash(string $cleBrute): string
+    {
+        return hash('sha256', self::normaliser($cleBrute) ?? '');
+    }
+
+    /**
+     * Forme canonique : majuscules, sans espaces ni tirets, sans le préfixe VN.
+     * Null si la clé contient des caractères étrangers au base32.
+     */
+    public static function normaliser(string $cleBrute): ?string
+    {
+        $texte = strtoupper((string) preg_replace('/[\s-]/', '', $cleBrute));
+        if (str_starts_with($texte, self::PREFIXE)) {
+            $texte = substr($texte, strlen(self::PREFIXE));
+        }
+        return preg_match('/^[A-Z2-7]{32}$/', $texte) ? $texte : null;
+    }
+
+    private static function genererCle(): string
+    {
+        return self::PREFIXE . '-' . implode('-', str_split(Base32::encode(random_bytes(20)), 4));
+    }
+
+    /** @param array<string, mixed> $ligne */
+    private function estValide(array $ligne): bool
+    {
+        return $ligne['revoked_at'] === null
+            && Dates::fromDb((string) $ligne['expires_at']) > $this->clock->now()
+            && (int) $ligne['uses'] < (int) $ligne['max_uses'];
+    }
+
+    private function existeDansEspace(string $workspaceId, string $invitationId): bool
+    {
+        return $this->db->fetchValue(
+            'SELECT 1 FROM invitation_keys WHERE id = ? AND workspace_id = ?',
+            [$invitationId, $workspaceId]
+        ) !== null;
+    }
+
+    /**
+     * @param array<string, mixed> $l
+     * @return array<string, mixed>
+     */
+    private function versTableau(array $l): array
+    {
+        return [
+            'id' => (string) $l['id'],
+            'workspaceId' => (string) $l['workspace_id'],
+            'role' => (string) $l['role'],
+            'expiresAt' => Dates::dbToIso((string) $l['expires_at']),
+            'maxUses' => (int) $l['max_uses'],
+            'uses' => (int) $l['uses'],
+            'revokedAt' => Dates::dbToIso($l['revoked_at'] === null ? null : (string) $l['revoked_at']),
+            'createdBy' => $l['created_by'] === null ? null : (string) $l['created_by'],
+            'createdAt' => Dates::dbToIso((string) $l['created_at']),
+            'valid' => $this->estValide($l),
+        ];
+    }
+
+    private static function invalide(): ApiException
+    {
+        return new ApiException(422, 'invalid_invitation', 'Clé d\'invitation invalide ou expirée.');
+    }
+}

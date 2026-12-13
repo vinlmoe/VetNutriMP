@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Tests du serveur. Les tests d'intégration utilisent une base MariaDB/MySQL
+  dédiée, VIDÉE puis recréée par les migrations à chaque lancement :
+  VETNUTRI_TEST_DSN, VETNUTRI_TEST_USER, VETNUTRI_TEST_PASSWORD
+  (défaut : vetnutri_test sur 127.0.0.1, vetnutri / vetnutri).
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests/bootstrap.php"
+         cacheDirectory=".phpunit.cache"
+         colors="true"
+         failOnRisky="true"
+         failOnWarning="true"
+         failOnDeprecation="true"
+         failOnNotice="true"
+         beStrictAboutOutputDuringTests="true">
+    <testsuites>
+        <testsuite name="unit">
+            <directory>tests/Unit</directory>
+        </testsuite>
+        <testsuite name="integration">
+            <directory>tests/Integration</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+    <php>
+        <ini name="error_reporting" value="-1"/>
+        <ini name="display_errors" value="1"/>
+        <!-- Journal technique (error_log) hors de la sortie des tests. -->
+        <ini name="error_log" value="/dev/null"/>
+    </php>
+</phpunit>

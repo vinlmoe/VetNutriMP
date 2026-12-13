@@ -3,19 +3,25 @@ package fr.vetbrain.vetnutri_mp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import fr.vetbrain.vetnutri_mp.DataBase.AppDatabase
+import fr.vetbrain.vetnutri_mp.Repository.AnimalRepository
 import fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository
 import fr.vetbrain.vetnutri_mp.Repository.ConseilRepository
 import fr.vetbrain.vetnutri_mp.Repository.ConsultationRepository
 import fr.vetbrain.vetnutri_mp.Repository.DatabaseAnimalRepository
 import fr.vetbrain.vetnutri_mp.Repository.DatabaseBiblioRefRepository
+import fr.vetbrain.vetnutri_mp.Repository.DatabaseConseilRepository
 import fr.vetbrain.vetnutri_mp.Repository.DatabaseConsultationRepository
 import fr.vetbrain.vetnutri_mp.Repository.DatabaseEquationRepository
+import fr.vetbrain.vetnutri_mp.Repository.DatabaseExamGradingRepository
 import fr.vetbrain.vetnutri_mp.Repository.DatabaseFoodRepository
+import fr.vetbrain.vetnutri_mp.Repository.DatabaseRecipeRepository
 import fr.vetbrain.vetnutri_mp.Repository.DatabaseReferenceEvRepository
 import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import fr.vetbrain.vetnutri_mp.Repository.ExportImportRepository
+import fr.vetbrain.vetnutri_mp.Repository.FoodRepository
 import fr.vetbrain.vetnutri_mp.Repository.PreferencesRepository
 import fr.vetbrain.vetnutri_mp.Repository.RecipeRepository
+import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Repository.ExamGradingRepository
 import fr.vetbrain.vetnutri_mp.Repository.DatabaseMultiRationExplorationRepository
 import fr.vetbrain.vetnutri_mp.Repository.MultiRationExplorationRepository
@@ -24,15 +30,15 @@ import fr.vetbrain.vetnutri_mp.Service.StartupService
 import fr.vetbrain.vetnutri_mp.Utils.createPreferencesStorage
 
 data class AppContainer(
-    val animalRepository: DatabaseAnimalRepository,
-    val foodRepository: DatabaseFoodRepository,
+    val animalRepository: AnimalRepository,
+    val foodRepository: FoodRepository,
     val consultationRepository: ConsultationRepository,
     val examGradingRepository: ExamGradingRepository,
     val recipeRepository: RecipeRepository,
     val biblioRefRepository: BiblioRefRepository,
     val equationRepository: EquationRepository,
     val conseilRepository: ConseilRepository,
-    val referenceRepository: DatabaseReferenceEvRepository,
+    val referenceRepository: ReferenceEvRepositoryInterface,
     val exportImportRepository: ExportImportRepository,
     val fileService: FileService,
     val startupService: StartupService,
@@ -62,12 +68,12 @@ fun rememberAppContainer(appDatabase: AppDatabase): AppContainer {
         ) }
     val consultationRepository =
         remember { DatabaseConsultationRepository(appDatabase.consultationDao(), foodRepository) }
-    val examGradingRepository = remember { ExamGradingRepository(appDatabase.examGradingDao()) }
-    val recipeRepository = remember { RecipeRepository(appDatabase.recipeDao(), appDatabase.foodDao()) }
+    val examGradingRepository = remember { DatabaseExamGradingRepository(appDatabase.examGradingDao()) }
+    val recipeRepository = remember { DatabaseRecipeRepository(appDatabase.recipeDao(), appDatabase.foodDao()) }
     val biblioRefRepository = remember { DatabaseBiblioRefRepository(appDatabase.biblioRefDao()) }
     val equationRepository =
         remember { DatabaseEquationRepository(appDatabase.equationDao(), appDatabase.biblioRefDao()) }
-    val conseilRepository = remember { ConseilRepository(appDatabase.htmlSectionDao()) }
+    val conseilRepository = remember { DatabaseConseilRepository(appDatabase.htmlSectionDao()) }
     val referenceRepository =
         remember {
             DatabaseReferenceEvRepository(

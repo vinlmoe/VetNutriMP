@@ -1,0 +1,949 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{booktabs,longtable,array,xcolor,hyperref,enumitem}
+\usepackage[htt]{hyphenat}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\prio}[1]{\textbf{\textcolor{#1}{\textbullet}}}
+\setlist{nosep,leftmargin=*}
+
+\title{VetNutriMP --- Étude d'une version web\\avec comptes utilisateurs, hébergée chez OVH (sans VPS)}
+\author{Analyse statique du dépôt (branche \code{claude/friendly-galileo-8n4641})}
+\date{13 décembre 2026}
+
+\begin{document}
+\maketitle
+
+\section*{Résumé}
+\textbf{Cible} : la \textbf{version 3.4.0}, qui sort ensemble le site web et la
+synchronisation des applications installées. Un site \code{app.vetbrain.fr} hébergé sur
+l'offre mutualisée \textbf{OVH Pro},
+où chaque vétérinaire se connecte à son compte et retrouve ses animaux, consultations et
+rations depuis n'importe quel navigateur. Les données sont dans une base SQL (MySQL ou
+MariaDB) chez OVH.
+
+\textbf{C'est faisable sans VPS}, avec l'architecture suivante :
+\begin{itemize}
+  \item \textbf{client} : l'application Compose actuelle compilée en WebAssembly
+        (\code{wasmJs}), servie comme fichiers statiques ; tous les calculs (analyse de
+        ration, équations, exploration multiration, troupeau) restent dans le client ;
+        il est \textbf{entièrement en ligne} : aucune donnée de l'utilisateur n'est
+        stockée sur le poste, sauf les fichiers qu'il exporte ou partage lui-même ;
+  \item \textbf{serveur} : une API REST \textbf{en PHP} (le mutualisé OVH n'exécute ni la
+        JVM, ni Ktor serveur) qui gère les comptes et stocke les données ; elle ne fait
+        aucun calcul nutritionnel ;
+  \item \textbf{base} : MySQL/MariaDB OVH, chaque donnée rattachée à un espace de
+        travail (personnel ou clinique) ;
+  \item \textbf{bases partagées} d'aliments et de référentiels, en lecture seule pour
+        tous et modifiables par les seuls administrateurs ; chacun peut ajouter ses
+        propres aliments et référentiels, et proposer un ajout ou demander une révision de
+        la base partagée, que les administrateurs acceptent ou refusent
+        (section~\ref{sec:partage}) ;
+  \item \textbf{comptes de clinique} : plusieurs vétérinaires partagent les animaux et
+        consultations de la clinique (section~\ref{sec:clinique}) ;
+  \item \textbf{données personnelles chiffrées} dans la base (vétérinaires, clients,
+        textes libres), section~\ref{sec:chiffrement} ;
+  \item \textbf{recherche} : réutilisation de données anonymisées, sur accord
+        explicite de la clinique ou du vétérinaire (section~\ref{sec:recherche}, projet
+        de politique de confidentialité en annexe~\ref{sec:politique}).
+\end{itemize}
+
+\textbf{Bonne nouvelle} par rapport à une version web hors ligne : le client web n'a plus
+besoin de base locale, donc \textbf{plus besoin de Room~3} (encore en alpha). Les
+applications Android, iOS et desktop gardent Room~2.7 sans changement.
+
+Les données étant sur le serveur, les applications installées se
+\textbf{synchronisent} avec le même compte dès la 3.4.0 (section~\ref{sec:sync}) ; le
+schéma actuel s'y prête déjà en grande partie.
+
+\textbf{Coût principal} : écrire l'API PHP et l'authentification, puis brancher le client
+web sur l'API via les interfaces \code{Repository} existantes. Ordre de grandeur pour un
+développeur : \textbf{6 à 7,5 mois} pour la 3.4.0 complète (site, synchronisation,
+notation d'examen en ligne), à préciser après un prototype.
+
+\section*{Méthode et limites}
+Comptages (\code{grep}, \code{wc}, \code{gzip}) sur \code{composeApp/src} et
+\code{composeApp/schemas}, lecture de \code{build.gradle.kts} et
+\code{gradle/libs.versions.toml}. Rien n'a été compilé pour le web. Les caractéristiques
+des offres OVH (taille des bases, versions de PHP et MySQL, tâches planifiées, SSH) varient
+selon la formule et doivent être vérifiées sur l'offre choisie. L'état de Compose web a
+été vérifié par recherche web le 13~décembre 2026.
+
+\section{Architecture}
+\begin{center}
+\begin{tabular}{p{3cm}p{5.6cm}p{6.4cm}}
+\toprule
+Couche & Technologie & Rôle \\
+\midrule
+Navigateur & Compose Multiplatform \code{wasmJs} & Interface, calculs, recherche dans
+le catalogue \\
+Fichiers statiques & \code{app.vetbrain.fr/} (Apache OVH) & Bundle Wasm, catalogue
+initial compressé, polices \\
+API & PHP~8 (Slim~4 ou PHP + PDO), \code{app.vetbrain.fr/api/} & Comptes, sessions,
+lecture/écriture des données de l'utilisateur \\
+Base & MySQL/MariaDB OVH (base incluse ou Web Cloud Databases) & Comptes, données par
+utilisateur, catalogue commun \\
+Courriel & SMTP OVH & Validation d'adresse, mot de passe oublié \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Même origine.} Le client et l'API servis sous le même domaine évitent toute
+configuration CORS et permettent une session par cookie \code{HttpOnly; Secure;
+SameSite=Strict}, plus sûre qu'un jeton stocké dans le navigateur.
+
+\paragraph{Bases partagées.} Les aliments et référentiels standard
+(\code{vetnutri\_export\_init.json}, 20~Mo, 2,4~Mo en gzip) sont identiques pour tous :
+ils ne sont pas dupliqués par compte. Leur référence est stockée dans MySQL (les
+administrateurs les modifient), mais le client ne les interroge pas ligne à ligne : à
+chaque publication, le serveur en produit un \textbf{instantané versionné} (JSON
+compressé) que le navigateur télécharge une fois et garde en cache. La recherche reste
+\code{Utils/Recherche} côté client (insensible aux accents et ligatures), sans rien
+réécrire en SQL. Les aliments et référentiels \emph{personnels} passent, eux, par l'API.
+Détail en section~\ref{sec:partage}.
+
+\paragraph{Aucune donnée sur le poste.} La version web est entièrement en ligne : les
+données de l'utilisateur (animaux, propriétaires, consultations, rations, aliments et
+référentiels personnels, préférences) ne sont lues et écrites que sur le serveur, et ne
+sont gardées qu'en mémoire le temps de la session.
+\begin{itemize}
+  \item Pas de base locale (ni OPFS, ni IndexedDB), pas de \code{localStorage} pour les
+        données ; seul le cookie de session est déposé. Le catalogue commun, public et
+        identique pour tous, peut rester dans le cache HTTP du navigateur.
+  \item Un fichier n'arrive sur le poste que par une action explicite de
+        l'utilisateur : export JSON, CSV ou PDF, partage, sauvegarde.
+  \item À la déconnexion ou à l'expiration de la session : ViewModels vidés et retour à
+        l'écran de connexion. Durée de session limitée et déconnexion après inactivité,
+        pour les postes partagés de cabinet.
+  \item Conséquences : pas de mode hors ligne sur le site ; chaque lecture et écriture
+        est une requête réseau. Les erreurs réseau et les sessions expirées passent par
+        \code{UserErrorDialog} (« Action impossible : \dots »), et une écriture refusée
+        n'est pas perdue en silence.
+  \item Côté code : la base Room émet des \code{Flow} qui se mettent à jour seules après
+        une écriture (5 requêtes \code{Flow} dans les DAO, exposées par
+        \code{FoodRepository}, \code{EquationRepository}, \code{BiblioRefRepository},
+        \code{ReferenceEvRepositoryInterface}). Les implémentations web doivent
+        reproduire ce comportement : après chaque écriture réussie, relire et réémettre
+        la donnée concernée.
+\end{itemize}
+
+\section{Comptes et sécurité}
+\begin{itemize}
+  \item Mots de passe : \code{password\_hash()} PHP (Argon2id ou bcrypt), jamais en clair.
+  \item \textbf{Inscription libre, validée par un administrateur} :
+        \begin{itemize}
+          \item le formulaire demande nom, adresse, profession (vétérinaire, étudiant,
+                enseignant, autre) et, pour un vétérinaire, son numéro d'ordre ;
+          \item l'adresse est d'abord confirmée par courriel ; le compte passe ensuite
+                « en attente » : la personne peut se connecter mais ne voit qu'un écran
+                d'attente ;
+          \item une file « Comptes à valider » dans l'administration (avec les
+                informations saisies) permet de valider ou de refuser avec un motif ; la
+                personne est prévenue par courriel ;
+          \item \textbf{clé d'invitation} (décision) : une inscription faite avec une
+                clé d'invitation valide est validée d'office et rejoint directement
+                le cabinet ou l'école qui a émis la clé (voir ci-dessous) ;
+          \item un compte non validé est supprimé après 30 jours (minimisation RGPD).
+        \end{itemize}
+  \item Mot de passe oublié par lien à usage unique et durée limitée.
+  \item Sessions PHP côté serveur, cookie \code{HttpOnly}/\code{Secure}/\code{SameSite} ;
+        jeton anti-CSRF pour les écritures.
+  \item Limitation des tentatives de connexion (table de compteurs par adresse IP et par
+        compte).
+  \item \textbf{Cloisonnement} : chaque table de données porte son espace de travail
+        (\code{workspace\_id}, section~\ref{sec:clinique}) ; chaque requête de l'API
+        vérifie que l'utilisateur de la session est membre de cet espace, avec le rôle
+        requis, et ne se fie jamais à un identifiant d'utilisateur envoyé par le client.
+        C'est le point de sécurité principal, à couvrir par des tests automatiques (un
+        utilisateur ne lit jamais les données d'un espace dont il n'est pas membre).
+  \item Requêtes préparées PDO uniquement (pas d'injection SQL).
+  \item \textbf{Double authentification obligatoire pour les administrateurs} (code TOTP
+        d'une application d'authentification, avec codes de secours à usage unique) ;
+        proposée aux autres comptes. Un compte ne reçoit le rôle administrateur qu'une
+        fois sa double authentification activée.
+  \item \textbf{Plusieurs administrateurs} : rôle attribué ou retiré par un autre
+        administrateur ; chaque action d'administration est journalisée (qui, quand,
+        quoi) ; au moins un administrateur reste toujours actif.
+\end{itemize}
+Les clés \code{jsonbin} compilées dans l'application deviennent inutiles côté web : le
+partage d'un animal ou d'une copie d'examen peut passer par l'API (lien de partage stocké
+en base), ce qui supprime aussi l'exposition de ces clés.
+
+\section{Base de données}
+Le schéma Room actuel (version 42, \code{composeApp/schemas/.../42.json}, 28 tables)
+sert de point de départ : le DDL MySQL peut en être généré par un script, puis complété :
+\begin{itemize}
+  \item tables \code{users}, \code{sessions}, \code{password\_resets},
+        \code{login\_attempts} ;
+  \item \textbf{espace de travail} propriétaire de chaque donnée : \code{workspace\_id}
+        (un espace personnel par compte, un espace par clinique,
+        section~\ref{sec:clinique}) avec index, sur les tables de données : animaux,
+        consultations, rations, aliments et référentiels personnels, explorations
+        multiration, notation d'examen, préférences\dots ; plus \code{created\_by} et
+        \code{updated\_by} (auteur) ;
+  \item colonnes JSON existantes (\code{herdTypesJson}, \code{herdParamsJson},
+        explorations) : type \code{JSON} ou \code{TEXT} ;
+  \item identifiants : garder les identifiants texte générés par le client
+        (pas d'auto-incrément), ce qui évite de modifier les modèles.
+\end{itemize}
+Les migrations côté serveur sont des scripts SQL numérotés, exécutés au déploiement.
+Sauvegardes : celles d'OVH (rétention à vérifier selon l'offre) et un export
+\code{mysqldump} quotidien par tâche planifiée.
+
+\section{Bases partagées, bases personnelles et propositions}\label{sec:partage}
+
+\subsection{Principe}
+\begin{center}
+\begin{tabular}{p{3.6cm}p{5.2cm}p{6.2cm}}
+\toprule
+Base & Qui la voit & Qui la modifie \\
+\midrule
+Partagée (standard) & Tous les comptes & Administrateurs uniquement \\
+Personnelle & Son propriétaire, et les groupes avec qui il la partage & Son
+propriétaire \\
+Propositions & L'auteur et les administrateurs & L'auteur tant qu'elle est en attente ;
+décision par un administrateur \\
+\bottomrule
+\end{tabular}
+\end{center}
+Les listes d'aliments et de référentiels montrent les bases ensemble, avec une marque
+« partagé », « groupe » ou « personnel » et un filtre. Sont concernés : aliments
+(\code{FOOD}, \code{NUTRIENT\_VALUES}, \code{ENERGY\_PER\_SPECIES},
+\code{ESPECES\_ALIMENTS}, \code{INDICATIONS\_ALIMENTS}), référentiels
+(\code{REFERENCE\_EV} et tables liées), équations, références bibliographiques et
+nutriments personnalisés (\code{CUSTOM\_NUTRIENTS}).
+
+\subsection{Ce que voit l'utilisateur}
+\begin{itemize}
+  \item \textbf{Aliment ou référentiel partagé} : fiche en lecture seule (pas de bouton
+        Modifier ni Supprimer), avec deux actions :
+        \begin{itemize}
+          \item \textbf{« Demander une révision »} : ouvre l'éditeur actuel
+                (\code{FoodEditView}, éditeur de référentiel) prérempli, l'utilisateur
+                corrige les valeurs, justifie (commentaire obligatoire) et cite une
+                source (référence bibliographique, étiquette, fiche fabricant) ;
+          \item \textbf{« Dupliquer dans ma base »} : copie personnelle modifiable,
+                pour un besoin immédiat sans attendre la décision.
+        \end{itemize}
+  \item \textbf{Aliment ou référentiel personnel} : modifiable et supprimable, avec
+        \textbf{« Proposer pour la base partagée »} (même formulaire de justification).
+  \item \textbf{« Mes propositions »} : liste avec leur état (en attente, acceptée,
+        refusée, complément demandé) et la réponse de l'administrateur ; une proposition
+        en attente peut être modifiée ou retirée. Courriel à chaque changement d'état.
+\end{itemize}
+
+\subsection{Ce que voit l'administrateur}
+\begin{itemize}
+  \item File des propositions en attente, triable par type et par date.
+  \item \textbf{Comparaison} valeur par valeur entre la fiche partagée actuelle et la
+        proposition (nutriments modifiés surlignés, écart en \%), avec la justification
+        et la source.
+  \item Décisions : \textbf{accepter} (éventuellement après retouche), \textbf{refuser}
+        avec motif, \textbf{demander un complément}. Plusieurs décisions peuvent être
+        regroupées avant de \textbf{publier} une nouvelle version de la base partagée.
+  \item Modification directe des bases partagées et import en masse (nouvelle version
+        d'une table CIQUAL ou VetFood, cf. \code{DataB}).
+\end{itemize}
+
+\subsection{Données}
+\begin{itemize}
+  \item Colonne \code{owner\_id} sur les tables d'aliments et de référentiels :
+        \code{NULL} pour la base partagée, l'espace de travail (personnel ou clinique)
+        pour une base personnelle. Les identifiants restent des UUID, donc une fiche personnelle
+        acceptée peut entrer dans la base partagée en gardant le sien.
+  \item \code{users.role} (\code{user} ou \code{admin}), \code{users.totp\_secret}
+        chiffré et table \code{recovery\_codes} (codes de secours hachés), table
+        \code{admin\_log}. L'API refuse toute écriture
+        sur une ligne partagée hors rôle administrateur : la règle est appliquée par le
+        serveur, le masquage des boutons n'est qu'un confort.
+  \item Table \code{catalog\_proposals} : identifiant, auteur, type (nouvel aliment,
+        nouveau référentiel, révision), fiche visée (pour une révision), contenu proposé
+        complet en JSON (même format que l'export actuel), justification, source, état,
+        réponse et administrateur, dates.
+  \item Table \code{catalog\_history} : chaque modification publiée de la base
+        partagée (qui, quand, valeurs avant et après, proposition d'origine). Traçabilité
+        scientifique et retour arrière possible.
+  \item Table \code{catalog\_versions} : numéro et date de chaque publication ;
+        l'instantané téléchargé par les clients porte ce numéro.
+\end{itemize}
+
+\subsection{Une modification s'applique au futur}\label{sec:versions}
+\textbf{Décision} : modifier un aliment ou un référentiel, partagé ou personnel, ne change pas les consultations passées.
+
+Les rations ne copient pas les valeurs des aliments : une ligne de ration
+(\code{ALIMENTS.refAlimUnif}) est une clé étrangère vers \code{FOOD.uuid}. Une
+modification en place changerait donc l'analyse de toutes les consultations passées. On
+applique à la place des \textbf{versions} :
+\begin{itemize}
+  \item une fiche publiée n'est jamais modifiée : la modification crée une
+        \textbf{nouvelle fiche} (nouvel \code{uuid}, \code{version} incrémentée,
+        colonnes déjà présentes dans \code{FOOD}) et marque l'ancienne
+        \code{deprecated} avec un lien vers celle qui la remplace (colonne
+        \code{remplacePar} à ajouter) ;
+  \item les rations existantes gardent l'ancienne fiche, donc leurs valeurs : les
+        consultations passées, leurs analyses et leurs comptes rendus ne changent pas ;
+  \item la recherche et le choix d'un aliment ne proposent que la version à jour ; une
+        ration nouvelle ou une ration dupliquée utilise donc la nouvelle version ;
+  \item dans une ration qui contient une version remplacée, une marque « nouvelle version
+        disponible » et un bouton « Mettre à jour » laissent l'utilisateur basculer
+        lui-même, ration par ration ;
+  \item une fiche partagée n'est jamais supprimée (la clé étrangère est
+        \code{ON DELETE SET NULL} : supprimer viderait la ligne de ration) ; un aliment
+        retiré du marché est seulement marqué \code{deprecated} sans remplaçant ;
+  \item l'instantané de la base partagée contient aussi les versions remplacées
+        (nécessaires aux anciennes rations), masquées dans les listes.
+\end{itemize}
+La même règle s'applique aux \textbf{référentiels} (une consultation pointe vers le sien
+par \code{referenceGeneraleId}, et vers ses référentiels de maladie par
+\code{referencesMaladiesJson}) et aux \textbf{aliments et référentiels personnels} :
+le comportement est le même partout. Pour un référentiel, la nouvelle version porte aussi
+ses équations, coefficients et seuils (\code{REFERENCE\_EV\_EQUATIONS},
+\code{REFERENCE\_EV\_COEFFICIENTS}, \code{REFERENCE\_EV\_NUTRIENTS}), copiés sous le
+nouvel identifiant.
+
+\subsection{Accepter une proposition d'aliment personnel}
+Quand un aliment personnel est accepté dans la base partagée, il change de propriétaire
+(\code{owner\_id} passe à \code{NULL}) et garde son identifiant : les rations de son
+auteur continuent de le trouver, mais il ne peut plus le modifier seul. Si
+l'administrateur l'a retouché avant d'accepter, c'est une nouvelle version
+(section~\ref{sec:versions}) : les rations déjà faites gardent les valeurs d'origine, et
+l'auteur en est informé dans la réponse.
+
+\subsection{Partage de bases personnelles}
+\textbf{Décision} : un utilisateur peut partager ses aliments et référentiels personnels
+avec d'autres comptes sans passer par la base partagée (cabinet, école, groupe de
+travail).
+\begin{itemize}
+  \item \textbf{Groupes} : un utilisateur crée un groupe et invite d'autres comptes par
+        leur adresse ; l'invité accepte ou refuse. Rôles dans le groupe : responsable
+        (gère les membres) et membre ; on peut quitter un groupe à tout moment.
+  \item \textbf{Partage} : le propriétaire choisit, fiche par fiche ou pour toute sa
+        base, les groupes qui la voient. Les membres la voient en lecture seule, avec
+        « Dupliquer dans ma base » ; seul le propriétaire la modifie (en créant une
+        nouvelle version, comme ci-dessus).
+  \item \textbf{Retrait} : si le propriétaire cesse de partager une fiche, ou si un
+        membre quitte le groupe, les rations déjà faites avec cette fiche doivent rester
+        analysables : la fiche reste lisible à travers ces rations, mais n'est plus
+        proposée dans les listes.
+  \item \textbf{Données} : tables \code{groups}, \code{group\_members} (rôle, état
+        de l'invitation) et \code{catalog\_shares} (fiche ou base entière, groupe).
+        L'API calcule la visibilité : partagée, ou personnelle à l'utilisateur, ou
+        personnelle à un autre et partagée avec un de ses groupes.
+  \item Une fiche de groupe peut, comme une fiche personnelle, être proposée pour la
+        base partagée par son propriétaire.
+\end{itemize}
+Une clinique (section~\ref{sec:clinique}) a sa propre base d'aliments et de
+référentiels, commune à ses membres, et peut elle aussi partager avec des groupes.
+
+\subsection{Applications installées}
+Aujourd'hui, l'application desktop permet de modifier tous les aliments de la base
+locale. Connectée à un compte, la base partagée y devient en lecture seule (mise à jour
+par instantané), avec les mêmes boutons « Demander une révision » et « Proposer » ;
+sans compte, rien ne change. Le passage des modifications locales existantes est décrit
+en section~\ref{sec:sync}.
+
+\section{Ce qui change dans l'application}
+\subsection{Points favorables}
+\begin{itemize}
+  \item \code{commonMain} : 393 fichiers, \(\approx 122\,600\) lignes, dont tous les
+        moteurs de calcul (\code{Data/}) ; ils compilent tels quels pour le web.
+  \item Le couplage à Room est faible : en dehors de \code{DataBase/} et
+        \code{Repository/}, seuls 5 fichiers importent Room ou \code{DataBase}
+        (\code{App.kt}, \code{AppContainer.kt}, \code{AppWithDatabase.kt},
+        \code{EquationViewModel.kt}, \code{Data/SupplementalvariableP.kt}).
+  \item Les ViewModels passent déjà par des \code{Repository} injectés via
+        \code{AppContainer} : le client web les remplace par des implémentations HTTP
+        (Ktor, déjà utilisé).
+\end{itemize}
+
+\subsection{Travaux}
+\begin{longtable}{p{0.4cm}p{4.2cm}p{10.6cm}}
+\toprule
+& Sujet & Travail \\
+\midrule
+\endhead
+\prio{red!80!black} & Séparer Room du code commun & Créer un source set intermédiaire
+(Android + iOS + desktop) qui reçoit \code{DataBase/}, les implémentations
+\code{Database*Repository} et les dépendances Room et SQLite ; \code{commonMain} ne garde
+que les interfaces et les modèles. \\
+\prio{red!80!black} & Interfaces de repository & Certaines n'existent pas ou sont dans
+le même fichier que leur implémentation Room : \code{ConseilRepository},
+\code{RecipeRepository}, \code{ExamGradingRepository}, \code{HtmlSectionRepository},
+\code{ConsultationRepository}. Des ViewModels dépendent de classes concrètes
+(\code{DatabaseReferenceEvRepository} : 33 usages, \code{DatabaseFoodRepository} : 10).
+Extraire les interfaces, puis écrire les implémentations \code{Api*Repository}. \\
+\prio{red!80!black} & API PHP & Authentification et CRUD par ressource (animaux,
+consultations, rations, aliments et référentiels personnels, conseils, recettes,
+explorations, notation, préférences), en JSON compatible avec kotlinx.serialization. \\
+\prio{orange} & Montées de version & Compose 1.7.0 \(\to\) \(\geq\)1.9 (web en bêta),
+Kotlin 2.2.20 \(\to\) 2.3.x, Ktor \(\geq\) 3.4, lifecycle. Room peut rester en 2.7. \\
+\prio{orange} & \code{expect}/\code{actual} & \(\approx 45\) déclarations à implémenter
+pour \code{wasmJs} : choix de fichiers, téléchargement (Blob), presse-papiers, URL, plein
+écran, \code{TimeStamp}, \code{getPlatform}\dots\ La migration « legacy », la
+sauvegarde \code{.bak} et la réinitialisation de base deviennent sans objet. \\
+\prio{orange} & Export PDF & openhtmltopdf ne fonctionne que sur le JVM : impression du
+HTML déjà produit via \code{window.print()} (« Enregistrer en PDF » du navigateur). \\
+\prio{orange} & Préférences & DataStore ne cible pas le web : préférences stockées par
+compte via l'API (elles suivent alors l'utilisateur d'un poste à l'autre). \\
+\prio{orange} & Écran de connexion & Inscription, connexion, mot de passe oublié, gestion
+du compte (changement de mot de passe, export et suppression des données). Nouvel écran
+dans \code{Screen.kt}, affiché avant la liste des animaux. \\
+\prio{orange} & Threads & Un seul thread dans le navigateur : \code{Dispatchers.IO}
+n'existe pas (\code{Utils/Dispatchers.kt}) ; les calculs lourds
+(\code{MultiRationViewModel}, \code{AnalyseTroupeauConsultation}\dots) bloquent
+l'affichage. Découper avec \code{yield()} ou les déplacer dans un Web Worker. \\
+\prio{orange} & Polices & Compose web dessine lui-même le texte : polices à embarquer ;
+une police CJK (chinois, japonais) pèse plusieurs Mo, à charger seulement pour ces
+langues. \\
+\prio{orange} & Bases partagées & Lecture seule selon l'origine de la fiche,
+boutons « Demander une révision », « Dupliquer », « Proposer », écrans « Mes
+propositions » et administration (file, comparaison, publication), côté client et côté
+API (section~\ref{sec:partage}). \\
+\prio{gray} & Import / export & Les imports JSON et CSV et la sauvegarde complète
+restent côté client ; l'import d'une sauvegarde desktop dans un compte web permet la
+migration des utilisateurs existants. \\
+\prio{gray} & Mise à jour & \code{UpdateChecker} inutile sur le web. \\
+\bottomrule
+\end{longtable}
+
+\section{Contraintes du mutualisé OVH}
+\paragraph{Offre retenue : OVH Pro.} D'après la page OVHcloud consultée le
+13~décembre 2026 : 1 vCore, 2~Go de mémoire, 250~Go de stockage SSD, 10 bases de données
+de 2~Go chacune, sauvegardes automatiques jusqu'à 30 jours. L'accès SSH n'est pas
+confirmé pour cette offre par la page consultée : à vérifier ; à défaut, déploiement par
+SFTP et migrations SQL lancées par un script PHP protégé. Les chiffres sont à revérifier
+au moment de la commande.
+
+Conséquences :
+\begin{itemize}
+  \item 2~Go par base suffisent largement au départ (une consultation pèse quelques
+        kilo-octets, même chiffrée) ; prévoir deux bases : bases partagées (catalogue,
+        versions, propositions) et données des espaces, pour sauvegarder et faire
+        évoluer séparément ;
+  \item 1 vCore et 2~Go de mémoire : correct pour quelques centaines d'utilisateurs
+        actifs, car l'API ne fait aucun calcul ; la génération de l'instantané de la
+        base partagée (20~Mo de JSON) doit se faire en flux, sans tout charger en
+        mémoire ; la synchronisation se fait par lots de taille bornée ;
+  \item au-delà, passage à l'offre Performance ou à une base Web Cloud Databases, sans
+        changer le code.
+\end{itemize}
+
+Contraintes générales du mutualisé :
+\begin{itemize}
+  \item \textbf{PHP uniquement} côté serveur, sans processus permanent ni WebSocket :
+        l'API est faite de requêtes courtes. Pas de synchronisation en temps réel entre
+        deux onglets ou deux postes ouverts en même temps (le dernier enregistrement
+        l'emporte, ou contrôle de version par ligne).
+  \item \textbf{Durée d'exécution limitée} : le chargement du catalogue de 20~Mo dans la
+        base se fait hors requête (import SQL), pas par l'API.
+  \item \textbf{Taille de base} : selon l'offre ; le catalogue servi en fichier statique
+        ne la consomme pas, seules les données des comptes y vont. Une base Web Cloud
+        Databases (toujours sans VPS) offre plus de place et de performances si besoin.
+  \item \textbf{Apache} : déclarer le type \code{application/wasm} et la compression
+        dans \code{.htaccess} ; certificat HTTPS Let's Encrypt fourni par OVH.
+  \item \textbf{Tâches planifiées} (sauvegarde, purge des sessions et liens expirés) :
+        disponibles sur le mutualisé OVH.
+  \item \textbf{Déploiement} : bundle Wasm construit par une action GitHub
+        (\code{wasmJsBrowserDistribution}) et envoyé avec l'API par SFTP ou SSH (selon
+        l'offre).
+\end{itemize}
+
+\section{Comptes de clinique}\label{sec:clinique}
+\textbf{Décision} : chaque personne a un compte individuel, et peut \textbf{créer un
+cabinet} (elle en devient responsable) ou y être invitée. Un vétérinaire peut appartenir
+à \textbf{plusieurs cabinets} ; les animaux d'un cabinet, avec leurs consultations et
+rations, sont partagés entre les membres de ce cabinet seulement. La création d'un
+cabinet par un compte validé ne demande pas de nouvelle validation.
+
+\subsection{Principe : des espaces de travail}
+Chaque donnée appartient à un \textbf{espace de travail} : l'espace personnel d'un
+compte, ou l'espace d'une clinique. Chaque personne garde son propre compte (identifiant,
+mot de passe, double authentification) et peut être membre de plusieurs cliniques ; un
+sélecteur en haut de l'écran indique dans quel espace elle travaille. Il n'y a pas
+d'identifiant partagé entre plusieurs personnes : chaque action reste attribuable à son
+auteur.
+
+\subsection{Rôles dans une clinique}
+\begin{center}
+\begin{tabular}{p{3.8cm}p{11.2cm}}
+\toprule
+Rôle & Droits \\
+\midrule
+Responsable de clinique & Invite et retire des membres, attribue les rôles, gère les
+coordonnées de la clinique (en-tête des comptes rendus), l'accord pour la recherche,
+l'export et la suppression des données de la clinique. Au moins un par clinique. \\
+Vétérinaire & Crée, modifie et consulte animaux, consultations, rations ; gère la base
+d'aliments et de référentiels de la clinique ; signe les comptes rendus. \\
+Assistant(e) & Consulte, saisit les animaux et les pesées, prépare les consultations ;
+ne valide pas les rations ni les comptes rendus. \\
+Lecture seule & Consulte (stagiaire, étudiant, remplaçant ponctuel). \\
+\bottomrule
+\end{tabular}
+\end{center}
+Ces rôles (validés) sont vérifiés par l'API à chaque requête, comme le cloisonnement
+entre comptes.
+
+\subsection{Fonctionnement}
+\begin{itemize}
+  \item \textbf{Clés d'invitation} : le responsable d'un cabinet ou d'une école
+        validé génère une clé (code aléatoire long, ou lien qui la contient) avec le rôle
+        attribué, une date d'expiration et un nombre maximal d'utilisations (par
+        exemple une clé pour une promotion d'étudiants). Utilisée à l'inscription, la
+        clé valide le compte d'office et l'ajoute à l'espace ; utilisée par un compte
+        existant, elle l'ajoute à l'espace. Le responsable peut révoquer une clé ; les
+        administrateurs voient toutes les clés et leurs utilisations. Seule une
+        empreinte de la clé est stockée en base. La validation d'office ne donne aucun
+        droit hors de l'espace qui a émis la clé.
+  \item \textbf{Départ} : un vétérinaire qui quitte la clinique perd l'accès à ses
+        données, qui restent à la clinique (elles concernent ses clients). Il garde son
+        espace personnel.
+  \item \textbf{Traçabilité} : chaque fiche porte son auteur et le dernier
+        modificateur ; l'historique des modifications d'une consultation est consultable.
+  \item \textbf{Modifications simultanées} : deux vétérinaires qui ouvrent la même
+        consultation. Chaque ligne a un numéro de version ; une écriture faite sur une
+        version périmée est refusée (« modifiée entre-temps par \dots ») et l'utilisateur
+        recharge, plutôt que d'écraser le travail de l'autre.
+  \item \textbf{Coordonnées} : celles de la clinique (adresse, téléphone, logo) au
+        niveau de la clinique ; nom et numéro d'ordre du vétérinaire au niveau de son
+        compte. Les comptes rendus combinent les deux. Aujourd'hui tout est dans
+        \code{PreferencesApplication} (\code{nomUtilisateur}, \code{numeroOrdre},
+        adresse, téléphone, courriel) : à séparer.
+  \item \textbf{Transfert} : un animal peut être déplacé de l'espace personnel vers la
+        clinique (ou l'inverse, par un responsable), avec ses consultations.
+  \item \textbf{École et notation d'examen en ligne} (décision : oui) : une école est
+        un espace de type « école », dont les enseignants sont membres. Un examen est
+        publié dans cet espace ; chaque étudiant (compte personnel, inscrit avec la clé
+        d'invitation de l'école)
+        traite le cas dans son espace et \textbf{rend sa copie} par un bouton : une copie
+        figée (animal, consultation, rations) est déposée dans l'examen, sans donner à
+        l'enseignant accès au reste de l'espace de l'étudiant. La notation existante
+        (\code{ExamGradingViewModel}, \code{Data/NotationExamen.kt}) lit ces copies au
+        lieu du lot JSON ou du CSV Moodle de liens jsonbin, qui restent possibles pour
+        les examens hors ligne. Les notes peuvent être publiées aux étudiants. Les
+        identités des étudiants sont chiffrées (section~\ref{sec:chiffrement}).
+  \item \textbf{Synchronisation} : l'application installée d'un vétérinaire synchronise
+        les espaces dont il est membre ; les conflits entre membres suivent la même règle
+        de version que ci-dessus.
+\end{itemize}
+
+\subsection{Données}
+Tables \code{workspaces} (type personnel ou clinique, coordonnées),
+\code{workspace\_members} (rôle, état de l'invitation) ; colonnes
+\code{workspace\_id}, \code{created\_by}, \code{updated\_by}, \code{row\_version}
+sur les tables de données. Les groupes de partage des bases personnelles
+(section~\ref{sec:partage}) s'appuient sur les mêmes espaces.
+
+\section{Chiffrement des données personnelles}\label{sec:chiffrement}
+\textbf{Décision} : les données personnelles des vétérinaires et de leurs clients sont
+chiffrées dans la base.
+
+\subsection{Ce qui est chiffré}
+\begin{center}
+\begin{tabular}{p{4cm}p{11cm}}
+\toprule
+Origine & Champs \\
+\midrule
+Vétérinaire, clinique & Nom, numéro d'ordre, adresse, code postal, ville, téléphone,
+courriel de contact (\code{PreferencesApplication}), coordonnées de la clinique ;
+adresse de connexion du compte. \\
+Client (propriétaire) & \code{ANIMALS.ownerName}, et tout champ de coordonnées ajouté
+plus tard. \\
+Textes libres & Résumé de l'animal (\code{summary}), observations, compte rendu,
+anamnèse, examen clinique, textes de prescription (\code{CONSULTATIONS}), description
+de ration : ils peuvent contenir des noms ou des coordonnées. \\
+Étudiants & \code{examStudentId}, \code{examStudentNumber},
+\code{EXAM\_GRADES.studentId}, \code{animalName}. \\
+\bottomrule
+\end{tabular}
+\end{center}
+Restent en clair, pour les calculs et les tris : espèce, race, sexe, dates, poids, NEC,
+rations, quantités, identifiants techniques. Le nom de l'animal est chiffré aussi
+(il identifie souvent le client avec la race et la clinique).
+
+\subsection{Méthode}
+\begin{itemize}
+  \item \textbf{Chiffrement par champ côté serveur}, dans l'API PHP, avec libsodium
+        (inclus dans PHP) : chiffrement authentifié XChaCha20-Poly1305, un nonce
+        aléatoire par valeur, l'identifiant de la ligne en donnée associée (une valeur
+        copiée sur une autre ligne ne se déchiffre pas).
+  \item \textbf{Clés} : une clé par espace de travail, elle-même chiffrée par une clé
+        maîtresse. La clé maîtresse est dans un fichier hors du dossier web et hors de
+        la base, jamais dans le dépôt Git ; une copie hors ligne est conservée en lieu
+        sûr (sa perte rendrait les données illisibles). Chaque valeur porte le numéro
+        de la clé utilisée, ce qui permet la rotation des clés.
+  \item \textbf{Connexion} : l'adresse de connexion est chiffrée ; pour la retrouver à
+        la connexion, la base garde aussi une empreinte HMAC de l'adresse normalisée
+        (« index aveugle »). Les mots de passe restent hachés (Argon2id), pas chiffrés.
+  \item \textbf{Recherche} : une recherche SQL sur un champ chiffré est impossible ;
+        elle reste côté client (\code{Utils/Recherche}) sur les données déjà chargées
+        de l'espace, comme aujourd'hui. À surveiller pour une très grosse clinique.
+  \item \textbf{Sauvegardes} : chiffrées avant de quitter le serveur ; journaux sans
+        données personnelles (identifiants techniques seulement).
+  \item \textbf{Transport} : HTTPS obligatoire (HSTS).
+\end{itemize}
+
+\subsection{Ce que cela protège, et ce que cela ne protège pas}
+Protège contre : une fuite de la base ou d'une sauvegarde, un accès à phpMyAdmin, une
+injection SQL qui lirait les tables, la curiosité d'un administrateur de la base. Ne
+protège pas contre la prise de contrôle complète de l'hébergement (le code PHP et la clé
+sont au même endroit), d'où les autres mesures : mises à jour, double authentification
+des administrateurs, droits minimaux sur les fichiers.
+
+Un chiffrement \emph{de bout en bout} (clé connue du seul navigateur) protégerait aussi
+contre ce cas, mais il est incompatible avec trois décisions : le partage dans une
+clinique (il faudrait distribuer les clés entre membres), la réinitialisation du mot de
+passe (la perte du mot de passe ferait perdre les données) et la recherche sur données
+anonymisées (le serveur ne pourrait pas les extraire). Il n'est donc pas retenu.
+
+\section{Recherche sur données anonymisées}\label{sec:recherche}
+\textbf{Décision} : les données peuvent être réutilisées à des fins de recherche après
+anonymisation, selon une règle de confidentialité explicite (annexe~\ref{sec:politique}).
+
+\subsection{Base juridique et consentement}
+\begin{itemize}
+  \item Pour les consultations, le vétérinaire ou la clinique est \emph{responsable de
+        traitement} ; l'éditeur est \emph{sous-traitant}. Réutiliser les données pour sa
+        propre recherche fait de l'éditeur un responsable de traitement pour cette
+        opération : il lui faut l'\textbf{accord explicite} du vétérinaire ou de la
+        clinique, prévu au contrat.
+  \item \textbf{Accord séparé et facultatif} (case non cochée par défaut, distincte de
+        l'acceptation des conditions), donné par le vétérinaire pour son espace personnel
+        ou par le responsable pour la clinique ; révocable à tout moment, effet pour les
+        extractions suivantes.
+  \item Le vétérinaire informe ses clients (mention fournie, à intégrer à sa propre
+        information des clients). Un client peut s'opposer : case « exclure de la
+        recherche » sur la fiche de l'animal.
+  \item Des données réellement anonymisées ne sont plus des données personnelles ;
+        l'opération d'anonymisation, elle, reste un traitement à inscrire au registre.
+        Une analyse d'impact (AIPD) est recommandée avant la première extraction.
+\end{itemize}
+
+\subsection{Règles d'anonymisation}
+Supprimer le nom ne suffit pas : des données \emph{pseudonymisées} restent des données
+personnelles. L'extraction applique donc :
+\begin{enumerate}
+  \item \textbf{suppression} des identifiants directs : nom du client, nom de l'animal,
+        coordonnées, vétérinaire, clinique, espace, numéros d'étudiant, identifiants
+        techniques ;
+  \item \textbf{suppression des textes libres} (observations, compte rendu, résumé,
+        prescriptions) : impossibles à anonymiser de façon fiable ;
+  \item \textbf{nouveaux identifiants} aléatoires propres à chaque extraction : un
+        animal ne peut pas être relié d'une extraction à l'autre, ni à la base ;
+  \item \textbf{généralisation} : date de naissance remplacée par l'âge (en mois, puis
+        par classes pour les espèces rares), dates de consultation remplacées par des
+        délais relatifs (jours depuis la première consultation) et l'année ;
+  \item \textbf{seuil de groupe} (\(k\)-anonymat, \(k \geq 5\) proposé) sur la
+        combinaison espèce, race, sexe, classe d'âge : un animal dont la combinaison est
+        partagée par moins de \(k\) animaux voit sa race regroupée (« autre race
+        de petit format\dots ») ou est exclu ;
+  \item \textbf{exclusions} : animaux dont le client s'est opposé, espaces sans accord,
+        copies d'examen, troupeaux dont les effectifs identifieraient l'élevage.
+\end{enumerate}
+Restent : espèce, race (ou classe), sexe, statut reproducteur, âge, poids, NEC, pesées,
+référentiels utilisés, rations (aliments et quantités), apports calculés, conformité,
+évolution.
+
+\subsection{Mise en œuvre}
+\begin{itemize}
+  \item Extraction par un script côté serveur, lancé par un administrateur (double
+        authentification), qui produit un fichier de jeu de données et son rapport
+        (nombre d'animaux, exclusions, seuil appliqué) ; rien n'est publié
+        automatiquement.
+  \item Chaque extraction est journalisée (date, auteur, finalité, critères).
+  \item \textbf{Sortie des jeux de données} (décision) : un jeu de données anonymisé
+        peut sortir de l'hébergement, mais \textbf{uniquement par un administrateur} :
+        aucun autre compte ne peut lancer une extraction ni télécharger un jeu de
+        données. L'administrateur le transmet chiffré au chercheur destinataire, après
+        signature d'un engagement d'utilisation (finalité, interdiction de chercher à
+        réidentifier, de recouper avec d'autres sources et de retransmettre, durée de
+        conservation) ; publications en résultats agrégés.
+  \item Chaque transmission est journalisée (jeu de données, destinataire, date,
+        engagement signé).
+  \item Tables : \code{research\_consents} (espace, accord, date, version de la règle),
+        colonne \code{research\_opt\_out} sur \code{ANIMALS}, \code{research\_exports}
+        (journal).
+\end{itemize}
+
+\section{RGPD}
+Les animaux portent le nom du propriétaire (\code{ownerName}) : la base contiendra des
+données personnelles de clients des vétérinaires, en plus des adresses des comptes.
+\begin{itemize}
+  \item Vous devenez \textbf{sous-traitant} des vétérinaires utilisateurs : conditions
+        d'utilisation et clauses de sous-traitance, registre des traitements, politique
+        de confidentialité.
+  \item OVH (hébergement en France, contrat de sous-traitance fourni) convient.
+  \item Droits d'accès, d'export et de suppression : écran de compte avec export de toutes
+        les données et suppression du compte.
+  \item Données de santé animale : la certification HDS vise les données de santé
+        humaine ; elle ne devrait pas s'appliquer ici, point à confirmer.
+  \item Option de minimisation : rendre le nom du propriétaire facultatif ou le
+        remplacer par une référence interne au cabinet.
+  \item Chiffrement des données personnelles (section~\ref{sec:chiffrement}) et
+        recherche sur données anonymisées (section~\ref{sec:recherche}).
+  \item Le projet de politique de confidentialité (annexe~\ref{sec:politique}) doit
+        être relu par un juriste ou un DPO avant mise en ligne.
+\end{itemize}
+
+\section{Synchronisation entre le site et les applications installées}\label{sec:sync}
+\textbf{Décision} : la synchronisation est livrée \textbf{dès la 3.4.0}, en même temps
+que le site. L'utilisateur se connecte au même compte dans l'application desktop, Android
+ou iOS, et retrouve ce qu'il a saisi sur
+le site, et inversement. Les applications gardent leur base Room locale et continuent de
+fonctionner hors ligne ; elles échangent les modifications avec l'API quand le réseau est
+disponible. Le site, lui, travaille directement sur le serveur et ne garde rien sur le
+poste.
+
+\subsection{Ce que le schéma actuel permet déjà}
+Analyse de \code{composeApp/schemas/.../42.json} (28 tables) :
+\begin{itemize}
+  \item \textbf{Identifiants générés par le client} : 27 tables sur 28 ont une clé
+        choisie par l'application (24 entièrement texte, 3 composées d'une référence
+        texte et d'un code de variable) ; les principales
+        (\code{ANIMALS}, \code{CONSULTATIONS}, \code{WEIGHT}, \code{RATIONS},
+        \code{FOOD}, \code{REFERENCE\_EV}\dots) utilisent \code{genUUID()}
+        (\code{Uuid.random()}). Deux appareils peuvent donc créer des fiches sans se
+        concerter et sans collision : c'est la condition principale d'une
+        synchronisation, et elle est déjà remplie.
+  \item \textbf{Une seule clé auto-incrémentée} : \code{ESPECES\_ALIMENTS.id}. Deux appareils
+        produiraient les mêmes numéros ; à traiter comme une liste rattachée à son
+        aliment (remplacée en bloc) ou à passer en identifiant texte.
+  \item \textbf{Identifiants faibles} : \code{ConseilRepository} et
+        \code{HtmlSectionRepository} fabriquent leurs identifiants avec l'horodatage et
+        \code{Random.nextInt(1000)} : collision possible entre deux appareils dans la même
+        milliseconde. Passer à \code{genUUID()} pour les nouvelles lignes (les anciennes
+        restent valides).
+\end{itemize}
+
+\subsection{Ce qu'il faut ajouter}
+\begin{longtable}{p{4cm}p{11.2cm}}
+\toprule
+Élément & Rôle \\
+\midrule
+\endhead
+Date de modification & \code{updatedAt} sur chaque table synchronisée. Seules
+\code{FOOD}, \code{EXAM\_GRADING\_RULES}, \code{EXAM\_GRADES}, \code{HTML\_SECTIONS},
+\code{HTML\_SECTION\_LIBRARIES} et \code{MULTI\_RATION\_EXPLORATIONS} en ont une
+aujourd'hui. \\
+Suppressions logiques & Colonne \code{deleted} (« pierre tombale ») au lieu d'un
+\code{DELETE} : sinon un appareil qui n'a pas vu la suppression renverrait la fiche au
+serveur. Aucune table n'en a aujourd'hui. Purge après un délai. \\
+Version serveur & Côté MySQL, un numéro de révision croissant par compte, attribué à
+chaque écriture. Le client demande « tout ce qui a changé depuis la révision \(n\) ». \\
+Suivi local & Côté Room : une marque « à envoyer » par ligne modifiée (ou une table de
+modifications en attente) et la dernière révision reçue. \\
+Points d'API & \code{GET /api/sync?since=n} (modifications à recevoir) et
+\code{POST /api/sync} (modifications à envoyer, en lot). Requêtes courtes : compatibles
+avec le mutualisé OVH. \\
+Migration Room & Une migration (v42 \(\to\) v43) qui ajoute ces colonnes, avec des
+valeurs initiales pour les données existantes. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Conflits}
+Un conflit survient quand la même fiche est modifiée sur deux appareils avant qu'ils
+aient échangé. Règle simple proposée : \textbf{le dernier enregistrement l'emporte, fiche
+par fiche} (comparaison des \code{updatedAt}, arbitrée par la révision serveur), avec
+conservation de la version écartée dans un historique consultable. Les cas réels sont
+rares pour un vétérinaire seul ; ils deviennent fréquents avec des comptes de cabinet
+partagés, qui demanderaient une fusion plus fine (champ par champ).
+
+L'unité de synchronisation doit suivre les objets domaine : une consultation, ses
+variables (\code{SUPPLEMENTAL\_VARIABLES}) et ses mots-clés forment un tout ; une ration et
+ses variables aussi. Les synchroniser ensemble évite des états incohérents (consultation
+reçue sans ses variables).
+
+\subsection{Catalogue commun}
+Les bases partagées ne se synchronisent pas ligne à ligne : l'application télécharge
+l'instantané de la dernière version publiée, comme \code{StartupService} le fait au
+premier lancement. Seules les données personnelles de l'utilisateur, y compris ses
+aliments et référentiels personnels, passent par la synchronisation.
+
+\subsection{Passage à la 3.4.0 pour les utilisateurs actuels}
+\begin{itemize}
+  \item \textbf{Sans compte}, l'application installée continue de fonctionner en local,
+        comme aujourd'hui : le compte reste facultatif dans les applications
+        installées (décision).
+  \item \textbf{Première connexion} : l'application propose d'envoyer ses données
+        locales vers l'espace personnel (ou un cabinet dont l'utilisateur est membre).
+        Les identifiants UUID étant conservés, rien n'est renuméroté.
+  \item \textbf{Aliments standard modifiés en local} : la version actuelle permet de
+        modifier tous les aliments de la base locale. À l'envoi, toute fiche standard
+        dont le contenu diffère de la base partagée est convertie en fiche personnelle
+        (nouvel identifiant, rations rattachées à cette copie), pour que les analyses de
+        l'utilisateur restent identiques ; il peut ensuite la proposer pour la base
+        partagée.
+  \item \textbf{Migration Room} v42 \(\to\) v43 : colonnes de synchronisation, espace,
+        version de ligne, opposition à la recherche, \code{remplacePar}.
+\end{itemize}
+
+\subsection{Choix de conception de l'API}
+Trois choix rendent la synchronisation simple :
+\begin{enumerate}
+  \item garder dans MySQL les identifiants texte du client (pas d'auto-incrément) ;
+  \item mettre \code{updated\_at}, \code{deleted} et la révision serveur sur toutes les
+        tables de données dès leur création ;
+  \item ne jamais supprimer physiquement une ligne dans l'API, seulement la marquer.
+\end{enumerate}
+\paragraph{Ordre de grandeur} pour la synchronisation : 5 à 7 semaines (migration
+Room, module de synchronisation, écran de connexion et sélecteur d'espace dans les
+applications, envoi initial des données locales, conflits, tests sur plusieurs
+appareils et plusieurs membres d'un cabinet).
+
+\section{Plan proposé : version 3.4.0}
+\begin{enumerate}
+  \item \textbf{Préparation dans le code actuel} (peut sortir en 3.3.x) : montées de
+        version, extraction des interfaces de repository, source set sans Room,
+        identifiants \code{genUUID()} partout. Vérifié par les tests existants.
+        Environ 2 à 3 semaines.
+  \item \textbf{Prototype} sur un sous-domaine de test de l'hébergement OVH Pro : cible
+        \code{wasmJs}, API PHP minimale (inscription, connexion, animaux,
+        consultations), trois écrans, plus un premier aller-retour de synchronisation
+        depuis le desktop. Mesures : temps de chargement, instantané de la base partagée,
+        exploration multiration, Safari, temps de réponse PHP. Environ 3 semaines.
+  \item \textbf{Décision} au vu du prototype.
+  \item \textbf{Serveur et site} :
+        \begin{itemize}
+          \item comptes, validation par un administrateur, double authentification des
+                administrateurs : environ 2 semaines ;
+          \item espaces personnels et cabinets, rôles, invitations : environ 3 semaines ;
+          \item chiffrement des données personnelles : environ 1,5 semaine ;
+          \item bases partagées, versions, propositions, partage par groupes : environ
+                6 semaines ;
+          \item toutes les ressources de l'API, \code{actual} web, impression PDF,
+                polices, tests de cloisonnement : environ 5 à 6 semaines.
+        \end{itemize}
+  \item \textbf{Synchronisation} des applications installées : 5 à 7 semaines.
+  \item \textbf{Notation d'examen en ligne} (espace école, remise des copies,
+        publication des notes) : environ 2 semaines.
+  \item \textbf{Recherche} (accords, opposition, extraction anonymisée) : environ
+        2 semaines ; peut être activée après la sortie.
+  \item \textbf{Recette et sortie 3.4.0} : politique de confidentialité validée,
+        bêta fermée avec quelques cabinets, migration des utilisateurs existants.
+        Environ 3 semaines.
+\end{enumerate}
+Total : environ 6 à 7,5 mois pour un développeur, hors recherche.
+
+\section{Décisions prises}
+\begin{enumerate}
+  \item Hébergement OVH mutualisé (sans VPS), base SQL, comptes utilisateurs.
+  \item Version web entièrement en ligne : aucune donnée sur le poste, sauf les fichiers
+        exportés ou partagés par l'utilisateur.
+  \item Synchronisation avec les applications installées dès la sortie, dans une
+        version finale 3.4.0 commune au site et aux applications.
+  \item Offre OVH Pro.
+  \item Inscription libre, validée par un administrateur ; validation d'office avec
+        une clé d'invitation d'un cabinet ou d'une école.
+  \item Rôles de cabinet : responsable, vétérinaire, assistant, lecture seule.
+  \item Jeux de données anonymisés : extraction et transmission hors de l'hébergement
+        uniquement par les administrateurs.
+  \item Applications installées utilisables sans compte.
+  \item Notation d'examen en ligne (espaces école).
+  \item Bases d'aliments et de référentiels partagées, modifiables par les seuls
+        administrateurs ; bases personnelles ; propositions et demandes de révision.
+  \item Plusieurs administrateurs possibles, double authentification obligatoire pour
+        eux seuls (proposée, non imposée, aux autres comptes).
+  \item Une modification s'applique au futur, pour les aliments et les référentiels,
+        partagés comme personnels : versions, les consultations passées ne changent pas.
+  \item Partage de bases personnelles avec des groupes.
+  \item Comptes individuels ; chacun peut créer un cabinet ; un vétérinaire peut
+        appartenir à plusieurs cabinets, dont les animaux sont partagés entre membres.
+  \item Données personnelles des vétérinaires, des clients (et textes libres) chiffrées
+        dans la base.
+  \item Réutilisation de données anonymisées pour la recherche, sur accord explicite,
+        selon une règle de confidentialité publiée.
+\end{enumerate}
+
+\section{Points restant à vérifier}
+Toutes les questions de conception ont reçu une réponse. Restent des vérifications :
+\begin{enumerate}
+  \item Accès SSH, versions de PHP et de MySQL/MariaDB et limites (mémoire PHP, durée
+        d'exécution) de l'offre OVH Pro au moment de la commande.
+  \item Relecture de la politique de confidentialité, des conditions d'utilisation, des
+        clauses de sous-traitance et du modèle d'engagement des chercheurs par un
+        juriste ou un DPO ; analyse d'impact avant la première extraction.
+  \item État de Compose Multiplatform pour le web (bêta à ce jour) au lancement du
+        prototype.
+\end{enumerate}
+
+\appendix
+\section{Projet de politique de confidentialité}\label{sec:politique}
+\textit{Projet à faire valider par un juriste ou un délégué à la protection des données
+avant publication. Les éléments entre crochets sont à compléter.}
+
+\paragraph{1. Qui traite vos données.} VetNutriMP est édité par [raison sociale, adresse,
+SIREN], ci-après « l'éditeur ». Pour les données de vos clients et de leurs animaux, vous
+(le vétérinaire ou la clinique) êtes responsable du traitement et l'éditeur agit comme
+sous-traitant, selon les clauses de sous-traitance des conditions d'utilisation. Pour les
+données de votre compte, et pour la recherche décrite à l'article~6, l'éditeur est
+responsable du traitement. Contact : [adresse de contact protection des données].
+
+\paragraph{2. Données traitées.} Compte : nom, adresse électronique, numéro d'ordre,
+coordonnées professionnelles, journaux de connexion. Clinique : nom et coordonnées, liste
+des membres et rôles. Clients et animaux : nom du propriétaire, nom, espèce, race, sexe,
+date de naissance, pesées, consultations, rations et comptes rendus saisis par vous.
+
+\paragraph{3. Finalités et bases légales.} Fournir le service (exécution du contrat) ;
+sécurité et prévention des abus (intérêt légitime) ; recherche sur données anonymisées
+(article~6, sur votre accord).
+
+\paragraph{4. Hébergement et sécurité.} Les données sont hébergées en France par OVHcloud.
+Les échanges sont chiffrés (HTTPS). Les données personnelles (vos coordonnées, celles de
+vos clients et les textes libres des consultations) sont chiffrées dans la base ; les
+mots de passe sont stockés sous forme d'empreinte. Aucune donnée n'est transférée hors de
+l'Union européenne. Aucune donnée n'est vendue ni utilisée à des fins publicitaires.
+
+\paragraph{5. Accès.} Seuls vous et les membres de votre clinique, selon leur rôle,
+accèdent à vos données. Les administrateurs de l'éditeur n'y accèdent que pour une
+demande d'assistance que vous formulez, ou une obligation légale ; ces accès sont
+journalisés.
+
+\paragraph{6. Recherche sur données anonymisées.} Si vous l'acceptez (accord facultatif,
+distinct des conditions d'utilisation, révocable à tout moment dans les paramètres),
+l'éditeur peut extraire des données \emph{anonymisées} pour des travaux de recherche en
+nutrition vétérinaire. Avant toute extraction, sont supprimés : noms et coordonnées des
+propriétaires, nom des animaux, identité des vétérinaires et des cliniques, textes
+libres et identifiants ; les dates sont remplacées par des âges et des délais ; les
+combinaisons trop rares pour garantir l'anonymat sont regroupées ou exclues. Les
+animaux dont le propriétaire s'est opposé, et les copies d'examen, sont exclus. Seuls les
+administrateurs de l'éditeur réalisent ces extractions et les transmettent, chiffrées,
+à des chercheurs liés par un engagement de confidentialité et de non-réidentification.
+Les résultats ne sont publiés que sous forme agrégée. Le retrait de votre accord vaut pour
+les extractions suivantes ; des données déjà anonymisées ne peuvent plus être
+rattachées à vous ni retirées. Vous vous engagez à informer vos clients de cette
+possibilité (mention type fournie) et à enregistrer leur opposition le cas échéant.
+
+\paragraph{7. Durées de conservation.} Compte et données : tant que le compte ou la
+clinique est actif, puis [durée] après sa clôture, sauf export préalable. Journaux de
+connexion : [12 mois]. Sauvegardes : [30 jours] glissants.
+
+\paragraph{8. Vos droits.} Accès, rectification, effacement, limitation, portabilité
+(export complet de vos données depuis votre compte), opposition, et retrait de l'accord
+de recherche. Demande à [contact]. Réclamation possible auprès de la CNIL
+(\url{https://www.cnil.fr}).
+
+\paragraph{9. Cookies.} Un seul cookie, strictement nécessaire à la session ; aucun
+traceur publicitaire ni de mesure d'audience tierce.
+
+\paragraph{10. Modifications.} Toute modification de cette politique est signalée à la
+connexion ; une modification de l'article~6 demande un nouvel accord.
+
+\paragraph{Mention type pour les clients du vétérinaire.} « Les informations concernant
+votre animal sont enregistrées dans le logiciel VetNutriMP, hébergé en France. Elles
+peuvent, sous forme anonymisée et sans votre nom ni celui de votre animal, contribuer à
+des travaux de recherche en nutrition vétérinaire. Vous pouvez vous y opposer en le
+signalant à votre vétérinaire. »
+
+\section*{Sources}
+\begin{itemize}
+  \item Compose Multiplatform 1.9.0, web en bêta ---
+        \url{https://blog.jetbrains.com/kotlin/2025/09/compose-multiplatform-1-9-0-compose-for-web-beta/}
+  \item Offres d'hébergement web OVHcloud --- \url{https://www.ovhcloud.com/fr/web-hosting/}
+  \item Stabilité des plateformes --- \url{https://kotlinlang.org/docs/multiplatform/supported-platforms.html}
+  \item Room 3.0 (pour mémoire : non nécessaire dans cette architecture) ---
+        \url{https://android-developers.googleblog.com/2026/03/room-30-modernizing-room.html}
+\end{itemize}
+
+\end{document}

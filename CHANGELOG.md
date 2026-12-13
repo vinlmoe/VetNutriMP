@@ -4,6 +4,12 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ## Non publié
 
+- Serveur web (`server/`, préparation de la 3.4.0) : API PHP pour l'hébergement OVH avec comptes
+  validés par un administrateur, double authentification des administrateurs, espaces personnels,
+  cabinets et écoles avec rôles et clés d'invitation, chiffrement des données personnelles et schéma
+  SQL des données généré depuis la base de l'application. Pas encore relié à l'application.
+- Code : les écrans et ViewModels dépendent des interfaces de repository, plus de Room directement ;
+  identifiants UUID pour les nouveaux conseils et sections HTML.
 - Saisie de la race : suggestions hors ligne de 384 races de chiens (nomenclature FCI, variétés
   courantes, quelques races hors FCI) et de 85 races de chats (LOOF et autres registres), dans la
   langue de l'interface (français, anglais, chinois). Une race se trouve par n'importe lequel de ses

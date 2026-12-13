@@ -1,8 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Service
 
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
-import fr.vetbrain.vetnutri_mp.Data.AlimentEv
-import fr.vetbrain.vetnutri_mp.Data.AlimentEvJson
 import fr.vetbrain.vetnutri_mp.Data.AlimentExcelRow
 import fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository
 import fr.vetbrain.vetnutri_mp.Repository.FoodRepository
@@ -76,29 +74,13 @@ class ExcelFoodService(
                     }
                 }
 
-            // Utiliser le repository pour l'import avec persistance complète des nutriments
-            val importResult = if (foodRepository is fr.vetbrain.vetnutri_mp.Repository.DatabaseFoodRepository) {
-                // Utiliser importFoodsDomain pour la persistance complète (aliments + nutriments)
-                val result =
-                    foodRepository.importFoodsDomain(
-                        parseResult.aliments,
-                        mergeNutrients = mergeNutrients,
-                        importOnlyIfNewer = importOnlyIfNewer
-                    )
-                result
-            } else {
-                // Fallback pour les autres implémentations
-                val alimentsJson = parseResult.aliments.map { aliment ->
-                    aliment.toAlimentEvJson()
-                }
-                val result =
-                    foodRepository.importFoods(
-                        alimentsJson,
-                        mergeNutrients = mergeNutrients,
-                        importOnlyIfNewer = importOnlyIfNewer
-                    )
-                result
-            }
+            // Import avec persistance complète (aliments + nutriments)
+            val importResult =
+                foodRepository.importFoodsDomain(
+                    parseResult.aliments,
+                    mergeNutrients = mergeNutrients,
+                    importOnlyIfNewer = importOnlyIfNewer
+                )
 
             val finalResult = ExcelImportResult(
                 success = true,
@@ -165,41 +147,5 @@ class ExcelFoodService(
         val errorCount: Int = 0,
         val errors: List<String> = emptyList(),
         val previewMode: Boolean = false
-    )
-}
-
-/**
- * Extension pour convertir AlimentEv en AlimentEvJson
- */
-private fun AlimentEv.toAlimentEvJson(): fr.vetbrain.vetnutri_mp.Data.AlimentEvJson {
-    return fr.vetbrain.vetnutri_mp.Data.AlimentEvJson(
-        UUID = uuid,
-        nom = nom ?: "",
-        group = group?.name ?: "",
-        foodKind = typeAliment?.name ?: "",
-        ingredients = ingredients ?: "",
-        prix = price ?: 0.0,
-        categoriePrix = categPrice ?: "i",
-        marque = brand ?: "",
-        indication = indicat.map { it.name },
-        // Champ hérité : espèce principale = première espèce reconnue de la liste
-        // (à l'import, la liste Especes prime ; 0 = chien si aucune n'est reconnue).
-        espece = especes.firstNotNullOfOrNull { fr.vetbrain.vetnutri_mp.Enumer.Espece.getFromString(it) }?.categorie ?: 0,
-        Especes = especes,
-        gamme = gamme ?: "",
-        dateMaj = lastUpdateDate ?: "",
-        imageRef = imageRef ?: "",
-        presentation = cont?.name ?: "",
-        quantInt = quantInt ?: 0.0,
-        cont = cont?.name ?: "NO",
-        deprecated = deprecated,
-        DataB = dataB ?: "6",
-        valMap = valMap.mapKeys { it.key.label }.mapValues { (_, quantity) ->
-            fr.vetbrain.vetnutri_mp.Data.NutrientQuantity(
-                value = quantity.value,
-                nut = quantity.unit
-            )
-        },
-        energieParEspece = energieParEspece
     )
 }

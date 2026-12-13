@@ -71,6 +71,19 @@ Implémentation en mémoire du repository d'aliments.
 
 Implémentation utilisant SQLite pour persister les données d'aliments.
 
+## Interfaces et implémentations Room
+
+Chaque repository persistant est une interface (`AnimalRepository`, `FoodRepository`,
+`ConsultationRepository`, `RecipeRepository`, `ConseilRepository`, `ExamGradingRepository`,
+`HtmlSectionRepository`, `EquationRepository`, `BiblioRefRepository`,
+`ReferenceEvRepositoryInterface`…) dont l'implémentation Room s'appelle `DatabaseXxxRepository`
+(fichier à part quand le code est long). Les ViewModels, vues, services et la navigation ne
+connaissent que les interfaces ; seuls `App.kt`, `AppContainer.kt`, `AppWithDatabase.kt` (et les
+points d'entrée des plateformes : `main.kt` et `LegacyV2Migration.kt` desktop, `MainActivity.kt`
+Android, `MainViewController.kt` iOS) construisent les implémentations Room. Une autre implémentation
+(client HTTP de la version web, par exemple) se branche alors dans `AppContainer` sans toucher au
+reste.
+
 ## Relations avec d'autres modules
 
 - **ViewModel** : Les ViewModels utilisent les repositories pour accéder aux données

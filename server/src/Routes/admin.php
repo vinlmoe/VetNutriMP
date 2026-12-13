@@ -1,0 +1,219 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Administration du site (rôle admin ET session validée par TOTP : option
+ * AUTH_ADMIN, sinon 403 avant même le contrôleur).
+ *
+ *   GET  /admin/accounts?status=pending_admin   file des comptes (par statut)
+ *   POST /admin/accounts/{id}/validate          valide (ou réactive un compte désactivé)
+ *   POST /admin/accounts/{id}/refuse {reason}   refuse une inscription en attente
+ *   POST /admin/users/{id}/role {role}          rôle de site : user | admin
+ *   POST /admin/users/{id}/disable              désactive un compte
+ *   POST /admin/users/{id}/totp/reset           réinitialise la double authentification
+ *                                               d'un compte non administrateur
+ *   GET  /admin/log                             journal des actions d'administration
+ *   GET  /admin/invitations                     toutes les clés d'invitation et leurs utilisations
+ *
+ * Chaque modification est inscrite dans admin_log, dans la même transaction
+ * que l'action : pas d'action sans trace. Le journal ne contient que des
+ * identifiants techniques et des statuts/rôles (jamais d'adresse, de nom ni
+ * le motif d'un refus). Les courriels partent après la transaction ; un échec
+ * d'envoi est journalisé sans annuler l'action.
+ */
+
+use VetNutri\App;
+use VetNutri\Http\ApiException;
+use VetNutri\Http\Request;
+use VetNutri\Http\Router;
+use VetNutri\Mail\Message;
+use VetNutri\Support\Log;
+use VetNutri\Support\Uuid;
+use VetNutri\User\User;
+
+return static function (Router $r): void {
+    $admin = ['auth' => Router::AUTH_ADMIN];
+
+    /** Entier positif de la chaîne de requête, borné ; défaut si absent. */
+    $entierRequete = static function (Request $req, string $nom, int $defaut, int $min, int $max): int {
+        $valeur = $req->query($nom);
+        if ($valeur === null || $valeur === '') {
+            return $defaut;
+        }
+        if (!preg_match('/^\d{1,9}$/', $valeur)) {
+            throw ApiException::validation(sprintf('Le paramètre « %s » doit être un entier.', $nom), $nom);
+        }
+        return max($min, min((int) $valeur, $max));
+    };
+
+    /** Statut du compte relu sous verrou (dans la transaction de l'action). */
+    $statutVerrouille = static function (App $app, string $userId): string {
+        if (!Uuid::isValid($userId)) {
+            throw ApiException::notFound('user_not_found', 'Compte introuvable.');
+        }
+        $statut = $app->db()->fetchValue('SELECT status FROM users WHERE id = ? FOR UPDATE', [$userId]);
+        if ($statut === null) {
+            throw ApiException::notFound('user_not_found', 'Compte introuvable.');
+        }
+        return (string) $statut;
+    };
+
+    $envoyer = static function (App $app, Message $message, string $nature): void {
+        try {
+            $app->mailer()->send($message);
+        } catch (\RuntimeException $e) {
+            Log::warning('administration : courriel « ' . $nature . ' » non envoyé (' . $e::class . ')');
+        }
+    };
+
+    $r->get('/admin/accounts', static function (Request $req, App $app) use ($entierRequete): array {
+        $statut = $req->query('status') ?? User::STATUS_PENDING_ADMIN;
+        $comptes = $app->users()->listByStatus(
+            $statut,
+            $entierRequete($req, 'limit', 100, 1, 500),
+            $entierRequete($req, 'offset', 0, 0, PHP_INT_MAX),
+        );
+        return [
+            'status' => $statut,
+            'accounts' => array_map(static fn (User $u): array => $u->toArray(), $comptes),
+        ];
+    }, $admin);
+
+    $r->post('/admin/accounts/{id}/validate', static function (Request $req, App $app) use ($statutVerrouille, $envoyer): array {
+        $adminId = $req->requireUser()->id;
+        $cibleId = $req->param('id');
+        $compte = $app->db()->transaction(static function () use ($app, $adminId, $cibleId, $statutVerrouille): User {
+            $avant = $statutVerrouille($app, $cibleId);
+            // Un compte qui n'a pas confirmé son adresse n'est pas validable :
+            // l'adresse servirait sans preuve qu'elle appartient au demandeur.
+            if ($avant !== User::STATUS_PENDING_ADMIN && $avant !== User::STATUS_DISABLED) {
+                throw ApiException::conflict(
+                    'invalid_status_transition',
+                    'Seul un compte en attente de validation (ou désactivé) peut être validé.'
+                );
+            }
+            $compte = $app->users()->activate($cibleId, $adminId);
+            $app->adminLog()->record($adminId, 'account_validate', 'user', $cibleId, [
+                'from' => $avant,
+                'to' => User::STATUS_ACTIVE,
+            ]);
+            return $compte;
+        });
+        $envoyer($app, $app->mailTemplates()->accountValidated($compte->email, $compte->displayName), 'compte validé');
+        return ['account' => $compte->toArray()];
+    }, $admin);
+
+    $r->post('/admin/accounts/{id}/refuse', static function (Request $req, App $app) use ($statutVerrouille, $envoyer): array {
+        $adminId = $req->requireUser()->id;
+        $cibleId = $req->param('id');
+        $motif = (string) $req->string('reason', true, 2000);
+        $compte = $app->db()->transaction(static function () use ($app, $adminId, $cibleId, $motif, $statutVerrouille): User {
+            $avant = $statutVerrouille($app, $cibleId);
+            $compte = $app->users()->refuse($cibleId, $motif);
+            // Le motif (texte libre, éventuellement personnel) n'est pas journalisé.
+            $app->adminLog()->record($adminId, 'account_refuse', 'user', $cibleId, [
+                'from' => $avant,
+                'to' => User::STATUS_REFUSED,
+            ]);
+            return $compte;
+        });
+        $envoyer($app, $app->mailTemplates()->accountRefused($compte->email, $compte->displayName, $motif), 'inscription refusée');
+        return ['account' => $compte->toArray()];
+    }, $admin);
+
+    $r->post('/admin/users/{id}/role', static function (Request $req, App $app): array {
+        $adminId = $req->requireUser()->id;
+        $cibleId = $req->param('id');
+        $role = (string) $req->enum('role', [User::ROLE_USER, User::ROLE_ADMIN]);
+        $compte = $app->db()->transaction(static function () use ($app, $adminId, $cibleId, $role): User {
+            // Rôle d'avant lu SOUS VERROU par changeRole : aucune lecture
+            // ordinaire avant les verrous (elle figerait l'instantané de la
+            // transaction, voir UserRepository::compterAdministrateursActifsVerrouille).
+            [$avant, $compte] = $app->users()->changeRole($cibleId, $role);
+            if ($avant !== $compte->role) {
+                $app->adminLog()->record($adminId, 'user_role', 'user', $cibleId, [
+                    'from' => $avant,
+                    'to' => $compte->role,
+                ]);
+            }
+            return $compte;
+        });
+        return ['user' => $compte->toArray()];
+    }, $admin);
+
+    $r->post('/admin/users/{id}/disable', static function (Request $req, App $app): array {
+        $adminId = $req->requireUser()->id;
+        $cibleId = $req->param('id');
+        $compte = $app->db()->transaction(static function () use ($app, $adminId, $cibleId): User {
+            // disable() prend tous les verrous, dans l'ordre administrateurs
+            // puis cible, comme setRole() : verrouiller la cible ici d'abord
+            // croiserait l'ordre et provoquerait un interblocage entre deux
+            // désactivations simultanées. Seul un compte actif se désactive :
+            // le statut d'avant est donc « active ».
+            $compte = $app->users()->disable($cibleId);
+            $app->adminLog()->record($adminId, 'user_disable', 'user', $cibleId, [
+                'from' => User::STATUS_ACTIVE,
+                'to' => User::STATUS_DISABLED,
+            ]);
+            return $compte;
+        });
+        return ['user' => $compte->toArray()];
+    }, $admin);
+
+    // Compte qui a perdu son application d'authentification et ses codes de
+    // secours (ou dont la double authentification a été activée par un tiers
+    // depuis une session volée) : sur demande vérifiée hors ligne, un
+    // administrateur la réinitialise. Refusé pour un administrateur (elle lui
+    // est obligatoire). Les sessions du compte sont fermées et il est prévenu.
+    $r->post('/admin/users/{id}/totp/reset', static function (Request $req, App $app) use ($envoyer): array {
+        $adminId = $req->requireUser()->id;
+        $cibleId = $req->param('id');
+        if (!Uuid::isValid($cibleId)) {
+            throw ApiException::notFound('user_not_found', 'Compte introuvable.');
+        }
+        $compte = $app->db()->transaction(static function () use ($app, $adminId, $cibleId): User {
+            $ligne = $app->db()->fetchOne('SELECT role, totp_enabled FROM users WHERE id = ? FOR UPDATE', [$cibleId])
+                ?? throw ApiException::notFound('user_not_found', 'Compte introuvable.');
+            if ($ligne['role'] === User::ROLE_ADMIN) {
+                throw ApiException::forbidden('totp_required_for_admin', 'La double authentification est obligatoire pour un administrateur.');
+            }
+            if (!(bool) $ligne['totp_enabled']) {
+                throw ApiException::conflict('totp_not_enabled', 'La double authentification n\'est pas active sur ce compte.');
+            }
+            $app->twoFactor()->disable($cibleId);
+            $app->sessions()->destroyAllForUser($cibleId);
+            $app->adminLog()->record($adminId, 'user_totp_reset', 'user', $cibleId);
+            return $app->users()->requireById($cibleId);
+        });
+        $envoyer($app, $app->mailTemplates()->totpReset($compte->email, $compte->displayName), 'double authentification réinitialisée');
+        return ['user' => $compte->toArray()];
+    }, $admin);
+
+    $r->get('/admin/log', static function (Request $req, App $app) use ($entierRequete): array {
+        $avant = $req->query('before');
+        return ['entries' => $app->adminLog()->list(
+            $entierRequete($req, 'limit', 100, 1, 500),
+            $avant === null || $avant === '' ? null : $entierRequete($req, 'before', 0, 1, PHP_INT_MAX),
+        )];
+    }, $admin);
+
+    $r->get('/admin/invitations', static function (Request $req, App $app) use ($entierRequete): array {
+        $cles = $app->invitations()->listAll(
+            $entierRequete($req, 'limit', 200, 1, 1000),
+            $entierRequete($req, 'offset', 0, 0, PHP_INT_MAX),
+        );
+        // Type et nom de l'espace émetteur (déchiffrés), une lecture par espace.
+        $espaces = [];
+        foreach ($cles as $i => $cle) {
+            $id = (string) $cle['workspaceId'];
+            $espaces[$id] ??= $app->workspaces()->find($id);
+            $cles[$i]['workspace'] = $espaces[$id] === null ? null : [
+                'id' => $id,
+                'type' => $espaces[$id]['type'],
+                'name' => $espaces[$id]['name'],
+            ];
+        }
+        return ['invitations' => $cles];
+    }, $admin);
+};

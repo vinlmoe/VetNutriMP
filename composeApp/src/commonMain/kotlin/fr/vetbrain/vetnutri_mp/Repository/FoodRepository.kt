@@ -3,6 +3,9 @@ package fr.vetbrain.vetnutri_mp.Repository
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Data.AlimentEvJson
 import fr.vetbrain.vetnutri_mp.Data.AlimentEvLight
+import fr.vetbrain.vetnutri_mp.Data.NutrientQuantity
+import fr.vetbrain.vetnutri_mp.Enumer.Espece
+import fr.vetbrain.vetnutri_mp.Enumer.Nutrient
 import kotlinx.coroutines.flow.Flow
 
 /** Résultat de l'importation d'aliments contenant des statistiques détaillées */
@@ -90,4 +93,71 @@ interface FoodRepository {
     suspend fun getFoodsByUuids(uuids: List<String>): Map<String, AlimentEv> {
         return uuids.mapNotNull { uuid -> getFood(uuid)?.let { uuid to it } }.toMap()
     }
+
+    /**
+     * Importe des aliments du domaine (aliments et nutriments). Par défaut, les convertit en
+     * [AlimentEvJson] et délègue à [importFoods] ; l'implémentation Room fait un import par lots.
+     */
+    suspend fun importFoodsDomain(
+            aliments: List<AlimentEv>,
+            mergeNutrients: Boolean = false,
+            importOnlyIfNewer: Boolean = false
+    ): FoodImportResult =
+            importFoods(
+                    aliments.map { it.toAlimentEvJson() },
+                    mergeNutrients = mergeNutrients,
+                    importOnlyIfNewer = importOnlyIfNewer
+            )
+
+    /**
+     * Charge les valeurs des nutriments demandés pour une liste d'aliments (clé : UUID de
+     * l'aliment). Par défaut : aucune valeur.
+     */
+    suspend fun loadNutrientsForFoods(
+            foodUuids: List<String>,
+            nutrients: List<Nutrient>
+    ): Map<String, Map<Nutrient, Double>> = emptyMap()
+
+    /**
+     * Début d'une série d'écritures : l'implémentation peut différer la notification des
+     * observateurs jusqu'à [endBatch]. Par défaut, sans effet.
+     */
+    fun beginBatch() {}
+
+    /** Fin d'une série d'écritures commencée par [beginBatch]. Par défaut, sans effet. */
+    fun endBatch() {}
+}
+
+/** Conversion d'un aliment du domaine vers son format JSON d'import. */
+internal fun AlimentEv.toAlimentEvJson(): AlimentEvJson {
+    return AlimentEvJson(
+        UUID = uuid,
+        nom = nom ?: "",
+        group = group?.name ?: "",
+        foodKind = typeAliment?.name ?: "",
+        ingredients = ingredients ?: "",
+        prix = price ?: 0.0,
+        categoriePrix = categPrice ?: "i",
+        marque = brand ?: "",
+        indication = indicat.map { it.name },
+        // Champ hérité : espèce principale = première espèce reconnue de la liste
+        // (à l'import, la liste Especes prime ; 0 = chien si aucune n'est reconnue).
+        espece = especes.firstNotNullOfOrNull { Espece.getFromString(it) }?.categorie ?: 0,
+        Especes = especes,
+        gamme = gamme ?: "",
+        dateMaj = lastUpdateDate ?: "",
+        imageRef = imageRef ?: "",
+        presentation = cont?.name ?: "",
+        quantInt = quantInt ?: 0.0,
+        cont = cont?.name ?: "NO",
+        deprecated = deprecated,
+        DataB = dataB ?: "6",
+        valMap = valMap.mapKeys { it.key.label }.mapValues { (_, quantity) ->
+            NutrientQuantity(
+                value = quantity.value,
+                nut = quantity.unit
+            )
+        },
+        energieParEspece = energieParEspece
+    )
 }

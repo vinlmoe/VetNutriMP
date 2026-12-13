@@ -1,0 +1,285 @@
+<?php
+
+declare(strict_types=1);
+
+namespace VetNutri;
+
+use VetNutri\Admin\AdminBootstrap;
+use VetNutri\Admin\AdminLog;
+use VetNutri\Auth\OneTimeTokens;
+use VetNutri\Auth\PasswordHasher;
+use VetNutri\Auth\RateLimiter;
+use VetNutri\Auth\SessionManager;
+use VetNutri\Auth\TwoFactor;
+use VetNutri\Crypto\BlindIndex;
+use VetNutri\Crypto\FieldCipher;
+use VetNutri\Crypto\KeyRing;
+use VetNutri\Crypto\MasterKey;
+use VetNutri\Db\Database;
+use VetNutri\Db\Migrator;
+use VetNutri\Http\Kernel;
+use VetNutri\Http\Router;
+use VetNutri\Mail\MailTemplates;
+use VetNutri\Mail\Mailer;
+use VetNutri\Mail\MemoryMailer;
+use VetNutri\Mail\PhpMailer;
+use VetNutri\Maintenance\Purger;
+use VetNutri\Support\Clock;
+use VetNutri\Support\SystemClock;
+use VetNutri\User\UserRepository;
+use VetNutri\Workspace\Access;
+use VetNutri\Workspace\InvitationService;
+use VetNutri\Workspace\Revisions;
+use VetNutri\Workspace\WorkspaceService;
+
+/**
+ * Conteneur des services (injection manuelle, création à la demande).
+ * Une instance par requête HTTP ; les contrôleurs le reçoivent en second
+ * argument : $app->users(), $app->access(), $app->sessions()…
+ *
+ * Les tests remplacent des services par $overrides (clé = nom de la méthode) :
+ * new App($config, ['clock' => new FixedClock(), 'mailer' => new MemoryMailer()]).
+ * La clé « masterKeys » (version => 32 octets) remplace la lecture des fichiers.
+ */
+final class App
+{
+    /** @var array<string, object> */
+    private array $services = [];
+
+    /** @var array<int, string>|null */
+    private ?array $clesMaitresses;
+
+    /** @param array<string, mixed> $overrides */
+    public function __construct(private readonly Config $config, array $overrides = [])
+    {
+        $this->clesMaitresses = $overrides['masterKeys'] ?? null;
+        unset($overrides['masterKeys']);
+        foreach ($overrides as $nom => $service) {
+            if (!is_object($service)) {
+                throw new \InvalidArgumentException('Service de remplacement invalide : ' . $nom);
+            }
+            $this->services[$nom] = $service;
+        }
+    }
+
+    public static function fromConfigFile(?string $chemin = null): self
+    {
+        return new self(Config::fromFile($chemin));
+    }
+
+    /** Dossier racine du serveur (contient src/, migrations/, bin/…). */
+    public static function rootDir(): string
+    {
+        return dirname(__DIR__);
+    }
+
+    public function config(): Config
+    {
+        return $this->config;
+    }
+
+    public function clock(): Clock
+    {
+        return $this->service('clock', static fn (): Clock => new SystemClock());
+    }
+
+    public function db(): Database
+    {
+        return $this->service('db', fn (): Database => new Database(
+            $this->config->string('db.dsn'),
+            $this->config->string('db.user'),
+            $this->config->string('db.password'),
+        ));
+    }
+
+    public function migrator(): Migrator
+    {
+        return $this->service('migrator', fn (): Migrator => new Migrator($this->db(), self::rootDir() . '/migrations'));
+    }
+
+    public function keyRing(): KeyRing
+    {
+        return $this->service('keyRing', fn (): KeyRing => new KeyRing(
+            $this->db(),
+            $this->masterKeys(),
+            $this->config->int('crypto.master_key_version', 1),
+            $this->clock(),
+        ));
+    }
+
+    public function cipher(): FieldCipher
+    {
+        return $this->service('cipher', fn (): FieldCipher => new FieldCipher($this->keyRing()));
+    }
+
+    public function blindIndex(): BlindIndex
+    {
+        return $this->service('blindIndex', function (): BlindIndex {
+            $version = $this->config->int('crypto.blind_index_version', 1);
+            $cles = $this->masterKeys();
+            if (!isset($cles[$version])) {
+                throw new \RuntimeException('Clé maîtresse de l\'index aveugle absente (version ' . $version . ').');
+            }
+            return new BlindIndex($cles[$version]);
+        });
+    }
+
+    public function passwords(): PasswordHasher
+    {
+        return $this->service('passwords', fn (): PasswordHasher => new PasswordHasher(
+            $this->config->get('security.password_algo'),
+            (array) $this->config->get('security.password_options', []),
+        ));
+    }
+
+    public function sessions(): SessionManager
+    {
+        return $this->service('sessions', fn (): SessionManager => new SessionManager(
+            $this->db(),
+            $this->clock(),
+            $this->config->int('session.idle_timeout', 1800),
+            $this->config->int('session.absolute_timeout', 43200),
+        ));
+    }
+
+    public function rateLimiter(): RateLimiter
+    {
+        return $this->service('rateLimiter', fn (): RateLimiter => new RateLimiter(
+            $this->db(),
+            $this->clock(),
+            $this->blindIndex(),
+            $this->config->int('security.login_max_failures', 5),
+            $this->config->int('security.login_window', 900),
+            $this->config->int('security.login_account_max_failures', 50),
+        ));
+    }
+
+    public function tokens(): OneTimeTokens
+    {
+        return $this->service('tokens', fn (): OneTimeTokens => new OneTimeTokens($this->db(), $this->clock()));
+    }
+
+    public function twoFactor(): TwoFactor
+    {
+        return $this->service('twoFactor', fn (): TwoFactor => new TwoFactor(
+            $this->db(),
+            $this->cipher(),
+            $this->blindIndex(),
+            $this->clock(),
+        ));
+    }
+
+    public function users(): UserRepository
+    {
+        return $this->service('users', fn (): UserRepository => new UserRepository(
+            $this->db(),
+            $this->cipher(),
+            $this->blindIndex(),
+            $this->passwords(),
+            $this->workspaces(),
+            $this->invitations(),
+            $this->clock(),
+        ));
+    }
+
+    public function revisions(): Revisions
+    {
+        return $this->service('revisions', fn (): Revisions => new Revisions($this->db()));
+    }
+
+    public function workspaces(): WorkspaceService
+    {
+        return $this->service('workspaces', fn (): WorkspaceService => new WorkspaceService(
+            $this->db(),
+            $this->cipher(),
+            $this->keyRing(),
+            $this->revisions(),
+            $this->clock(),
+        ));
+    }
+
+    public function access(): Access
+    {
+        return $this->service('access', fn (): Access => new Access($this->workspaces()));
+    }
+
+    public function invitations(): InvitationService
+    {
+        return $this->service('invitations', fn (): InvitationService => new InvitationService(
+            $this->db(),
+            $this->workspaces(),
+            $this->clock(),
+        ));
+    }
+
+    public function adminBootstrap(): AdminBootstrap
+    {
+        return $this->service('adminBootstrap', fn (): AdminBootstrap => new AdminBootstrap($this->db(), $this->users(), $this->adminLog()));
+    }
+
+    public function adminLog(): AdminLog
+    {
+        return $this->service('adminLog', fn (): AdminLog => new AdminLog($this->db(), $this->clock()));
+    }
+
+    public function mailer(): Mailer
+    {
+        return $this->service('mailer', fn (): Mailer => match ($this->config->string('mail.transport', 'mail')) {
+            'memory' => new MemoryMailer(),
+            default => new PhpMailer($this->config->string('mail.from'), $this->config->string('mail.from_name', 'VetNutri')),
+        });
+    }
+
+    public function mailTemplates(): MailTemplates
+    {
+        return $this->service('mailTemplates', fn (): MailTemplates => new MailTemplates($this->config->baseUrl()));
+    }
+
+    public function purger(): Purger
+    {
+        return $this->service('purger', fn (): Purger => new Purger(
+            $this->sessions(),
+            $this->tokens(),
+            $this->rateLimiter(),
+            $this->users(),
+        ));
+    }
+
+    /** Routeur avec les routes de tous les modules (src/Routes/*.php). */
+    public function router(): Router
+    {
+        return $this->service('router', static function (): Router {
+            $router = new Router();
+            $router->loadDirectory(__DIR__ . '/Routes');
+            return $router;
+        });
+    }
+
+    public function kernel(): Kernel
+    {
+        return $this->service('kernel', fn (): Kernel => new Kernel($this));
+    }
+
+    /** @return array<int, string> */
+    private function masterKeys(): array
+    {
+        if ($this->clesMaitresses === null) {
+            $cles = [];
+            foreach ((array) $this->config->get('crypto.master_keys', []) as $version => $chemin) {
+                $cles[(int) $version] = MasterKey::load((string) $chemin);
+            }
+            $this->clesMaitresses = $cles;
+        }
+        return $this->clesMaitresses;
+    }
+
+    /**
+     * @template T of object
+     * @param callable(): T $fabrique
+     * @return T
+     */
+    private function service(string $nom, callable $fabrique): object
+    {
+        return $this->services[$nom] ??= $fabrique();
+    }
+}
