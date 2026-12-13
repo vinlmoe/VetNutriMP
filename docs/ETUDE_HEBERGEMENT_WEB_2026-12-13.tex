@@ -28,6 +28,8 @@ MariaDB) chez OVH.
   \item \textbf{client} : l'application Compose actuelle compilée en WebAssembly
         (\code{wasmJs}), servie comme fichiers statiques ; tous les calculs (analyse de
         ration, équations, exploration multiration, troupeau) restent dans le client ;
+        il est \textbf{entièrement en ligne} : aucune donnée de l'utilisateur n'est
+        stockée sur le poste, sauf les fichiers qu'il exporte ou partage lui-même ;
   \item \textbf{serveur} : une API REST \textbf{en PHP} (le mutualisé OVH n'exécute ni la
         JVM, ni Ktor serveur) qui gère les comptes et stocke les données ; elle ne fait
         aucun calcul nutritionnel ;
@@ -90,6 +92,31 @@ ils ne sont pas dupliqués par compte. Deux façons de les servir :
 \end{enumerate}
 La première est recommandée. Les aliments et référentiels \emph{personnels} de
 l'utilisateur passent, eux, par l'API.
+
+\paragraph{Aucune donnée sur le poste.} La version web est entièrement en ligne : les
+données de l'utilisateur (animaux, propriétaires, consultations, rations, aliments et
+référentiels personnels, préférences) ne sont lues et écrites que sur le serveur, et ne
+sont gardées qu'en mémoire le temps de la session.
+\begin{itemize}
+  \item Pas de base locale (ni OPFS, ni IndexedDB), pas de \code{localStorage} pour les
+        données ; seul le cookie de session est déposé. Le catalogue commun, public et
+        identique pour tous, peut rester dans le cache HTTP du navigateur.
+  \item Un fichier n'arrive sur le poste que par une action explicite de
+        l'utilisateur : export JSON, CSV ou PDF, partage, sauvegarde.
+  \item À la déconnexion ou à l'expiration de la session : ViewModels vidés et retour à
+        l'écran de connexion. Durée de session limitée et déconnexion après inactivité,
+        pour les postes partagés de cabinet.
+  \item Conséquences : pas de mode hors ligne sur le site ; chaque lecture et écriture
+        est une requête réseau. Les erreurs réseau et les sessions expirées passent par
+        \code{UserErrorDialog} (« Action impossible : \dots »), et une écriture refusée
+        n'est pas perdue en silence.
+  \item Côté code : la base Room émet des \code{Flow} qui se mettent à jour seules après
+        une écriture (5 requêtes \code{Flow} dans les DAO, exposées par
+        \code{FoodRepository}, \code{EquationRepository}, \code{BiblioRefRepository},
+        \code{ReferenceEvRepositoryInterface}). Les implémentations web doivent
+        reproduire ce comportement : après chaque écriture réussie, relire et réémettre
+        la donnée concernée.
+\end{itemize}
 
 \section{Comptes et sécurité}
 \begin{itemize}
@@ -230,7 +257,8 @@ Stocker les données sur le serveur ouvre cette possibilité : l'utilisateur se 
 même compte dans l'application desktop, Android ou iOS, et retrouve ce qu'il a saisi sur
 le site, et inversement. Les applications gardent leur base Room locale et continuent de
 fonctionner hors ligne ; elles échangent les modifications avec l'API quand le réseau est
-disponible. Le site, lui, travaille directement sur le serveur.
+disponible. Le site, lui, travaille directement sur le serveur et ne garde rien sur le
+poste.
 
 \subsection{Ce que le schéma actuel permet déjà}
 Analyse de \code{composeApp/schemas/.../42.json} (28 tables) :
