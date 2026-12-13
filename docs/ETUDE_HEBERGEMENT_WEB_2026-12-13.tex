@@ -143,9 +143,9 @@ sont gardées qu'en mémoire le temps de la session.
           \item une file « Comptes à valider » dans l'administration (avec les
                 informations saisies) permet de valider ou de refuser avec un motif ; la
                 personne est prévenue par courriel ;
-          \item proposition : un compte invité par une clinique ou une école déjà
-                validée (invitation par lien) est validé d'office, pour ne pas faire
-                valider chaque étudiant par l'administration ;
+          \item \textbf{clé d'invitation} (décision) : une inscription faite avec une
+                clé d'invitation valide est validée d'office et rejoint directement
+                le cabinet ou l'école qui a émis la clé (voir ci-dessous) ;
           \item un compte non validé est supprimé après 30 jours (minimisation RGPD).
         \end{itemize}
   \item Mot de passe oublié par lien à usage unique et durée limitée.
@@ -483,13 +483,23 @@ Lecture seule & Consulte (stagiaire, étudiant, remplaçant ponctuel). \\
 \bottomrule
 \end{tabular}
 \end{center}
-Ces rôles sont vérifiés par l'API à chaque requête, comme le cloisonnement entre comptes.
+Ces rôles (validés) sont vérifiés par l'API à chaque requête, comme le cloisonnement
+entre comptes.
 
 \subsection{Fonctionnement}
 \begin{itemize}
-  \item \textbf{Invitation} par adresse électronique, acceptée par l'invité ; un
-        vétérinaire qui quitte la clinique perd l'accès à ses données, qui restent à la
-        clinique (elles concernent ses clients). Il garde son espace personnel.
+  \item \textbf{Clés d'invitation} : le responsable d'un cabinet ou d'une école
+        validé génère une clé (code aléatoire long, ou lien qui la contient) avec le rôle
+        attribué, une date d'expiration et un nombre maximal d'utilisations (par
+        exemple une clé pour une promotion d'étudiants). Utilisée à l'inscription, la
+        clé valide le compte d'office et l'ajoute à l'espace ; utilisée par un compte
+        existant, elle l'ajoute à l'espace. Le responsable peut révoquer une clé ; les
+        administrateurs voient toutes les clés et leurs utilisations. Seule une
+        empreinte de la clé est stockée en base. La validation d'office ne donne aucun
+        droit hors de l'espace qui a émis la clé.
+  \item \textbf{Départ} : un vétérinaire qui quitte la clinique perd l'accès à ses
+        données, qui restent à la clinique (elles concernent ses clients). Il garde son
+        espace personnel.
   \item \textbf{Traçabilité} : chaque fiche porte son auteur et le dernier
         modificateur ; l'historique des modifications d'une consultation est consultable.
   \item \textbf{Modifications simultanées} : deux vétérinaires qui ouvrent la même
@@ -505,7 +515,8 @@ Ces rôles sont vérifiés par l'API à chaque requête, comme le cloisonnement 
         clinique (ou l'inverse, par un responsable), avec ses consultations.
   \item \textbf{École et notation d'examen en ligne} (décision : oui) : une école est
         un espace de type « école », dont les enseignants sont membres. Un examen est
-        publié dans cet espace ; chaque étudiant (compte personnel, invité par lien)
+        publié dans cet espace ; chaque étudiant (compte personnel, inscrit avec la clé
+        d'invitation de l'école)
         traite le cas dans son espace et \textbf{rend sa copie} par un bouton : une copie
         figée (animal, consultation, rations) est déposée dans l'examen, sans donner à
         l'enseignant accès au reste de l'espace de l'étudiant. La notation existante
@@ -642,8 +653,15 @@ référentiels utilisés, rations (aliments et quantités), apports calculés, c
         (nombre d'animaux, exclusions, seuil appliqué) ; rien n'est publié
         automatiquement.
   \item Chaque extraction est journalisée (date, auteur, finalité, critères).
-  \item Accès aux jeux de données réservé aux chercheurs nommés, avec engagement de ne
-        pas chercher à réidentifier ; publications en résultats agrégés.
+  \item \textbf{Sortie des jeux de données} (décision) : un jeu de données anonymisé
+        peut sortir de l'hébergement, mais \textbf{uniquement par un administrateur} :
+        aucun autre compte ne peut lancer une extraction ni télécharger un jeu de
+        données. L'administrateur le transmet chiffré au chercheur destinataire, après
+        signature d'un engagement d'utilisation (finalité, interdiction de chercher à
+        réidentifier, de recouper avec d'autres sources et de retransmettre, durée de
+        conservation) ; publications en résultats agrégés.
+  \item Chaque transmission est journalisée (jeu de données, destinataire, date,
+        engagement signé).
   \item Tables : \code{research\_consents} (espace, accord, date, version de la règle),
         colonne \code{research\_opt\_out} sur \code{ANIMALS}, \code{research\_exports}
         (journal).
@@ -746,8 +764,8 @@ aliments et référentiels personnels, passent par la synchronisation.
 \subsection{Passage à la 3.4.0 pour les utilisateurs actuels}
 \begin{itemize}
   \item \textbf{Sans compte}, l'application installée continue de fonctionner en local,
-        comme aujourd'hui (proposition : le compte reste facultatif dans les
-        applications installées).
+        comme aujourd'hui : le compte reste facultatif dans les applications
+        installées (décision).
   \item \textbf{Première connexion} : l'application propose d'envoyer ses données
         locales vers l'espace personnel (ou un cabinet dont l'utilisateur est membre).
         Les identifiants UUID étant conservés, rien n'est renuméroté.
@@ -816,7 +834,12 @@ Total : environ 6 à 7,5 mois pour un développeur, hors recherche.
   \item Synchronisation avec les applications installées dès la sortie, dans une
         version finale 3.4.0 commune au site et aux applications.
   \item Offre OVH Pro.
-  \item Inscription libre, validée par un administrateur.
+  \item Inscription libre, validée par un administrateur ; validation d'office avec
+        une clé d'invitation d'un cabinet ou d'une école.
+  \item Rôles de cabinet : responsable, vétérinaire, assistant, lecture seule.
+  \item Jeux de données anonymisés : extraction et transmission hors de l'hébergement
+        uniquement par les administrateurs.
+  \item Applications installées utilisables sans compte.
   \item Notation d'examen en ligne (espaces école).
   \item Bases d'aliments et de référentiels partagées, modifiables par les seuls
         administrateurs ; bases personnelles ; propositions et demandes de révision.
@@ -833,15 +856,16 @@ Total : environ 6 à 7,5 mois pour un développeur, hors recherche.
         selon une règle de confidentialité publiée.
 \end{enumerate}
 
-\section{Questions ouvertes}
+\section{Points restant à vérifier}
+Toutes les questions de conception ont reçu une réponse. Restent des vérifications :
 \begin{enumerate}
-  \item Les rôles proposés pour un cabinet (responsable, vétérinaire, assistant,
-        lecture seule) conviennent-ils ?
-  \item Recherche : qui sont les chercheurs (VetBrain seul, écoles vétérinaires
-        partenaires) ? Les jeux de données peuvent-ils sortir de l'hébergement ?
-  \item Un compte invité par un cabinet ou une école déjà validé est-il validé
-        d'office (proposé), ou chaque compte passe-t-il par un administrateur ?
-  \item Les applications installées restent-elles utilisables sans compte (proposé) ?
+  \item Accès SSH, versions de PHP et de MySQL/MariaDB et limites (mémoire PHP, durée
+        d'exécution) de l'offre OVH Pro au moment de la commande.
+  \item Relecture de la politique de confidentialité, des conditions d'utilisation, des
+        clauses de sous-traitance et du modèle d'engagement des chercheurs par un
+        juriste ou un DPO ; analyse d'impact avant la première extraction.
+  \item État de Compose Multiplatform pour le web (bêta à ce jour) au lancement du
+        prototype.
 \end{enumerate}
 
 \appendix
@@ -883,8 +907,10 @@ nutrition vétérinaire. Avant toute extraction, sont supprimés : noms et coord
 propriétaires, nom des animaux, identité des vétérinaires et des cliniques, textes
 libres et identifiants ; les dates sont remplacées par des âges et des délais ; les
 combinaisons trop rares pour garantir l'anonymat sont regroupées ou exclues. Les
-animaux dont le propriétaire s'est opposé, et les copies d'examen, sont exclus. Les
-résultats ne sont publiés que sous forme agrégée. Le retrait de votre accord vaut pour
+animaux dont le propriétaire s'est opposé, et les copies d'examen, sont exclus. Seuls les
+administrateurs de l'éditeur réalisent ces extractions et les transmettent, chiffrées,
+à des chercheurs liés par un engagement de confidentialité et de non-réidentification.
+Les résultats ne sont publiés que sous forme agrégée. Le retrait de votre accord vaut pour
 les extractions suivantes ; des données déjà anonymisées ne peuvent plus être
 rattachées à vous ni retirées. Vous vous engagez à informer vos clients de cette
 possibilité (mention type fournie) et à enregistrer leur opposition le cas échéant.
