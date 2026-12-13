@@ -1,0 +1,374 @@
+<?php
+
+declare(strict_types=1);
+
+namespace VetNutri\Workspace;
+
+use VetNutri\Crypto\FieldCipher;
+use VetNutri\Crypto\KeyRing;
+use VetNutri\Db\Database;
+use VetNutri\Http\ApiException;
+use VetNutri\Support\Clock;
+use VetNutri\Support\Dates;
+use VetNutri\Support\Uuid;
+
+/**
+ * Espaces de travail et leurs membres.
+ *
+ * Règles tenues ici (et non dans les contrôleurs) :
+ *  - l'espace personnel n'a que son titulaire (responsable) : pas d'ajout,
+ *    pas de retrait, pas de changement de rôle ;
+ *  - un espace partagé a toujours au moins un responsable ;
+ *  - seul un compte actif crée un cabinet ou une école, ou y est ajouté.
+ *
+ * Le contrôle d'accès (qui a le droit d'appeler quoi) se fait AVANT, par
+ * Access::require() dans le contrôleur.
+ */
+final class WorkspaceService
+{
+    public const PERSONAL_NAME = 'Espace personnel';
+    private const NOM_MAX = 200;
+    private const COORDONNEES_MAX = 4000;
+
+    public function __construct(
+        private readonly Database $db,
+        private readonly FieldCipher $cipher,
+        private readonly KeyRing $keyRing,
+        private readonly Revisions $revisions,
+        private readonly Clock $clock,
+    ) {
+    }
+
+    /**
+     * Espace personnel d'un compte, créé s'il n'existe pas (idempotent).
+     * Appelé à l'activation du compte (UserRepository::activate).
+     */
+    public function createPersonal(string $userId): string
+    {
+        return $this->db->transaction(function () use ($userId): string {
+            $existant = $this->personalWorkspaceId($userId);
+            if ($existant !== null) {
+                return $existant;
+            }
+            $id = $this->inserer(WorkspaceType::PERSONAL, self::PERSONAL_NAME, null, $userId, $userId);
+            $this->insererMembre($id, $userId, Role::RESPONSABLE);
+            return $id;
+        });
+    }
+
+    /**
+     * Crée un cabinet ou une école ; son créateur en devient responsable.
+     *
+     * @param array<string, mixed>|null $coordonnees (adresse, téléphone…), stockées chiffrées en JSON
+     * @return array<string, mixed> l'espace (voir toArray), avec role
+     */
+    public function create(string $createurId, string $type, string $nom, ?array $coordonnees = null): array
+    {
+        if (!in_array($type, WorkspaceType::SHARED, true)) {
+            throw ApiException::validation('Type d\'espace invalide (cabinet ou ecole).', 'type');
+        }
+        $nom = self::validerNom($nom);
+        return $this->db->transaction(function () use ($createurId, $type, $nom, $coordonnees): array {
+            $this->exigerCompteActif($createurId);
+            $id = $this->inserer($type, $nom, $coordonnees, null, $createurId);
+            $this->insererMembre($id, $createurId, Role::RESPONSABLE);
+            return $this->get($id) + ['role' => Role::RESPONSABLE];
+        });
+    }
+
+    /**
+     * Espace déchiffré, ou null.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function find(string $workspaceId): ?array
+    {
+        if (!Uuid::isValid($workspaceId)) {
+            return null;
+        }
+        $ligne = $this->db->fetchOne('SELECT * FROM workspaces WHERE id = ?', [$workspaceId]);
+        return $ligne === null ? null : $this->versTableau($ligne);
+    }
+
+    /** @return array<string, mixed> */
+    public function get(string $workspaceId): array
+    {
+        return $this->find($workspaceId) ?? throw ApiException::notFound('workspace_not_found', 'Espace de travail introuvable.');
+    }
+
+    /**
+     * Espaces dont l'utilisateur est membre, avec son rôle (personnel en premier).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function listForUser(string $userId): array
+    {
+        $lignes = $this->db->fetchAll(
+            "SELECT w.*, m.role AS member_role FROM workspace_members m
+             JOIN workspaces w ON w.id = m.workspace_id
+             WHERE m.user_id = ?
+             ORDER BY (w.type = 'personal') DESC, w.created_at, w.id",
+            [$userId]
+        );
+        return array_map(fn (array $l): array => $this->versTableau($l) + ['role' => (string) $l['member_role']], $lignes);
+    }
+
+    /**
+     * Modifie le nom et/ou les coordonnées (null : inchangé). Le nom de
+     * l'espace personnel est modifiable aussi.
+     *
+     * @param array<string, mixed>|null $coordonnees
+     * @return array<string, mixed>
+     */
+    public function update(string $workspaceId, ?string $nom = null, ?array $coordonnees = null): array
+    {
+        $this->get($workspaceId);
+        $champs = ['updated_at = ?'];
+        $valeurs = [Dates::toDb($this->clock->now())];
+        if ($nom !== null) {
+            $champs[] = 'name_enc = ?';
+            $valeurs[] = $this->cipher->encrypt($workspaceId, 'workspaces', 'name_enc', $workspaceId, self::validerNom($nom));
+        }
+        if ($coordonnees !== null) {
+            $champs[] = 'coordonnees_enc = ?';
+            $valeurs[] = $this->chiffrerCoordonnees($workspaceId, $coordonnees);
+        }
+        $valeurs[] = $workspaceId;
+        $this->db->execute('UPDATE workspaces SET ' . implode(', ', $champs) . ' WHERE id = ?', $valeurs);
+        return $this->get($workspaceId);
+    }
+
+    public function personalWorkspaceId(string $userId): ?string
+    {
+        $id = $this->db->fetchValue('SELECT id FROM workspaces WHERE personal_owner_id = ?', [$userId]);
+        return $id === null ? null : (string) $id;
+    }
+
+    public function membership(string $workspaceId, string $userId): ?Membership
+    {
+        if (!Uuid::isValid($workspaceId) || !Uuid::isValid($userId)) {
+            return null;
+        }
+        $ligne = $this->db->fetchOne(
+            'SELECT w.type, m.role FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+             WHERE m.workspace_id = ? AND m.user_id = ?',
+            [$workspaceId, $userId]
+        );
+        return $ligne === null ? null : new Membership($workspaceId, (string) $ligne['type'], $userId, (string) $ligne['role']);
+    }
+
+    /**
+     * Membres d'un espace avec leur nom affiché (déchiffré).
+     *
+     * @return list<array{userId: string, displayName: string, profession: string, role: string, joinedAt: string|null}>
+     */
+    public function members(string $workspaceId): array
+    {
+        $lignes = $this->db->fetchAll(
+            "SELECT m.user_id, m.role, m.created_at, u.display_name_enc, u.profession
+             FROM workspace_members m JOIN users u ON u.id = m.user_id
+             WHERE m.workspace_id = ?
+             ORDER BY FIELD(m.role, 'responsable', 'veterinaire', 'assistant', 'lecture'), m.created_at, m.user_id",
+            [$workspaceId]
+        );
+        return array_map(fn (array $l): array => [
+            'userId' => (string) $l['user_id'],
+            'displayName' => $this->cipher->decrypt(null, 'users', 'display_name_enc', (string) $l['user_id'], (string) $l['display_name_enc']),
+            'profession' => (string) $l['profession'],
+            'role' => (string) $l['role'],
+            'joinedAt' => Dates::dbToIso((string) $l['created_at']),
+        ], $lignes);
+    }
+
+    /**
+     * Ajoute un membre à un cabinet ou une école (invitation acceptée).
+     * 409 already_member s'il en fait déjà partie.
+     */
+    public function addMember(string $workspaceId, string $userId, string $role): Membership
+    {
+        self::validerRole($role);
+        return $this->db->transaction(function () use ($workspaceId, $userId, $role): Membership {
+            $espace = $this->verrouillerEspace($workspaceId);
+            if ($espace['type'] === WorkspaceType::PERSONAL) {
+                throw ApiException::forbidden('personal_workspace', 'L\'espace personnel ne se partage pas.');
+            }
+            $this->exigerCompteActif($userId);
+            if ($this->membership($workspaceId, $userId) !== null) {
+                throw ApiException::conflict('already_member', 'Ce compte est déjà membre de cet espace.');
+            }
+            $this->insererMembre($workspaceId, $userId, $role);
+            return new Membership($workspaceId, (string) $espace['type'], $userId, $role);
+        });
+    }
+
+    /** Change le rôle d'un membre ; refuse de supprimer le dernier responsable. */
+    public function changeRole(string $workspaceId, string $userId, string $role): Membership
+    {
+        self::validerRole($role);
+        return $this->db->transaction(function () use ($workspaceId, $userId, $role): Membership {
+            $espace = $this->verrouillerEspace($workspaceId);
+            if ($espace['type'] === WorkspaceType::PERSONAL) {
+                throw ApiException::forbidden('personal_workspace', 'Le rôle dans l\'espace personnel ne change pas.');
+            }
+            $actuel = $this->membership($workspaceId, $userId)
+                ?? throw ApiException::notFound('member_not_found', 'Ce compte n\'est pas membre de cet espace.');
+            if ($actuel->role === Role::RESPONSABLE && $role !== Role::RESPONSABLE) {
+                $this->exigerAutreResponsable($workspaceId, $userId);
+            }
+            $this->db->execute(
+                'UPDATE workspace_members SET role = ?, updated_at = ? WHERE workspace_id = ? AND user_id = ?',
+                [$role, Dates::toDb($this->clock->now()), $workspaceId, $userId]
+            );
+            return new Membership($workspaceId, $actuel->workspaceType, $userId, $role);
+        });
+    }
+
+    /**
+     * Retire un membre (ou départ volontaire). Ses données restent à l'espace.
+     * Refuse de retirer le dernier responsable et de vider l'espace personnel.
+     */
+    public function removeMember(string $workspaceId, string $userId): void
+    {
+        $this->db->transaction(function () use ($workspaceId, $userId): void {
+            $espace = $this->verrouillerEspace($workspaceId);
+            if ($espace['type'] === WorkspaceType::PERSONAL) {
+                throw ApiException::forbidden('personal_workspace', 'On ne quitte pas son espace personnel.');
+            }
+            $actuel = $this->membership($workspaceId, $userId)
+                ?? throw ApiException::notFound('member_not_found', 'Ce compte n\'est pas membre de cet espace.');
+            if ($actuel->role === Role::RESPONSABLE) {
+                $this->exigerAutreResponsable($workspaceId, $userId);
+            }
+            $this->db->execute('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [$workspaceId, $userId]);
+        });
+    }
+
+    /**
+     * Forme API d'un espace.
+     *
+     * @param array<string, mixed> $ligne
+     * @return array<string, mixed>
+     */
+    private function versTableau(array $ligne): array
+    {
+        $id = (string) $ligne['id'];
+        $coordonnees = $this->cipher->decryptNullable($id, 'workspaces', 'coordonnees_enc', $id, $ligne['coordonnees_enc'] === null ? null : (string) $ligne['coordonnees_enc']);
+        return [
+            'id' => $id,
+            'type' => (string) $ligne['type'],
+            'name' => $this->cipher->decrypt($id, 'workspaces', 'name_enc', $id, (string) $ligne['name_enc']),
+            'coordonnees' => $coordonnees === null ? null : json_decode($coordonnees, true, 16, JSON_THROW_ON_ERROR),
+            'createdAt' => Dates::dbToIso((string) $ligne['created_at']),
+            'updatedAt' => Dates::dbToIso((string) $ligne['updated_at']),
+        ];
+    }
+
+    /** @param array<string, mixed>|null $coordonnees */
+    private function inserer(string $type, string $nom, ?array $coordonnees, ?string $titulaire, string $createurId): string
+    {
+        $id = Uuid::v4();
+        $maintenant = Dates::toDb($this->clock->now());
+        // La ligne doit exister avant la clé (clé étrangère data_keys.workspace_id) :
+        // insérée avec un nom provisoire, puis chiffrée.
+        $this->db->insert('workspaces', [
+            'id' => $id,
+            'type' => $type,
+            'name_enc' => '',
+            'coordonnees_enc' => null,
+            'personal_owner_id' => $titulaire,
+            'created_by' => $createurId,
+            'created_at' => $maintenant,
+            'updated_at' => $maintenant,
+        ]);
+        $this->keyRing->activeKey($id);
+        $this->db->execute(
+            'UPDATE workspaces SET name_enc = ?, coordonnees_enc = ? WHERE id = ?',
+            [
+                $this->cipher->encrypt($id, 'workspaces', 'name_enc', $id, $nom),
+                $coordonnees === null ? null : $this->chiffrerCoordonnees($id, $coordonnees),
+                $id,
+            ]
+        );
+        $this->revisions->init($id);
+        return $id;
+    }
+
+    private function insererMembre(string $workspaceId, string $userId, string $role): void
+    {
+        $maintenant = Dates::toDb($this->clock->now());
+        $this->db->insert('workspace_members', [
+            'workspace_id' => $workspaceId,
+            'user_id' => $userId,
+            'role' => $role,
+            'created_at' => $maintenant,
+            'updated_at' => $maintenant,
+        ]);
+    }
+
+    /** @param array<string, mixed> $coordonnees */
+    private function chiffrerCoordonnees(string $workspaceId, array $coordonnees): string
+    {
+        $json = json_encode($coordonnees, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        if (strlen($json) > self::COORDONNEES_MAX) {
+            throw ApiException::validation('Coordonnées trop longues.', 'coordonnees');
+        }
+        return $this->cipher->encrypt($workspaceId, 'workspaces', 'coordonnees_enc', $workspaceId, $json);
+    }
+
+    /** @return array<string, mixed> */
+    private function verrouillerEspace(string $workspaceId): array
+    {
+        if (!Uuid::isValid($workspaceId)) {
+            throw ApiException::notFound('workspace_not_found', 'Espace de travail introuvable.');
+        }
+        return $this->db->fetchOne('SELECT id, type FROM workspaces WHERE id = ? FOR UPDATE', [$workspaceId])
+            ?? throw ApiException::notFound('workspace_not_found', 'Espace de travail introuvable.');
+    }
+
+    /**
+     * Refuse qu'un responsable quitte ce rôle (ou l'espace) s'il ne reste
+     * aucun AUTRE responsable dont le compte est actif : un responsable
+     * désactivé ne peut plus gérer les membres, les rôles ni les invitations.
+     * Les lignes sont verrouillées (les responsables de l'espace et leurs
+     * comptes) : deux départs simultanés ne peuvent pas vider l'espace.
+     */
+    private function exigerAutreResponsable(string $workspaceId, string $userId): void
+    {
+        $nombre = (int) $this->db->fetchValue(
+            "SELECT COUNT(*) FROM workspace_members m JOIN users u ON u.id = m.user_id
+             WHERE m.workspace_id = ? AND m.role = 'responsable' AND m.user_id <> ? AND u.status = 'active'
+             FOR UPDATE",
+            [$workspaceId, $userId]
+        );
+        if ($nombre < 1) {
+            throw ApiException::conflict('last_responsable', 'Un espace doit garder au moins un responsable dont le compte est actif.');
+        }
+    }
+
+    private function exigerCompteActif(string $userId): void
+    {
+        $statut = $this->db->fetchValue('SELECT status FROM users WHERE id = ?', [$userId]);
+        if ($statut !== 'active') {
+            throw ApiException::forbidden('account_not_active', 'Le compte n\'est pas actif.');
+        }
+    }
+
+    private static function validerNom(string $nom): string
+    {
+        $nom = trim($nom);
+        if ($nom === '') {
+            throw ApiException::validation('Le nom de l\'espace est obligatoire.', 'name');
+        }
+        if (mb_strlen($nom) > self::NOM_MAX) {
+            throw ApiException::validation('Le nom de l\'espace est trop long.', 'name');
+        }
+        return $nom;
+    }
+
+    private static function validerRole(string $role): void
+    {
+        if (!Role::isValid($role)) {
+            throw ApiException::validation('Rôle inconnu.', 'role');
+        }
+    }
+}

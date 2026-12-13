@@ -1,0 +1,4 @@
+# Défense en profondeur : seul public/ doit servir de racine web. Si le
+# dossier du serveur entier était exposé par erreur, rien n'y serait servi
+# (config, sources, migrations).
+Require all denied

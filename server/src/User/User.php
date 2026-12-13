@@ -1,0 +1,87 @@
+<?php
+
+declare(strict_types=1);
+
+namespace VetNutri\User;
+
+use VetNutri\Support\Dates;
+
+/**
+ * Compte utilisateur déchiffré (lecture seule). Créé par UserRepository.
+ */
+final class User
+{
+    public const STATUS_PENDING_EMAIL = 'pending_email';
+    public const STATUS_PENDING_ADMIN = 'pending_admin';
+    public const STATUS_ACTIVE = 'active';
+    public const STATUS_REFUSED = 'refused';
+    public const STATUS_DISABLED = 'disabled';
+
+    public const ROLE_USER = 'user';
+    public const ROLE_ADMIN = 'admin';
+
+    public const PROFESSIONS = ['veterinaire', 'etudiant', 'enseignant', 'autre'];
+
+    public function __construct(
+        public readonly string $id,
+        public readonly string $email,
+        public readonly string $displayName,
+        public readonly ?string $ordinalNumber,
+        public readonly string $profession,
+        public readonly string $status,
+        public readonly string $role,
+        public readonly bool $totpEnabled,
+        /** Empreinte du mot de passe : jamais renvoyée au client. */
+        public readonly string $passwordHash,
+        public readonly ?string $pendingInvitationId,
+        public readonly string $createdAt,
+        public readonly ?string $emailVerifiedAt,
+        public readonly ?string $validatedAt,
+        public readonly ?string $lastLoginAt,
+    ) {
+    }
+
+    public function isActive(): bool
+    {
+        return $this->status === self::STATUS_ACTIVE;
+    }
+
+    public function isPending(): bool
+    {
+        return $this->status === self::STATUS_PENDING_EMAIL || $this->status === self::STATUS_PENDING_ADMIN;
+    }
+
+    /** Compte refusé ou désactivé : aucune connexion possible. */
+    public function isBlocked(): bool
+    {
+        return $this->status === self::STATUS_REFUSED || $this->status === self::STATUS_DISABLED;
+    }
+
+    public function isAdmin(): bool
+    {
+        return $this->role === self::ROLE_ADMIN;
+    }
+
+    /**
+     * Représentation API (camelCase, dates ISO 8601 UTC), sans secret.
+     *
+     * @return array<string, mixed>
+     */
+    public function toArray(): array
+    {
+        return [
+            'id' => $this->id,
+            'email' => $this->email,
+            'displayName' => $this->displayName,
+            'ordinalNumber' => $this->ordinalNumber,
+            'profession' => $this->profession,
+            'status' => $this->status,
+            'role' => $this->role,
+            'totpEnabled' => $this->totpEnabled,
+            'createdAt' => Dates::dbToIso($this->createdAt),
+            'emailVerifiedAt' => Dates::dbToIso($this->emailVerifiedAt),
+            'validatedAt' => Dates::dbToIso($this->validatedAt),
+            'lastLoginAt' => Dates::dbToIso($this->lastLoginAt),
+        ];
+    }
+}
