@@ -1,0 +1,222 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{booktabs,longtable,array,xcolor,hyperref,enumitem}
+\usepackage[htt]{hyphenat}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\prio}[1]{\textbf{\textcolor{#1}{\textbullet}}}
+\setlist{nosep,leftmargin=*}
+
+\title{VetNutriMP --- Étude de faisabilité d'une version web sans VPS}
+\author{Analyse statique du dépôt (branche \code{claude/friendly-galileo-8n4641})}
+\date{13 décembre 2026}
+
+\begin{document}
+\maketitle
+
+\section*{Résumé}
+Une version web \textbf{sans serveur applicatif} est faisable : l'application devient un site
+statique (Compose Multiplatform compilé en WebAssembly) dont les données restent dans le
+navigateur de l'utilisateur, comme aujourd'hui sur le poste. Un simple hébergement mutualisé
+ou statique suffit (fichiers servis, quelques en-têtes HTTP). En revanche :
+\begin{itemize}
+  \item la base passe par \textbf{Room~3}, encore en alpha, qui seul apporte les cibles
+        \code{js}/\code{wasmJs} ;
+  \item la chaîne entière doit monter de version (Kotlin 2.2.20, Compose 1.7.0, Room 2.7.0
+        aujourd'hui) ;
+  \item une quarantaine de fonctions \code{expect} demandent une implémentation navigateur
+        (fichiers, PDF, presse-papiers, QR code, préférences\dots) ;
+  \item les données d'un utilisateur ne sont pas synchronisées entre navigateurs ni
+        appareils : la sauvegarde/restauration existante devient indispensable.
+\end{itemize}
+Un serveur PHP/MySQL sur mutualisé (pour partager des données entre postes) est possible
+mais demanderait de réécrire la couche d'accès aux données : il n'est pas recommandé en
+première étape.
+
+\paragraph{Recommandation.} Lancer un prototype \code{wasmJs} limité (liste des animaux,
+fiche, analyse de ration) pour valider Room~3 et les performances avant toute migration
+complète. Ne pas basculer la production tant que Room~3 n'est pas au moins en bêta.
+
+\section*{Méthode et limites}
+Comptages (\code{grep}, \code{wc}, \code{gzip}) sur \code{composeApp/src} et lecture de
+\code{build.gradle.kts} et \code{gradle/libs.versions.toml}. Rien n'a été compilé pour le
+web. L'état des bibliothèques (Room~3, Compose web) a été vérifié par recherche web le
+13~décembre 2026 ; les versions évoluent vite et sont à revérifier au lancement.
+
+\section{Ce que veut dire « sans VPS »}
+\begin{center}
+\begin{tabular}{p{4.3cm}p{5.2cm}p{5.6cm}}
+\toprule
+Option & Ce qui tourne & Verdict \\
+\midrule
+\textbf{A. Site statique (Wasm)} & Tout dans le navigateur ; l'hébergeur ne sert que des
+fichiers & \textbf{Recommandée} : réutilise \(\approx 95\,\%\) du code commun, coût
+d'hébergement quasi nul, données de santé animale jamais sur un serveur. \\
+\addlinespace
+B. Mutualisé PHP + MySQL & Client web + API PHP & Données partagées entre postes, mais
+une API et une couche d'accès réseau à écrire, authentification, RGPD, sauvegardes serveur. \\
+\addlinespace
+C. PaaS / serverless (Ktor sur Cloud Run, etc.) & Serveur JVM géré & Pas un VPS, mais
+facturation à l'usage, compte cloud, même travail d'API que B. \\
+\bottomrule
+\end{tabular}
+\end{center}
+Un hébergement mutualisé classique ne peut pas exécuter la JVM : l'application desktop ne
+peut pas y être « déposée » telle quelle. La suite de l'étude porte sur l'option~A.
+
+\section{État de la plateforme web Kotlin}
+\begin{itemize}
+  \item \textbf{Compose Multiplatform web (Wasm)} : bêta depuis la version 1.9.0
+        (septembre 2025) ; JetBrains visait une version stable en 2026, sans annonce
+        trouvée à ce jour. Le projet est en 1.7.0 (alpha web).
+  \item \textbf{Room} : la version~2.7.0 utilisée ne cible pas le web. Room~3.0 (annoncée
+        en mars 2026, artefacts \code{androidx.room3}) ajoute \code{js} et
+        \code{wasmJs}, avec le pilote \code{WebWorkerSQLiteDriver}
+        (\code{androidx.sqlite:sqlite-web}) qui stocke la base dans l'OPFS
+        (\emph{Origin Private File System}) du navigateur. Encore en alpha.
+  \item \textbf{Navigateurs} : Kotlin/Wasm exige WasmGC (Chrome/Edge~119+, Firefox~120+,
+        Safari~18.2+). Les postes anciens ou iPad non à jour sont exclus.
+\end{itemize}
+
+\section{Inventaire du code}
+\subsection{Points favorables}
+\begin{itemize}
+  \item \code{commonMain} concentre l'essentiel : 393 fichiers, \(\approx 122\,600\) lignes,
+        contre 1\,400 à 3\,500 lignes par cible native.
+  \item Les 199 fonctions de DAO sont toutes \code{suspend} ou \code{Flow} : c'est
+        précisément ce que l'API asynchrone de Room~3 sur le web exige. Aucun
+        \code{@RawQuery} ni accès \code{SupportSQLite} direct.
+  \item Pas de \code{java.*} dans \code{commonMain} ; navigation manuelle (pas de
+        bibliothèque de navigation à porter).
+  \item Ktor et kotlinx.serialization ciblent le web ; \code{api.crossref.org} accepte les
+        requêtes CORS.
+\end{itemize}
+
+\subsection{Travaux nécessaires}
+\begin{longtable}{p{0.4cm}p{4.2cm}p{10.6cm}}
+\toprule
+& Sujet & Travail \\
+\midrule
+\endhead
+\prio{red!80!black} & Montées de version & Kotlin 2.2.20 \(\to\) 2.3.x, Compose 1.7.0
+\(\to\) \(\geq\)1.9, Room 2.7.0 \(\to\) 3.x (renommage des imports \code{androidx.room}
+\(\to\) \code{androidx.room3} dans les DAO, entités, \code{AppDatabase}), Ktor \(\geq\) 3.4
+(désormais possible), lifecycle. À faire même sans web : c'est le gros du risque. \\
+\prio{red!80!black} & Pilote SQLite & \code{androidx.sqlite.bundled} est déclaré en
+\code{commonMain} et \code{BundledSQLiteDriver} est utilisé dans \code{AppDatabase.kt} et
+\code{DatabaseGuard.kt} : le déplacer dans un source set « non web » et fournir
+\code{WebWorkerSQLiteDriver} côté \code{wasmJs} (worker JavaScript à servir). \\
+\prio{red!80!black} & Schéma v42, 25 migrations & À rejouer et tester sous Room~3 ; la
+sauvegarde \code{.bak} avant migration (\code{getRoomDatabase}) n'a pas d'équivalent
+fichier dans le navigateur : la remplacer par un export JSON automatique. \\
+\prio{orange} & \code{expect}/\code{actual} & \(\approx 45\) déclarations à implémenter
+pour \code{wasmJs} : choix de fichiers (\code{<input type=file>}), enregistrement
+(Blob + lien de téléchargement), presse-papiers, ouverture d'URL, plein écran (API
+Fullscreen), partage, \code{TimeStamp}, \code{getPlatform}, \code{isDebugBuild}\dots\
+Les fonctions de migration « legacy » deviennent des no-op. \\
+\prio{orange} & Export PDF & Desktop : openhtmltopdf (JVM uniquement). Sur le web, le
+HTML déjà produit peut être imprimé via \code{window.print()} (« Enregistrer en PDF » du
+navigateur) dans une fenêtre dédiée ; \code{HtmlPreviewDialog} devient une
+\code{iframe}. \\
+\prio{orange} & Préférences & DataStore (Okio) ne cible pas le web : implémentation
+\code{PreferencesStorage} sur \code{localStorage}. \\
+\prio{orange} & Threads & Le navigateur n'a qu'un thread pour Kotlin/Wasm :
+\code{Dispatchers.IO} n'existe pas (\code{Utils/Dispatchers.kt} l'utilise), il faut un
+\code{expect} ; les calculs lourds sur \code{Dispatchers.Default}
+(\code{MultiRationViewModel}, \code{AnimalDetailViewModel},
+\code{PrevisionPoidsViewModel}, \code{AnalyseTroupeauConsultation}) gèleront l'interface
+pendant leur durée. Prévoir un découpage avec \code{yield()} ou un Web Worker pour
+l'exploration multiration. \\
+\prio{orange} & Données initiales & \code{vetnutri\_export\_init.json} : 20~Mo
+(2,4~Mo en gzip~-9). Le serveur doit le servir compressé ; le parsing complet en Wasm au
+premier lancement est à mesurer. Alternative : livrer une base SQLite pré-remplie
+importée dans l'OPFS. \\
+\prio{orange} & Polices & Le rendu Compose web dessine lui-même le texte : les polices
+doivent être embarquées. Pour \code{strings\_zh.json} et \code{strings\_ja.json}, une
+police CJK pèse plusieurs Mo ; à charger seulement pour ces langues. \\
+\prio{gray} & QR code & \code{qrcode-kotlin} (desktop) a une cible JS ; scanner
+(\code{QRCodeScannerView}) via la caméra du navigateur, ou désactivé. \\
+\prio{gray} & Mise à jour & \code{UpdateChecker} (lecture de
+\code{vetbrain.fr/vetnutri/updateVNMP.xml}) inutile sur le web : la version servie est
+toujours la dernière. \\
+\bottomrule
+\end{longtable}
+
+\section{Points de vigilance}
+\begin{description}
+  \item[Persistance.] L'OPFS est propre à un navigateur et à un domaine. Vider les données
+        du site efface la base ; le navigateur peut évincer le stockage s'il n'est pas
+        marqué persistant (\code{navigator.storage.persist()} à demander). Changer de
+        domaine d'hébergement perd l'accès aux données. Sauvegarde régulière et
+        restauration doivent être mises en avant dans l'interface.
+  \item[En-têtes HTTP.] Selon le pilote, l'OPFS synchrone de SQLite peut exiger
+        l'isolement cross-origin (\code{Cross-Origin-Opener-Policy: same-origin},
+        \code{Cross-Origin-Embedder-Policy: require-corp}). GitHub Pages ne permet pas de
+        les fixer ; Netlify et Cloudflare Pages (fichier \code{\_headers}) ou un mutualisé
+        Apache (\code{.htaccess}, \code{mod\_headers}) le permettent. À vérifier sur le
+        prototype.
+  \item[Secrets jsonbin.] Les clés \code{JSONBIN\_CREATE/READ\_KEY} sont compilées dans
+        l'application ; dans un site web, elles sont lisibles par quiconque ouvre les
+        outils de développement. C'est déjà vrai des binaires distribués, mais l'extraction
+        devient triviale. Restreindre la clé de création (droits, quotas) ou passer par
+        une petite fonction serveur.
+  \item[CORS.] \code{api.jsonbin.io} et le fichier de mise à jour sur \code{vetbrain.fr}
+        doivent autoriser l'origine du site (à tester).
+  \item[Taille et premier chargement.] Un bundle Compose Wasm pèse plusieurs Mo
+        (\code{skiko.wasm} compris), plus les données initiales : prévoir un écran de
+        chargement et la mise en cache (service worker) pour un usage hors ligne.
+  \item[Accessibilité, SEO.] Rendu sur canvas : sélection de texte et lecteurs d'écran
+        moins bons qu'une page HTML. Sans importance pour un outil métier.
+  \item[RGPD.] Avec l'option~A aucune donnée client ne transite par l'hébergeur : pas de
+        traitement de données côté serveur à déclarer, hors journaux d'accès.
+\end{description}
+
+\section{Hébergement}
+\begin{center}
+\begin{tabular}{lcc p{6cm}}
+\toprule
+Hébergeur & En-têtes & Coût & Remarque \\
+\midrule
+Mutualisé Apache (OVH, o2switch\dots) & oui (\code{.htaccess}) & existant ? &
+Possible sous \code{vetbrain.fr/app} ; vérifier le type MIME \code{application/wasm} et la
+compression. \\
+Cloudflare Pages & oui & gratuit & CDN, compression Brotli automatique. \\
+Netlify & oui & gratuit (quotas) & Déploiement depuis GitHub. \\
+GitHub Pages & non & gratuit & À écarter si l'isolement cross-origin est requis. \\
+\bottomrule
+\end{tabular}
+\end{center}
+Le déploiement peut être automatisé par une action GitHub qui lance
+\code{./gradlew :composeApp:wasmJsBrowserDistribution} et publie le dossier produit.
+
+\section{Plan proposé}
+\begin{enumerate}
+  \item \textbf{Montée de versions} (Kotlin, Compose, lifecycle, Ktor) sans Room : utile
+        pour toutes les cibles, vérifiée par les tests existants.
+  \item \textbf{Prototype} sur une branche : cible \code{wasmJs}, Room~3 alpha,
+        \code{actual} minimaux (no-op ou \code{TODO} explicite), trois écrans. Mesures :
+        temps du premier chargement des données initiales, durée d'une exploration
+        multiration, taille du bundle, comportement Safari.
+  \item \textbf{Décision} au vu du prototype et du statut de Room~3.
+  \item Si favorable : migration Room~3 de toutes les cibles (une seule bibliothèque pour
+        tous), puis \code{actual} web complets, export PDF par impression, polices,
+        déploiement.
+\end{enumerate}
+Ordre de grandeur, à affiner par le prototype : étape~1 quelques jours ; étape~2 une à deux
+semaines ; étape~4 plusieurs semaines, l'essentiel du risque tenant aux migrations de base
+et aux \code{actual} de fichiers.
+
+\section*{Sources}
+\begin{itemize}
+  \item Room 3.0 --- \url{https://android-developers.googleblog.com/2026/03/room-30-modernizing-room.html}
+  \item Notes de version Room~3 --- \url{https://developer.android.com/jetpack/androidx/releases/room3}
+  \item Compose Multiplatform 1.9.0, web en bêta ---
+        \url{https://blog.jetbrains.com/kotlin/2025/09/compose-multiplatform-1-9-0-compose-for-web-beta/}
+  \item Stabilité des plateformes --- \url{https://kotlinlang.org/docs/multiplatform/supported-platforms.html}
+  \item Exemple tiers Room~3 + Wasm (non officiel) --- \url{https://github.com/SeijinD/KMPWebRoom}
+\end{itemize}
+
+\end{document}
