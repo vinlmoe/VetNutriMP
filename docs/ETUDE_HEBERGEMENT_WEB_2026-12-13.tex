@@ -39,6 +39,10 @@ MariaDB) chez OVH.
 besoin de base locale, donc \textbf{plus besoin de Room~3} (encore en alpha). Les
 applications Android, iOS et desktop gardent Room~2.7 sans changement.
 
+Les données étant sur le serveur, les applications installées pourront ensuite se
+\textbf{synchroniser} avec le même compte (section~\ref{sec:sync}) ; le schéma actuel
+s'y prête déjà en grande partie.
+
 \textbf{Coût principal} : écrire l'API PHP et l'authentification, puis brancher le client
 web sur l'API via les interfaces \code{Repository} existantes. Ordre de grandeur pour un
 développeur : \textbf{2 à 4 mois}, à préciser après un prototype.
@@ -221,12 +225,92 @@ données personnelles de clients des vétérinaires, en plus des adresses des co
         remplacer par une référence interne au cabinet.
 \end{itemize}
 
-\section{Et les applications Android, iOS, desktop ?}
-Dans ce plan, elles ne changent pas et restent locales. Les relier au même compte
-(synchronisation) est une seconde étape, plus délicate : il faut gérer les modifications
-faites hors ligne et leurs conflits. Les identifiants texte générés côté client et une
-date de modification par ligne rendent cette étape possible plus tard sans refaire le
-schéma.
+\section{Synchronisation entre le site et les applications installées}\label{sec:sync}
+Stocker les données sur le serveur ouvre cette possibilité : l'utilisateur se connecte au
+même compte dans l'application desktop, Android ou iOS, et retrouve ce qu'il a saisi sur
+le site, et inversement. Les applications gardent leur base Room locale et continuent de
+fonctionner hors ligne ; elles échangent les modifications avec l'API quand le réseau est
+disponible. Le site, lui, travaille directement sur le serveur.
+
+\subsection{Ce que le schéma actuel permet déjà}
+Analyse de \code{composeApp/schemas/.../42.json} (28 tables) :
+\begin{itemize}
+  \item \textbf{Identifiants générés par le client} : 27 tables sur 28 ont une clé
+        choisie par l'application (24 entièrement texte, 3 composées d'une référence
+        texte et d'un code de variable) ; les principales
+        (\code{ANIMALS}, \code{CONSULTATIONS}, \code{WEIGHT}, \code{RATIONS},
+        \code{FOOD}, \code{REFERENCE\_EV}\dots) utilisent \code{genUUID()}
+        (\code{Uuid.random()}). Deux appareils peuvent donc créer des fiches sans se
+        concerter et sans collision : c'est la condition principale d'une
+        synchronisation, et elle est déjà remplie.
+  \item \textbf{Une seule clé auto-incrémentée} : \code{ESPECES\_ALIMENTS.id}. Deux appareils
+        produiraient les mêmes numéros ; à traiter comme une liste rattachée à son
+        aliment (remplacée en bloc) ou à passer en identifiant texte.
+  \item \textbf{Identifiants faibles} : \code{ConseilRepository} et
+        \code{HtmlSectionRepository} fabriquent leurs identifiants avec l'horodatage et
+        \code{Random.nextInt(1000)} : collision possible entre deux appareils dans la même
+        milliseconde. Passer à \code{genUUID()} pour les nouvelles lignes (les anciennes
+        restent valides).
+\end{itemize}
+
+\subsection{Ce qu'il faut ajouter}
+\begin{longtable}{p{4cm}p{11.2cm}}
+\toprule
+Élément & Rôle \\
+\midrule
+\endhead
+Date de modification & \code{updatedAt} sur chaque table synchronisée. Seules
+\code{FOOD}, \code{EXAM\_GRADING\_RULES}, \code{EXAM\_GRADES}, \code{HTML\_SECTIONS},
+\code{HTML\_SECTION\_LIBRARIES} et \code{MULTI\_RATION\_EXPLORATIONS} en ont une
+aujourd'hui. \\
+Suppressions logiques & Colonne \code{deleted} (« pierre tombale ») au lieu d'un
+\code{DELETE} : sinon un appareil qui n'a pas vu la suppression renverrait la fiche au
+serveur. Aucune table n'en a aujourd'hui. Purge après un délai. \\
+Version serveur & Côté MySQL, un numéro de révision croissant par compte, attribué à
+chaque écriture. Le client demande « tout ce qui a changé depuis la révision \(n\) ». \\
+Suivi local & Côté Room : une marque « à envoyer » par ligne modifiée (ou une table de
+modifications en attente) et la dernière révision reçue. \\
+Points d'API & \code{GET /api/sync?since=n} (modifications à recevoir) et
+\code{POST /api/sync} (modifications à envoyer, en lot). Requêtes courtes : compatibles
+avec le mutualisé OVH. \\
+Migration Room & Une migration (v42 \(\to\) v43) qui ajoute ces colonnes, avec des
+valeurs initiales pour les données existantes. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Conflits}
+Un conflit survient quand la même fiche est modifiée sur deux appareils avant qu'ils
+aient échangé. Règle simple proposée : \textbf{le dernier enregistrement l'emporte, fiche
+par fiche} (comparaison des \code{updatedAt}, arbitrée par la révision serveur), avec
+conservation de la version écartée dans un historique consultable. Les cas réels sont
+rares pour un vétérinaire seul ; ils deviennent fréquents avec des comptes de cabinet
+partagés, qui demanderaient une fusion plus fine (champ par champ).
+
+L'unité de synchronisation doit suivre les objets domaine : une consultation, ses
+variables (\code{SUPPLEMENTAL\_VARIABLES}) et ses mots-clés forment un tout ; une ration et
+ses variables aussi. Les synchroniser ensemble évite des états incohérents (consultation
+reçue sans ses variables).
+
+\subsection{Catalogue commun}
+Les aliments et référentiels fournis ne se synchronisent pas : ils sont versionnés et
+téléchargés en bloc (le fichier statique du site), comme \code{StartupService} le fait au
+premier lancement. Seules les données personnelles de l'utilisateur, y compris ses
+aliments et référentiels personnels, passent par la synchronisation.
+
+\subsection{Pour ne pas fermer la porte dès la version web}
+Même si la synchronisation est faite plus tard, trois choix sont à faire dès l'API web :
+\begin{enumerate}
+  \item garder dans MySQL les identifiants texte du client (pas d'auto-incrément) ;
+  \item mettre \code{updated\_at}, \code{deleted} et la révision serveur sur toutes les
+        tables de données dès leur création ;
+  \item ne jamais supprimer physiquement une ligne dans l'API, seulement la marquer.
+\end{enumerate}
+Avec cela, ajouter la synchronisation consistera à écrire les deux points d'API et le
+module côté application, sans migrer les données du serveur.
+
+\paragraph{Ordre de grandeur} pour la synchronisation elle-même, une fois la version
+web en place : 4 à 6 semaines (migration Room, module de synchronisation, écran de
+connexion dans les applications, gestion des conflits, tests sur plusieurs appareils).
 
 \section{Plan proposé}
 \begin{enumerate}
@@ -238,9 +322,11 @@ schéma.
         chargement, chargement du catalogue, durée d'une exploration multiration,
         comportement Safari. Environ 2 à 3 semaines.
   \item \textbf{Décision} au vu du prototype.
-  \item \textbf{Version complète} : toutes les ressources de l'API, comptes complets,
-        \code{actual} web, impression PDF, polices, RGPD, tests de cloisonnement.
-        Environ 1,5 à 2,5 mois.
+  \item \textbf{Version complète} : toutes les ressources de l'API (avec les colonnes
+        de synchronisation), comptes complets, \code{actual} web, impression PDF, polices,
+        RGPD, tests de cloisonnement. Environ 1,5 à 2,5 mois.
+  \item \textbf{Synchronisation} des applications installées avec le compte.
+        Environ 4 à 6 semaines.
 \end{enumerate}
 
 \section{Questions ouvertes}
@@ -249,8 +335,8 @@ schéma.
         les mêmes animaux (rôles, invitations) ?
   \item La notation d'examen doit-elle fonctionner en ligne (enseignant et étudiants
         avec des comptes) ?
-  \item Les applications installées doivent-elles, à terme, se synchroniser avec le
-        compte ?
+  \item Synchronisation des applications installées : dès la première version, ou dans
+        une seconde étape (le schéma est préparé dans les deux cas) ?
   \item Quelle offre OVH (Perso, Pro, Performance) : elle fixe la taille de base, l'accès
         SSH et les performances PHP.
   \item Inscription libre, sur invitation, ou payante ?
