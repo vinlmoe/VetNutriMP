@@ -1066,7 +1066,7 @@ analyses de toutes les consultations qui les utilisent.
 \section{Paramètres}
 \label{sec:parametres}
 
-La roue dentée de l'écran principal ouvre les paramètres, en six onglets.
+La roue dentée de l'écran principal ouvre les paramètres, en sept onglets.
 
 \begin{tabularx}{\linewidth}{@{}l X@{}}
 \toprule
@@ -1081,6 +1081,8 @@ conseils) \\
 \ui{Recettes} & recettes enregistrées depuis les rations \\
 \ui{Administration} & multiration, réimport des données initiales, sauvegardes, import
 VetNutri~2, maintenance \\
+\ui{Compte et synchronisation} & serveur, connexion, espace, état de la synchronisation, conflits,
+envois refusés, propositions, données d'anciens espaces \\
 \bottomrule
 \end{tabularx}
 
@@ -1098,7 +1100,7 @@ espèce} fixe l'unité d'expression des besoins (par exemple \og par 1000 kcal\f
   \repere{1300}{812}{5}}
 
 \begin{tabularx}{\linewidth}{@{}c X@{}}
-\rep{1} & Les six onglets des paramètres. \\
+\rep{1} & Les onglets des paramètres (la capture montre les six premiers). \\
 \rep{2} & Les coordonnées du praticien, reprises sur l'ordonnance. \\
 \rep{3} & \ui{Enregistrer} les coordonnées. \\
 \rep{4} & \ui{Expression des besoins par espèce} : l'unité dans laquelle les besoins sont affichés. \\
@@ -1156,6 +1158,13 @@ Les boutons rouges \ui{Vider la base de données\ldots} suppriment définitiveme
 les animaux, les référentiels, les équations ou les bibliographies. Faites une sauvegarde avant
 de les utiliser.
 \end{attention}
+
+Quand l'appareil est associé à un espace (onglet \ui{Compte et synchronisation}), la base
+d'aliments, de référentiels, d'équations et de références est gérée par le serveur : l'import
+automatique et l'effacement de ces tables sont désactivés, et la suppression des animaux est aussi
+faite dans l'espace à la synchronisation suivante. Après un changement d'espace, les fiches de
+l'espace quitté restent sur l'appareil sans être envoyées au nouvel espace ; l'onglet
+\ui{Compte et synchronisation} propose de les retirer.
 
 \subsection{Sauvegardes}
 \label{sec:sauvegardes}
@@ -1233,6 +1242,29 @@ rien n'y est enregistré, et le bouton \ui{Retour à la notation} ramène à l'�
 perdre les notes calculées. \ui{Sauvegarder la notation} enregistre dans un seul fichier le
 barème, ses versions, les notes et les copies (animaux, consultations, aliments et référentiels
 utilisés) ; \ui{Reprendre une notation…} restaure ce fichier, y compris sur un autre poste.
+
+\section{Version web}
+\label{sec:version-web}
+
+Quand le serveur de l'espace publie la version web, l'adresse du serveur ouverte dans un
+navigateur affiche VetNutri sans installation. Connectez-vous avec le compte de
+l'application (et le code de double authentification s'il est demandé), puis choisissez l'espace :
+un espace unique s'ouvre directement. La version web montre la liste des animaux de l'espace, la
+fiche d'un animal (identité, consultations, pesées), la création et la modification d'un animal,
+l'ajout d'une consultation simple (date, motif, poids, poids idéal, NEC, observations) ou d'une
+pesée, et la liste des aliments de la base partagée avec sa recherche, en lecture seule.
+
+Chaque enregistrement part immédiatement au serveur ; rien n'est gardé dans le navigateur en
+dehors du cookie de connexion. Si la fiche a été modifiée ailleurs depuis son ouverture, rien
+n'est écrasé : la version du serveur est affichée (le formulaire de la consultation la reprend) et
+il faut refaire la modification. \ui{Actualiser} relit l'espace et la fiche ouverte,
+\ui{Changer d'espace} et \ui{Se déconnecter} sont dans la barre du haut. Si le serveur est
+injoignable, un message le dit et l'enregistrement peut être relancé sans créer de doublon. Si la
+session a expiré, l'écran de connexion revient. Sur un poste partagé, vérifiez que la déconnexion a
+abouti : si le serveur n'a pas pu la faire (réseau coupé), un message l'indique et l'espace reste
+ouvert. Les rations, l'analyse
+nutritionnelle, les référentiels, les équations et les exports restent pour l'instant réservés
+aux applications installées.
 
 % ================================================================== Annexes
 \appendix

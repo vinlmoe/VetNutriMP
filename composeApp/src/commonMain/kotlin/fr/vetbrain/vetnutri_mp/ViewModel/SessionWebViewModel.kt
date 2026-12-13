@@ -1,0 +1,170 @@
+package fr.vetbrain.vetnutri_mp.ViewModel
+
+import androidx.lifecycle.ViewModel
+import fr.vetbrain.vetnutri_mp.EnLigne.ClientApiEnLigne
+import fr.vetbrain.vetnutri_mp.EnLigne.MagasinEnLigne
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Sync.ApiException
+import fr.vetbrain.vetnutri_mp.Sync.EspaceApi
+import fr.vetbrain.vetnutri_mp.Sync.ProfilApi
+import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
+import fr.vetbrain.vetnutri_mp.Utils.AppLog
+import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/** Étapes de la version web : connexion, choix de l'espace, espace ouvert. */
+sealed class EtatSessionWeb {
+    data object Demarrage : EtatSessionWeb()
+
+    data class Connexion(
+            val totpDemande: Boolean = false,
+            val erreur: String? = null,
+            val enCours: Boolean = false
+    ) : EtatSessionWeb()
+
+    data class ChoixEspace(
+            val profil: ProfilApi,
+            val erreur: String? = null,
+            val enCours: Boolean = false
+    ) : EtatSessionWeb()
+
+    data class EspaceOuvert(val profil: ProfilApi, val espace: EspaceApi) : EtatSessionWeb()
+}
+
+/**
+ * Session de la version web : reprise de la session du navigateur (`GET /auth/me`), connexion
+ * (code de double authentification si le serveur le demande), choix de l'espace puis lecture de
+ * ses données en mémoire ([MagasinEnLigne.charger]). Rien n'est gardé sur le poste : un
+ * rechargement de la page relit tout depuis le serveur.
+ */
+class SessionWebViewModel(
+        private val api: ClientApiEnLigne,
+        private val magasin: MagasinEnLigne,
+        dispatcher: CoroutineDispatcher = AppDispatchers.Main
+) : ViewModel() {
+
+    private val scope = CoroutineScope(dispatcher + SupervisorJob())
+
+    private val _etat = MutableStateFlow<EtatSessionWeb>(EtatSessionWeb.Demarrage)
+    val etat: StateFlow<EtatSessionWeb> = _etat.asStateFlow()
+
+    init {
+        // Session expirée ou fermée ailleurs pendant qu'un espace est ouvert : retour à la
+        // connexion, données de l'espace oubliées (au lieu de « Connexion requise » à chaque essai).
+        scope.launch {
+            api.sessionPerdue.collect { perdue ->
+                val courant = _etat.value
+                if (perdue && (courant is EtatSessionWeb.EspaceOuvert || courant is EtatSessionWeb.ChoixEspace)) {
+                    magasin.vider()
+                    _etat.value = EtatSessionWeb.Connexion(erreur = translate("web.session.expiree"))
+                }
+            }
+        }
+    }
+
+    /** Reprend la session ouverte dans ce navigateur, sinon affiche la connexion. */
+    fun demarrer() {
+        scope.launch {
+            _etat.value = try {
+                apresConnexion(api.profil())
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                AppLog.d("SessionWebViewModel", "Pas de session à reprendre : ${e.message}")
+                // Pas de session : connexion sans message ; serveur injoignable ou en erreur : dit.
+                EtatSessionWeb.Connexion(erreur = if ((e as? ApiException)?.authentificationRequise == true) null else e.message)
+            }
+        }
+    }
+
+    fun connecter(email: String, motDePasse: String, codeTotp: String) {
+        val courant = _etat.value as? EtatSessionWeb.Connexion ?: EtatSessionWeb.Connexion()
+        if (courant.enCours) return
+        if (email.isBlank() || motDePasse.isEmpty()) {
+            _etat.value = courant.copy(erreur = translate("web.connexion.champsManquants"))
+            return
+        }
+        _etat.value = courant.copy(enCours = true, erreur = null)
+        scope.launch {
+            _etat.value = try {
+                apresConnexion(api.connecter(email, motDePasse, codeTotp.takeIf { courant.totpDemande }))
+            } catch (e: ApiException) {
+                when (e.code) {
+                    "totp_required" -> EtatSessionWeb.Connexion(totpDemande = true)
+                    else -> courant.copy(enCours = false, erreur = e.message, totpDemande = courant.totpDemande || e.code == "invalid_totp")
+                }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                courant.copy(enCours = false, erreur = e.message ?: translate("web.connexion.impossible"))
+            }
+        }
+    }
+
+    /** Un seul espace : ouvert directement ; sinon l'utilisateur choisit. */
+    private suspend fun apresConnexion(profil: ProfilApi): EtatSessionWeb {
+        val seul = profil.workspaces.singleOrNull() ?: return EtatSessionWeb.ChoixEspace(profil)
+        return ouvrir(profil, seul)
+    }
+
+    private suspend fun ouvrir(profil: ProfilApi, espace: EspaceApi): EtatSessionWeb = try {
+        magasin.charger(espace.id)
+        EtatSessionWeb.EspaceOuvert(profil, espace)
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
+        if ((e as? ApiException)?.authentificationRequise == true) EtatSessionWeb.Connexion(erreur = e.message)
+        else EtatSessionWeb.ChoixEspace(profil, erreur = e.message ?: translate("web.espace.erreurLecture"))
+    }
+
+    fun choisirEspace(espace: EspaceApi) {
+        val courant = _etat.value as? EtatSessionWeb.ChoixEspace ?: return
+        if (courant.enCours) return
+        _etat.value = courant.copy(enCours = true, erreur = null)
+        scope.launch { _etat.value = ouvrir(courant.profil, espace) }
+    }
+
+    /** Retour au choix de l'espace (les données de l'espace quitté restent en mémoire jusqu'au suivant). */
+    fun changerEspace() {
+        val courant = _etat.value as? EtatSessionWeb.EspaceOuvert ?: return
+        _etat.value = EtatSessionWeb.ChoixEspace(courant.profil)
+    }
+
+    /** Relit les changements faits ailleurs (autre poste, application installée). */
+    fun actualiser(apres: () -> Unit = {}) {
+        scope.launch {
+            try {
+                magasin.rafraichir()
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                if ((e as? ApiException)?.authentificationRequise == true) _etat.value = EtatSessionWeb.Connexion(erreur = e.message)
+                else fr.vetbrain.vetnutri_mp.Utils.UserErrors.report(e.message ?: translate("web.erreur.lecture"), e)
+            }
+            apres()
+        }
+    }
+
+    /**
+     * Ferme la session sur le serveur. Si le serveur ne l'a pas fermée (réseau coupé, serveur
+     * occupé), la page reste dans l'espace et le signale : le cookie de session, que la page ne
+     * peut pas effacer, ouvrirait encore l'espace au prochain rechargement (poste partagé).
+     */
+    fun deconnecter() {
+        scope.launch {
+            if (api.deconnecter()) {
+                magasin.vider()
+                _etat.value = EtatSessionWeb.Connexion()
+            } else {
+                fr.vetbrain.vetnutri_mp.Utils.UserErrors.report(translate("web.deconnexion.impossible"))
+            }
+        }
+    }
+
+    override fun onCleared() {
+        scope.cancel()
+    }
+}

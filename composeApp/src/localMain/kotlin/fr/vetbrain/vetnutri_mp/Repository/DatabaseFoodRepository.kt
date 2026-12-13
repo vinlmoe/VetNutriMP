@@ -1797,7 +1797,10 @@ class DatabaseFoodRepository(
      * Force le rechargement des données et notifie tous les observateurs Cette méthode est utile
      * après des opérations d'import en lot
      */
-    suspend fun forceRefresh() {
+    override val importParLots: Boolean
+        get() = true
+
+    override suspend fun forceRefresh() {
         clearCache()
         refreshFoodsFlow()
     }

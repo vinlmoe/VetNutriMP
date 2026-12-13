@@ -322,6 +322,38 @@ final class SyncTest extends IntegrationTestCase
         self::assertSame('cascade_forbidden', $r['results'][0]['error']['code']);
     }
 
+    public function testAssistantEtListesDePrescriptionVides(): void
+    {
+        // Les applications (et la version web) écrivent les listes vides de la prescription « [] ».
+        $veto = $this->createUser('v@example.org');
+        $assistant = $this->createUser('a@example.org');
+        $ws = $this->cabinet($veto);
+        $this->app->workspaces()->addMember($ws, $assistant->id, Role::ASSISTANT);
+        $clientA = $this->client()->actingAs($assistant);
+        $animal = $this->animal();
+        $vides = [
+            'prescriptionSelectedConseilIdsJson' => '[]',
+            'prescriptionLocalHtmlSectionsJson' => '[]',
+            'prescriptionSelectedRationIdsJson' => '[]',
+            'prescriptionAnamnese' => '',
+        ];
+        $consultation = $this->consultation($animal['uuid'], $vides);
+        $r = $this->envoyerOk($clientA, $ws, [$this->creation('ANIMALS', $animal), $this->creation('CONSULTATIONS', $consultation)]);
+        self::assertSame(['applied', 'applied'], array_column($r['results'], 'status'));
+
+        // Autre écriture du vide (null) : permise ; une liste remplie reste refusée.
+        $autreVide = ['prescriptionSelectedRationIdsJson' => null, 'weight' => 13.0] + $consultation;
+        $r = $this->envoyerOk($clientA, $ws, [['table' => 'CONSULTATIONS', 'row' => $autreVide, 'baseRowVersion' => 1]]);
+        self::assertSame('applied', $r['results'][0]['status']);
+        $remplie = ['prescriptionSelectedConseilIdsJson' => '["c1"]'] + $autreVide;
+        $r = $this->envoyer($clientA, $ws, [['table' => 'CONSULTATIONS', 'row' => $remplie, 'baseRowVersion' => 2]])->json();
+        self::assertSame('protected_column', $r['results'][0]['error']['code']);
+
+        // Sans compte rendu ni prescription, l'assistant peut la supprimer.
+        $r = $this->envoyerOk($clientA, $ws, [['table' => 'CONSULTATIONS', 'row' => ['uuid' => $consultation['uuid']], 'baseRowVersion' => 2, 'deleted' => true]]);
+        self::assertSame('applied', $r['results'][0]['status']);
+    }
+
     // --- Suppression, cascade, restauration ---------------------------------
 
     public function testSuppressionEnCascadeEtRestauration(): void

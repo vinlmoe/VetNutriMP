@@ -162,6 +162,18 @@ final class DataSchema
         'row_version', 'deleted', 'server_revision',
     ];
 
+    /**
+     * Préfixe des tables LOCALES de l'application (schéma Room v44 et suivants : SYNC_STATE,
+     * SYNC_PENDING, SYNC_ROW_META, SYNC_CONFLICTS) : suivi de la synchronisation propre à chaque
+     * appareil, jamais échangé. Le générateur et les tests du schéma les ignorent.
+     */
+    public const LOCAL_TABLE_PREFIX = 'SYNC_';
+
+    public static function isLocalOnly(string $table): bool
+    {
+        return str_starts_with($table, self::LOCAL_TABLE_PREFIX);
+    }
+
     /** @return list<string> */
     public static function tables(): array
     {

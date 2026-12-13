@@ -98,6 +98,16 @@ interface FoodRepository {
      * Importe des aliments du domaine (aliments et nutriments). Par défaut, les convertit en
      * [AlimentEvJson] et délègue à [importFoods] ; l'implémentation Room fait un import par lots.
      */
+    /**
+     * Vrai si [importFoodsDomain] importe par lots (implémentation Room) : l'import d'une
+     * sauvegarde l'appelle alors en une fois au lieu d'insérer les aliments un par un.
+     */
+    val importParLots: Boolean
+        get() = false
+
+    /** Recharge les aliments (après un import en lot) ; rien à faire par défaut. */
+    suspend fun forceRefresh() {}
+
     suspend fun importFoodsDomain(
             aliments: List<AlimentEv>,
             mergeNutrients: Boolean = false,

@@ -1,4 +1,6 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
+import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.gradle.jvm.tasks.Jar
 import java.util.Properties
@@ -26,6 +28,20 @@ plugins {
 }
 
 kotlin {
+    // Source set intermédiaire « local » : code des applications installées (Room, SQLite,
+    // fichiers, moteur de synchronisation), partagé par Android, iOS et desktop. commonMain reste
+    // sans Room pour compiler aussi la version web (wasmJs), entièrement en ligne.
+    @OptIn(ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        common {
+            group("local") {
+                withAndroidTarget()
+                withJvm()
+                group("ios") { withIos() }
+            }
+        }
+    }
+
     androidTarget {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_11)
@@ -61,11 +77,19 @@ kotlin {
 
     jvm("desktop")
 
+    // Version web : site statique (index.html, .js, .wasm) servi à côté de l'API PHP.
+    @OptIn(ExperimentalWasmDsl::class)
+    wasmJs {
+        outputModuleName.set("vetnutri")
+        browser {
+            commonWebpackConfig { outputFileName = "vetnutri.js" }
+        }
+        binaries.executable()
+    }
+
     sourceSets {
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
-            implementation(libs.androidx.room.runtime)
-            implementation(libs.androidx.room.paging)
             implementation(libs.ktor.client.android)
             implementation(libs.qr.kit)
             
@@ -78,7 +102,6 @@ kotlin {
         commonMain.dependencies {
             implementation(libs.koalaPlot.core)
             implementation(libs.compose.material.icons.extended)
-            implementation(libs.androidx.sqlite.bundled)
             implementation(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.material)
@@ -90,17 +113,27 @@ kotlin {
             implementation(compose.components.uiToolingPreview)
             implementation(libs.androidx.lifecycle.viewmodel)
             implementation(libs.androidx.lifecycle.runtime.compose)
-            implementation(libs.androidx.room.runtime)
-            implementation(libs.androidx.room.paging)
             implementation(libs.okio)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.datetime)
             implementation(libs.kotlinx.serialization.core)
-            implementation(libs.androidx.datastore.core.okio)
-            implementation(libs.androidx.datastore.preferences.core)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.serialization.kotlinx.json)
-            implementation(libs.androidx.paging.common)
+        }
+
+        // Applications installées seulement (voir applyDefaultHierarchyTemplate) : Room et SQLite
+        // n'existent pas en wasmJs.
+        val localMain by getting {
+            dependencies {
+                implementation(libs.androidx.room.runtime)
+                implementation(libs.androidx.sqlite.bundled)
+            }
+        }
+
+        val wasmJsMain by getting {
+            dependencies {
+                implementation(libs.ktor.client.js)
+            }
         }
 
         val desktopMain by getting {
@@ -120,7 +153,7 @@ kotlin {
             }
         }
 
-        val iosMain by creating {
+        val iosMain by getting {
             dependencies {
                 implementation(libs.sqliter.driver)
                 implementation(libs.ktor.client.darwin)
@@ -131,6 +164,7 @@ kotlin {
         commonTest.dependencies {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.ktor.client.mock)
         }
 
         val androidUnitTest by getting {
@@ -148,6 +182,7 @@ kotlin {
                 implementation(libs.kotlin.test)
                 implementation(libs.kotlinx.coroutines.test)
                 implementation(libs.junit)
+                implementation(libs.ktor.client.mock)
             }
         }
     }
@@ -217,6 +252,23 @@ tasks.matching {
 
 tasks.matching { it.name == "embedAndSignAppleFrameworkForXcode" }
     .configureEach { dependsOn(syncInitialDataIos) }
+
+// ---------------------------------------------------------------------------
+// Version web (wasmJs) : site statique à poser à côté de l'API (server/README.md, « Version web »).
+// Seules les traductions sont servies : les données initiales (20 Mo) et les icônes de bureau
+// restent hors du site (la version web lit la base partagée du serveur).
+// ./gradlew :composeApp:siteWeb → composeApp/build/siteWeb/
+// ---------------------------------------------------------------------------
+tasks.named<ProcessResources>("wasmJsProcessResources") {
+    exclude("data/**", "icons/**")
+}
+
+tasks.register<Sync>("siteWeb") {
+    group = "vetnutri"
+    description = "Construit la version web (wasmJs, production) dans composeApp/build/siteWeb."
+    from(tasks.named("wasmJsBrowserDistribution")) { exclude("**/*.map") }
+    into(layout.buildDirectory.dir("siteWeb"))
+}
 
 // Lignes Room du catalogue partagé (format des tables, pour la base du serveur) :
 // ./gradlew :composeApp:exportCatalogRows [-Psortie=<chemin, relatif à la racine du dépôt>]
@@ -374,10 +426,6 @@ dependencies {
     add("kspIosX64", libs.androidx.room.compiler)
     add("kspIosArm64", libs.androidx.room.compiler)
     add("kspDesktop", libs.androidx.room.compiler)
-    implementation(libs.compose.webview.multiplatform)
-
-    // Reorderable - Drag and Drop pour Compose
-    implementation(libs.reorderable)
 }
 
 room { schemaDirectory("$projectDir/schemas") }
@@ -385,6 +433,19 @@ room { schemaDirectory("$projectDir/schemas") }
 configurations.configureEach {
     if (name.lowercase().contains("desktop")) {
         exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-android")
+    }
+}
+// Ktor 3.3.3 tire kotlin-stdlib 2.2.21 : simple avertissement sur JVM, mais erreur en Kotlin/Wasm
+// (« The version of the Kotlin/Wasm standard library differs from the version of the compiler ») :
+// la bibliothèque standard des configurations wasmJs suit la version du compilateur.
+val versionKotlin = libs.versions.kotlin.get()
+configurations.configureEach {
+    if (name.startsWith("wasmJs")) {
+        resolutionStrategy.eachDependency {
+            if (requested.group == "org.jetbrains.kotlin" && requested.name.startsWith("kotlin-stdlib")) {
+                useVersion(versionKotlin)
+            }
+        }
     }
 }
 

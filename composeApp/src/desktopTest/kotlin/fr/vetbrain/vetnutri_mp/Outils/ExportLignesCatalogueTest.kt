@@ -1,7 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Outils
 
 import fr.vetbrain.vetnutri_mp.Data.ApiEnvelope
-import fr.vetbrain.vetnutri_mp.DataBase.DATABASE_SCHEMA_VERSION
+import fr.vetbrain.vetnutri_mp.Sync.SYNC_ROOM_SCHEMA_VERSION
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -34,7 +34,7 @@ class ExportLignesCatalogueTest {
         if (File(dir, "src/commonMain").isDirectory) dir else File(dir, "composeApp")
     }
     private val source = File(moduleDir, "src/commonMain/resources/data/vetnutri_export_init.json")
-    private val schema = File(moduleDir, "schemas/fr.vetbrain.vetnutri_mp.DataBase.AppDatabase/$DATABASE_SCHEMA_VERSION.json")
+    private val schema = File(moduleDir, "schemas/fr.vetbrain.vetnutri_mp.DataBase.AppDatabase/$SYNC_ROOM_SCHEMA_VERSION.json")
     private val dossier: File = Files.createTempDirectory("export-lignes").toFile()
 
     @AfterTest
@@ -82,7 +82,7 @@ class ExportLignesCatalogueTest {
             for (colonne in colonnes) verifierType(table, colonne, valeurs[colonne.nom]!!)
         }
         assertEquals("vetnutri-room-rows", export.entete["format"]!!.jsonPrimitive.content)
-        assertEquals(DATABASE_SCHEMA_VERSION, export.entete["roomVersion"]!!.jsonPrimitive.int)
+        assertEquals(SYNC_ROOM_SCHEMA_VERSION, export.entete["roomVersion"]!!.jsonPrimitive.int)
         assertEquals(init.version, export.entete["sourceVersion"]!!.jsonPrimitive.content)
         assertEquals(ExportLignesCatalogue.TABLES, export.lignesParTable.keys.toList())
         assertEquals(resume.lignesParTable, export.lignesParTable)

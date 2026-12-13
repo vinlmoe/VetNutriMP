@@ -63,6 +63,11 @@ fun SettingsTabs(
                             title = translate(Settings.TAB_ADMINISTRATION),
                             icon = Icons.Default.AdminPanelSettings,
                             section = SettingsSection.ADMINISTRATION
+                    ),
+                    TabInfo(
+                            title = translate("settings.tabSync"),
+                            icon = Icons.Default.Sync,
+                            section = SettingsSection.SYNCHRONISATION
                     )
             )
 

@@ -34,6 +34,8 @@ fun BiblioRefListView(
 
     // État pour la référence à supprimer
     var refToDelete by remember { mutableStateOf<BiblioRef?>(null) }
+    // Compte associé : pas de suppression d'une fiche partagée ou de groupe
+    val gardeSuppression = rememberGardeSuppressionCatalogue()
 
     // Ajout d'un LaunchedEffect pour forcer le rechargement des données à chaque fois que la vue
     // est affichée
@@ -160,7 +162,9 @@ fun BiblioRefListView(
                                     biblioRef.year.toString()
                             ),
                     onConfirm = {
-                        coroutineScope.launch { viewModel.deleteBiblioRef(biblioRef) }
+                        gardeSuppression("BIBLIO_REFS", biblioRef.uuid) {
+                            coroutineScope.launch { viewModel.deleteBiblioRef(biblioRef) }
+                        }
                         refToDelete = null
                     },
                     onDismiss = { refToDelete = null }

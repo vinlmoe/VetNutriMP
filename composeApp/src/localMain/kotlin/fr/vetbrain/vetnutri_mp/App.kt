@@ -21,27 +21,6 @@ import fr.vetbrain.vetnutri_mp.ViewModel.*
 import fr.vetbrain.vetnutri_mp.Export.DocumentType
 import fr.vetbrain.vetnutri_mp.Export.ExportData
 
-// Fonctions d'importation de fichiers - implémentées par plateforme spécifique
-expect fun importAnimalsFromFile(viewModel: AnimalListViewModel, clearFoodsBeforeImport: Boolean)
-expect fun importFoodsFromFile(viewModel: SettingsViewModel)
-expect fun importNutritionalRequirementsFromFile(viewModel: ImportViewModel)
-expect fun importApiFromFile(viewModel: SettingsViewModel)
-expect suspend fun exportJsonToFile(content: String, defaultFileName: String): Boolean
-expect suspend fun exportApiEnvelopeToFile(envelope: ApiEnvelope, defaultFileName: String): Boolean
-expect suspend fun openJsonFileContent(): String?
-/**
- * Choix de plusieurs fichiers JSON (sur desktop, aussi d'un dossier : tous ses .json). null si
- * l'utilisateur annule ; un fichier illisible est rendu avec un contenu vide.
- */
-expect suspend fun openJsonFilesContent(): List<fr.vetbrain.vetnutri_mp.Data.FichierJson>?
-expect fun performDatabaseFactoryReset(): String?
-expect suspend fun exportPdfDocument(
-    documentType: DocumentType,
-    data: ExportData,
-    defaultFileName: String
-): Boolean
-expect fun createFileService(): FileService
-
 private suspend fun ensureDefaultConsultationKeywords(
     consultationRepository: ConsultationRepository
 ) {
@@ -154,7 +133,8 @@ fun App(appDatabase: AppDatabase) {
             biblioRefRepository = biblioRefRepository,
             consultationRepository = consultationRepository,
             conseilRepository = conseilRepository,
-            preferencesRepository = preferencesRepository
+            preferencesRepository = preferencesRepository,
+            synchronisation = appContainer.synchronisation
         )
     }
     val foodListViewModel = rememberViewModel { FoodListViewModel(foodRepository) }
@@ -202,7 +182,8 @@ fun App(appDatabase: AppDatabase) {
             animalListViewModel = animalListViewModel,
             referenceRepository = referenceRepository,
             equationRepository = equationRepository,
-            biblioRefRepository = biblioRefRepository
+            biblioRefRepository = biblioRefRepository,
+            synchronisation = appContainer.synchronisation
         )
     }
     val legacyMigrationScope = rememberCoroutineScope()
@@ -321,10 +302,27 @@ fun App(appDatabase: AppDatabase) {
             foodRepository = settingsViewModel.foodRepository,
             animalRepository = settingsViewModel.animalRepository,
             referenceRepository = referenceRepository,
-            conseilRepository = settingsViewModel.conseilRepository
+            conseilRepository = settingsViewModel.conseilRepository,
+            synchronisation = appContainer.synchronisation
         )
     }
 
+    // Synchronisation : démarrée une fois la base prête (écran de démarrage passé), arrêtée à la
+    // fermeture. Sans compte, demarrer() ne fait que relire l'état local.
+    val synchronisation = appContainer.synchronisation
+    LaunchedEffect(synchronisation, showStartupScreen) {
+        if (!showStartupScreen) {
+            try {
+                synchronisation.demarrer()
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                AppLog.w("App", "Synchronisation non démarrée : ${e.message}")
+            }
+        }
+    }
+    DisposableEffect(synchronisation) { onDispose { synchronisation.arreter() } }
+
+    CompositionLocalProvider(fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation provides synchronisation) {
     VetNutriTheme {
         Box(modifier = Modifier.fillMaxSize().imePadding()) {
             when {
@@ -363,5 +361,6 @@ fun App(appDatabase: AppDatabase) {
                 onDismissStartupBackup = { showStartupBackupDialog = false }
             )
         }
+    }
     }
 }

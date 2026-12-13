@@ -2,6 +2,10 @@ package fr.vetbrain.vetnutri_mp
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import fr.vetbrain.vetnutri_mp.DataBase.RoomSyncLocalStore
+import fr.vetbrain.vetnutri_mp.Sync.SyncManager
+import fr.vetbrain.vetnutri_mp.Sync.SynchronisationService
 import fr.vetbrain.vetnutri_mp.DataBase.AppDatabase
 import fr.vetbrain.vetnutri_mp.Repository.AnimalRepository
 import fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository
@@ -44,7 +48,9 @@ data class AppContainer(
     val startupService: StartupService,
     val preferencesRepository: PreferencesRepository,
     val multiRationExplorationRepository: MultiRationExplorationRepository,
-    val previsionPoidsRepository: fr.vetbrain.vetnutri_mp.Repository.PrevisionPoidsRepository
+    val previsionPoidsRepository: fr.vetbrain.vetnutri_mp.Repository.PrevisionPoidsRepository,
+    /** Compte et synchronisation avec le serveur (facultatif : sans compte, rien ne change). */
+    val synchronisation: SynchronisationService
 )
 
 /**
@@ -112,6 +118,13 @@ fun rememberAppContainer(appDatabase: AppDatabase): AppContainer {
         )
     }
 
+    // Une instance par base : ses passages tournent sur AppDispatchers.IO dans ce scope, annulé
+    // quand l'application quitte la composition (App.kt appelle aussi arreter()).
+    val synchronisationScope = rememberCoroutineScope()
+    val synchronisation: SynchronisationService = remember(appDatabase) {
+        SyncManager(store = RoomSyncLocalStore(appDatabase), scope = synchronisationScope)
+    }
+
     return AppContainer(
         animalRepository = animalRepository,
         foodRepository = foodRepository,
@@ -127,6 +140,7 @@ fun rememberAppContainer(appDatabase: AppDatabase): AppContainer {
         startupService = startupService,
         preferencesRepository = preferencesRepository,
         multiRationExplorationRepository = multiRationExplorationRepository,
-        previsionPoidsRepository = previsionPoidsRepository
+        previsionPoidsRepository = previsionPoidsRepository,
+        synchronisation = synchronisation
     )
 }

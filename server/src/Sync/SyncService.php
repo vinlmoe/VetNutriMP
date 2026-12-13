@@ -998,7 +998,8 @@ final class SyncService
     }
 
     /**
-     * Un assistant ne remplit ni ne change le compte rendu et la prescription.
+     * Un assistant ne remplit ni ne change le compte rendu et la prescription
+     * (une valeur vide peut prendre une autre écriture du vide : null, '', '[]').
      *
      * @param array<string, mixed> $room
      * @param array<string, mixed>|null $existante
@@ -1013,8 +1014,9 @@ final class SyncService
         $serveur = $existante === null ? null : $this->codec->fromStored($table, $existante);
         foreach ($protegees as $colonne) {
             $permise = $serveur === null
-                ? ($room[$colonne] === null || $room[$colonne] === '')
-                : $room[$colonne] === $serveur[$colonne];
+                ? self::protegeeVide($room[$colonne])
+                : $room[$colonne] === $serveur[$colonne]
+                    || (self::protegeeVide($room[$colonne]) && self::protegeeVide($serveur[$colonne]));
             if (!$permise) {
                 throw ChangeRejected::forbidden(
                     'protected_column',
@@ -1022,6 +1024,15 @@ final class SyncService
                 );
             }
         }
+    }
+
+    /**
+     * Colonne protégée sans contenu : null, texte vide, ou liste JSON vide
+     * (« [] » : les applications écrivent ainsi les listes de la prescription).
+     */
+    private static function protegeeVide(mixed $valeur): bool
+    {
+        return $valeur === null || (is_string($valeur) && in_array(trim($valeur), ['', '[]'], true));
     }
 
     /**
@@ -1039,7 +1050,7 @@ final class SyncService
         }
         $serveur = $this->codec->fromStored($table, $ligne);
         foreach ($protegees as $colonne) {
-            if ($serveur[$colonne] !== null && $serveur[$colonne] !== '') {
+            if (!self::protegeeVide($serveur[$colonne])) {
                 throw ChangeRejected::forbidden(
                     $cascade ? 'cascade_forbidden' : 'protected_column',
                     'Le compte rendu et la prescription sont réservés aux vétérinaires : suppression refusée.'

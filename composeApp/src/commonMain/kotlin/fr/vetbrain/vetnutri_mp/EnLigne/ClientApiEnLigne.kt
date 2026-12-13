@@ -1,0 +1,214 @@
+package fr.vetbrain.vetnutri_mp.EnLigne
+
+import fr.vetbrain.vetnutri_mp.Sync.ApiException
+import fr.vetbrain.vetnutri_mp.Sync.ChangementEnvoye
+import fr.vetbrain.vetnutri_mp.Sync.CorpsEnvoi
+import fr.vetbrain.vetnutri_mp.Sync.ProfilApi
+import fr.vetbrain.vetnutri_mp.Sync.ReponseEnvoi
+import fr.vetbrain.vetnutri_mp.Sync.ReponseReception
+import fr.vetbrain.vetnutri_mp.Sync.ReseauException
+import fr.vetbrain.vetnutri_mp.Sync.SyncException
+import fr.vetbrain.vetnutri_mp.Sync.VersionCatalogue
+import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
+import fr.vetbrain.vetnutri_mp.Utils.AppLog
+import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
+import io.ktor.client.HttpClient
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
+import io.ktor.http.content.TextContent
+import io.ktor.http.encodeURLPathPart
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/**
+ * Client de l'API (`/api/v1`) pour la version web, entièrement en ligne.
+ *
+ * Dans le navigateur, le cookie de session `__Host-vn_session` est posé et renvoyé par le
+ * navigateur lui-même (même origine) : l'en-tête `Set-Cookie` n'est pas lisible et rien n'est
+ * gardé ici. Hors navigateur (tests), le cookie reçu est renvoyé à la main, gardé en mémoire
+ * seulement. Le jeton CSRF (exigé par toute écriture) vient de la connexion ou de `GET /auth/me`,
+ * gardé en mémoire le temps de la page.
+ *
+ * @param adresseServeur origine du site (`https://app.exemple.fr`), sans `/api/v1`.
+ */
+class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) {
+
+    private val base = adresseServeur.trimEnd('/')
+    private var csrf: String? = null
+    private var cookie: String? = null
+
+    private val _sessionPerdue = MutableStateFlow(false)
+
+    /**
+     * Vrai quand le serveur a répondu « connexion requise » (401) à une requête autre que la
+     * connexion (session expirée, fermée dans un autre onglet) ; repasse à faux à la connexion
+     * suivante. Une page dans un espace revient alors à l'écran de connexion.
+     */
+    val sessionPerdue: StateFlow<Boolean> = _sessionPerdue.asStateFlow()
+
+    /** Connexion ; [codeTotp] si le serveur l'exige (`totp_required`). */
+    suspend fun connecter(email: String, motDePasse: String, codeTotp: String? = null): ProfilApi {
+        val corps = buildJsonObject {
+            put("email", email.trim())
+            put("password", motDePasse)
+            if (!codeTotp.isNullOrBlank()) put("totp", codeTotp.trim())
+        }
+        return appel(HttpMethod.Post, "/auth/login", corps.toString(), ProfilApi.serializer(), avecCsrf = false)
+                .also { ouverte(it) }
+    }
+
+    /** Profil de la session en cours (reprise après un rechargement de la page). */
+    suspend fun profil(): ProfilApi =
+            appel(HttpMethod.Get, "/auth/me", null, ProfilApi.serializer()).also { ouverte(it) }
+
+    private fun ouverte(profil: ProfilApi) {
+        csrf = profil.csrfToken
+        _sessionPerdue.value = false
+    }
+
+    /**
+     * Ferme la session sur le serveur. Vrai si elle est fermée (réponse 2xx, ou 401 : déjà
+     * fermée) ; le jeton est alors oublié. Faux sinon (réseau, serveur occupé, jeton CSRF refusé) :
+     * le cookie de session, que le code de la page ne peut pas effacer, reste valide dans le
+     * navigateur, et la page ne doit pas se présenter comme déconnectée.
+     */
+    suspend fun deconnecter(): Boolean {
+        val fermee = try {
+            appel<Unit>(HttpMethod.Post, "/auth/logout", "{}", null)
+            true
+        } catch (e: ApiException) {
+            if (e.status == 403) csrf = null // jeton refusé : relu par /auth/me au prochain essai
+            e.authentificationRequise.also { fermee ->
+                if (!fermee) AppLog.w("ClientApiEnLigne", "Déconnexion refusée par le serveur : ${e.message}")
+            }
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            AppLog.w("ClientApiEnLigne", "Déconnexion impossible : ${e.message}")
+            false
+        }
+        if (fermee) {
+            csrf = null
+            cookie = null
+        }
+        return fermee
+    }
+
+    suspend fun recevoir(espace: String, depuis: Long, limite: Int = 2000): ReponseReception =
+            appel(HttpMethod.Get, "/workspaces/${segment(espace)}/sync?since=$depuis&limit=$limite", null,
+                    ReponseReception.serializer())
+
+    suspend fun envoyer(espace: String, changements: List<ChangementEnvoye>): ReponseEnvoi = appel(
+            HttpMethod.Post, "/workspaces/${segment(espace)}/sync",
+            json.encodeToString(CorpsEnvoi.serializer(), CorpsEnvoi(changements)), ReponseEnvoi.serializer()
+    )
+
+    suspend fun versionCatalogue(): VersionCatalogue? = try {
+        appel(HttpMethod.Get, "/catalog/version", null, VersionCatalogue.serializer())
+    } catch (e: ApiException) {
+        if (e.status == 404) null else throw e
+    }
+
+    /** Instantané complet de la base partagée, en texte (tests ; le navigateur le lit lui-même). */
+    suspend fun instantaneTexte(): String = appel(HttpMethod.Get, "/catalog/snapshot", null, null, texteBrut = true)
+
+    // --- Transport ---------------------------------------------------------------------------
+
+    private fun segment(valeur: String) = valeur.encodeURLPathPart()
+
+    private suspend fun <T> appel(
+            methode: HttpMethod,
+            chemin: String,
+            corps: String?,
+            lecteur: KSerializer<T>?,
+            avecCsrf: Boolean = methode != HttpMethod.Get,
+            texteBrut: Boolean = false
+    ): T = withContext(AppDispatchers.IO) {
+        if (avecCsrf && csrf == null) profil()
+        // Transport : dans le navigateur, le moteur Ktor signale l'échec de fetch par un
+        // kotlin.Error (« Fail to fetch »), pas par une Exception : tout est attrapé ici.
+        val (reponse, texte) = try {
+            val r = http.request("$base/api/v1$chemin") {
+                method = methode
+                header("Accept", "application/json")
+                cookie?.let { header("Cookie", "$COOKIE=$it") }
+                if (avecCsrf) csrf?.let { header("X-CSRF-Token", it) }
+                if (corps != null) setBody(TextContent(corps, ContentType.Application.Json))
+            }
+            r to r.bodyAsText()
+        } catch (e: Throwable) {
+            e.rethrowIfCancellation()
+            throw ReseauException("Serveur injoignable : vérifiez la connexion.", e)
+        }
+        lireCookie(reponse)
+        if (reponse.status.value !in 200..299) {
+            val erreur = erreur(reponse, texte)
+            if (erreur.authentificationRequise) {
+                // Session expirée ou fermée ailleurs (un 401 de la connexion est un refus des identifiants).
+                if (chemin != "/auth/login") _sessionPerdue.value = true
+                csrf = null
+            }
+            throw erreur
+        }
+        @Suppress("UNCHECKED_CAST")
+        when {
+            texteBrut -> texte as T
+            lecteur == null -> Unit as T
+            else -> try {
+                json.decodeFromString(lecteur, texte)
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                throw SyncException("Réponse inattendue du serveur.", e)
+            }
+        }
+    }
+
+    private fun lireCookie(reponse: HttpResponse) {
+        for (entete in reponse.headers.getAll("Set-Cookie").orEmpty()) {
+            val premier = entete.substringBefore(';').trim()
+            if (!premier.startsWith("$COOKIE=")) continue
+            cookie = premier.substringAfter('=').ifEmpty { null }
+        }
+    }
+
+    private fun erreur(reponse: HttpResponse, texte: String): ApiException {
+        val corps = try {
+            json.decodeFromString(ErreurServeur.serializer(), texte)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            ErreurServeur()
+        }
+        val statut = reponse.status.value
+        val message = corps.message.ifBlank {
+            when (statut) {
+                401 -> "Session expirée : reconnectez-vous."
+                403 -> "Action non autorisée."
+                404 -> "Ressource introuvable."
+                429 -> "Trop de tentatives : réessayez plus tard."
+                503 -> "Serveur occupé : réessayez dans quelques instants."
+                else -> "Erreur du serveur ($statut)."
+            }
+        }
+        return ApiException(statut, corps.error.ifBlank { "http_$statut" }, message,
+                reponse.headers["Retry-After"]?.trim()?.toIntOrNull())
+    }
+
+    @Serializable
+    private data class ErreurServeur(val error: String = "", val message: String = "")
+
+    companion object {
+        const val COOKIE = "__Host-vn_session"
+        internal val json = Json { ignoreUnknownKeys = true; explicitNulls = true; encodeDefaults = false }
+    }
+}

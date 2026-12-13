@@ -62,9 +62,11 @@ fun AnimalListView(
         onSelectAnimal: (AnimalEv) -> Unit,
         onEditAnimal: (AnimalEv) -> Unit,
         onShowFoodList: () -> Unit,
-        onShowCalculationTabs: () -> Unit,
+        onShowCalculationTabs: (() -> Unit)?,
         examSession: ExamSession? = null,
-        modifier: Modifier = Modifier
+        modifier: Modifier = Modifier,
+        /** Import rapide d'un partage (jsonbin) proposé ; la version web ne le propose pas. */
+        importRapide: Boolean = true
 ) {
         val animals: List<AnimalEv> = viewModel.animals.collectAsState().value
         val searchQuery = viewModel.searchQuery.collectAsState().value
@@ -142,7 +144,7 @@ fun AnimalListView(
                                 ) { Text(translate(AnimalList.FOOD_LIST)) }
 
                                 // Bouton pour accéder aux données de calcul
-                                Button(
+                                if (onShowCalculationTabs != null) Button(
                                         onClick = onShowCalculationTabs,
                                         modifier = Modifier.weight(1f),
                                         colors =
@@ -153,7 +155,7 @@ fun AnimalListView(
                                 ) { Text(translate(AnimalList.CALCULATION_DATA)) }
 
                                 if (examSession == null) {
-                                        Button(
+                                        if (importRapide) Button(
                                                 onClick = { showQuickImportDialog = true },
                                                 modifier = Modifier.weight(1f),
                                                 colors =

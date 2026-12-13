@@ -55,6 +55,7 @@ internal fun ColumnScope.EtatBaseDemarrage(
         hasAcceptedTerms: Boolean,
         isUpdatingDatabase: Boolean,
         jsonUpdateAvailable: Boolean,
+        catalogueDuServeur: Boolean,
         modifier: Modifier,
         onDatabaseReady: () -> Unit,
         onShowBackupDialog: () -> Unit,
@@ -235,9 +236,11 @@ internal fun ColumnScope.EtatBaseDemarrage(
                                         fontWeight = FontWeight.Medium
                                 )
                         }
-                } else if (status.needsUpdate ||
+                } else if ((status.needsUpdate ||
                                 jsonUpdateAvailable ||
-                                showUpdateButtonByDefault
+                                showUpdateButtonByDefault) &&
+                                // Appareil associé : la base partagée se met à jour par la synchronisation
+                                !catalogueDuServeur
                 ) {
                         Button(
                                 onClick = {
@@ -392,6 +395,13 @@ internal fun ColumnScope.EtatBaseDemarrage(
                                 }
                         }
                 } else {
+                        if (catalogueDuServeur) {
+                                Text(
+                                        translate("startup.catalogueServeur"),
+                                        style = MaterialTheme.typography.caption,
+                                        modifier = Modifier.padding(bottom = 8.dp)
+                                )
+                        }
                         // Base complète : le bouton "Continuer"
                         // n'est affiché que si les CGU
                         // sont acceptées

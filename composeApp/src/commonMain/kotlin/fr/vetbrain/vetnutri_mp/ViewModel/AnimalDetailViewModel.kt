@@ -1244,6 +1244,39 @@ class AnimalDetailViewModel(
     }
 
     /**
+     * Remplace dans la ration sélectionnée des aliments par leur nouvelle version (catalogue
+     * synchronisé : [remplacements] = identifiant cité → nouvelle version). Les quantités sont
+     * gardées ; si la nouvelle version est déjà dans la ration, les quantités sont cumulées (une
+     * seule ligne par aliment).
+     */
+    fun remplacerAlimentsParNouvelleVersion(remplacements: Map<String, String>) {
+        if (remplacements.isEmpty() || estAnalyseGroupee() || !ecritureAutorisee()) return
+        val rationId = _selectedRation.value?.uuid ?: return
+        viewModelScope.launch {
+            try {
+                val nouveaux = remplacements.values.toSet().mapNotNull { id ->
+                    foodRepository.getFoodById(id)?.let { id to it }
+                }.toMap()
+                val courante = _selectedConsultation.value?.rations?.firstOrNull { it.uuid == rationId }
+                        ?: _selectedRation.value?.takeIf { it.uuid == rationId }
+                        ?: return@launch
+                var aliments = emptyList<AlimentRation>()
+                for (ligne in courante.alimentMutableList) {
+                    val nouvel = ligne.refAlimUnif?.let { remplacements[it] }?.let { nouveaux[it] }
+                    aliments = ajouterOuCumulerAliment(
+                            aliments,
+                            if (nouvel == null) ligne else ligne.copy(refAlimUnif = nouvel.uuid, aliment = nouvel)
+                    )
+                }
+                updateRationAliments(courante, aliments)
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                AppLog.e("AnimalDetailViewModel", "Mise à jour des versions impossible : ${e.message}", e)
+            }
+        }
+    }
+
+    /**
      * Récupère une consultation par son identifiant
      *
      * @param consultationId Identifiant de la consultation

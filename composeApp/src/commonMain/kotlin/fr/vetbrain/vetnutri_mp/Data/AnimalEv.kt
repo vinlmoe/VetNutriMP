@@ -30,7 +30,10 @@ data class AnimalEv(
         var consultations: MutableList<ConsultationEv> = mutableListOf(),
         var weightHistory: MutableList<WeightDate> = mutableListOf(),
         // Troupeau : types d'animaux (effectif, poids) ; null = individu
-        var typesTroupeau: MutableList<TypeAnimalTroupeau>? = null
+        var typesTroupeau: MutableList<TypeAnimalTroupeau>? = null,
+        // Version web : version de la ligne ANIMALS sur le serveur quand la fiche a été lue (base
+        // du contrôle de version à l'enregistrement) ; null dans les applications installées.
+        var versionEnLigne: Long? = null
 ) {
     /** Vrai si l'animal représente un troupeau / groupe d'animaux. */
     val estTroupeau: Boolean

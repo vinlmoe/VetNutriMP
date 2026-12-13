@@ -8,6 +8,9 @@ import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import fr.vetbrain.vetnutri_mp.Utils.ImportUtils
+import fr.vetbrain.vetnutri_mp.Utils.UserErrors
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Sync.SynchronisationService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -26,7 +29,8 @@ class ImportViewModel(
         private val animalListViewModel: AnimalListViewModel,
         val referenceRepository: ReferenceEvRepositoryInterface? = null,
         val equationRepository: EquationRepository? = null,
-        val biblioRefRepository: BiblioRefRepository? = null
+        val biblioRefRepository: BiblioRefRepository? = null,
+        private val synchronisation: SynchronisationService? = null
 ) : ViewModel() {
     // Scope des coroutines pour les opérations suspend
     private val job = SupervisorJob()
@@ -183,13 +187,34 @@ class ImportViewModel(
         _isImportingNutritionalRequirements.value = false
     }
 
+    /**
+     * Vrai quand l'appareil est associé à un espace : la base d'aliments est alors gérée par le
+     * serveur de synchronisation et ne doit pas être vidée avant un import.
+     */
+    suspend fun catalogueGereParLeServeur(): Boolean =
+            try {
+                synchronisation?.catalogueGereParLeServeur() == true
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                AppLog.w("ImportViewModel", "État de la synchronisation illisible : ${e.message}")
+                false
+            }
+
     /** Délègue l'importation des animaux à la fonction de plateforme spécifique */
     fun importAnimalsFromFileUI() {
-        fr.vetbrain.vetnutri_mp.importAnimalsFromFile(
-                animalListViewModel,
-                clearFoodsBeforeImport = shouldClearFoodsBeforeImport
-        )
+        val viderAliments = shouldClearFoodsBeforeImport
         shouldClearFoodsBeforeImport = false
+        if (!viderAliments) {
+            fr.vetbrain.vetnutri_mp.importAnimalsFromFile(animalListViewModel, clearFoodsBeforeImport = false)
+            return
+        }
+        coroutineScope.launch {
+            if (catalogueGereParLeServeur()) {
+                UserErrors.report("Action impossible : ${translate("catalogue.verrouille")}.")
+                return@launch
+            }
+            fr.vetbrain.vetnutri_mp.importAnimalsFromFile(animalListViewModel, clearFoodsBeforeImport = true)
+        }
     }
 
     /**

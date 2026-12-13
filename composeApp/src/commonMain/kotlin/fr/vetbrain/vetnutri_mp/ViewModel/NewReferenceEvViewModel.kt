@@ -114,6 +114,25 @@ class NewReferenceEvViewModel(
     val groupNames: StateFlow<List<String>> = _groupNames.asStateFlow()
 
     // Scope pour les coroutines
+    // Lecture seule (fiche de la base partagée ou d'un groupe) : toute écriture est ignorée.
+    private val _lectureSeule = MutableStateFlow(false)
+    val lectureSeule: StateFlow<Boolean> = _lectureSeule.asStateFlow()
+
+    /** Fixée par l'écran d'après le statut de synchronisation de la fiche. */
+    fun setLectureSeule(valeur: Boolean) {
+        _lectureSeule.value = valeur
+    }
+
+    /**
+     * Faux en lecture seule : les modifications et enregistrements sont alors ignorés, pour qu'une
+     * fiche partagée ne soit jamais modifiée localement (elle serait écartée par la synchronisation).
+     */
+    private fun ecritureAutorisee(): Boolean {
+        if (!_lectureSeule.value) return true
+        AppLog.d("NewReferenceEvViewModel", "Écriture ignorée : fiche en lecture seule")
+        return false
+    }
+
     private val job = SupervisorJob()
     private val coroutineScope = CoroutineScope(AppDispatchers.Main + job)
 
@@ -245,6 +264,7 @@ class NewReferenceEvViewModel(
      * @param value La nouvelle valeur de la propriété
      */
     fun updateReferenceProperty(propertyName: String, value: Any) {
+        if (!ecritureAutorisee()) return
         val currentRef = _currentReference.value
 
 
@@ -325,6 +345,7 @@ class NewReferenceEvViewModel(
             biblioRef: BiblioRef,
             unitEnum: UnitEnum? = null
     ) {
+        if (!ecritureAutorisee()) return
         val reference = _currentReference.value
 
         if (value >= 0) {
@@ -356,6 +377,7 @@ class NewReferenceEvViewModel(
      * @param level Le niveau de référence (MIN, MAX, OPTIMIN, OPTIMAX)
      */
     fun removeNutrientValue(nutrient: Nutrient, level: Reflevel) {
+        if (!ecritureAutorisee()) return
         val reference = _currentReference.value
         reference.supprimerNutriment(nutrient, level)
 
@@ -374,6 +396,7 @@ class NewReferenceEvViewModel(
 
     /** Sauvegarde la référence dans le repository */
     fun saveReference() {
+        if (!ecritureAutorisee()) return
         val reference = _currentReference.value
 
         if (reference.nom.isBlank()) {
@@ -407,6 +430,7 @@ class NewReferenceEvViewModel(
 
     /** Sauvegarde silencieuse sans déclencher la navigation automatique */
     fun saveReferenceSilently() {
+        if (!ecritureAutorisee()) return
         val reference = _currentReference.value
         if (reference.nom.isBlank()) {
             return // Ne pas sauvegarder si pas de nom
@@ -439,6 +463,7 @@ class NewReferenceEvViewModel(
      * @param equation L'équation à définir ou null pour supprimer l'équation
      */
     fun setEquationBW(equation: Equation?) {
+        if (!ecritureAutorisee()) return
         _isLoading.value = true
         coroutineScope.launch {
             try {
@@ -470,6 +495,7 @@ class NewReferenceEvViewModel(
      * @param equation L'équation à définir ou null pour supprimer l'équation
      */
     fun setEquationBEE(equation: Equation?) {
+        if (!ecritureAutorisee()) return
         _isLoading.value = true
         coroutineScope.launch {
             try {
@@ -501,6 +527,7 @@ class NewReferenceEvViewModel(
      * @param equation L'équation à définir ou null pour supprimer l'équation
      */
     fun setEquationDEcom(equation: Equation?) {
+        if (!ecritureAutorisee()) return
         _isLoading.value = true
         coroutineScope.launch {
             try {
@@ -532,6 +559,7 @@ class NewReferenceEvViewModel(
      * @param equation L'équation à définir ou null pour supprimer l'équation
      */
     fun setEquationDEraw(equation: Equation?) {
+        if (!ecritureAutorisee()) return
         _isLoading.value = true
         coroutineScope.launch {
             try {
@@ -565,6 +593,7 @@ class NewReferenceEvViewModel(
      * @param equation L'équation à définir ou null pour supprimer l'équation
      */
     fun setEquationBWSilently(equation: Equation?) {
+        if (!ecritureAutorisee()) return
         coroutineScope.launch {
             try {
                 val reference = _currentReference.value
@@ -586,6 +615,7 @@ class NewReferenceEvViewModel(
      * @param equation L'équation à définir ou null pour supprimer l'équation
      */
     fun setEquationBEESilently(equation: Equation?) {
+        if (!ecritureAutorisee()) return
         coroutineScope.launch {
             try {
                 val reference = _currentReference.value
@@ -606,6 +636,7 @@ class NewReferenceEvViewModel(
      * @param equation L'équation à définir ou null pour supprimer l'équation
      */
     fun setEquationDEcomSilently(equation: Equation?) {
+        if (!ecritureAutorisee()) return
         coroutineScope.launch {
             try {
                 val reference = _currentReference.value
@@ -626,6 +657,7 @@ class NewReferenceEvViewModel(
      * @param equation L'équation à définir ou null pour supprimer l'équation
      */
     fun setEquationDErawSilently(equation: Equation?) {
+        if (!ecritureAutorisee()) return
         coroutineScope.launch {
             try {
                 val reference = _currentReference.value
@@ -655,6 +687,7 @@ class NewReferenceEvViewModel(
 
     /** Ajoute/retire une équation complémentaire à la référence et persiste. */
     fun toggleComplementaryEquation(equation: Equation) {
+        if (!ecritureAutorisee()) return
         coroutineScope.launch {
             try {
                 val current = _currentReference.value
@@ -743,6 +776,7 @@ class NewReferenceEvViewModel(
      * @param name Nouveau nom du groupe
      */
     fun updateCoefficientGroupName(groupIndex: Int, name: String) {
+        if (!ecritureAutorisee()) return
         val reference = _currentReference.value
         when (groupIndex) {
             0 -> reference.nomk1 = name
@@ -807,6 +841,7 @@ class NewReferenceEvViewModel(
      * @param coef Valeur du coefficient
      */
     fun addCoefficient(groupIndex: Int, description: String, coef: Double) {
+        if (!ecritureAutorisee()) return
         val reference = _currentReference.value
         val newCoef =
                 fr.vetbrain.vetnutri_mp.Data.CoefP(
@@ -837,6 +872,7 @@ class NewReferenceEvViewModel(
      * @param coefficientIndex Index du coefficient dans le groupe
      */
     fun removeCoefficient(groupIndex: Int, coefficientIndex: Int) {
+        if (!ecritureAutorisee()) return
         val reference = _currentReference.value
         val group =
                 when (groupIndex) {
@@ -872,6 +908,7 @@ class NewReferenceEvViewModel(
             description: String,
             coef: Double
     ) {
+        if (!ecritureAutorisee()) return
         val reference = _currentReference.value
         val group =
                 when (groupIndex) {

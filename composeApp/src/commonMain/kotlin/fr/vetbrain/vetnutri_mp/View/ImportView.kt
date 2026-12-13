@@ -62,6 +62,7 @@ fun ImportView(viewModel: ImportViewModel, onNavigateBack: () -> Unit) {
                 )
             }
     ) { paddingValues ->
+        val catalogueDuServeur by produceState(false, viewModel) { value = viewModel.catalogueGereParLeServeur() }
         Column(
                 modifier = Modifier.padding(paddingValues).fillMaxSize().padding(16.dp),
                 verticalArrangement = Arrangement.Top,
@@ -127,7 +128,7 @@ fun ImportView(viewModel: ImportViewModel, onNavigateBack: () -> Unit) {
                 // Bouton pour vider la base et importer
                 Button(
                         onClick = { showClearAndImportDialog = true },
-                        enabled = !isImporting && !isImportingNutritionalRequirements,
+                        enabled = !isImporting && !isImportingNutritionalRequirements && !catalogueDuServeur,
                         colors =
                                 ButtonDefaults.buttonColors(
                                         backgroundColor = MaterialTheme.colors.error

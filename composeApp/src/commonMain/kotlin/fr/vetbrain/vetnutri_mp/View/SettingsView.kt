@@ -1292,6 +1292,18 @@ fun SettingsView(
                                                 modifier = Modifier.fillMaxWidth()
                                         )
                                 }
+                                6 -> { // Compte et synchronisation
+                                        val synchronisation =
+                                                fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
+                                        if (synchronisation != null) {
+                                                fr.vetbrain.vetnutri_mp.View.SettingsSections.CompteSynchronisationSettings(
+                                                        service = synchronisation,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                )
+                                        } else {
+                                                Text(translate("sync.indisponible"))
+                                        }
+                                }
                         }
                 }
         }
@@ -1341,5 +1353,6 @@ enum class SettingsSection(val title: String) {
         IMPORTATION("Importation"),
         EXCEL("Import/Export Excel"),
         RECIPES("Recettes"),
-        ADMINISTRATION("Administration")
+        ADMINISTRATION("Administration"),
+        SYNCHRONISATION("Compte et synchronisation")
 }

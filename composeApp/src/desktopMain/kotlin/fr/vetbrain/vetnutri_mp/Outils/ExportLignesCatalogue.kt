@@ -4,9 +4,9 @@ import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import fr.vetbrain.vetnutri_mp.Data.ApiEnvelope
 import fr.vetbrain.vetnutri_mp.DataBase.AppDatabase
-import fr.vetbrain.vetnutri_mp.DataBase.DATABASE_SCHEMA_VERSION
 import fr.vetbrain.vetnutri_mp.DataBase.LecteurLignesRoom
 import fr.vetbrain.vetnutri_mp.RoomRepositories
+import fr.vetbrain.vetnutri_mp.Sync.SYNC_ROOM_SCHEMA_VERSION
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import java.io.File
@@ -31,7 +31,8 @@ import kotlinx.serialization.json.decodeFromStream
  * ```
  *
  * Sortie déterministe : colonnes dans l'ordre du schéma, lignes dans l'ordre de la clé primaire,
- * aucune date d'export.
+ * aucune date d'export. `roomVersion` est la version des tables synchronisées
+ * ([SYNC_ROOM_SCHEMA_VERSION]) : les tables locales SYNC_* des versions suivantes n'en font pas partie.
  */
 object ExportLignesCatalogue {
 
@@ -83,7 +84,7 @@ object ExportLignesCatalogue {
             withContext(AppDispatchers.IO) { temporaire.bufferedWriter(Charsets.UTF_8) }.use { w ->
                 w.write("{\n")
                 w.write("  \"format\": ${chaine(FORMAT)},\n")
-                w.write("  \"roomVersion\": $DATABASE_SCHEMA_VERSION,\n")
+                w.write("  \"roomVersion\": $SYNC_ROOM_SCHEMA_VERSION,\n")
                 w.write("  \"sourceVersion\": ${chaine(sourceVersion)},\n")
                 w.write("  \"tables\": {")
                 TABLES.forEachIndexed { t, table ->
@@ -150,7 +151,7 @@ suspend fun main(args: Array<String>) {
     val resume = ExportLignesCatalogue.export(source, sortie)
     val total = resume.lignesParTable.values.sum()
     val lignes = buildString {
-        appendLine("Catalogue ${resume.sourceVersion} (schéma Room $DATABASE_SCHEMA_VERSION) : $total lignes → ${sortie.path}")
+        appendLine("Catalogue ${resume.sourceVersion} (schéma Room $SYNC_ROOM_SCHEMA_VERSION) : $total lignes → ${sortie.path}")
         resume.lignesParTable.forEach { (table, n) -> appendLine("  $table : $n") }
     }
     AppLog.w("ExportLignesCatalogue", lignes.trimEnd())

@@ -15,7 +15,7 @@ server/
 ├── .htaccess            refuse tout si ce dossier était exposé par erreur
 ├── public/              racine web (OVH : le dossier du site pointe ici)
 │   ├── index.php        contrôleur frontal de /api/v1/*
-│   └── .htaccess        réécriture, HTTPS, en-têtes de sécurité, type wasm, compression
+│   └── .htaccess        réécriture, HTTPS, en-têtes de sécurité (CSP du site), cache, type wasm, compression
 ├── bootstrap.php        chargeur PSR-4 maison (VetNutri\ → src/)
 ├── config/
 │   └── config.sample.php   modèle (le vrai config.php est ignoré par Git)
@@ -560,6 +560,52 @@ Sans SSH : tâche planifiée ponctuelle sur `vetnutri/bin/make-admin.php` avec l
 en paramètre, consulter son journal, puis la supprimer. Chaque changement est inscrit
 dans `admin_log` (administrateur NULL, `"source": "cli"`). Les administrateurs suivants
 se nomment par l'API (`POST /admin/users/{id}/role`).
+
+## Version web (fichiers statiques)
+
+La version web de l'application (Compose Multiplatform, cible wasmJs) est un site statique servi
+par Apache **dans le même dossier `public/` que l'API** : même origine, donc le cookie
+`__Host-vn_session` et le jeton CSRF fonctionnent sans CORS. Elle n'écrit rien sur le poste :
+session par le cookie, données relues à chaque ouverture (`GET …/sync`), chaque enregistrement
+envoyé aussitôt (`POST …/sync`), base partagée lue dans l'instantané (`/catalog/snapshot`).
+
+1. Construire : `./gradlew :composeApp:siteWeb` à la racine du dépôt → `composeApp/build/siteWeb/`
+   (`index.html`, `vetnutri.js`, `vetnutri.js.LICENSE.txt`, deux `.wasm` (application et moteur
+   de rendu), `strings_*.json`, `composeResources/`, environ 15 Mo, 5 Mo une fois compressés).
+2. Envoyer **le contenu** de ce dossier par SFTP dans `vetnutri/public/`, à côté de `index.php`
+   et de `.htaccess` (ne pas les écraser). `DirectoryIndex index.html index.php` sert la page à
+   la racine du site ; `/api/…` reste au contrôleur frontal.
+3. `public/.htaccess` déclare déjà `application/wasm`, compresse JavaScript (`text/javascript`
+   comme `application/javascript`), JSON et `.wasm` (`mod_deflate`), et pose les en-têtes du site
+   (hors API, qui envoie les siens) :
+   - `Content-Security-Policy` compatible wasm : `default-src 'self'; script-src 'self'
+     'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'` (le `<style>` de `index.html`),
+     images `self data: blob:`, `connect-src 'self'` (API sur la même origine), ni objet, ni
+     cadre, ni formulaire ;
+   - cache : les `.wasm`, au nom tiré de leur contenu, sont gardés un an (`immutable`) ;
+     `index.html`, `vetnutri.js`, `strings_*.json` et `composeResources/` gardent leur nom et
+     sont revalidés à chaque ouverture (`no-cache`, réponse 304 s'ils n'ont pas changé : le
+     suffixe `-gzip` que `mod_deflate` ajoute à l'ETag est retiré de `If-None-Match`).
+
+   **Mise à jour** : remplacer seulement les fichiers du site (`index.html`, `vetnutri.js*`,
+   `*.wasm`, `strings_*.json`, `composeResources/`), **sans toucher à `index.php` ni à
+   `.htaccess`** ni au reste de `public/` (jamais de copie « miroir » qui supprime ce qui manque
+   dans `siteWeb/`). Par exemple :
+
+   ```bash
+   rsync -av --exclude index.php --exclude .htaccess composeApp/build/siteWeb/ \
+       compte@ssh.cluster0XX.hosting.ovh.net:vetnutri/public/
+   ```
+
+   Garder les anciens `.wasm` quelques jours (une page déjà ouverte avant la mise à jour peut
+   encore les demander) ; les supprimer ensuite.
+4. Ouvrir `https://app.vetbrain.fr/` : connexion avec un compte validé (et son code de double
+   authentification s'il l'a activée).
+
+Essai local (le navigateur n'envoie le cookie `Secure` en HTTP qu'à `localhost`) : servir le
+dossier et l'API sur `http://localhost:<port>` par un routeur PHP (`php -S localhost:8091
+routeur.php`) qui passe `/api/` à `public/index.php` et sert les autres chemins depuis
+`composeApp/build/siteWeb/`.
 
 ## Catalogue partagé : export des lignes
 

@@ -101,7 +101,7 @@ class ExportImportRepository(
                                         .getConsultationsForAnimal(animal.uuid).toMutableList())
                         }
                 } else domainAnimals
-                if (foodRepository is DatabaseFoodRepository) foodRepository.forceRefresh()
+                foodRepository?.forceRefresh()
                 return@withContext ApiEnvelope(
                         version = "2.0.0",
                         generatedAtEpochMs = Clock.System.now().toEpochMilliseconds(),
@@ -282,7 +282,7 @@ class ExportImportRepository(
                                         linkedReferenceIds.isNotEmpty())
 
                 // Forcer le chargement frais des aliments (avec nutriments) avant export filtré
-                if (shouldIncludeFoods && foodRepository is DatabaseFoodRepository) {
+                if (shouldIncludeFoods && foodRepository != null) {
                         foodRepository.forceRefresh()
                 }
                 val allFoods =
@@ -608,7 +608,7 @@ class ExportImportRepository(
                                 aliment.copy(
                                         biblioRefs = api.biblioRefIds.mapNotNull { foodBiblioCache[it] }
                                 )
-                        if (foodRepository is DatabaseFoodRepository) {
+                        if (foodRepository.importParLots) {
                                 try {
                                         val aliments = foodsToImport.map { resolveBiblioRefs(it, it.toDomain()) }
                                         val res = foodRepository.importFoodsDomain(aliments)

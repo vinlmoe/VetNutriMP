@@ -47,6 +47,8 @@ fun NutrientRequirementView(
     var showStadeDropdown by remember { mutableStateOf(false) }
 
     var refToDelete by remember { mutableStateOf<ReferenceEv?>(null) }
+    // Compte associé : pas de suppression d'une fiche partagée ou de groupe
+    val gardeSuppression = rememberGardeSuppressionCatalogue()
 
     LaunchedEffect(Unit) { viewModel.loadAllReferences() }
 
@@ -313,8 +315,10 @@ fun NutrientRequirementView(
                     confirmButton = {
                         Button(
                                 onClick = {
-                                    coroutineScope.launch {
-                                        viewModel.deleteReference(reference.uuid)
+                                    gardeSuppression("REFERENCE_EV", reference.uuid) {
+                                        coroutineScope.launch {
+                                            viewModel.deleteReference(reference.uuid)
+                                        }
                                     }
                                     refToDelete = null
                                 },

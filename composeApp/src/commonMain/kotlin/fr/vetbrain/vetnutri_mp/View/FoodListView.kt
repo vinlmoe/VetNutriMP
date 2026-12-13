@@ -16,6 +16,7 @@ import fr.vetbrain.vetnutri_mp.Components.Badge
 import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
 import fr.vetbrain.vetnutri_mp.Components.GenericDropdown
 import fr.vetbrain.vetnutri_mp.Components.TopBar
+import fr.vetbrain.vetnutri_mp.Components.TopBarSimple
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Enumer.AlimIndic
 import fr.vetbrain.vetnutri_mp.Enumer.Espece
@@ -47,7 +48,12 @@ fun FoodListView(
         onOpenSettings: () -> Unit,
         onEditFood: (String) -> Unit = {},
         onCreateFood: () -> Unit = {},
-        modifier: Modifier = Modifier
+        modifier: Modifier = Modifier,
+        /**
+         * Base en lecture seule (version web) : ni création ni suppression ; l'action de la ligne
+         * ouvre la fiche ([onEditFood]) et la barre du haut n'a pas de bouton Paramètres.
+         */
+        lectureSeule: Boolean = false
 ) {
         val foods: List<AlimentEv> = viewModel.foods.collectAsState().value
         val allFoods: List<AlimentEv> = viewModel.allFoods.collectAsState().value
@@ -94,6 +100,9 @@ fun FoodListView(
                 )
         }
 
+        // Compte associé : pas de suppression d'une fiche partagée ou de groupe
+        val gardeSuppression = rememberGardeSuppressionCatalogue()
+
         // Configuration pour FoodSearchComponent
         val searchConfig = remember {
                 FoodSearchConfig(
@@ -101,11 +110,14 @@ fun FoodListView(
                         showFilters = true,
                         showSearchBar = true,
                         showResultsCount = true,
-                        availableActions = listOf(LocalizationKeys.General.EDIT, LocalizationKeys.General.DELETE),
+                        availableActions =
+                                if (lectureSeule) listOf(ACTION_VOIR_ALIMENT)
+                                else listOf(LocalizationKeys.General.EDIT, LocalizationKeys.General.DELETE),
                         onFoodAction = { aliment, actionKey ->
                                 when (actionKey) {
-                                        LocalizationKeys.General.EDIT -> onEditFood(aliment.uuid)
-                                        LocalizationKeys.General.DELETE -> viewModel.deleteFood(aliment)
+                                        LocalizationKeys.General.EDIT, ACTION_VOIR_ALIMENT -> onEditFood(aliment.uuid)
+                                        LocalizationKeys.General.DELETE ->
+                                                gardeSuppression("FOOD", aliment.uuid) { viewModel.deleteFood(aliment) }
                                 }
                         },
                         onLoadNutrients = { foodUuids, nutrients ->
@@ -119,14 +131,21 @@ fun FoodListView(
         Scaffold(
                 modifier = modifier,
                 topBar = {
-                        TopBar(
-                                title = translate(LocalizationKeys.Food.LIST_TITLE),
-                                onBackClick = onNavigateBack,
-                                onSettingsClick = onOpenSettings
-                        )
+                        if (lectureSeule) {
+                                TopBarSimple(
+                                        title = translate(LocalizationKeys.Food.LIST_TITLE),
+                                        onNavigateBack = onNavigateBack
+                                )
+                        } else {
+                                TopBar(
+                                        title = translate(LocalizationKeys.Food.LIST_TITLE),
+                                        onBackClick = onNavigateBack,
+                                        onSettingsClick = onOpenSettings
+                                )
+                        }
                 },
                 floatingActionButton = {
-                        FloatingActionButton(
+                        if (!lectureSeule) FloatingActionButton(
                                 onClick = { onCreateFood() },
                                 backgroundColor = VetNutriColors.Primary
                         ) {
@@ -173,3 +192,6 @@ fun FoodListView(
                 }
         }
 }
+
+/** Action « Voir la fiche » d'une ligne de la liste en lecture seule (clé de traduction). */
+private const val ACTION_VOIR_ALIMENT = "web.aliment.voir"

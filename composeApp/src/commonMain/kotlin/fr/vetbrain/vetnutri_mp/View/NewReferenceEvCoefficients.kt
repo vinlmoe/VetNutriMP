@@ -59,6 +59,7 @@ import fr.vetbrain.vetnutri_mp.ViewModel.NewReferenceEvViewModel
 fun CoefficientGroupView(
         viewModel: NewReferenceEvViewModel,
         groupIndex: Int,
+        lectureSeule: Boolean = false,
         onAddCoefficient: () -> Unit,
         onEditCoefficient: (Int) -> Unit
 ) {
@@ -118,12 +119,13 @@ fun CoefficientGroupView(
                                         text = groupName.ifEmpty { "Groupe ${groupIndex + 1}" },
                                         style = MaterialTheme.typography.h6,
                                         modifier =
-                                                Modifier.weight(1f).clickable {
+                                                Modifier.weight(1f).clickable(enabled = !lectureSeule) {
                                                         editingGroupName = groupName
                                                         isEditingGroupName = true
                                                 }
                                 )
                                 IconButton(
+                                        enabled = !lectureSeule,
                                         onClick = {
                                                 editingGroupName = groupName
                                                 isEditingGroupName = true
@@ -133,7 +135,7 @@ fun CoefficientGroupView(
                 }
 
                 // Bouton ajouter coefficient
-                OutlinedButton(onClick = onAddCoefficient, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = onAddCoefficient, enabled = !lectureSeule, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(translate(LocalizationKeys.NewReference.ADD_COEF))
@@ -144,6 +146,7 @@ fun CoefficientGroupView(
                         itemsIndexed(coefficients) { index, coefficient ->
                                 CoefficientCard(
                                         coefficient = coefficient,
+                                        modifiable = !lectureSeule,
                                         onEdit = { onEditCoefficient(index) },
                                         onDelete = {
                                                 viewModel.removeCoefficient(groupIndex, index)
@@ -163,6 +166,7 @@ fun CoefficientGroupView(
 @Composable
 fun CoefficientCard(
         coefficient: fr.vetbrain.vetnutri_mp.Data.CoefP,
+        modifiable: Boolean = true,
         onEdit: () -> Unit,
         onDelete: () -> Unit
 ) {
@@ -191,7 +195,7 @@ fun CoefficientCard(
                         }
 
                         // Bouton d'édition
-                        IconButton(onClick = onEdit) {
+                        IconButton(onClick = onEdit, enabled = modifiable) {
                                 Icon(
                                         Icons.Default.Edit,
                                         contentDescription = translate("general.edit"),
@@ -200,7 +204,7 @@ fun CoefficientCard(
                         }
 
                         // Bouton de suppression
-                        IconButton(onClick = onDelete) {
+                        IconButton(onClick = onDelete, enabled = modifiable) {
                                 Icon(
                                         Icons.Default.Delete,
                                         contentDescription = translate("general.delete"),

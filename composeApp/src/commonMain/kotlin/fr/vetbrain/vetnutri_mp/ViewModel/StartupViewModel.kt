@@ -4,6 +4,7 @@ import fr.vetbrain.vetnutri_mp.Repository.AnimalRepository
 import fr.vetbrain.vetnutri_mp.Repository.ConseilRepository
 import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Repository.FoodRepository
+import fr.vetbrain.vetnutri_mp.Sync.SynchronisationService
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 
@@ -15,8 +16,22 @@ class StartupViewModel(
     private val foodRepository: FoodRepository,
     private val animalRepository: AnimalRepository,
     private val referenceRepository: ReferenceEvRepositoryInterface?,
-    private val conseilRepository: ConseilRepository?
+    private val conseilRepository: ConseilRepository?,
+    private val synchronisation: SynchronisationService? = null
 ) {
+    /**
+     * Appareil associé à un espace : la base partagée vient du serveur, la mise à jour depuis les
+     * données intégrées (automatique ou par le bouton) est désactivée.
+     */
+    suspend fun catalogueGereParLeServeur(): Boolean =
+        try {
+            synchronisation?.catalogueGereParLeServeur() == true
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            AppLog.w(TAG, "État de la synchronisation illisible", e)
+            false
+        }
+
     /** Nombre d'aliments en base (requête COUNT, sans charger les aliments). */
     suspend fun countFoods(): Int = foodRepository.getFoodsCount()
 
@@ -40,6 +55,8 @@ class StartupViewModel(
      */
     suspend fun deduplicateReferenceCoefficients() {
         val repository = referenceRepository ?: return
+        // Référentiels partagés en lecture seule : les réécrire les convertirait en fiches personnelles.
+        if (catalogueGereParLeServeur()) return
         for (ref in repository.getAllReferenceEv()) {
             val before = listOf(ref.modk1.size, ref.modk2.size, ref.modk3.size, ref.modk4.size, ref.modk5.size)
             ref.deduplicateCoefficients()

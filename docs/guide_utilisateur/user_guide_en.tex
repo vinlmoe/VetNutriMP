@@ -1055,7 +1055,7 @@ example \texttt{130*BW\^{}0.75}) \\
 \section{Settings}
 \label{sec:parametres}
 
-The gear icon on the main screen opens the settings, in six tabs.
+The gear icon on the main screen opens the settings, in seven tabs.
 
 \begin{tabularx}{\linewidth}{@{}l X@{}}
 \toprule
@@ -1069,6 +1069,8 @@ requirements, by species \\
 \ui{Recipes} & recipes saved from rations \\
 \ui{Administration} & multi-ration, re-import of the initial data, backups, VetNutri~2 import,
 maintenance \\
+\ui{Account and sync} & server, sign-in, workspace, synchronisation status, conflicts, rejected
+changes, proposals, data from former workspaces \\
 \bottomrule
 \end{tabularx}
 
@@ -1086,7 +1088,7 @@ expressed (for example ``per 1000 kcal'').
   \repere{1300}{812}{5}}
 
 \begin{tabularx}{\linewidth}{@{}c X@{}}
-\rep{1} & The six settings tabs. \\
+\rep{1} & The settings tabs (the screenshot shows the first six). \\
 \rep{2} & The practitioner's details, printed on the prescription. \\
 \rep{3} & \ui{Save} the details. \\
 \rep{4} & \ui{Requirement expression by species}: the unit in which requirements are shown. \\
@@ -1142,6 +1144,12 @@ data before confirming the import.
 The red \ui{Clear \ldots{} database} buttons permanently delete the foods, animals, references,
 equations or bibliographies. Make a backup before using them.
 \end{attention}
+
+When the device is linked to a workspace (\ui{Account and sync} tab), the food, reference,
+equation and bibliography database is managed by the server: automatic import and clearing these
+tables are disabled, and deleted animals are also deleted in the workspace at the next
+synchronisation. After switching workspace, the records of the former workspace stay on the device
+without being sent to the new one; the \ui{Account and sync} tab offers to remove them.
 
 \subsection{Backups}
 \label{sec:sauvegardes}
@@ -1217,6 +1225,26 @@ saved there, and the \ui{Back to grading} button returns to the step you left, k
 calculated grades. \ui{Save grading} stores the marking scheme, its versions, the grades and the
 papers (animals, consultations, foods and references used) in a single file; \ui{Resume a
 grading…} restores that file, including on another computer.
+
+\section{Web version}
+\label{sec:web-version}
+
+When the workspace's server publishes the web version, opening the server's address in a browser
+shows VetNutri with nothing to install. Sign in with the application account (and the two-factor
+code if asked), then choose the workspace: a single workspace opens directly. The web version shows
+the workspace's animal list, an animal's record (identity, consultations, weighings), creating and
+editing an animal, adding a simple consultation (date, reason, weight, ideal weight, BCS, notes) or
+a weighing, and the shared database's food list with its search, read only.
+
+Each save goes to the server immediately; nothing is kept in the browser apart from the sign-in
+cookie. If the record was changed elsewhere since it was opened, nothing is overwritten: the
+server's version is shown (the consultation form picks it up) and the change must be made again.
+\ui{Refresh} reloads the workspace and the open record; \ui{Change workspace} and \ui{Sign out}
+are in the top bar. If the server cannot be reached, a message says so and the save can be retried
+without creating a duplicate. If the session has expired, the sign-in screen comes back. On a
+shared computer, check that signing out worked: if the server could not do it (network down), a
+message says so and the workspace stays open. Rations, nutritional analysis, references, equations and exports
+are for now only available in the installed applications.
 
 % ================================================================== Appendices
 \appendix

@@ -40,6 +40,10 @@ final class RoomSchemaConverter
             throw new RuntimeException('Schéma Room invalide : « database.entities » absent.');
         }
         foreach ($base['entities'] as $entite) {
+            // Tables locales de l'application (suivi de la synchronisation) : jamais sur le serveur.
+            if (DataSchema::isLocalOnly((string) $entite['tableName'])) {
+                continue;
+            }
             $this->entites[(string) $entite['tableName']] = $entite;
         }
     }

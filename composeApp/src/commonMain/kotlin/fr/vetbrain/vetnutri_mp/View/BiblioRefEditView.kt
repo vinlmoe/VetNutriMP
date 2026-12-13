@@ -63,6 +63,10 @@ fun BiblioRefEditView(
                         currentBiblioRef.uuid.isNotBlank() && currentBiblioRef != BiblioRef.EMPTY
                 }
 
+        // Compte associé : référence de la base partagée ou d'un groupe en lecture seule
+        val ficheSync = rememberFicheSync("BIBLIO_REFS", currentBiblioRef.uuid.takeIf { isEditMode })
+        val lectureSeule = ficheEnLectureSeule(ficheSync)
+
         Scaffold(
                 topBar = {
                         TopBarSimple(
@@ -80,6 +84,7 @@ fun BiblioRefEditView(
                                                 .padding(AppSizes.paddingMedium)
                                                 .verticalScroll(scrollState)
                         ) {
+                                BandeauFicheSynchronisee(ficheSync)
                                 Card(
                                         modifier = Modifier.fillMaxWidth(),
                                         elevation = AppSizes.cardElevationNormal
@@ -299,7 +304,7 @@ fun BiblioRefEditView(
                                                                 onNavigateBack()
                                                         }
                                                 },
-                                                enabled = isValid && !actionInProgress
+                                                enabled = isValid && !actionInProgress && !lectureSeule
                                         ) { Text(if (isEditMode) translate("biblioRef.edit.updateButton") else translate("general.add")) }
                                 }
                         }

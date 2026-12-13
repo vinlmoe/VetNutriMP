@@ -1,7 +1,7 @@
 # VetNutriMP — Guide Architecture
 
 Application Kotlin Compose Multiplatform de nutrition vétérinaire.
-Cibles : Android, iOS, Desktop (JVM ; Windows et macOS sont des paquets de la cible JVM).
+Cibles : Android, iOS, Desktop (JVM ; Windows et macOS sont des paquets de la cible JVM), Web (wasmJs, en ligne).
 
 ---
 
@@ -31,7 +31,7 @@ Repository/    ← Interfaces + implémentations Room Database* (24 fichiers)
   ↓
 DataBase/      ← DAO Room, Entity, Mappers (9 fichiers)
   ↓
-Room/SQLite    ← ~29 tables, 25 migrations, schéma v42
+Room/SQLite    ← 29 tables synchronisables + 5 tables SYNC_* locales, schéma v44
 ```
 
 Règles à respecter :
@@ -128,7 +128,7 @@ doit figurer dans au moins un champ. Pour une longue liste, pré-calculer `Reche
 élément et comparer avec `Recherche.mots(requete)`.
 
 ### AppContainer (DI manuel)
-`AppContainer` est un data class avec 15 dépendances construit dans `rememberAppContainer(appDatabase)`. Il n'est pas lazy. Pour ajouter une dépendance, l'ajouter dans `AppContainer.kt` **et** dans `rememberAppContainer`.
+`AppContainer` est un data class avec 16 dépendances construit dans `rememberAppContainer(appDatabase)`. Il n'est pas lazy. Pour ajouter une dépendance, l'ajouter dans `AppContainer.kt` **et** dans `rememberAppContainer`.
 
 ### Résolveur de nutriments
 `NutrientResolver.AllNutrientResolver(label)` est le point d'entrée unique pour résoudre un label textuel vers un `Nutrient`. Ne pas appeler `getByLabel()` directement sur les enums individuels depuis les couches Repository/Service — passer par `NutrientResolver`.
@@ -199,9 +199,115 @@ compare aussi les trois noms. Les JSON partagés et les noms issus de `RaceCodeM
 ### Export des lignes du catalogue (serveur)
 `./gradlew :composeApp:exportCatalogRows` : outil JVM desktop `Outils/ExportLignesCatalogue.kt` qui importe
 `vetnutri_export_init.json` dans une base Room en mémoire (dépôts de `RoomRepositories`, même câblage que
-l'application) et relit chaque table du catalogue telle quelle (`DataBase/LecteurLignesRoom`, desktopMain) :
+l'application) et relit chaque table du catalogue telle quelle (`DataBase/LecteurLignesRoom`, localMain) :
 fichier `vetnutri-room-rows` importé par `server/bin/import-catalog.php`. Test : `ExportLignesCatalogueTest`.
 Voir `server/README.md` (« Catalogue partagé »).
+
+### Synchronisation (applications installées)
+Moteur dans `Sync/` (décisions : `docs/SYNCHRONISATION_CLIENT.md`), compte facultatif.
+Point d'entrée : `SyncManager`, typé par l'interface `SynchronisationService` (`etat: StateFlow<EtatSynchronisation>`, `definirServeur`,
+`connecter` → `ResultatConnexion`, `choisirEspace`, `envoyerDonneesLocales`, `synchroniserMaintenant`,
+`annuler`, `deconnecter`, `dissocier`, `conflits`, `refus`, `reessayerRefus`) ; il reçoit un
+`SyncLocalStore` (`DataBase/RoomSyncLocalStore`, seul à connaître Room), un `SessionStore`
+(`FichierSessionStore` : `sync_session.json` hors préférences) et un scope. Suivi local par triggers
+SQLite (`DataBase/SuiviSynchronisation`, créés par la migration 43→44, `onCreate` et `onOpen`) dans
+`SYNC_PENDING`, actifs seulement quand un espace est choisi ; les lignes reçues s'écrivent dans
+`store.appliquer { }` (drapeau `applyingRemote`, pas de suivi). Tables `SYNC_*` : locales, jamais
+envoyées, ignorées par `server/bin/generate-data-schema.php`. Liste des tables synchronisées, clés et
+liens parent : `Sync/TablesSynchronisees` (vérifiée contre le schéma Room et `server/src/Schema/RoomTables.php`
+par `TablesSynchroniseesTest`) : une nouvelle table Room synchronisée s'y ajoute avec ses triggers. Les lignes
+échangées gardent le format du schéma 43 (`SYNC_ROOM_SCHEMA_VERSION`) tant que le serveur l'attend.
+Écritures en base : toujours `INSERT … ON CONFLICT DO UPDATE` (jamais `INSERT OR REPLACE`, qui
+supprimerait les lignes enfants en cascade). Tests : faux serveur `FauxServeur` (MockEngine) ; essai
+réel `SyncServeurReelTest` avec `VETNUTRI_E2E_URL`, `VETNUTRI_E2E_EMAIL`, `VETNUTRI_E2E_PASSWORD`.
+
+### Interface de synchronisation
+`AppContainer.synchronisation` (`SynchronisationService`, créé dans `rememberAppContainer`), démarré par
+`App.kt` après l'écran de démarrage et fourni aux vues par `Components/LocalSynchronisation` (null dans
+les aperçus et les tests sans conteneur). Paramètres > « Compte et synchronisation »
+(`View/SettingsSections/CompteSynchronisationSettings`, `SyncViewModel`) : serveur, connexion (code TOTP
+si demandé), espace (changement confirmé), état, premier envoi (`DialoguePremierEnvoi` : lignes par table,
+« Ne pas envoyer »), conflits, refus, « Mes propositions ». Fiches du catalogue partagé ou d'un groupe :
+`View/FicheSynchroniseeComponents` (`rememberFicheSync` + `FicheSyncViewModel`, `BandeauFicheSynchronisee` :
+« Dupliquer dans ma base », « Demander une révision » / « Proposer pour la base partagée ») ; un écran
+d'édition qui l'affiche bloque l'enregistrement quand `lectureSeule` (référentiels : tous les onglets, et
+`NewReferenceEvViewModel.setLectureSeule` ignore toute écriture), et chaque liste passe la suppression
+par `rememberGardeSuppressionCatalogue()` (`GardeSuppressionCatalogueViewModel`). Rations : `NouvellesVersionsRation` (`VersionsRationViewModel`,
+`AnimalDetailViewModel.remplacerAlimentsParNouvelleVersion`). Associé à un espace, le démarrage ne propose
+plus la mise à jour du catalogue embarqué (`StartupViewModel.catalogueGereParLeServeur()`), et
+`SettingsViewModel` / `ImportViewModel` refusent l'import automatique et l'effacement des tables du catalogue
+(`catalogue.verrouille`). Tests : `SyncInterfaceTest`.
+
+### Robustesse de la synchronisation
+- Réception : chaque ligne reçue s'applique dans un point de reprise (`EcritureLocale.essayer`, SAVEPOINT) ;
+  si elle échoue (parent pas encore reçu…), elle est gardée dans `SYNC_INBOX` et réessayée après chaque
+  page et à chaque passage, sans bloquer la révision. Doublon d'un index unique : `DoublonsSync` retire la
+  ligne locale (conflit `doublon`). La version du catalogue et l'empreinte des fiches de groupe ne sont
+  retenues que sans échec.
+- Suppression reçue d'une ligne dont des lignes rattachées sont en attente, ou d'une fiche citée : gardée
+  et renvoyée (conflit `suppression`). Réception complète après un 409 : une version reçue plus ancienne
+  que celle connue ne remplace pas la ligne locale.
+- Changement d'espace ou dissociation (`store.reinitialiser`) : les métadonnées passent en portée
+  `former_workspace` / `former_group` avec l'id de l'espace quitté (`SYNC_ROW_META.workspaceId`) ; ces
+  lignes ne partent plus (`estDUnAncienEspace`), redeviennent celles de l'espace si l'appareil y est de
+  nouveau associé (`reprendreAncienEspace`), et peuvent être retirées (`supprimerDonneesAnciensEspaces`).
+- Refus `insufficient_role` : modification écartée (conflit `lecture_seule`) et ligne remise dans son état
+  serveur. `SyncManager.lancer` : un passage par nature (synchroniser / envoi initial), le suivant attend
+  le précédent ; un passage ordinaire sans espace associé ne fait rien. Tests : `SyncEngineRobustesseTest`.
+
+### Version web (wasmJs) et source set `localMain`
+Source sets : `commonMain` (sans Room, compilé aussi en wasmJs) ← `localMain` (applications installées :
+Android, iOS, desktop ; `applyDefaultHierarchyTemplate` de `build.gradle.kts`) et `wasmJsMain`. `localMain`
+reçoit Room et SQLite (dépendances comprises) : `App.kt`, `AppContainer.kt`, `AppWithDatabase.kt`, `DataBase/`,
+`Repository/Database*Repository`, le moteur `Sync/` (`SyncApiClient`, `SyncEngine`, `SyncManager`,
+`CatalogueSync`, `SessionSync`) et `Utils/Dispatchers.local.kt` (`Dispatchers.IO` ; `Default` en wasm).
+Rien qui importe `androidx.room`, `androidx.sqlite`, `okio.FileSystem.SYSTEM` ou `Dispatchers.IO` en
+`commonMain` (vérifié par `compileKotlinWasmJs`, que construit `siteWeb`).
+La version web est entièrement en ligne (étude, « Aucune donnée sur le poste ») : `EnLigne/` (commonMain) —
+`ClientApiEnLigne` (API `/api/v1` sur la même origine ; le navigateur gère le cookie `__Host-`, le jeton CSRF
+reste en mémoire), `MagasinEnLigne` (espace lu en entier par `GET …/sync` au choix de l'espace, en mémoire ;
+chaque enregistrement part aussitôt par `POST …/sync` puis relit les révisions ; conflit ou refus :
+`SyncException` au message pour l'utilisateur), `LignesEnLigne` (lignes de l'API ↔ objets domaine, mêmes
+règles que `DataBase/Mappers`, vérifié par `LignesEnLigneTest`), dépôts `AnimalRepositoryEnLigne`,
+`ConsultationRepositoryEnLigne`, `FoodRepositoryEnLigne` (base partagée en lecture seule, lue dans
+l'instantané : `SourceInstantane`, une ligne de table par ligne de texte ; en wasm `InstantaneNavigateur`
+garde le texte côté JavaScript), `ConteneurWeb` (pendant d'`AppContainer`). Interface : `View/AppWeb.kt`
+(`SessionWebViewModel` : connexion avec TOTP, choix de l'espace ; liste et saisie d'un animal et liste des
+aliments réutilisées avec `importRapide = false`, `onShowCalculationTabs = null`, `lectureSeule = true` ;
+fiche web `FicheAnimalWebViewModel` : identité, consultations simples, pesées). Entrée
+`wasmJsMain/.../main.kt` (textes `strings_*.json` lus par `fetch`, `RessourcesWeb`), page
+`wasmJsMain/resources/index.html`. Construction : `./gradlew :composeApp:siteWeb` → `composeApp/build/siteWeb/`
+(les données initiales et icônes de bureau sont exclues) ; déploiement : `server/README.md`, « Version web ».
+Tests : `EnLigne/DepotsEnLigneTest` (faux serveur), `LignesEnLigneTest`. Pas de stockage local en web :
+`PreferencesStorage` y est en mémoire, fichiers et partage jsonbin indisponibles. Les tests qui utilisent
+les entités Room ou `DataBase/Mappers` vont dans `localTest` (`commonTest` est aussi compilé en wasmJs :
+`compileTestKotlinWasmJs`).
+
+### Version web : écritures concurrentes et pannes
+- Contrôle de version : `ModificationEnLigne.versionDeBase` est la version **lue à l'ouverture** de la
+  fiche ou du formulaire (`AnimalEv.versionEnLigne`, `ConsultationEv.versionEnLigne`, remplies par les
+  dépôts en ligne, null dans les applications installées ; `BrouillonConsultation.versionEnLigne`), jamais
+  la version que `MagasinEnLigne` connaît à l'envoi (relue entre-temps, elle écraserait sans conflit ce qui
+  a été écrit ailleurs). Conflit : `ConflitEnLigneException` ; `FicheAnimalWebViewModel` reprend le
+  formulaire sur la version du serveur (`surConflit`), `CreateAnimalViewModel` relit l'animal.
+- `AnimalRepositoryEnLigne.saveAnimal` n'envoie que la ligne ANIMALS et les consultations / pesées
+  **nouvelles** de l'agrégat (inconnues du magasin et jamais vues supprimées, `estSupprimee`) ; les
+  consultations s'enregistrent par `ConsultationRepositoryEnLigne`. `modificationSiChangee` garde la
+  valeur exacte du serveur pour les colonnes inchangées.
+- La fiche web relit sur `MagasinEnLigne.version` (« Actualiser », autre enregistrement).
+- Brouillons (`BrouillonConsultation`, `BrouillonPesee`) : uuid donné à l'ouverture et gardé à chaque
+  essai ; après une réponse perdue, le renvoi est « inchangé » côté serveur (pas de doublon) et le
+  magasin relit l'espace avant l'envoi suivant.
+- `ClientApiEnLigne.appel` attrape `Throwable` autour du transport : dans le navigateur, Ktor signale
+  l'échec de fetch par un `kotlin.Error` (« Fail to fetch »), converti en `ReseauException`.
+- Session : `ClientApiEnLigne.sessionPerdue` (401 hors connexion) ramène `SessionWebViewModel` à la
+  connexion et vide le magasin. `deconnecter()` renvoie vrai seulement si le serveur a fermé la session
+  (2xx ou 401) ; sinon la page reste dans l'espace et le signale (`web.deconnexion.impossible`).
+- Serveur : un assistant peut écrire une liste de prescription vide sous n'importe quelle forme (`null`,
+  `''`, `'[]'`, `SyncService::protegeeVide`). Site statique : `server/public/.htaccess` pose la CSP du
+  site et le cache (`.wasm` immuables, fichiers à nom fixe en `no-cache`) hors API (condition sur
+  `THE_REQUEST`, car `REQUEST_URI` vaut `/index.php` après la réécriture). Tests :
+  `EnLigne/EnLigneConcurrenceTest`, `SyncTest::testAssistantEtListesDePrescriptionVides`.
 
 ### Erreurs et journalisation
 - Jamais de `println` ni de `printStackTrace` : passer par `Utils/AppLog` (`d` = debug uniquement, `w`, `e`).
@@ -284,6 +390,9 @@ voir `server/README.md`).
 ```bash
 # Desktop (JVM) — le plus rapide
 ./gradlew :composeApp:run
+
+# Version web (wasmJs) : site statique dans composeApp/build/siteWeb
+./gradlew :composeApp:siteWeb
 
 # Android
 ./gradlew :composeApp:assembleDebug

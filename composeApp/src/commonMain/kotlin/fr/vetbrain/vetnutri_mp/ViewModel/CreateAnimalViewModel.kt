@@ -1,7 +1,6 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
-import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
@@ -42,7 +41,18 @@ class CreateAnimalViewModel(private val animalRepository: AnimalRepository) : Vi
                 // Troupeau : la fiche garde l'espèce du premier groupe (filtres, aliments proposés)
                 animalRepository.saveAnimal(_animal.value.avecEspeceDuTroupeau())
                 _saveSuccess.value = true
-            } catch (e: Exception) { e.rethrowIfCancellation(); AppLog.d("CreateAnimalViewModel", "Exception ignorée : ${e.message}") } finally {
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                if (e is fr.vetbrain.vetnutri_mp.EnLigne.ConflitEnLigneException) {
+                    // Version web, fiche modifiée ailleurs : le formulaire reprend la version du
+                    // serveur (sinon chaque nouvel essai repartirait de l'ancienne version).
+                    animalRepository.getAnimalById(_animal.value.uuid)?.let { _animal.value = it }
+                }
+                // Enregistrement refusé (serveur de la version web, base) : la saisie reste à l'écran.
+                fr.vetbrain.vetnutri_mp.Utils.UserErrors.report(
+                        e.message ?: fr.vetbrain.vetnutri_mp.Localization.translate("web.erreur.enregistrement"), e
+                )
+            } finally {
                 _isSaving.value = false
             }
         }

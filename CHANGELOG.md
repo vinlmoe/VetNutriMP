@@ -4,6 +4,68 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ## Non publié
 
+- Version web plus sûre : une modification faite sur une fiche ouverte avant un changement fait
+  ailleurs est refusée (conflit) au lieu de l'écraser, même après « Actualiser » ; le formulaire de
+  la consultation reprend alors la version du serveur. Modifier l'identité d'un animal ne renvoie
+  plus ses consultations ni ses pesées. « Actualiser » relit aussi la fiche ouverte. Un serveur
+  injoignable est signalé (la connexion ne reste plus bloquée sur « Connexion… ») et un nouvel essai
+  ne crée pas de doublon. Une session expirée ramène à l'écran de connexion. La déconnexion n'est
+  affichée que si le serveur l'a faite ; sinon un message prévient que la session reste ouverte.
+- Un assistant peut créer une consultation (sur le web comme dans les applications) : les listes
+  vides de la prescription ne sont plus prises pour une prescription.
+- Site web : politique de sécurité du contenu (CSP) compatible wasm, cache adapté (une mise à jour
+  n'est plus bloquée par un ancien script gardé en cache, revalidation sans nouveau téléchargement),
+  JavaScript compressé quel que soit son type ; procédure de mise à jour précisée (ne pas toucher à
+  `index.php` ni à `.htaccess`, garder les anciens `.wasm` quelques jours).
+
+- Version web (premier socle, à servir à côté de l'API du serveur) : connexion avec le code de
+  double authentification, choix de l'espace, liste des animaux, création et modification d'un
+  animal, fiche (identité, consultations simples, pesées), enregistrées aussitôt sur le serveur, et
+  consultation de la base partagée (liste, recherche et valeurs nutritionnelles des aliments). Rien
+  n'est gardé sur le poste : tout est relu sur le serveur à chaque ouverture. Construction :
+  `./gradlew :composeApp:siteWeb`.
+- Enregistrement d'un animal refusé : un message l'indique au lieu d'un échec silencieux.
+- Code des applications installées regroupé (base de données, moteur de synchronisation) à part du
+  code commun à toutes les cibles ; dépendances inutilisées retirées.
+- Paramètres > « Compte et synchronisation » : adresse du serveur, connexion (avec le code de double
+  authentification si le serveur le demande), choix de l'espace (changement confirmé), état (compte,
+  dernière synchronisation, modifications en attente, erreur), « Synchroniser maintenant »,
+  « Se déconnecter », « Dissocier cet appareil », listes des conflits et des envois refusés avec leur
+  motif, et suivi de « Mes propositions ». Avant le premier envoi, une fenêtre détaille le nombre de
+  fiches par table, annonce la conversion des fiches standard modifiées et permet de rester local.
+- Fiches de la base partagée ou d'un groupe (aliments, référentiels, équations, références
+  bibliographiques) en lecture seule : bandeau avec la version, « Dupliquer dans ma base »,
+  « Demander une révision » ou « Proposer pour la base partagée » (justification obligatoire, source
+  facultative) ; suppression refusée avec un message. Dans les rations, « Nouvelle version
+  disponible » avec « Mettre à jour » par aliment ou pour toute la ration. Associé à un espace,
+  l'application ne propose plus au démarrage la mise à jour du catalogue embarqué.
+- Synchronisation des applications installées : un appareil
+  associé à un espace du serveur web suit ses modifications locales (base de données en version 44),
+  les envoie par lots et reçoit celles des autres appareils, au démarrage, sur demande et 30 secondes
+  après chaque modification. Les conflits sont réglés fiche par fiche, la plus récente l'emporte et
+  la version écartée est gardée. À la première association, les aliments et référentiels standard
+  modifiés deviennent des fiches personnelles et la base partagée est téléchargée. Une fiche
+  personnelle déjà utilisée dans une ration et modifiée devient une nouvelle version. Sans compte,
+  rien ne change.
+- Synchronisation plus robuste : une ligne reçue qui ne peut pas encore être appliquée (fiche
+  rattachée arrivée avant son parent, doublon) est gardée et réessayée au lieu d'interrompre la
+  réception ; un doublon d'index unique (même aliment ajouté deux fois à la même ration sur deux
+  appareils) garde la ligne du serveur et note la ligne locale dans les conflits ; une suppression
+  reçue n'efface plus une consultation ou une ration modifiée ici, ni une fiche encore citée ; un
+  serveur restauré d'une sauvegarde ne remplace plus une version plus récente de l'appareil ; la
+  version de la base partagée n'est retenue que si toutes ses lignes ont été appliquées, et une
+  conversion de fiche standard interrompue n'est pas refaite. Un rôle en lecture seule écarte les
+  modifications de l'appareil (gardées dans les conflits) au lieu de les refuser à chaque passage.
+- Changement d'espace ou dissociation : les données de l'espace quitté (et ses modifications pas
+  encore envoyées) ne partent plus vers le nouvel espace ; elles repartent si l'appareil est de
+  nouveau associé à cet espace, et Paramètres > « Compte et synchronisation » propose de les retirer
+  de l'appareil. Le champ du code de double authentification accepte un code de secours. Le fichier
+  de session est créé lisible par le seul utilisateur.
+- Associé à un espace, la base partagée (aliments, référentiels, équations, références
+  bibliographiques) est gérée par le serveur : l'import automatique et l'effacement de ces tables
+  (Administration, « Vider la base et importer ») sont désactivés, et la suppression d'animaux
+  prévient qu'elle sera aussi faite dans l'espace. Un référentiel partagé ouvert en lecture seule ne
+  peut plus être modifié depuis aucun de ses onglets.
 - Serveur web (`server/`, préparation de la 3.4.0) : API PHP pour l'hébergement OVH avec comptes
   validés par un administrateur, double authentification des administrateurs, espaces personnels,
   cabinets et écoles avec rôles et clés d'invitation, chiffrement des données personnelles et schéma

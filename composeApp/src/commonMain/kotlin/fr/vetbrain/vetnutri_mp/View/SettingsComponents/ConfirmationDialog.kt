@@ -34,11 +34,14 @@ fun ConfirmationDialog(
 fun DatabaseClearConfirmationDialog(
         entityName: String,
         onConfirm: () -> Unit,
-        onDismiss: () -> Unit
+        onDismiss: () -> Unit,
+        /** Avertissement ajouté au message (suppression propagée à un espace synchronisé…). */
+        avertissement: String? = null
 ) {
     ConfirmDialog(
             title = translate(LocalizationKeys.Settings.CLEAR_CONFIRMATION_TITLE),
-            message = translate(LocalizationKeys.Settings.CLEAR_CONFIRMATION_MESSAGE, entityName),
+            message = translate(LocalizationKeys.Settings.CLEAR_CONFIRMATION_MESSAGE, entityName) +
+                    (avertissement?.let { "\n\n$it" } ?: ""),
             confirmText = translate(LocalizationKeys.Settings.CLEAR_CONFIRMATION_CONFIRM),
             dismissText = translate(LocalizationKeys.General.CANCEL),
             isDestructive = true,
