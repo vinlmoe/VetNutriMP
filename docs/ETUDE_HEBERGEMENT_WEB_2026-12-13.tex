@@ -34,7 +34,12 @@ MariaDB) chez OVH.
         JVM, ni Ktor serveur) qui gère les comptes et stocke les données ; elle ne fait
         aucun calcul nutritionnel ;
   \item \textbf{base} : MySQL/MariaDB OVH, avec une colonne de propriétaire sur chaque
-        table de données utilisateur.
+        table de données utilisateur ;
+  \item \textbf{bases partagées} d'aliments et de référentiels, en lecture seule pour
+        tous et modifiables par les seuls administrateurs ; chacun peut ajouter ses
+        propres aliments et référentiels, et proposer un ajout ou demander une révision de
+        la base partagée, que les administrateurs acceptent ou refusent
+        (section~\ref{sec:partage}).
 \end{itemize}
 
 \textbf{Bonne nouvelle} par rapport à une version web hors ligne : le client web n'a plus
@@ -47,7 +52,7 @@ s'y prête déjà en grande partie.
 
 \textbf{Coût principal} : écrire l'API PHP et l'authentification, puis brancher le client
 web sur l'API via les interfaces \code{Repository} existantes. Ordre de grandeur pour un
-développeur : \textbf{2 à 4 mois}, à préciser après un prototype.
+développeur : \textbf{3 à 4 mois} pour la version web, à préciser après un prototype.
 
 \section*{Méthode et limites}
 Comptages (\code{grep}, \code{wc}, \code{gzip}) sur \code{composeApp/src} et
@@ -80,18 +85,15 @@ Courriel & SMTP OVH & Validation d'adresse, mot de passe oublié \\
 configuration CORS et permettent une session par cookie \code{HttpOnly; Secure;
 SameSite=Strict}, plus sûre qu'un jeton stocké dans le navigateur.
 
-\paragraph{Catalogue commun.} Les aliments et référentiels fournis
+\paragraph{Bases partagées.} Les aliments et référentiels standard
 (\code{vetnutri\_export\_init.json}, 20~Mo, 2,4~Mo en gzip) sont identiques pour tous :
-ils ne sont pas dupliqués par compte. Deux façons de les servir :
-\begin{enumerate}
-  \item \textbf{fichier statique versionné} téléchargé une fois et mis en cache par le
-        navigateur ; la recherche reste \code{Utils/Recherche} côté client
-        (insensible aux accents et ligatures), sans rien réécrire en SQL ;
-  \item tables SQL communes et recherche côté serveur, ce qui obligerait à reproduire
-        \code{Recherche} en PHP/SQL.
-\end{enumerate}
-La première est recommandée. Les aliments et référentiels \emph{personnels} de
-l'utilisateur passent, eux, par l'API.
+ils ne sont pas dupliqués par compte. Leur référence est stockée dans MySQL (les
+administrateurs les modifient), mais le client ne les interroge pas ligne à ligne : à
+chaque publication, le serveur en produit un \textbf{instantané versionné} (JSON
+compressé) que le navigateur télécharge une fois et garde en cache. La recherche reste
+\code{Utils/Recherche} côté client (insensible aux accents et ligatures), sans rien
+réécrire en SQL. Les aliments et référentiels \emph{personnels} passent, eux, par l'API.
+Détail en section~\ref{sec:partage}.
 
 \paragraph{Aucune donnée sur le poste.} La version web est entièrement en ligne : les
 données de l'utilisateur (animaux, propriétaires, consultations, rations, aliments et
@@ -156,6 +158,112 @@ Les migrations côté serveur sont des scripts SQL numérotés, exécutés au d�
 Sauvegardes : celles d'OVH (rétention à vérifier selon l'offre) et un export
 \code{mysqldump} quotidien par tâche planifiée.
 
+\section{Bases partagées, bases personnelles et propositions}\label{sec:partage}
+
+\subsection{Principe}
+\begin{center}
+\begin{tabular}{p{3.6cm}p{5.2cm}p{6.2cm}}
+\toprule
+Base & Qui la voit & Qui la modifie \\
+\midrule
+Partagée (standard) & Tous les comptes & Administrateurs uniquement \\
+Personnelle & Son propriétaire seul & Son propriétaire \\
+Propositions & L'auteur et les administrateurs & L'auteur tant qu'elle est en attente ;
+décision par un administrateur \\
+\bottomrule
+\end{tabular}
+\end{center}
+Les listes d'aliments et de référentiels montrent les deux bases ensemble, avec une
+marque « partagé » ou « personnel » et un filtre. Sont concernés : aliments
+(\code{FOOD}, \code{NUTRIENT\_VALUES}, \code{ENERGY\_PER\_SPECIES},
+\code{ESPECES\_ALIMENTS}, \code{INDICATIONS\_ALIMENTS}), référentiels
+(\code{REFERENCE\_EV} et tables liées), équations, références bibliographiques et
+nutriments personnalisés (\code{CUSTOM\_NUTRIENTS}).
+
+\subsection{Ce que voit l'utilisateur}
+\begin{itemize}
+  \item \textbf{Aliment ou référentiel partagé} : fiche en lecture seule (pas de bouton
+        Modifier ni Supprimer), avec deux actions :
+        \begin{itemize}
+          \item \textbf{« Demander une révision »} : ouvre l'éditeur actuel
+                (\code{FoodEditView}, éditeur de référentiel) prérempli, l'utilisateur
+                corrige les valeurs, justifie (commentaire obligatoire) et cite une
+                source (référence bibliographique, étiquette, fiche fabricant) ;
+          \item \textbf{« Dupliquer dans ma base »} : copie personnelle modifiable,
+                pour un besoin immédiat sans attendre la décision.
+        \end{itemize}
+  \item \textbf{Aliment ou référentiel personnel} : modifiable et supprimable, avec
+        \textbf{« Proposer pour la base partagée »} (même formulaire de justification).
+  \item \textbf{« Mes propositions »} : liste avec leur état (en attente, acceptée,
+        refusée, complément demandé) et la réponse de l'administrateur ; une proposition
+        en attente peut être modifiée ou retirée. Courriel à chaque changement d'état.
+\end{itemize}
+
+\subsection{Ce que voit l'administrateur}
+\begin{itemize}
+  \item File des propositions en attente, triable par type et par date.
+  \item \textbf{Comparaison} valeur par valeur entre la fiche partagée actuelle et la
+        proposition (nutriments modifiés surlignés, écart en \%), avec la justification
+        et la source.
+  \item Décisions : \textbf{accepter} (éventuellement après retouche), \textbf{refuser}
+        avec motif, \textbf{demander un complément}. Plusieurs décisions peuvent être
+        regroupées avant de \textbf{publier} une nouvelle version de la base partagée.
+  \item Modification directe des bases partagées et import en masse (nouvelle version
+        d'une table CIQUAL ou VetFood, cf. \code{DataB}).
+\end{itemize}
+
+\subsection{Données}
+\begin{itemize}
+  \item Colonne \code{owner\_id} sur les tables d'aliments et de référentiels :
+        \code{NULL} pour la base partagée, l'identifiant du compte pour une base
+        personnelle. Les identifiants restent des UUID, donc une fiche personnelle
+        acceptée peut entrer dans la base partagée en gardant le sien.
+  \item \code{users.role} (\code{user} ou \code{admin}). L'API refuse toute écriture
+        sur une ligne partagée hors rôle administrateur : la règle est appliquée par le
+        serveur, le masquage des boutons n'est qu'un confort.
+  \item Table \code{catalog\_proposals} : identifiant, auteur, type (nouvel aliment,
+        nouveau référentiel, révision), fiche visée (pour une révision), contenu proposé
+        complet en JSON (même format que l'export actuel), justification, source, état,
+        réponse et administrateur, dates.
+  \item Table \code{catalog\_history} : chaque modification publiée de la base
+        partagée (qui, quand, valeurs avant et après, proposition d'origine). Traçabilité
+        scientifique et retour arrière possible.
+  \item Table \code{catalog\_versions} : numéro et date de chaque publication ;
+        l'instantané téléchargé par les clients porte ce numéro.
+\end{itemize}
+
+\subsection{Point d'attention : effet sur les consultations passées}
+Les rations ne copient pas les valeurs des aliments : une ligne de ration
+(\code{ALIMENTS}) pointe vers l'aliment par \code{refAlimUnif}, et une consultation vers
+son référentiel par \code{referenceGeneraleId}. Corriger un aliment ou un référentiel
+partagé \textbf{change donc l'analyse de toutes les consultations passées} de tous les
+utilisateurs qui l'utilisent. Trois réponses possibles :
+\begin{enumerate}
+  \item accepter cet effet (correction d'erreur : c'est souhaitable) et l'indiquer dans
+        l'historique ;
+  \item ne jamais modifier une fiche publiée, mais la remplacer par une nouvelle et
+        marquer l'ancienne \code{deprecated} (colonne déjà présente dans \code{FOOD}) :
+        les anciennes rations gardent leurs valeurs, les nouvelles utilisent la fiche à
+        jour ;
+  \item figer dans la consultation, à sa clôture, les valeurs utilisées.
+\end{enumerate}
+Recommandation : la deuxième pour les changements de composition (nouvelle formule d'un
+aliment industriel), la première pour les corrections d'erreur, au choix de
+l'administrateur au moment d'accepter. Les comptes rendus et PDF déjà exportés ne
+changent pas.
+
+\subsection{Accepter une proposition d'aliment personnel}
+Quand un aliment personnel est accepté dans la base partagée, il change de propriétaire
+(\code{owner\_id} passe à \code{NULL}) et garde son identifiant : les rations de son
+auteur continuent de le trouver, mais il ne peut plus le modifier seul. Si
+l'administrateur l'a retouché, l'auteur en est informé dans la réponse.
+
+\subsection{Applications installées}
+Aujourd'hui, l'application desktop permet de modifier tous les aliments de la base
+locale. Avec la synchronisation, la base partagée y deviendrait aussi en lecture seule
+(mise à jour par instantané), avec les mêmes boutons « Demander une révision » et
+« Proposer » quand l'utilisateur est connecté ; hors connexion, rien ne change.
+
 \section{Ce qui change dans l'application}
 \subsection{Points favorables}
 \begin{itemize}
@@ -209,6 +317,10 @@ l'affichage. Découper avec \code{yield()} ou les déplacer dans un Web Worker. 
 \prio{orange} & Polices & Compose web dessine lui-même le texte : polices à embarquer ;
 une police CJK (chinois, japonais) pèse plusieurs Mo, à charger seulement pour ces
 langues. \\
+\prio{orange} & Bases partagées & Lecture seule selon l'origine de la fiche,
+boutons « Demander une révision », « Dupliquer », « Proposer », écrans « Mes
+propositions » et administration (file, comparaison, publication), côté client et côté
+API (section~\ref{sec:partage}). \\
 \prio{gray} & Import / export & Les imports JSON et CSV et la sauvegarde complète
 restent côté client ; l'import d'une sauvegarde desktop dans un compte web permet la
 migration des utilisateurs existants. \\
@@ -320,8 +432,8 @@ ses variables aussi. Les synchroniser ensemble évite des états incohérents (c
 reçue sans ses variables).
 
 \subsection{Catalogue commun}
-Les aliments et référentiels fournis ne se synchronisent pas : ils sont versionnés et
-téléchargés en bloc (le fichier statique du site), comme \code{StartupService} le fait au
+Les bases partagées ne se synchronisent pas ligne à ligne : l'application télécharge
+l'instantané de la dernière version publiée, comme \code{StartupService} le fait au
 premier lancement. Seules les données personnelles de l'utilisateur, y compris ses
 aliments et référentiels personnels, passent par la synchronisation.
 
@@ -351,8 +463,9 @@ connexion dans les applications, gestion des conflits, tests sur plusieurs appar
         comportement Safari. Environ 2 à 3 semaines.
   \item \textbf{Décision} au vu du prototype.
   \item \textbf{Version complète} : toutes les ressources de l'API (avec les colonnes
-        de synchronisation), comptes complets, \code{actual} web, impression PDF, polices,
-        RGPD, tests de cloisonnement. Environ 1,5 à 2,5 mois.
+        de synchronisation), bases partagées et propositions (environ 3 à 4 semaines
+        de ce total), comptes complets, \code{actual} web, impression PDF, polices,
+        RGPD, tests de cloisonnement. Environ 2 à 3 mois.
   \item \textbf{Synchronisation} des applications installées avec le compte.
         Environ 4 à 6 semaines.
 \end{enumerate}
@@ -368,6 +481,11 @@ connexion dans les applications, gestion des conflits, tests sur plusieurs appar
   \item Quelle offre OVH (Perso, Pro, Performance) : elle fixe la taille de base, l'accès
         SSH et les performances PHP.
   \item Inscription libre, sur invitation, ou payante ?
+  \item Bases partagées : quels administrateurs (vous seul, un comité) ? Une correction
+        d'un aliment partagé doit-elle modifier les consultations passées, ou faut-il
+        créer une nouvelle version de la fiche (section~\ref{sec:partage}) ?
+  \item Un utilisateur peut-il partager sa base personnelle avec d'autres comptes (un
+        cabinet, une école) sans passer par la base partagée ?
 \end{enumerate}
 
 \section*{Sources}
