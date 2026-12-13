@@ -68,6 +68,16 @@ private class FakeConsultationDao : ConsultationDao {
     override suspend fun renameConsultationKeyword(uuid: String, label: String) {}
 }
 
+/** Type rendu par [m] ; pour une fonction suspend, celui du `Continuation` reçu en dernier paramètre. */
+private fun typeRetour(m: java.lang.reflect.Method): Class<*> {
+    val continuation = m.genericParameterTypes.lastOrNull() as? java.lang.reflect.ParameterizedType
+    if (continuation?.rawType != kotlin.coroutines.Continuation::class.java) return m.returnType
+    var t = continuation.actualTypeArguments.single()
+    if (t is java.lang.reflect.WildcardType) t = t.lowerBounds.firstOrNull() ?: t.upperBounds.first()
+    if (t is java.lang.reflect.ParameterizedType) t = t.rawType
+    return t as? Class<*> ?: Any::class.java
+}
+
 /** Proxy d'interface : répond aux méthodes nommées, valeurs neutres sinon (suspend compris). */
 @Suppress("UNCHECKED_CAST")
 private fun <T> proxy(cls: Class<T>, handlers: Map<String, (Array<Any?>?) -> Any?>): T =
@@ -82,6 +92,8 @@ private fun <T> proxy(cls: Class<T>, handlers: Map<String, (Array<Any?>?) -> Any
                 else -> if (m.returnType.name == "kotlinx.coroutines.flow.Flow") flowOf(emptyList<Any>()) else null
             }
             m.name.startsWith("observe") -> flowOf(emptyList<Any>())
+            typeRetour(m) == java.util.Map::class.java -> emptyMap<Any, Any>()
+            typeRetour(m) == java.util.List::class.java -> emptyList<Any>()
             else -> if (m.returnType == java.lang.Boolean.TYPE) false else if (m.returnType == Integer.TYPE) 0 else Unit
         }
     } as T

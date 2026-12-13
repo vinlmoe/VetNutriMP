@@ -2308,8 +2308,8 @@ object ImportUtils {
     /** Sauvegarde automatiquement tous les éléments importés dans la base de données */
     suspend fun sauvegarderDonneesImportees(
             referencesImportees: List<fr.vetbrain.vetnutri_mp.Data.ReferenceEv>,
-            databaseReferenceEvRepository:
-                    fr.vetbrain.vetnutri_mp.Repository.DatabaseReferenceEvRepository?,
+            referenceRepository:
+                    fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface?,
             equationRepository: fr.vetbrain.vetnutri_mp.Repository.EquationRepository?,
             biblioRefRepository: fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository?
     ): SauvegardeResult {
@@ -2459,18 +2459,18 @@ object ImportUtils {
             }
 
             // 3. Sauvegarder les références nutritionnelles enfin
-            if (databaseReferenceEvRepository != null) {
+            if (referenceRepository != null) {
                 for (reference in referencesImportees) {
                     try {
                         val existante =
-                                databaseReferenceEvRepository.getReferenceEvById(reference.uuid)
+                                referenceRepository.getReferenceEvById(reference.uuid)
                         if (existante != null) {
                             if (existante != reference) {
-                                databaseReferenceEvRepository.updateReferenceEv(reference)
+                                referenceRepository.updateReferenceEv(reference)
                                 referencesMisesAJour++
                             }
                         } else {
-                            databaseReferenceEvRepository.saveReferenceEv(reference)
+                            referenceRepository.saveReferenceEv(reference)
                             referencesAjoutees++
                             
                         }
@@ -2501,7 +2501,7 @@ object ImportUtils {
      * automatique en base de données
      *
      * @param jsonContent Le contenu JSON du fichier .vbnr.json à importer
-     * @param databaseReferenceEvRepository Repository pour sauvegarder les références (optionnel)
+     * @param referenceRepository Repository pour sauvegarder les références (optionnel)
      * @param equationRepository Repository pour sauvegarder les équations (optionnel)
      * @param biblioRefRepository Repository pour sauvegarder les bibliographies (optionnel)
      * @param sauvegarderEnBase Si true, sauvegarde automatiquement en base de données
@@ -2509,8 +2509,8 @@ object ImportUtils {
      */
     suspend fun importNutritionalRequirementsFromJson(
             jsonContent: String,
-            databaseReferenceEvRepository:
-                    fr.vetbrain.vetnutri_mp.Repository.DatabaseReferenceEvRepository? =
+            referenceRepository:
+                    fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface? =
                     null,
             equationRepository: fr.vetbrain.vetnutri_mp.Repository.EquationRepository? = null,
             biblioRefRepository: fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository? = null,
@@ -2521,7 +2521,7 @@ object ImportUtils {
             val resultat =
                     sauvegarderDonneesImportees(
                             references,
-                            databaseReferenceEvRepository,
+                            referenceRepository,
                             equationRepository,
                             biblioRefRepository
                     )

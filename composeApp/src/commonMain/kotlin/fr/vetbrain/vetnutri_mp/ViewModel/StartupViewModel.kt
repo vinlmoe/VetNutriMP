@@ -2,7 +2,7 @@ package fr.vetbrain.vetnutri_mp.ViewModel
 
 import fr.vetbrain.vetnutri_mp.Repository.AnimalRepository
 import fr.vetbrain.vetnutri_mp.Repository.ConseilRepository
-import fr.vetbrain.vetnutri_mp.Repository.DatabaseReferenceEvRepository
+import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Repository.FoodRepository
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -14,7 +14,7 @@ import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 class StartupViewModel(
     private val foodRepository: FoodRepository,
     private val animalRepository: AnimalRepository,
-    private val referenceRepository: DatabaseReferenceEvRepository?,
+    private val referenceRepository: ReferenceEvRepositoryInterface?,
     private val conseilRepository: ConseilRepository?
 ) {
     /** Nombre d'aliments en base (requête COUNT, sans charger les aliments). */

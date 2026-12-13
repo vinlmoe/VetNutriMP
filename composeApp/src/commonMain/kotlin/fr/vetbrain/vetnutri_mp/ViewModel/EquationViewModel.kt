@@ -9,8 +9,6 @@ import androidx.lifecycle.viewModelScope
 import fr.vetbrain.vetnutri_mp.Data.BiblioRef
 import fr.vetbrain.vetnutri_mp.Data.Equation
 import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
-import fr.vetbrain.vetnutri_mp.DataBase.BiblioRefDao
-import fr.vetbrain.vetnutri_mp.DataBase.Mappers.toDomain
 import fr.vetbrain.vetnutri_mp.Enumer.AAEnum
 import fr.vetbrain.vetnutri_mp.Enumer.CustomNutrient
 import fr.vetbrain.vetnutri_mp.Enumer.CustomNutrientRegistry
@@ -27,7 +25,7 @@ import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
 import fr.vetbrain.vetnutri_mp.Enumer.VariableKind
 import fr.vetbrain.vetnutri_mp.Localization.translateEnum
 import fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository
-import fr.vetbrain.vetnutri_mp.Repository.DatabaseReferenceEvRepository
+import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import fr.vetbrain.vetnutri_mp.Utils.EquationEvaluator
@@ -47,15 +45,13 @@ import kotlinx.coroutines.launch
  * ViewModel pour gérer les équations
  *
  * @param equationRepository Repository pour accéder aux équations
- * @param biblioRefDao DAO pour accéder aux références bibliographiques
  * @param biblioRepository Repository pour accéder aux références bibliographiques
  * @param referenceRepository Repository pour accéder aux références
  */
 class EquationViewModel(
         private val equationRepository: EquationRepository,
-        private val biblioRefDao: BiblioRefDao?,
         private val biblioRepository: BiblioRefRepository,
-        private val referenceRepository: DatabaseReferenceEvRepository
+        private val referenceRepository: ReferenceEvRepositoryInterface
 ) : ViewModel() {
     private val coroutineScope = viewModelScope
 
@@ -260,14 +256,8 @@ class EquationViewModel(
     fun loadBiblioRefs() {
         coroutineScope.launch {
             try {
-                if (biblioRefDao != null) {
-                    val refs = biblioRefDao.getAllBiblioRefs()
-                    val mappedRefs = refs.map { ref -> ref.toDomain() }
-                    _biblioRefs.value = mappedRefs
-                } else {
-                    // Utiliser le repository si le DAO n'est pas disponible
-                    biblioRepository.getAllBiblioRefs().collect { refs -> _biblioRefs.value = refs }
-                }
+                // Le flux émet le cache du repository puis la liste relue en base
+                biblioRepository.getAllBiblioRefs().collect { refs -> _biblioRefs.value = refs }
             } catch (e: Exception) { e.rethrowIfCancellation(); AppLog.d("EquationViewModel", "Exception ignorée : ${e.message}") }
         }
     }

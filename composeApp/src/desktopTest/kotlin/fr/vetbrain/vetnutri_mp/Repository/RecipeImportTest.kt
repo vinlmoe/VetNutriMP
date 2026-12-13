@@ -13,7 +13,7 @@ class RecipeImportTest {
         val db = Room.inMemoryDatabaseBuilder<AppDatabase>()
             .setDriver(BundledSQLiteDriver()).build()
         try {
-            val recipes = RecipeRepository(db.recipeDao(), db.foodDao())
+            val recipes = DatabaseRecipeRepository(db.recipeDao(), db.foodDao())
             val foods = DatabaseFoodRepository(
                 foodDao = db.foodDao(), nutrientValueDao = db.nutrientValueDao(),
                 customNutrientDao = db.customNutrientDao(),
@@ -64,7 +64,7 @@ class RecipeImportTest {
             val foods = DatabaseFoodRepository(foodDao = db.foodDao(), nutrientValueDao = db.nutrientValueDao())
             val importer = ExportImportRepository(
                 InMemoryAnimalRepository(), foodRepository = foods,
-                recipeRepository = RecipeRepository(db.recipeDao(), db.foodDao())
+                recipeRepository = DatabaseRecipeRepository(db.recipeDao(), db.foodDao())
             )
             val recettes = listOf("r1", "r2").map { id ->
                 RecipeApi(id, "Recette $id", aliments = listOf(RecipeIngredientApi("ing-$id", "absent", 10.0)))

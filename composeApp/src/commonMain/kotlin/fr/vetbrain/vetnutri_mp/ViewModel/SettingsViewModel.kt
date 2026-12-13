@@ -16,7 +16,7 @@ import fr.vetbrain.vetnutri_mp.Enumer.NutrientMin
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientOther
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
 import fr.vetbrain.vetnutri_mp.Repository.AnimalRepository
-import fr.vetbrain.vetnutri_mp.Repository.DatabaseFoodRepository
+import fr.vetbrain.vetnutri_mp.Repository.FoodRepository
 import fr.vetbrain.vetnutri_mp.Repository.FoodImportResult
 import fr.vetbrain.vetnutri_mp.Theme.AppSizes
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys
@@ -33,10 +33,10 @@ import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 /** ViewModel pour la gestion des paramètres de l'application */
 class SettingsViewModel(
         internal val animalRepository: AnimalRepository,
-        internal val foodRepository: DatabaseFoodRepository,
+        internal val foodRepository: FoodRepository,
         internal val recipeRepository: fr.vetbrain.vetnutri_mp.Repository.RecipeRepository? = null,
         internal val referenceEvRepository:
-                fr.vetbrain.vetnutri_mp.Repository.DatabaseReferenceEvRepository? =
+                fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface? =
                 null,
         internal val equationRepository: fr.vetbrain.vetnutri_mp.Repository.EquationRepository? =
                 null,

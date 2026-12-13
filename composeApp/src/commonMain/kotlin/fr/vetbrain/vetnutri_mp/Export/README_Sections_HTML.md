@@ -103,7 +103,8 @@ DataBase/
 └── CommonDao.kt              # DAO pour les sections
 
 Repository/
-└── HtmlSectionRepository.kt  # Repository des sections
+├── HtmlSectionRepository.kt          # Interface du repository des sections
+└── DatabaseHtmlSectionRepository.kt  # Implémentation Room
 
 ViewModel/
 └── HtmlSectionViewModel.kt   # ViewModel de gestion

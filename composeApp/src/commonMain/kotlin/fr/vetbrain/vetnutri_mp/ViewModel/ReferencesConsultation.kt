@@ -3,7 +3,7 @@ package fr.vetbrain.vetnutri_mp.ViewModel
 import fr.vetbrain.vetnutri_mp.Data.ConsultationKeyword
 import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
 import fr.vetbrain.vetnutri_mp.Repository.ConsultationRepository
-import fr.vetbrain.vetnutri_mp.Repository.DatabaseReferenceEvRepository
+import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import kotlinx.coroutines.CoroutineScope
@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
  * Détenu par [AnimalDetailViewModel], qui en expose l'état et lui délègue les chargements.
  */
 internal class ReferencesConsultation(
-        private val referenceRepository: DatabaseReferenceEvRepository,
+        private val referenceRepository: ReferenceEvRepositoryInterface,
         private val consultationRepository: ConsultationRepository,
         private val scope: CoroutineScope
 ) {

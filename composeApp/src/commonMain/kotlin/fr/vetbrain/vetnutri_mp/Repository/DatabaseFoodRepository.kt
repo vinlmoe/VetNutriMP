@@ -94,10 +94,10 @@ class DatabaseFoodRepository(
         searchCacheTime.remove(evictedKey)
     }
     private val searchCacheTime = mutableMapOf<String, Long>()
-    fun beginBatch() {
+    override fun beginBatch() {
         batchModeCounter.update { it + 1 }
     }
-    fun endBatch() {
+    override fun endBatch() {
         batchModeCounter.update { it - 1 }
         if (batchModeCounter.value == 0) coroutineScope.launch { refreshFoodsFlow() }
     }
@@ -269,10 +269,10 @@ class DatabaseFoodRepository(
      * par Set d'UUID, insert/update par lots, suppression groupée des nutriments puis insertion
      * groupée.
      */
-    suspend fun importFoodsDomain(
+    override suspend fun importFoodsDomain(
             aliments: List<AlimentEv>,
-            mergeNutrients: Boolean = false,
-            importOnlyIfNewer: Boolean = false
+            mergeNutrients: Boolean,
+            importOnlyIfNewer: Boolean
     ): FoodImportResult {
         return withContext(AppDispatchers.IO) {
             var importCount: Int = 0
@@ -1816,7 +1816,7 @@ class DatabaseFoodRepository(
      * @param nutrients Liste des nutriments à charger
      * @return Map avec l'UUID de l'aliment comme clé et une Map de nutriments avec leurs valeurs
      */
-    suspend fun loadNutrientsForFoods(
+    override suspend fun loadNutrientsForFoods(
             foodUuids: List<String>,
             nutrients: List<fr.vetbrain.vetnutri_mp.Enumer.Nutrient>
     ): Map<String, Map<fr.vetbrain.vetnutri_mp.Enumer.Nutrient, Double>> {

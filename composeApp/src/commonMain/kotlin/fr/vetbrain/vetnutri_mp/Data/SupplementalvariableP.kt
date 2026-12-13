@@ -1,6 +1,5 @@
 package fr.vetbrain.vetnutri_mp.Data
 
-import androidx.room.*
 import fr.vetbrain.vetnutri_mp.Enumer.VariableKind
 import kotlinx.serialization.Serializable
 

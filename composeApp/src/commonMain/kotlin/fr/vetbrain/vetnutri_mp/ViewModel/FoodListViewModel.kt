@@ -7,7 +7,7 @@ import fr.vetbrain.vetnutri_mp.Enumer.AlimIndic
 import fr.vetbrain.vetnutri_mp.Enumer.Espece
 import fr.vetbrain.vetnutri_mp.Enumer.FoodKind
 import fr.vetbrain.vetnutri_mp.Enumer.GroupAlim
-import fr.vetbrain.vetnutri_mp.Repository.DatabaseFoodRepository
+import fr.vetbrain.vetnutri_mp.Repository.FoodRepository
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -27,7 +27,7 @@ import fr.vetbrain.vetnutri_mp.Utils.Recherche
  * - S'abonne au flow `observeAllFoods` et dérive les filtres en mémoire.
  * - N'étend pas `ViewModel` pour rester multiplateforme; utilise un scope dédié.
  */
-class FoodListViewModel(private val foodRepository: DatabaseFoodRepository) : ViewModel() {
+class FoodListViewModel(private val foodRepository: FoodRepository) : ViewModel() {
         // Scope dédié (pas de ViewModel Android ici)
         private val job = SupervisorJob()
         private val viewModelScope = CoroutineScope(AppDispatchers.Main + job)

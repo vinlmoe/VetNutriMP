@@ -13,7 +13,7 @@ import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.Reference
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository
 import fr.vetbrain.vetnutri_mp.Repository.ConseilRepository
-import fr.vetbrain.vetnutri_mp.Repository.DatabaseReferenceEvRepository
+import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import fr.vetbrain.vetnutri_mp.Theme.AppIcons
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
@@ -59,7 +59,7 @@ fun CalculationTabsView(
         isExamMode: Boolean = false,
         biblioRefRepository: BiblioRefRepository? = null,
         equationRepository: EquationRepository? = null,
-        referenceEvRepository: DatabaseReferenceEvRepository? = null,
+        referenceEvRepository: ReferenceEvRepositoryInterface? = null,
         platformDispatcher: PlatformDispatcher? = null
 ) {
         var selectedEquationId by remember { mutableStateOf<String?>(null) }

@@ -6,7 +6,6 @@ import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Data.BiblioRef
 import fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository
-import fr.vetbrain.vetnutri_mp.Repository.DatabaseFoodRepository
 import fr.vetbrain.vetnutri_mp.Repository.FoodRepository
 import fr.vetbrain.vetnutri_mp.Utils.PlatformDispatcher
 import kotlin.coroutines.CoroutineContext
@@ -94,8 +93,7 @@ class BulkAddBiblioToFoodsViewModel(
                                         _availableBiblioRefs.value.filter {
                                                 it.uuid in _selectedBiblioRefIds.value
                                         }
-                                val isDatabaseRepo = foodRepository is DatabaseFoodRepository
-                                if (isDatabaseRepo) (foodRepository as DatabaseFoodRepository).beginBatch()
+                                foodRepository.beginBatch()
                                 var updatedCount = 0
                                 try {
                                         foodUuids.forEach { uuid ->
@@ -108,7 +106,7 @@ class BulkAddBiblioToFoodsViewModel(
                                                 updatedCount++
                                         }
                                 } finally {
-                                        if (isDatabaseRepo) (foodRepository as DatabaseFoodRepository).endBatch()
+                                        foodRepository.endBatch()
                                 }
                                 _resultMessage.value =
                                         "Bibliographie ajoutée à $updatedCount aliment(s)."

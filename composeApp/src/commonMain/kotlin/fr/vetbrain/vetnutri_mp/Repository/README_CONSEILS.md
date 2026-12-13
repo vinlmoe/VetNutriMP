@@ -69,9 +69,9 @@ data class HtmlSection(
 ### Initialisation
 
 ```kotlin
-// Dans votre ViewModel ou Service
+// Construction (AppContainer) : implémentation Room de l'interface ConseilRepository
 val database = // ... votre instance AppDatabase
-val conseilRepository = ConseilRepository(database.htmlSectionDao())
+val conseilRepository: ConseilRepository = DatabaseConseilRepository(database.htmlSectionDao())
 ```
 
 ### Créer un conseil
