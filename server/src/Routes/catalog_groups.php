@@ -42,6 +42,7 @@ use VetNutri\Http\Negotiation;
 use VetNutri\Http\Request;
 use VetNutri\Http\Response;
 use VetNutri\Http\Router;
+use VetNutri\Support\Log;
 use VetNutri\Workspace\Role;
 
 return static function (Router $r): void {
@@ -147,23 +148,33 @@ return static function (Router $r): void {
         // Empreinte d'abord (sans lire les lignes) : une liste inchangée ne coûte
         // ni la lecture des fiches ni leur encodage.
         $empreinte = $app->groupCatalog()->fingerprint($membre);
-        $depuis = $req->query('since');
-        $connue = Negotiation::etagMatches($req->header('If-None-Match'), '"' . $empreinte . '"')
-            || ($depuis !== null && hash_equals($empreinte, $depuis));
-        $contenu = $connue ? null : $app->groupCatalog()->visible($membre);
-        $empreinte = $contenu['fingerprint'] ?? $empreinte;
         $etag = '"' . $empreinte . '"';
         $entetes = ['ETag' => $etag, 'Cache-Control' => 'private, no-cache'];
         if (Negotiation::etagMatches($req->header('If-None-Match'), $etag)) {
             return new Response(304, '', $entetes);
         }
-        $reponse = $contenu === null || ($depuis !== null && hash_equals($empreinte, $depuis))
-            ? Response::json(['fingerprint' => $empreinte, 'unchanged' => true])
-            : Response::json(['unchanged' => false] + $contenu);
-        foreach ($entetes as $nom => $valeur) {
-            $reponse = $reponse->withHeader($nom, $valeur);
+        $depuis = $req->query('since');
+        if ($depuis !== null && hash_equals($empreinte, $depuis)) {
+            $reponse = Response::json(['fingerprint' => $empreinte, 'unchanged' => true]);
+            foreach ($entetes as $nom => $valeur) {
+                $reponse = $reponse->withHeader($nom, $valeur);
+            }
+            return $reponse;
         }
-        return $reponse;
+        // Contenu écrit en flux (une école peut voir des dizaines de milliers de
+        // lignes) ; son « fingerprint » est celui de l'instantané lu, qui peut
+        // être plus récent que l'ETag : le client retient celui du corps.
+        return Response::stream(200, static function () use ($app, $membre): void {
+            try {
+                $app->groupCatalog()->writeVisible($membre, static function (string $morceau): void {
+                    echo $morceau;
+                });
+            } catch (\Throwable $e) {
+                // En-têtes déjà partis : le corps reste incomplet (JSON invalide),
+                // le client recommence au passage suivant.
+                Log::error('fiches de groupe : réponse interrompue : ' . $e::class . ' : ' . $e->getMessage());
+            }
+        }, $entetes + ['Content-Type' => 'application/json; charset=utf-8']);
     });
 
     $r->post('/workspaces/{id}/catalog/duplicate', static function (Request $req, App $app): Response {

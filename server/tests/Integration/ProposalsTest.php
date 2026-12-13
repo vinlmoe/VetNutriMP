@@ -10,6 +10,7 @@ use VetNutri\Schema\RoomTables;
 use VetNutri\Support\Uuid;
 use VetNutri\Tests\Support\HttpClient;
 use VetNutri\Tests\Support\IntegrationTestCase;
+use VetNutri\Tests\Support\PdoJournal;
 use VetNutri\Tests\Support\TestResponse;
 use VetNutri\User\User;
 use VetNutri\Workspace\Role;
@@ -506,6 +507,68 @@ final class ProposalsTest extends IntegrationTestCase
         $instantane = $this->client->get('/catalog/snapshot')->json();
         self::assertContains($aliment['uuid'], array_column($instantane['tables']['FOOD'], 'uuid'));
         self::assertStringContainsString('publiée dans la base partagée', (string) $this->mailer->last()?->subject);
+    }
+
+    public function testPublicationVerrouilleLaRevisionAvantLesLignesEtEcritLInstantaneApresValidation(): void
+    {
+        $this->publierCatalogue();
+        $ws = $this->personnel($this->veto);
+        [$aliment] = $this->alimentPersonnel($ws);
+        $r = $this->client->post('/catalog/proposals', $this->corps('creation', 'FOOD', $aliment['uuid']) + ['workspaceId' => $ws]);
+        $p = $r->json()['proposal'];
+        self::assertSame(200, $this->adminClient->post('/admin/catalog/proposals/' . $p['id'] . '/accept', ['rowVersion' => $this->versionDe($p['id'])])->status());
+
+        $journal = new PdoJournal(...array_values(self::parametresConnexion()), options: self::OPTIONS_PDO);
+        $app = $this->createApp(['catalog' => ['snapshot_dir' => $this->dossier . '/instantanes']], $this->nouvelleConnexion($journal));
+        $publication = $app->catalogPublisher()->publish($this->admin->id, 'Transfert');
+        self::assertSame(2, $publication['version']);
+        self::assertNotNull($publication['sha256']);
+
+        $q = $journal->requetes;
+        $premier = static function (string $motif, int $depuis = 0) use ($q): int {
+            foreach ($q as $i => $requete) {
+                if ($i >= $depuis && preg_match($motif, $requete) === 1) {
+                    return $i;
+                }
+            }
+            self::fail('Requête absente : ' . $motif);
+        };
+        // Même ordre que la synchronisation : révision de l'espace d'origine, puis lignes de sa fiche.
+        $revision = $premier('/UPDATE workspace_revisions/');
+        $lignes = $premier('/FROM `FOOD` .*FOR UPDATE/s');
+        self::assertLessThan($lignes, $revision);
+        // Instantané lu après la validation de la publication, son empreinte enregistrée ensuite.
+        $validation = $premier('/^COMMIT$/', $lignes);
+        $instantane = $premier('/FROM `FOOD` WHERE `workspace_id` IS NULL AND `deleted` = 0 ORDER BY/');
+        self::assertLessThan($instantane, $validation);
+        self::assertLessThan($premier('/UPDATE catalog_versions SET snapshot_sha256/'), $instantane);
+        self::assertSame($publication['sha256'], $this->db()->fetchValue('SELECT snapshot_sha256 FROM catalog_versions WHERE version = 2'));
+        self::assertSame(1, (int) $this->db()->fetchValue('SELECT IS_FREE_LOCK(?)', [$this->app->catalogImporter()->lockName()]));
+    }
+
+    public function testVersionAnnonceeSeulementAvecSonInstantane(): void
+    {
+        $this->publierCatalogue();
+        $this->adminClient->post('/admin/catalog/fiches/FOOD/' . self::FOOD_B . '/deprecate');
+        // Dossier des instantanés inutilisable : la publication est faite, sans instantané.
+        $fichier = $this->dossier . '/pas-un-dossier';
+        file_put_contents($fichier, 'x');
+        $app = $this->createApp(['catalog' => ['snapshot_dir' => $fichier]]);
+        $publication = $app->catalogPublisher()->publish($this->admin->id, 'Sans instantané');
+        self::assertSame(2, $publication['version']);
+        self::assertNull($publication['sha256']);
+        self::assertSame(1, (int) $this->db()->fetchValue('SELECT deprecated FROM FOOD WHERE uuid = ?', [self::FOOD_B]));
+        self::assertSame(1, (int) $this->db()->fetchValue('SELECT IS_FREE_LOCK(?)', [$this->app->catalogImporter()->lockName()]));
+        // Les clients restent sur la version 1, dont l'instantané est servi.
+        self::assertSame(1, $this->client->get('/catalog/version')->json()['version']);
+        self::assertSame(200, $this->client->get('/catalog/snapshot')->status());
+
+        // Régénération : la version 2 est annoncée avec son instantané.
+        $refait = $this->app->catalogSnapshots()->rebuildLatest();
+        self::assertSame(2, $refait['version']);
+        self::assertTrue($refait['sha256Changed']);
+        self::assertSame(['version' => 2, 'sha256' => $refait['sha256']], array_intersect_key($this->client->get('/catalog/version')->json(), ['version' => 1, 'sha256' => 1]));
+        self::assertSame(2, $this->client->get('/catalog/snapshot')->json()['version']);
     }
 
     public function testFichePersonnelleAccepteeAvecRetouche(): void

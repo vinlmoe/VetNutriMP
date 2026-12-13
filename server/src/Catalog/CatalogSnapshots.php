@@ -65,13 +65,21 @@ final class CatalogSnapshots
     }
 
     /**
-     * Dernière version publiée, ou null si aucune.
+     * Dernière version publiée dont l'instantané est en place (empreinte
+     * enregistrée), ou null si aucune : une version validée dont l'instantané
+     * s'écrit encore (ou n'a pas pu l'être) n'est pas annoncée aux clients.
      *
      * @return array{version: int, publishedAt: string, sha256: string|null}|null
      */
     public function latest(): ?array
     {
-        $ligne = $this->db->fetchOne('SELECT version, published_at, snapshot_sha256 FROM catalog_versions ORDER BY version DESC LIMIT 1');
+        return $this->derniere('WHERE snapshot_sha256 IS NOT NULL');
+    }
+
+    /** @return array{version: int, publishedAt: string, sha256: string|null}|null */
+    private function derniere(string $condition = ''): ?array
+    {
+        $ligne = $this->db->fetchOne('SELECT version, published_at, snapshot_sha256 FROM catalog_versions ' . $condition . ' ORDER BY version DESC LIMIT 1');
         if ($ligne === null) {
             return null;
         }
@@ -84,9 +92,9 @@ final class CatalogSnapshots
 
     /**
      * Écrit l'instantané de l'état de la base partagée tel que la connexion le
-     * voit (dans une transaction : ses propres écritures comprises) dans un
-     * fichier temporaire du dossier. À installer par install() une fois la
-     * transaction validée, ou à supprimer.
+     * voit dans un fichier temporaire du dossier (à installer par install(),
+     * ou à supprimer). Voir publishSnapshot() : écriture hors de la transaction
+     * de publication, sur une lecture cohérente.
      *
      * @return array{temporary: string, sha256: string, bytes: int, compressedBytes: int, rows: int}
      */
@@ -174,28 +182,37 @@ final class CatalogSnapshots
     }
 
     /**
+     * Instantané d'une version déjà VALIDÉE (après le commit de l'import ou de
+     * la publication, verrou nommé du catalogue toujours tenu) : écrit dans une
+     * transaction de lecture seule (REPEATABLE READ : toutes les tables lues
+     * dans le même état, sans verrou de ligne), mis en place, puis son
+     * empreinte enregistrée, ce qui rend la version visible (latest()). Les
+     * écritures de la version ne gardent donc pas leurs verrous pendant les
+     * secondes que prend l'écriture du fichier.
+     *
+     * @return array{sha256: string, bytes: int, compressedBytes: int, rows: int}
+     */
+    public function publishSnapshot(int $version, string $publishedAtIso): array
+    {
+        /** @var array{temporary: string, sha256: string, bytes: int, compressedBytes: int, rows: int} $ecrit */
+        $ecrit = $this->db->transaction(fn (): array => $this->write($version, $publishedAtIso), Database::REPEATABLE_READ);
+        $this->install($ecrit['temporary'], $version);
+        $this->db->execute('UPDATE catalog_versions SET snapshot_sha256 = ? WHERE version = ?', [$ecrit['sha256'], $version]);
+        unset($ecrit['temporary']);
+        return $ecrit;
+    }
+
+    /**
      * Régénère l'instantané de la dernière version publiée (fichier perdu,
-     * nouveau dossier) dans une transaction de lecture cohérente. Si le
+     * nouveau dossier, publication interrompue avant son instantané). Si le
      * contenu diffère de l'empreinte enregistrée, l'empreinte est mise à jour.
      *
      * @return array{version: int, sha256: string, bytes: int, compressedBytes: int, rows: int, sha256Changed: bool}
      */
     public function rebuildLatest(): array
     {
-        $derniere = $this->latest() ?? throw new CatalogImportException('Aucune version publiée : rien à régénérer.');
-        $resultat = $this->db->transaction(function () use ($derniere): array {
-            $ecrit = $this->write($derniere['version'], $derniere['publishedAt']);
-            try {
-                if ($ecrit['sha256'] !== $derniere['sha256']) {
-                    $this->db->execute('UPDATE catalog_versions SET snapshot_sha256 = ? WHERE version = ?', [$ecrit['sha256'], $derniere['version']]);
-                }
-            } catch (\Throwable $e) {
-                @unlink($ecrit['temporary']);
-                throw $e;
-            }
-            return $ecrit;
-        });
-        $this->install($resultat['temporary'], $derniere['version']);
+        $derniere = $this->derniere() ?? throw new CatalogImportException('Aucune version publiée : rien à régénérer.');
+        $resultat = $this->publishSnapshot($derniere['version'], $derniere['publishedAt']);
         return [
             'version' => $derniere['version'],
             'sha256' => $resultat['sha256'],

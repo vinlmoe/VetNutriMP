@@ -788,11 +788,14 @@ le publier : même tâche avec l'argument `--reserve`.
 ### Instantané
 
 À chaque publication, l'import écrit `catalog-<version>.json.gz` dans `catalog.snapshot_dir`
-(défaut : `var/catalog` du serveur, **hors de `public/`**) : écrit dans un fichier temporaire
-pendant la transaction, puis renommé une fois celle-ci validée. Les instantanés antérieurs à
-la version précédente sont supprimés (un client peut être en train de télécharger la
-précédente). Fichier perdu ou nouveau dossier : `--rebuild-snapshot` (même contenu, même
-empreinte).
+(défaut : `var/catalog` du serveur, **hors de `public/`**) : écrit **après** la validation de la
+transaction de l'import ou de la publication (verrou nommé toujours tenu), sur une lecture cohérente
+(`REPEATABLE READ`, sans verrou de ligne), dans un fichier temporaire renommé ensuite ; son empreinte
+enregistrée en dernier rend la version visible (`GET /catalog/version` ne donne que la dernière
+version dont l'instantané est en place). Les instantanés antérieurs à la version précédente sont
+supprimés (un client peut être en train de télécharger la précédente). Fichier perdu, nouveau
+dossier ou publication interrompue avant son instantané : `--rebuild-snapshot` (régénère celui de
+la dernière version et l'annonce).
 
 ```json
 {"format": "vetnutri-catalog-snapshot", "version": 3, "publishedAt": "2026-12-13T12:00:00Z",
@@ -984,15 +987,19 @@ Corps de création :
   encore vivante, références encore partagées, identifiant encore libre ; sinon **409
   `pending_change_invalid`** avec `pendingChangeId` et **rien n'est publié**), une ligne
   `catalog_history` par fiche (`create`, `new_version` avec la fiche avant et après, `retire`,
-  `accept_personal`), propositions marquées `catalog_version`, changements en attente supprimés,
-  instantané écrit. Les révisions des espaces dont une fiche passe dans la base partagée sont prises
-  **en premier**, dans l'ordre de leurs identifiants (comme la synchronisation : révision, puis
-  lignes), pour ne pas croiser ses verrous. L'instantané est écrit dans la transaction : les envois
-  de ces espaces attendent jusqu'à la fin (au pire 503 `server_busy`, à renvoyer). Un fichier
-  temporaire d'instantané abandonné (processus arrêté) de plus d'une heure est supprimé à
-  l'écriture suivante. Après validation : instantané installé (nouvel `ETag`), courriel à chaque
-  auteur. Rien à publier : 409 `nothing_to_publish`. Réponse : `{version, publishedAt, sha256,
-  changes, proposals}`.
+  `accept_personal`), propositions marquées `catalog_version`, changements en attente supprimés.
+  Les révisions des espaces dont une fiche passe dans la base partagée sont prises **en premier**,
+  dans l'ordre de leurs identifiants (comme la synchronisation : révision, puis lignes), pour ne pas
+  croiser ses verrous. **L'instantané est écrit après la validation**, hors de la transaction (lecture
+  cohérente sans verrou de ligne, verrou nommé du catalogue toujours tenu) : les envois de ces
+  espaces n'attendent que les écritures de la publication (quelques millisecondes), pas les secondes
+  de l'écriture du fichier. La version n'est annoncée (`GET /catalog/version`, nouvel `ETag`) qu'une
+  fois son instantané en place ; s'il échoue, la publication reste faite (`sha256` null dans la
+  réponse, erreur journalisée), les clients restent sur la version précédente et
+  `--rebuild-snapshot` le refait. Un fichier temporaire d'instantané abandonné (processus arrêté)
+  de plus d'une heure est supprimé à l'écriture suivante. Puis courriel à chaque auteur. Rien à
+  publier : 409 `nothing_to_publish`. Réponse : `{version, publishedAt, sha256, changes,
+  proposals}`.
 - **Journal** (`admin_log`, dans la transaction de l'action, identifiants seulement, jamais la
   réponse ni le motif) : `catalog_proposal_accept`, `catalog_proposal_refuse`,
   `catalog_proposal_request_info`, `catalog_fiche_create`, `catalog_fiche_new_version`,
@@ -1176,8 +1183,16 @@ lecture seule :
   correspondant : **304**) et la valeur de `since` : liste inchangée →
   `{"fingerprint": "…", "unchanged": true}` sans les lignes, **sans les lire ni les encoder**. Le
   client remplace sinon sa copie des fiches de groupe par la liste reçue (une fiche absente de la
-  liste n'est plus lisible). Limite : la réponse complète est construite en mémoire (pas de
-  pagination) ; une très grande base partagée en entier avec un groupe se lit en une fois.
+  liste n'est plus lisible).
+- **Réponse en flux** : liste changée, les lignes sont lues table par table, par paquets de
+  500 fiches (requêtes non tamponnées), encodées et écrites aussitôt ; `changes` vient en premier,
+  puis `fiches`, `owners`, `groups`. Mémoire du serveur bornée (mesuré : 150 000 lignes, réponse de
+  49 Mo, 1,3 s et 6 Mo de mémoire ; avant : 90 000 lignes, 2,1 s et 190 Mo). Le `fingerprint` du
+  corps est celui de l'état lu, que le client retient ; l'`ETag` est calculé juste avant (au pire
+  plus ancien : la liste est relue une fois de plus). Pas de pagination : une base entière partagée
+  avec un groupe se lit en une fois, mais sans limite de mémoire côté serveur. Une erreur pendant
+  l'écriture laisse un corps incomplet (JSON invalide, journalisé) : le client recommence au passage
+  suivant.
 - Ces lignes ne passent **jamais** par `GET …/sync` de l'espace qui les voit.
 
 ### `POST /api/v1/workspaces/{id}/catalog/duplicate` `{table, rowId}`

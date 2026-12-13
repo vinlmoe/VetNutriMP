@@ -18,18 +18,24 @@ use VetNutri\Workspace\Revisions;
  * Fiches de groupe vues par un espace (GET /workspaces/{id}/catalog/visible)
  * et « Dupliquer dans ma base » (POST /workspaces/{id}/catalog/duplicate).
  *
- * Choix : la liste des fiches de groupe est renvoyée ENTIÈRE à chaque fois,
- * avec une empreinte (sha256 du contenu), et non par révision : elle mêle
- * des fiches de plusieurs espaces propriétaires (chacun sa suite de
- * révisions), et elle change aussi sans aucune écriture de ligne (partage
- * ajouté ou arrêté, invitation acceptée, départ d'un groupe). L'empreinte
- * sert d'ETag et de paramètre « since » : contenu inchangé, rien n'est
- * renvoyé. Les bases personnelles sont petites devant la base partagée.
+ * Choix : la liste des fiches de groupe est renvoyée ENTIÈRE quand elle a
+ * changé, et non par révision : elle mêle des fiches de plusieurs espaces
+ * propriétaires (chacun sa suite de révisions), et elle change aussi sans
+ * aucune écriture de ligne (partage ajouté ou arrêté, invitation acceptée,
+ * départ d'un groupe). Son empreinte (fingerprint()) se calcule sans lire
+ * les lignes des fiches et sert d'ETag et de paramètre « since » : liste
+ * inchangée, rien n'est lu ni renvoyé. Liste changée : les lignes sont
+ * écrites en flux (writeVisible()), mémoire bornée quelle que soit la taille
+ * des bases partagées avec l'espace (une école : des dizaines de milliers de
+ * lignes).
  */
 final class GroupCatalog
 {
     /** Identifiants par requête IN (…). */
     private const PAQUET = 500;
+
+    /** Taille des morceaux de la réponse en flux (octets). */
+    private const TAILLE_MORCEAU = 65536;
 
     public function __construct(
         private readonly Database $db,
@@ -43,7 +49,7 @@ final class GroupCatalog
     }
 
     /**
-     * Empreinte de ce que visible() renverrait, calculée sans lire les lignes
+     * Empreinte de ce que writeVisible() écrirait, calculée sans lire les lignes
      * des fiches : liste des fiches lisibles (propriétaire, table, accès,
      * groupes), révision courante de chaque propriétaire (toute écriture de
      * ses fiches la fait avancer), nom affiché des propriétaires et des
@@ -57,83 +63,105 @@ final class GroupCatalog
 
     /**
      * Fiches d'autres espaces lisibles par l'espace, au format des lignes de
-     * la synchronisation (lecture seule), avec leur propriétaire.
+     * la synchronisation (lecture seule), avec leur propriétaire, écrites EN
+     * FLUX par $ecrire (morceaux de JSON d'environ 64 Ko) :
      *
-     * @return array{fingerprint: string, owners: list<array<string, mixed>>, groups: list<array<string, mixed>>, fiches: list<array<string, mixed>>, changes: list<array<string, mixed>>}
+     *   {"unchanged": false, "fingerprint": "…", "changes": [ … ],
+     *    "fiches": [ … ], "owners": [ … ], "groups": [ … ]}
+     *
+     * Rien n'est gardé en mémoire que la liste des fiches lisibles : les lignes
+     * sont lues table par table dans l'ordre topologique (RoomTables::ORDER :
+     * la ligne principale d'une fiche avant ses lignes enfants), par paquets
+     * d'identifiants et requête non tamponnée, encodées et écrites aussitôt.
+     * Une transaction : toutes les lectures voient le même instantané.
+     *
+     * @param callable(string): void $ecrire
      */
-    public function visible(Membership $membre): array
+    public function writeVisible(Membership $membre, callable $ecrire): void
     {
-        // Une transaction : toutes les lectures voient le même instantané.
-        return $this->db->transaction(function () use ($membre): array {
-            $lisibles = $this->visibility->readableFiches($membre->workspaceId);
-            $empreinte = $this->empreinte($lisibles);
-
-            /** @var array<string, array<string, list<string>>> $parProprietaire propriétaire => table => identifiants */
-            $parProprietaire = [];
-            foreach ($lisibles as $f) {
-                $parProprietaire[$f['owner']][$f['table']][] = $f['id'];
+        $tampon = '';
+        $sortie = static function (string $texte, bool $vider = false) use (&$tampon, $ecrire): void {
+            $tampon .= $texte;
+            if ($vider || strlen($tampon) >= self::TAILLE_MORCEAU) {
+                if ($tampon !== '') {
+                    $ecrire($tampon);
+                }
+                $tampon = '';
             }
-            ksort($parProprietaire);
+        };
+        $this->db->transaction(function () use ($membre, $sortie): void {
+            $lisibles = $this->visibility->readableFiches($membre->workspaceId);
+            $sortie('{"unchanged": false, "fingerprint": ' . CatalogSnapshots::json($this->empreinte($lisibles)) . ', "changes": [');
 
-            $rangs = array_flip(RoomTables::ORDER);
+            /** @var array<string, array<string, list<string>>> $parTable table de la fiche => propriétaire => identifiants triés */
+            $parTable = [];
+            foreach ($lisibles as $f) {
+                $parTable[$f['table']][$f['owner']][] = $f['id'];
+            }
+            foreach ($parTable as &$parProprietaire) {
+                ksort($parProprietaire, SORT_STRING);
+                foreach ($parProprietaire as &$ids) {
+                    sort($ids, SORT_STRING);
+                }
+                unset($ids);
+            }
+            unset($parProprietaire);
+
             $proprietaires = [];
-            $changements = [];
+            foreach ($lisibles as $f) {
+                $proprietaires[$f['owner']] ??= $this->groups->espaceAffiche($f['owner']);
+            }
+            ksort($proprietaires, SORT_STRING);
+
+            /** @var array<string, bool> $racines « table\0identifiant » => fiche remplacée ou retirée */
             $racines = [];
-            foreach ($parProprietaire as $proprietaire => $parTable) {
-                $proprietaire = (string) $proprietaire;
-                $proprietaires[$proprietaire] = $this->groups->espaceAffiche($proprietaire);
-                // Propriétaire « groupe » : fiche personnelle d'un autre espace, en lecture seule.
-                $titulaire = [
-                    'kind' => 'group',
-                    'workspaceId' => $proprietaire,
-                    'name' => $proprietaires[$proprietaire]['name'],
-                ];
-                foreach ($parTable as $table => $ids) {
-                    foreach (array_chunk($ids, self::PAQUET) as $paquet) {
-                        foreach ($this->lignesDe($table, $proprietaire, $paquet) as [$t, $ligne, $fiche]) {
-                            $change = $this->sync->changeOf($t, $ligne);
-                            $acces = $lisibles[$table . "\0" . $fiche]['access'];
-                            if ($t === $table) {
-                                $racines[$table . "\0" . $fiche] = $change;
+            $premiere = true;
+            foreach (RoomTables::ORDER as $t) {
+                foreach ($this->sources($t, array_keys($parTable)) as [$tableFiche, $lien]) {
+                    foreach ($parTable[$tableFiche] as $proprietaire => $ids) {
+                        $proprietaire = (string) $proprietaire;
+                        // Propriétaire « groupe » : fiche personnelle d'un autre espace, en lecture seule.
+                        $titulaire = ['kind' => 'group', 'workspaceId' => $proprietaire, 'name' => $proprietaires[$proprietaire]['name']];
+                        foreach (array_chunk($ids, self::PAQUET) as $paquet) {
+                            foreach ($this->lignes($t, $lien, $proprietaire, $paquet) as $ligne) {
+                                $fiche = $tableFiche . "\0" . (string) $ligne[$lien];
+                                $change = $this->sync->changeOf($t, $ligne);
+                                if ($t === $tableFiche) {
+                                    $racines[$fiche] = (bool) ($change['server']['deprecated'] ?? false);
+                                }
+                                $change += ['owner' => $titulaire, 'access' => $lisibles[$fiche]['access']];
+                                $sortie(($premiere ? "\n" : ",\n") . CatalogSnapshots::json($change));
+                                $premiere = false;
                             }
-                            $changements[] = [
-                                'tri' => [$rangs[$t], self::cle($t, $change['row'])],
-                                'change' => $change + ['owner' => $titulaire, 'access' => $acces],
-                            ];
                         }
                     }
                 }
             }
-            usort($changements, static fn (array $a, array $b): int => $a['tri'] <=> $b['tri']);
 
+            $sortie('], "fiches": [');
             $groupes = [];
-            $liste = [];
+            $premiere = true;
             foreach ($lisibles as $cle => $f) {
-                $racine = $racines[$cle] ?? null;
-                if ($racine === null) {
+                if (!isset($racines[$cle])) {
                     continue;
                 }
                 foreach ($f['groups'] as $g) {
                     $groupes[$g] ??= ['id' => $g, 'name' => $this->groups->nom($g)];
                 }
-                $liste[] = [
+                $sortie(($premiere ? "\n" : ",\n") . CatalogSnapshots::json([
                     'table' => $f['table'],
                     'rowId' => $f['id'],
                     'ownerWorkspaceId' => $f['owner'],
                     'access' => $f['access'],
                     'groups' => $f['groups'],
                     // Proposée dans les listes : partagée, à jour (ni remplacée ni retirée).
-                    'listed' => $f['access'] === GroupVisibility::ACCESS_SHARED && !($racine['server']['deprecated'] ?? false),
-                ];
+                    'listed' => $f['access'] === GroupVisibility::ACCESS_SHARED && !$racines[$cle],
+                ]));
+                $premiere = false;
             }
-            ksort($groupes);
-            $resultat = [
-                'owners' => array_values($proprietaires),
-                'groups' => array_values($groupes),
-                'fiches' => $liste,
-                'changes' => array_column($changements, 'change'),
-            ];
-            return ['fingerprint' => $empreinte] + $resultat;
+            ksort($groupes, SORT_STRING);
+            $sortie('], "owners": ' . CatalogSnapshots::json(array_values($proprietaires))
+                . ', "groups": ' . CatalogSnapshots::json(array_values($groupes)) . "}\n", true);
         });
     }
 
@@ -229,47 +257,52 @@ final class GroupCatalog
     }
 
     /**
-     * Lignes stockées d'un paquet de fiches d'un propriétaire : ligne
-     * principale (dépréciée comprise) et lignes enfants vivantes.
+     * Origines des lignes de la table $table dans les fiches lisibles :
+     * [table de la fiche, colonne qui porte l'identifiant de la fiche] ;
+     * la table elle-même (ligne principale) et chaque fiche dont elle est une
+     * table enfant (clé étrangère d'appartenance).
      *
-     * @param list<string> $ids
-     * @return list<array{0: string, 1: array<string, mixed>, 2: string}> [table, ligne, identifiant de la fiche]
+     * @param list<string> $tablesFiches tables des fiches lisibles
+     * @return list<array{0: string, 1: string}>
      */
-    private function lignesDe(string $table, string $proprietaire, array $ids): array
+    private function sources(string $table, array $tablesFiches): array
     {
-        $resultat = [];
-        $marques = implode(', ', array_fill(0, count($ids), '?'));
-        $colonne = Fiches::idColumn($table);
-        foreach ($this->db->fetchAll(
-            'SELECT * FROM ' . self::q($table) . ' WHERE `workspace_scope` = ? AND `deleted` = 0 AND ' . self::q($colonne) . ' IN (' . $marques . ')',
-            [$proprietaire, ...$ids]
-        ) as $ligne) {
-            $resultat[] = [$table, $ligne, (string) $ligne[$colonne]];
-        }
-        foreach (Fiches::childTables($table) as $enfant) {
-            $lien = null;
-            foreach (RowCodec::meta($enfant)['foreignKeys'] as $fk) {
-                if ($fk['ownership'] && $fk['table'] === $table) {
-                    $lien = $fk['columns'][0];
-                }
-            }
-            if ($lien === null) {
+        $sources = [];
+        foreach ($tablesFiches as $tableFiche) {
+            if ($tableFiche === $table) {
+                $sources[] = [$table, Fiches::idColumn($table)];
                 continue;
             }
-            foreach ($this->db->fetchAll(
-                'SELECT * FROM ' . self::q($enfant) . ' WHERE `workspace_scope` = ? AND `deleted` = 0 AND ' . self::q($lien) . ' IN (' . $marques . ')',
-                [$proprietaire, ...$ids]
-            ) as $ligne) {
-                $resultat[] = [$enfant, $ligne, (string) $ligne[$lien]];
+            if (!in_array($table, Fiches::childTables($tableFiche), true)) {
+                continue;
+            }
+            foreach (RowCodec::meta($table)['foreignKeys'] as $fk) {
+                if ($fk['ownership'] && $fk['table'] === $tableFiche) {
+                    $sources[] = [$tableFiche, $fk['columns'][0]];
+                    break;
+                }
             }
         }
-        return $resultat;
+        return $sources;
     }
 
-    /** @param array<string, mixed> $room */
-    private static function cle(string $table, array $room): string
+    /**
+     * Lignes stockées vivantes d'une table pour un paquet de fiches d'un
+     * propriétaire (ligne principale, dépréciée comprise, ou lignes enfants),
+     * en flux (requête non tamponnée : rien d'autre ne doit être lu pendant
+     * le parcours).
+     *
+     * @param list<string> $ids
+     * @return \Generator<int, array<string, mixed>>
+     */
+    private function lignes(string $table, string $lien, string $proprietaire, array $ids): \Generator
     {
-        return CatalogSnapshots::json(array_map(static fn (string $c): mixed => $room[$c] ?? null, RowCodec::meta($table)['syncKey']));
+        $ordre = implode(', ', array_map(self::q(...), [$lien, ...RowCodec::meta($table)['serverPrimaryKey']]));
+        yield from $this->db->stream(
+            'SELECT * FROM ' . self::q($table) . ' WHERE `workspace_scope` = ? AND `deleted` = 0 AND ' . self::q($lien)
+            . ' IN (' . implode(', ', array_fill(0, count($ids), '?')) . ') ORDER BY ' . $ordre,
+            [$proprietaire, ...$ids]
+        );
     }
 
     private static function q(string $nom): string

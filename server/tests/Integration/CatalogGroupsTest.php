@@ -10,6 +10,7 @@ use VetNutri\Schema\RoomTables;
 use VetNutri\Support\Uuid;
 use VetNutri\Tests\Support\HttpClient;
 use VetNutri\Tests\Support\IntegrationTestCase;
+use VetNutri\Tests\Support\PdoJournal;
 use VetNutri\User\User;
 use VetNutri\Workspace\Role;
 
@@ -565,10 +566,21 @@ final class CatalogGroupsTest extends IntegrationTestCase
         $empreinte = $vue['fingerprint'];
         self::assertSame($empreinte, $this->app->groupCatalog()->fingerprint($this->app->access()->require($this->bruno->id, $this->wsB)));
 
+        // Contenu écrit en flux, ligne principale avant ses lignes enfants.
+        $r = $this->b->get("/workspaces/{$this->wsB}/catalog/visible");
+        self::assertTrue($r->response->isStreamed());
+        self::assertSame('"' . $empreinte . '"', $r->header('ETag'));
+        self::assertSame(['FOOD', 'NUTRIENT_VALUES', 'NUTRIENT_VALUES'], array_column($r->json()['changes'], 'table'));
+
         // Inchangée : ni lignes lues ni contenu (since, If-None-Match).
-        $r = $this->b->get("/workspaces/{$this->wsB}/catalog/visible?since=$empreinte");
+        $journal = new PdoJournal(...array_values(self::parametresConnexion()), options: self::OPTIONS_PDO);
+        $app = $this->createApp([], $this->nouvelleConnexion($journal));
+        $client = (new HttpClient($app))->actingAs($this->bruno);
+        $journal->requetes = [];
+        $r = $client->get("/workspaces/{$this->wsB}/catalog/visible?since=$empreinte");
         self::assertSame(['fingerprint' => $empreinte, 'unchanged' => true], $r->json());
-        self::assertSame(304, $this->b->get("/workspaces/{$this->wsB}/catalog/visible", ['If-None-Match' => '"' . $empreinte . '"'])->status());
+        self::assertSame(304, $client->get("/workspaces/{$this->wsB}/catalog/visible", ['If-None-Match' => '"' . $empreinte . '"'])->status());
+        self::assertSame([], array_values(array_filter($journal->requetes, static fn (string $q): bool => str_contains($q, 'NUTRIENT_VALUES') || str_starts_with($q, 'SELECT * FROM `FOOD`'))), 'aucune ligne de fiche lue');
 
         // Une valeur de la fiche change chez Alice : l'empreinte change.
         $valeur = $this->ligne('NUTRIENT_VALUES', ['refAliment' => $f1['uuid'], 'nutrientLabel' => 'PROT', 'value' => 10.5]);

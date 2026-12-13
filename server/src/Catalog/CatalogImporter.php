@@ -59,8 +59,8 @@ use VetNutri\Sync\RowCodec;
  *  - une seule transaction (READ COMMITTED, relancée sur interblocage) ;
  *    lectures sans verrou : seules les lignes écrites sont verrouillées
  *    (la synchronisation n'écrit jamais une ligne partagée, et GET_LOCK
- *    sérialise les imports) ; instantané produit dans la même transaction et
- *    mis en place après validation.
+ *    sérialise les imports) ; instantané écrit après validation, hors de la
+ *    transaction (CatalogSnapshots::publishSnapshot, verrou nommé tenu).
  *
  * Mémoire bornée : le fichier est lu en flux (JsonStreamReader), une table à
  * la fois dans l'ordre des clés étrangères, par lots ; seules les empreintes
@@ -280,9 +280,8 @@ final class CatalogImporter
      */
     private function importerVerrouille(JsonStreamReader $lecteur, array $entete, ?string $notes, bool $retraitMassifPermis, string $empreinte): array
     {
-        $instantane = null;
         try {
-            $resultat = $this->db->transaction(function () use ($lecteur, $entete, $notes, $retraitMassifPermis, $empreinte, &$instantane): array {
+            $resultat = $this->db->transaction(function () use ($lecteur, $entete, $notes, $retraitMassifPermis, $empreinte): array {
                 $maintenant = $this->clock->now()->setTimezone(new \DateTimeZone('UTC'));
                 $this->maintenant = $maintenant->format('Y-m-d H:i:s.v');
                 $this->maintenantSecondes = Dates::toDb($maintenant);
@@ -314,12 +313,6 @@ final class CatalogImporter
                     throw new NothingChanged();
                 }
 
-                $instantane = $this->snapshots->write($this->version, (string) Dates::dbToIso($this->maintenantSecondes));
-                $temporaire = $instantane['temporary'];
-                $this->db->onRollback(static function () use ($temporaire): void {
-                    @unlink($temporaire);
-                });
-                $this->db->execute('UPDATE catalog_versions SET snapshot_sha256 = ? WHERE version = ?', [$instantane['sha256'], $this->version]);
                 $this->log->record(null, 'catalog_import', 'catalog_version', (string) $this->version, [
                     'source' => 'cli',
                     'sourceVersion' => $entete['sourceVersion'],
@@ -329,7 +322,6 @@ final class CatalogImporter
                     'deleted' => array_sum(array_column($this->stats, 'deleted')),
                     'takenOver' => array_sum(array_column($this->stats, 'takenOver')),
                     'sourceSha256' => $empreinte,
-                    'snapshotSha256' => $instantane['sha256'],
                 ]);
                 return [
                     'status' => self::STATUS_PUBLISHED,
@@ -356,9 +348,9 @@ final class CatalogImporter
             throw $e;
         }
 
-        // Après validation : le fichier de l'instantané prend sa place définitive.
-        /** @var array{temporary: string, sha256: string, bytes: int, compressedBytes: int, rows: int} $instantane */
-        $this->snapshots->install($instantane['temporary'], $this->version);
+        // Après validation, hors de la transaction (verrou nommé toujours tenu) :
+        // instantané écrit sur une lecture cohérente, mis en place, puis annoncé.
+        $instantane = $this->snapshots->publishSnapshot($this->version, (string) Dates::dbToIso($this->maintenantSecondes));
         $resultat['snapshot'] = [
             'sha256' => $instantane['sha256'],
             'bytes' => $instantane['bytes'],

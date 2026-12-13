@@ -11,6 +11,7 @@ use VetNutri\Mail\MailTemplates;
 use VetNutri\Schema\DataSchema;
 use VetNutri\Support\Clock;
 use VetNutri\Support\Dates;
+use VetNutri\Support\Log;
 use VetNutri\Sync\RowCodec;
 use VetNutri\User\UserRepository;
 use VetNutri\Workspace\Revisions;
@@ -23,12 +24,21 @@ use VetNutri\Workspace\Revisions;
  *    MySQL que bin/import-catalog.php (CatalogImporter::lockName()), pris sans
  *    attendre (409 catalog_busy) ;
  *  - UNE transaction (READ COMMITTED, comme l'import) : version créée,
+ *    révisions des espaces d'origine des transferts prises en premier (même
+ *    ordre de verrous que la synchronisation : révision, puis lignes),
  *    changements appliqués dans l'ordre de leur décision selon la règle des
  *    versions (Fiches), historique (catalog_history, version renseignée),
- *    propositions marquées publiées, changements supprimés, instantané écrit
- *    (installé après validation) ; un changement devenu impossible (fiche
- *    remplacée, supprimée ou modifiée entre-temps) annule tout
- *    (409 pending_change_invalid, avec son numéro : l'annuler ou le refaire) ;
+ *    propositions marquées publiées, changements supprimés ; un changement
+ *    devenu impossible (fiche remplacée, supprimée ou modifiée entre-temps)
+ *    annule tout (409 pending_change_invalid, avec son numéro : l'annuler ou
+ *    le refaire) ;
+ *  - instantané écrit APRÈS la validation, hors de la transaction (aucun
+ *    verrou de ligne pendant l'écriture du fichier), verrou nommé toujours
+ *    tenu : CatalogSnapshots::publishSnapshot ; la version n'est annoncée
+ *    (GET /catalog/version) qu'une fois son instantané en place. S'il échoue,
+ *    la publication reste faite (sha256 null dans la réponse) et
+ *    bin/import-catalog.php --rebuild-snapshot le refait ; les temporaires
+ *    abandonnés sont supprimés à l'écriture suivante (plus d'une heure) ;
  *  - catalog_versions.source_sha256 reprend celui de la version précédente :
  *    l'import planifié du même fichier reste sans effet (il s'arrête sur
  *    l'empreinte) et ne défait pas la publication ;
@@ -58,7 +68,7 @@ final class CatalogPublisher
     }
 
     /**
-     * @return array{version: int, publishedAt: string, sha256: string, changes: int, proposals: list<string>}
+     * @return array{version: int, publishedAt: string, sha256: string|null, changes: int, proposals: list<string>}
      * @throws ApiException 409 catalog_busy, nothing_to_publish, pending_change_invalid
      */
     public function publish(string $adminId, string $notes): array
@@ -68,8 +78,7 @@ final class CatalogPublisher
             throw ApiException::conflict('catalog_busy', 'Une publication ou un import de la base partagée est en cours : réessayez dans quelques instants.');
         }
         try {
-            $instantane = null;
-            $resultat = $this->db->transaction(function () use ($adminId, $notes, &$instantane): array {
+            $resultat = $this->db->transaction(function () use ($adminId, $notes): array {
                 $maintenant = $this->clock->now()->setTimezone(new \DateTimeZone('UTC'));
                 $ms = $maintenant->format('Y-m-d H:i:s.v');
                 $secondes = Dates::toDb($maintenant);
@@ -131,39 +140,43 @@ final class CatalogPublisher
                     array_map(static fn (array $c): int => (int) $c['id'], $changements)
                 );
 
-                $instantane = $this->snapshots->write($version, (string) Dates::dbToIso($secondes));
-                $temporaire = $instantane['temporary'];
-                $this->db->onRollback(static function () use ($temporaire): void {
-                    @unlink($temporaire);
-                });
-                $this->db->execute('UPDATE catalog_versions SET snapshot_sha256 = ? WHERE version = ?', [$instantane['sha256'], $version]);
                 $this->log->record($adminId, 'catalog_publish', 'catalog_version', (string) $version, [
                     'source' => 'admin',
                     'changes' => count($changements),
                     'actions' => $compteurs,
                     'proposals' => count($propositions),
                     'transferredWorkspaces' => count($revisions),
-                    'snapshotSha256' => $instantane['sha256'],
                 ]);
                 return [
                     'version' => $version,
                     'publishedAt' => (string) Dates::dbToIso($secondes),
-                    'sha256' => $instantane['sha256'],
+                    'sha256' => null,
                     'changes' => count($changements),
                     'proposals' => $propositions,
                 ];
             }, Database::READ_COMMITTED);
-        } catch (\PDOException $e) {
-            if (Database::isDeadlock($e) || Database::isLockWaitTimeout($e)) {
+        } catch (\Throwable $e) {
+            $this->db->fetchValue('SELECT RELEASE_LOCK(?)', [$verrou]);
+            if ($e instanceof \PDOException && (Database::isDeadlock($e) || Database::isLockWaitTimeout($e))) {
                 throw new ApiException(503, 'server_busy', 'Le serveur est occupé : relancez la publication dans quelques instants.', [], ['Retry-After' => '5']);
             }
             throw $e;
+        }
+
+        // Validée : instantané écrit hors de la transaction, verrou nommé encore tenu
+        // (aucune autre publication ni import ne change la base partagée entre-temps).
+        try {
+            $resultat['sha256'] = $this->snapshots->publishSnapshot($resultat['version'], $resultat['publishedAt'])['sha256'];
+        } catch (\Throwable $e) {
+            Log::error(sprintf(
+                'catalogue : version %d publiée sans instantané (bin/import-catalog.php --rebuild-snapshot) : %s : %s',
+                $resultat['version'],
+                $e::class,
+                $e->getMessage()
+            ));
         } finally {
             $this->db->fetchValue('SELECT RELEASE_LOCK(?)', [$verrou]);
         }
-
-        /** @var array{temporary: string} $instantane */
-        $this->snapshots->install($instantane['temporary'], $resultat['version']);
         foreach ($resultat['proposals'] as $id) {
             $this->prevenirPublication($id, $resultat['version']);
         }
