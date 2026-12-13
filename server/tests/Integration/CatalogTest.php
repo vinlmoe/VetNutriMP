@@ -35,17 +35,33 @@ final class CatalogTest extends IntegrationTestCase
 
     protected function tearDown(): void
     {
-        foreach (glob($this->dossier . '/{,.}*/{,.}*', GLOB_BRACE) ?: [] as $fichier) {
-            if (is_file($fichier)) {
-                unlink($fichier);
-            }
-        }
-        foreach ([$this->dossier . '/instantanes', $this->dossier] as $d) {
-            if (is_dir($d)) {
-                @rmdir($d);
-            }
-        }
+        self::supprimerDossier($this->dossier);
         parent::tearDown();
+    }
+
+    /**
+     * Supprime le dossier temporaire du test et son contenu, sans jamais
+     * suivre « . », « .. » ni un lien symbolique (un motif comme « {,.}* »
+     * remonterait au dossier parent, c'est-à-dire au dossier temporaire du système).
+     */
+    private static function supprimerDossier(string $dossier): void
+    {
+        if (!is_dir($dossier) || is_link($dossier) || !str_contains(basename($dossier), 'vetnutri-catalog-test-')) {
+            return;
+        }
+        $elements = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dossier, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($elements as $element) {
+            /** @var \SplFileInfo $element */
+            if ($element->isDir() && !$element->isLink()) {
+                @rmdir($element->getPathname());
+            } else {
+                @unlink($element->getPathname());
+            }
+        }
+        @rmdir($dossier);
     }
 
     // --- Import ---------------------------------------------------------------
