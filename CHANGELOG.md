@@ -10,6 +10,41 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
   SQL des données généré depuis la base de l'application. Pas encore relié à l'application.
 - Serveur web : transport de courriel `file` pour les serveurs de test (un fichier par courriel) et
   procédure de serveur de test dans `server/README.md`.
+- Serveur web : API de synchronisation des données d'un espace (`GET` et `POST
+  /workspaces/{id}/sync`) : réception des modifications depuis une révision, par pages qui ne
+  coupent jamais une révision ; envoi par lots de 500 modifications au plus, une révision par envoi,
+  verrou optimiste par ligne (conflit renvoyé avec la ligne du serveur), droits par rôle (compte
+  rendu et prescription réservés aux vétérinaires), suppression logique en cascade et restauration,
+  contrôle des clés étrangères, chiffrement des données personnelles. Lignes de la base partagée en
+  lecture seule. Métadonnées des tables générées depuis le schéma de l'application.
+- Serveur web : base partagée. `bin/import-catalog.php` importe le catalogue exporté par
+  l'application (`exportCatalogRows`) et publie une version : lignes validées comme pour la
+  synchronisation, historique par fiche (créée, modifiée, dépréciée ou supprimée, lignes liées
+  regroupées sous leur fiche, gardé pour les 10 dernières versions), réimport du même fichier
+  reconnu à son empreinte sans rien verrouiller ni écrire, fiches retirées dépréciées (jamais
+  supprimées), refus d'un retrait massif, lecture en flux (catalogue complet : 38 s, 58 Mo de
+  mémoire ; même fichier : 1 s). Identifiants du catalogue réservés avant publication
+  (`--reserve`) ; une fiche personnelle créée sous un identifiant du catalogue est reprise par la
+  base partagée, avec ses lignes liées, et l'opération est journalisée. Verrou d'import propre à
+  chaque base. Instantané gzip
+  produit à chaque publication et servi par `GET /catalog/snapshot` (ETag, réponse 304,
+  décompression à la volée si le client n'accepte pas gzip), version courante par
+  `GET /catalog/version`.
+- Serveur web, synchronisation : une clé composée ne peut plus viser la fiche d'un autre espace ; un
+  identifiant réservé au catalogue ou déjà porté par une ligne partagée est refusé
+  (`id_unavailable`), y compris quand deux envois le créent en même temps ; les index uniques ne
+  comptent plus les lignes supprimées (migration 0004) ; une même ligne envoyée deux fois dans un lot
+  est refusée (`duplicate_change`) ; les suppressions d'un lot s'appliquent enfants d'abord et les
+  modifications refusées pour un ordre défavorable sont rejouées ; la suppression d'une ligne
+  supprime aussi les lignes qui la citent en cascade ; la version renvoyée est celle de la ligne
+  après tout le lot ; une clé qui finit par une espace est refusée ; écritures en READ COMMITTED,
+  nouvel essai sur interblocage et réponse 503 `server_busy` (`Retry-After`) si le serveur reste
+  occupé ; ligne (8 Mo) et corps de requête (16 Mo, réponse 413) bornés. `ESPECES_ALIMENTS.id`
+  est toujours échangé à `null`.
+- Application desktop : la tâche `exportCatalogRows` est compatible avec le cache de configuration de
+  Gradle et l'outil d'export construit ses repositories comme l'application (`RoomRepositories`).
+- Serveur web : les nombres à virgule sont écrits en base sans arrondi (ils perdaient leurs
+  derniers chiffres au-delà de 14 chiffres significatifs).
 - Code : les écrans et ViewModels dépendent des interfaces de repository, plus de Room directement ;
   identifiants UUID pour les nouveaux conseils et sections HTML.
 - Saisie de la race : suggestions hors ligne de 384 races de chiens (nomenclature FCI, variétés

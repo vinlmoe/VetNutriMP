@@ -11,6 +11,9 @@ use VetNutri\Auth\PasswordHasher;
 use VetNutri\Auth\RateLimiter;
 use VetNutri\Auth\SessionManager;
 use VetNutri\Auth\TwoFactor;
+use VetNutri\Catalog\CatalogImporter;
+use VetNutri\Catalog\CatalogSnapshots;
+use VetNutri\Catalog\ReservedIds;
 use VetNutri\Crypto\BlindIndex;
 use VetNutri\Crypto\FieldCipher;
 use VetNutri\Crypto\KeyRing;
@@ -27,6 +30,8 @@ use VetNutri\Mail\PhpMailer;
 use VetNutri\Maintenance\Purger;
 use VetNutri\Support\Clock;
 use VetNutri\Support\SystemClock;
+use VetNutri\Sync\RowCodec;
+use VetNutri\Sync\SyncService;
 use VetNutri\User\UserRepository;
 use VetNutri\Workspace\Access;
 use VetNutri\Workspace\InvitationService;
@@ -199,6 +204,56 @@ final class App
         ));
     }
 
+    public function reservedIds(): ReservedIds
+    {
+        return $this->service('reservedIds', fn (): ReservedIds => new ReservedIds($this->db()));
+    }
+
+    public function rowCodec(): RowCodec
+    {
+        return $this->service('rowCodec', fn (): RowCodec => new RowCodec(
+            $this->cipher(),
+            $this->blindIndex(),
+            $this->config->int('sync.max_row_bytes', RowCodec::DEFAULT_MAX_ROW_BYTES),
+        ));
+    }
+
+    public function sync(): SyncService
+    {
+        return $this->service('sync', fn (): SyncService => new SyncService(
+            $this->db(),
+            $this->rowCodec(),
+            $this->revisions(),
+            $this->clock(),
+            $this->reservedIds(),
+        ));
+    }
+
+    /** Instantanés de la base partagée (dossier : config catalog.snapshot_dir). */
+    public function catalogSnapshots(): CatalogSnapshots
+    {
+        return $this->service('catalogSnapshots', function (): CatalogSnapshots {
+            $dossier = $this->config->get('catalog.snapshot_dir');
+            return new CatalogSnapshots(
+                $this->db(),
+                $this->rowCodec(),
+                is_string($dossier) && $dossier !== '' ? rtrim($dossier, '/') : self::rootDir() . '/var/catalog',
+            );
+        });
+    }
+
+    public function catalogImporter(): CatalogImporter
+    {
+        return $this->service('catalogImporter', fn (): CatalogImporter => new CatalogImporter(
+            $this->db(),
+            $this->rowCodec(),
+            $this->catalogSnapshots(),
+            $this->adminLog(),
+            $this->clock(),
+            $this->reservedIds(),
+        ));
+    }
+
     public function access(): Access
     {
         return $this->service('access', fn (): Access => new Access($this->workspaces()));
@@ -244,6 +299,8 @@ final class App
             $this->tokens(),
             $this->rateLimiter(),
             $this->users(),
+            $this->db(),
+            $this->config->int('catalog.history_versions', Purger::CATALOG_HISTORY_VERSIONS),
         ));
     }
 

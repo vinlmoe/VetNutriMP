@@ -48,8 +48,10 @@ final class Request
     /**
      * @param string|null $enTeteProxy en-tête portant la chaîne des IP (ex. X-Forwarded-For) ; null : REMOTE_ADDR
      * @param list<string> $mandataires IP ou plages CIDR des mandataires de confiance (voir ipCliente())
+     * @param int|null $corpsMax taille maximale lue du corps : au-delà, le corps n'est pas lu en entier
+     *                           (Kernel répond 413) ; null : sans limite
      */
-    public static function fromGlobals(?string $enTeteProxy = null, array $mandataires = []): self
+    public static function fromGlobals(?string $enTeteProxy = null, array $mandataires = [], ?int $corpsMax = null): self
     {
         $headers = [];
         foreach ($_SERVER as $cle => $valeur) {
@@ -79,10 +81,25 @@ final class Request
             is_string($chemin) && $chemin !== '' ? $chemin : '/',
             $_GET,
             $headers,
-            (string) file_get_contents('php://input'),
+            self::lireCorps($headers['content-length'] ?? null, $corpsMax),
             $cookies,
             $ip,
         );
+    }
+
+    /**
+     * Corps de la requête, lu au plus jusqu'à $corpsMax + 1 octets (de quoi
+     * savoir qu'il dépasse la limite sans le charger en entier).
+     */
+    private static function lireCorps(?string $longueurAnnoncee, ?int $corpsMax): string
+    {
+        if ($corpsMax === null) {
+            return (string) file_get_contents('php://input');
+        }
+        if ($longueurAnnoncee !== null && ctype_digit($longueurAnnoncee) && (strlen($longueurAnnoncee) > 18 || (int) $longueurAnnoncee > $corpsMax)) {
+            return '';
+        }
+        return (string) file_get_contents('php://input', false, null, 0, $corpsMax + 1);
     }
 
     /**

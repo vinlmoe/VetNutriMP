@@ -47,54 +47,60 @@ data class AppContainer(
     val previsionPoidsRepository: fr.vetbrain.vetnutri_mp.Repository.PrevisionPoidsRepository
 )
 
+/**
+ * Dépôts Room des données de l'application et dépôt d'import / export qui les combine. Seule
+ * construction de ces dépôts : [rememberAppContainer] et l'outil d'export des lignes du catalogue
+ * (`Outils/ExportLignesCatalogue`, desktop) passent par ici et suivent donc le même câblage.
+ */
+class RoomRepositories(appDatabase: AppDatabase) {
+    val animalRepository = DatabaseAnimalRepository(
+        appDatabase.animalDao(),
+        appDatabase.foodDao(),
+        appDatabase.nutrientValueDao()
+    )
+    val foodRepository = DatabaseFoodRepository(
+        appDatabase.foodDao(),
+        appDatabase.nutrientValueDao(),
+        appDatabase.customNutrientDao(),
+        appDatabase.alimentBiblioRefDao(),
+        appDatabase.biblioRefDao(),
+        appDatabase.energyPerSpeciesDao()
+    )
+    val consultationRepository = DatabaseConsultationRepository(appDatabase.consultationDao(), foodRepository)
+    val recipeRepository = DatabaseRecipeRepository(appDatabase.recipeDao(), appDatabase.foodDao())
+    val biblioRefRepository = DatabaseBiblioRefRepository(appDatabase.biblioRefDao())
+    val equationRepository = DatabaseEquationRepository(appDatabase.equationDao(), appDatabase.biblioRefDao())
+    val conseilRepository = DatabaseConseilRepository(appDatabase.htmlSectionDao())
+    val referenceRepository = DatabaseReferenceEvRepository(
+        appDatabase.referenceEvDao(),
+        appDatabase.equationDao(),
+        appDatabase.biblioRefDao()
+    )
+    val exportImportRepository = ExportImportRepository(
+        animalRepository = animalRepository,
+        foodRepository = foodRepository,
+        equationRepository = equationRepository,
+        referenceRepository = referenceRepository,
+        biblioRepository = biblioRefRepository,
+        consultationRepository = consultationRepository,
+        recipeRepository = recipeRepository,
+        conseilRepository = conseilRepository
+    )
+}
+
 @Composable
 fun rememberAppContainer(appDatabase: AppDatabase): AppContainer {
-    val animalRepository =
-        remember {
-            DatabaseAnimalRepository(
-                appDatabase.animalDao(),
-                appDatabase.foodDao(),
-                appDatabase.nutrientValueDao()
-            )
-        }
-    val foodRepository =
-        remember { DatabaseFoodRepository(
-            appDatabase.foodDao(),
-            appDatabase.nutrientValueDao(),
-            appDatabase.customNutrientDao(),
-            appDatabase.alimentBiblioRefDao(),
-            appDatabase.biblioRefDao(),
-            appDatabase.energyPerSpeciesDao()
-        ) }
-    val consultationRepository =
-        remember { DatabaseConsultationRepository(appDatabase.consultationDao(), foodRepository) }
+    val depots = remember { RoomRepositories(appDatabase) }
+    val animalRepository = depots.animalRepository
+    val foodRepository = depots.foodRepository
+    val consultationRepository = depots.consultationRepository
     val examGradingRepository = remember { DatabaseExamGradingRepository(appDatabase.examGradingDao()) }
-    val recipeRepository = remember { DatabaseRecipeRepository(appDatabase.recipeDao(), appDatabase.foodDao()) }
-    val biblioRefRepository = remember { DatabaseBiblioRefRepository(appDatabase.biblioRefDao()) }
-    val equationRepository =
-        remember { DatabaseEquationRepository(appDatabase.equationDao(), appDatabase.biblioRefDao()) }
-    val conseilRepository = remember { DatabaseConseilRepository(appDatabase.htmlSectionDao()) }
-    val referenceRepository =
-        remember {
-            DatabaseReferenceEvRepository(
-                appDatabase.referenceEvDao(),
-                appDatabase.equationDao(),
-                appDatabase.biblioRefDao()
-            )
-        }
-    val exportImportRepository =
-        remember {
-            ExportImportRepository(
-                animalRepository = animalRepository,
-                foodRepository = foodRepository,
-                equationRepository = equationRepository,
-                referenceRepository = referenceRepository,
-                biblioRepository = biblioRefRepository,
-                consultationRepository = consultationRepository,
-                recipeRepository = recipeRepository,
-                conseilRepository = conseilRepository
-            )
-        }
+    val recipeRepository = depots.recipeRepository
+    val biblioRefRepository = depots.biblioRefRepository
+    val equationRepository = depots.equationRepository
+    val conseilRepository = depots.conseilRepository
+    val referenceRepository = depots.referenceRepository
+    val exportImportRepository = depots.exportImportRepository
     val fileService = remember { createFileService() }
     val startupService = remember { StartupService(exportImportRepository, fileService) }
     val preferencesRepository = remember { PreferencesRepository(createPreferencesStorage()) }

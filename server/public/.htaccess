@@ -28,8 +28,12 @@ DirectoryIndex index.html index.php
     Header always set Referrer-Policy "no-referrer"
     Header always set X-Frame-Options "DENY"
     # CSP stricte pour l'API (réponses JSON, rien à charger ni à exécuter).
+    # Pas de cache, sauf l'instantané du catalogue (ETag, revalidation : PHP
+    # envoie « private, no-cache »).
     <If "%{REQUEST_URI} =~ m#^/api/#">
         Header always set Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+    </If>
+    <If "%{REQUEST_URI} =~ m#^/api/# && ! (%{REQUEST_URI} =~ m#^/api/v1/catalog/snapshot$#)">
         Header always set Cache-Control "no-store"
     </If>
 </IfModule>
@@ -39,5 +43,9 @@ AddType application/wasm .wasm
 AddType application/javascript .mjs
 
 <IfModule mod_deflate.c>
+    # L'instantané du catalogue est déjà compressé (gzip) par l'API.
+    <IfModule mod_setenvif.c>
+        SetEnvIf Request_URI "^/api/v1/catalog/snapshot$" no-gzip
+    </IfModule>
     AddOutputFilterByType DEFLATE text/html text/plain text/css application/javascript application/json application/wasm image/svg+xml
 </IfModule>

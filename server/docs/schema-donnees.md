@@ -1,6 +1,7 @@
-# Schéma serveur des données de l'application (migration 0003)
+# Schéma serveur des données de l'application (migrations 0003 et 0004)
 
-Ce document explique `migrations/0003_donnees.sql` : les tables des données de
+Ce document explique `migrations/0003_donnees.sql` (générée) et `migrations/0004_synchronisation.sql`
+(écrite à la main, voir § 5 « Index » et § 7) : les tables des données de
 l'application (animaux, consultations, rations, catalogue d'aliments et de référentiels…)
 côté MySQL/MariaDB, et les tables des bases partagées et de la recherche. Étude de
 référence : `docs/ETUDE_HEBERGEMENT_WEB_2026-12-13.tex` (sections « Base de données »,
@@ -13,8 +14,8 @@ La migration est **générée** à partir du schéma Room exporté par l'applica
 
 ```bash
 cd server
-php bin/generate-data-schema.php           # écrit migrations/0003_donnees.sql
-php bin/generate-data-schema.php --check   # code 1 si le fichier n'est pas à jour
+php bin/generate-data-schema.php           # écrit migrations/0003_donnees.sql et src/Schema/RoomTables.php
+php bin/generate-data-schema.php --check   # code 1 si l'un des deux n'est pas à jour
 ```
 
 | Élément | Rôle |
@@ -23,8 +24,28 @@ php bin/generate-data-schema.php --check   # code 1 si le fichier n'est pas à j
 | `src/Schema/DataSchema.php` | règles : classement des tables, colonnes chiffrées, clés préfixées… |
 | `src/Schema/RoomSchemaConverter.php` | conversion Room → DDL MySQL, sortie déterministe |
 | `bin/generate-data-schema.php` | script en ligne de commande (développement) |
+| `src/Schema/RoomTables.php` | sortie : métadonnées des tables synchronisées (voir ci-dessous) |
 
-Le fichier SQL ne se modifie pas à la main : on change les règles puis on relance le script.
+Ni le fichier SQL ni `RoomTables.php` ne se modifient à la main : on change les règles puis on
+relance le script.
+
+**Métadonnées de synchronisation (`RoomTables`).** Le serveur déployé n'a pas
+`composeApp/schemas` ; l'API de synchronisation lit donc une classe générée, déterministe :
+
+| Constante | Contenu |
+|-----------|---------|
+| `ROOM_VERSION` | version du schéma Room source |
+| `ORDER` | tables de `DataSchema::tables()` en ordre topologique (parents avant enfants, ordre de création de la migration) |
+| `TABLES[t]['columns']` | colonnes Room dans l'ordre du schéma : type logique (`text`, `int`, `bigint`, `double`, `bool`), nullabilité serveur, type SQL de la colonne stockée (`VARCHAR(191)`, `TEXT`, `MEDIUMTEXT`…), nom de la colonne serveur (`<colonne>_enc` si chiffrée) |
+| `primaryKey` | clé primaire Room |
+| `syncKey` | colonnes Room qui identifient une ligne pour la synchronisation (clé Room, ou clé naturelle de `NATURAL_PRIMARY_KEYS`) |
+| `serverPrimaryKey` | clé primaire MySQL (portée en tête pour `SCOPED_PRIMARY_KEYS`, `studentId_bidx` à la place de `studentId`) |
+| `foreignKeys` | clés étrangères Room : colonnes, table et colonnes parentes, action `onDelete` Room, `ownership` (lien d'appartenance, § 5) |
+| `uniqueIndices` | index uniques Room autres que la clé primaire (la portée s'y ajoute côté serveur) |
+
+Les types logiques suivent § 4 (`BOOLEAN_COLUMNS` → `bool`, `BIGINT_COLUMNS` → `bigint`,
+autre `INTEGER` → `int`, `REAL` → `double`, `TEXT` → `text`). Règles d'échange :
+`server/README.md`, « API : synchronisation ».
 
 **Version Room.** L'étude et la demande parlaient du schéma v42 (28 tables). Le dépôt
 contient depuis un schéma **v43** (`DATABASE_SCHEMA_VERSION = 43`) : table
@@ -34,8 +55,9 @@ synchronisation aurait manqué ces données dès le départ.
 
 **Tests.**
 
-- `tests/Unit/DataSchemaGenerationTest` : le fichier est exactement la sortie du
-  générateur ; chaque colonne Room y figure (en clair ou en `_enc`), avec les colonnes de
+- `tests/Unit/DataSchemaGenerationTest` : la migration et `RoomTables.php` sont exactement la
+  sortie du générateur ; `RoomTables` couvre toutes les tables et colonnes Room, met les parents
+  avant les enfants et reprend les clés primaires de la migration ; chaque colonne Room y figure (en clair ou en `_enc`), avec les colonnes de
   synchronisation ; une table Room non classée fait échouer la génération.
 - `tests/Integration/DataSchemaTest` : la migration s'applique sur MariaDB ; **toute
   colonne du plus récent schéma Room** (`N.json` le plus grand) doit exister dans la
@@ -118,8 +140,9 @@ serveur.
 | autre `INTEGER` | `INT` | `Int` Kotlin |
 | `REAL` | `DOUBLE` | |
 
-La nullabilité Room est reprise telle quelle. Aucune valeur par défaut n'est ajoutée aux
-colonnes Room (il n'y en a pas dans le schéma).
+La nullabilité Room est reprise telle quelle, sauf `ESPECES_ALIMENTS.id` (nullable côté
+serveur, voir plus bas). Aucune valeur par défaut n'est ajoutée aux colonnes Room (il n'y en
+a pas dans le schéma).
 
 ### Colonnes chiffrées (`_enc`)
 
@@ -187,7 +210,8 @@ Recherche : impossible en SQL sur ces colonnes ; elle reste côté client
 - **Clés composées autour d'un parent `uuid`** (`NUTRIENT_VALUES (refAliment, nutrientLabel)`,
   `SUPPLEMENTAL_VARIABLES (idConsult, variableKind)`…) : gardées, le parent étant unique.
 - **Index uniques Room** : la portée leur est ajoutée (`CONSULTATION_KEYWORDS.label` devient
-  unique par espace ; `ALIMENTS (refAlimUnif, refRation)` n'en change pas de sens). Deux
+  unique par espace ; `ALIMENTS (refAlimUnif, refRation)` n'en change pas de sens), et 0004
+  y ajoute `unique_live` : seules les lignes **non supprimées** comptent (voir « Index »). Deux
   appareils d'un même espace qui créent le même mot-clé sous deux `uuid` différents
   entrent en conflit : la synchronisation fusionne par étiquette.
 
@@ -198,7 +222,7 @@ numéros ne peuvent pas identifier une ligne sur le serveur. **Décision** : cl�
 naturelle `(refAliment, espece)` — une ligne dit « cet aliment convient à cette espèce »,
 elle n'a pas d'autre identité. La colonne `id` est gardée (nullable, sans
 auto-incrément, ni clé ni index) pour que la ligne Room passe telle quelle ; le serveur
-l'ignore. La liste des espèces se synchronise **avec son aliment**, remplacée en bloc. Room
+l'ignore : elle est stockée et renvoyée à `null`, l'application la génère à l'insertion. La liste des espèces se synchronise **avec son aliment**, remplacée en bloc. Room
 n'interdit pas les doublons `(refAliment, espece)` : l'envoi les dédoublonne. Côté Room,
 la migration v44 pourra adopter la même clé.
 
@@ -255,6 +279,15 @@ seule colonne d'un lien d'appartenance est étendu à `(colonne, portée)`, ce q
 `ESPECES_ALIMENTS`). S'ajoutent `idx_<T>_sync`, `uq_<T>_scope` et les index des clés
 étrangères `created_by`, `updated_by`, `remplacePar`.
 
+**Index uniques sur les seules lignes vivantes (0004).** Une suppression est logique
+(`deleted = 1`) : sans précaution, la ligne supprimée garderait ses valeurs uniques et
+empêcherait de recréer le même mot-clé ou le même aliment de ration. `0004` ajoute aux
+tables à index unique Room (`ALIMENTS`, `ALIMENTS_RECETTES`, `CONSULTATION_KEYWORDS`) une
+colonne générée `unique_live TINYINT AS (IF(deleted = 0, 1, NULL)) STORED`, placée en
+dernier dans l'index unique : `NULL` n'entrant en conflit avec rien, seules les lignes non
+supprimées sont contraintes. La colonne n'est pas une colonne Room : `RowCodec` ne la lit
+ni ne l'écrit.
+
 ## 6. Versions du catalogue
 
 Règle de l'étude : une fiche publiée ne change jamais. La modifier crée une nouvelle fiche
@@ -269,6 +302,11 @@ consultations passées gardent l'ancienne fiche et leurs valeurs.
   composée sur la même table rendrait le changement de portée impossible). Le code vérifie
   que l'étiquette existe.
 - Un aliment retiré du marché : `deprecated = 1`, `remplacePar` vide.
+- Import du catalogue (`bin/import-catalog.php`) : une fiche absente du fichier importé est
+  dépréciée de la même façon (`remplacePar` vide) ; les autres lignes absentes sont supprimées
+  logiquement, sauf celles qui appartiennent à une fiche dépréciée. L'instantané publié garde
+  les fiches dépréciées et porte leurs colonnes serveur dans `_server`. Détail :
+  `server/README.md`, « Catalogue partagé : import et instantané ».
 
 ## 7. Tables du serveur sans équivalent Room
 
@@ -277,9 +315,10 @@ tables Room dans 0003.
 
 | Table | Contenu |
 |-------|---------|
-| `catalog_versions` | publications de la base partagée : numéro (auto-incrémenté, côté serveur seulement), date, administrateur, notes, empreinte de l'instantané |
+| `catalog_versions` | publications de la base partagée : numéro (auto-incrémenté, côté serveur seulement), date, administrateur, notes, empreinte de l'instantané ; `source_sha256` (0004) : empreinte du fichier importé, réimport du même fichier sans rien écrire |
 | `catalog_proposals` | proposition de création ou de révision : auteur, espace d'origine, table et fiche visées, contenu JSON complet (format de l'export, `CHECK JSON_VALID`), justification, source, état (`pending`, `needs_info`, `accepted`, `refused`, `withdrawn`), réponse, administrateur, version de publication, `row_version` (l'auteur la modifie tant qu'elle est en attente) |
-| `catalog_history` | chaque modification de la base partagée : version, proposition d'origine, table, fiche, action, JSON avant et après, auteur, date ; retour arrière possible |
+| `catalog_history` | modifications de la base partagée : version, proposition d'origine, table, fiche, action, JSON avant et après, auteur, date ; retour arrière possible. L'import en écrit une ligne par fiche et par table (création : avant `NULL`, après `{}` ; modification : colonnes changées seulement ; suppression : ligne complète avant), les lignes enfants regroupées sous leur fiche ; gardé pour les `catalog.history_versions` dernières versions (`bin/cron.php`) |
+| `catalog_reserved_ids` (0004) | identifiants de fiches du catalogue (`table_name`, `row_id`) réservés avant leur publication (`bin/import-catalog.php --reserve`, puis chaque import) : une synchronisation ne peut plus créer une ligne personnelle sous cet identifiant |
 | `catalog_groups` | groupes de partage des bases personnelles ; nom chiffré avec la clé **système** (un groupe réunit plusieurs espaces) |
 | `catalog_group_members` | membres d'un groupe : des **espaces** (l'espace personnel d'un compte invité par son adresse, ou un cabinet), rôle `responsable`/`membre`, état de l'invitation |
 | `catalog_shares` | ce qu'un espace partage avec un groupe : une fiche (`table_name`, `row_id`) ou toute sa base (`''`, `''` ; chaînes vides plutôt que `NULL` pour que la clé unique s'applique, `CHECK` sur la cohérence des deux) |
@@ -300,9 +339,15 @@ entière) partagée avec un groupe dont l'un des espaces de l'utilisateur est me
 
 ## 8. Ce que l'API doit vérifier (la base ne le peut pas)
 
+L'API de synchronisation (`src/Sync/`) applique ces règles ; détail dans `server/README.md`.
+
 - `workspace_scope = COALESCE(workspace_id, '')` sur le catalogue.
 - Écriture sur une ligne partagée (`workspace_id IS NULL`) : administrateur seulement.
 - Un `uuid` reçu qui existe dans un autre espace : refus sans révéler l'existence.
+- Un identifiant réservé à la base partagée (`catalog_reserved_ids`) ou porté par une ligne
+  partagée vivante : création personnelle refusée (`id_unavailable`).
+- Index uniques du catalogue : une ligne personnelle ne doit pas reprendre les valeurs d'une
+  ligne partagée vivante (la portée diffère, l'index ne le voit pas).
 - Rôle du membre (`Access::require`) avant toute écriture ; `server_revision` pris par
   `Revisions::next()` dans la transaction ; `row_version` comparé puis incrémenté.
 - Colonnes `_enc` : chiffrer/déchiffrer avec `FieldCipher` et `DataSchema::cipherRowId()`.
@@ -315,5 +360,6 @@ entière) partagée avec un groupe dont l'un des espaces de l'utilisateur est me
 
 Écrit pour MySQL 8.0.16+ et MariaDB 10.5+ (testé sur MariaDB 10.11) : InnoDB, utf8mb4,
 `DATETIME(3)`, contraintes `CHECK` seulement sur des colonnes sans action référentielle,
-ni colonne générée, ni déclencheur, ni procédure (le découpage de `Migrator` ne gère pas
-`DELIMITER`).
+ni déclencheur, ni procédure (le découpage de `Migrator` ne gère pas `DELIMITER`). Seule
+colonne générée : `unique_live` (0004, `STORED`, hors de toute clé étrangère ; MySQL 8 et
+MariaDB 10.5 l'acceptent dans un index unique).

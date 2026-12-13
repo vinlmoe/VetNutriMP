@@ -145,7 +145,7 @@ final class HttpClient
             $this->appliquerCookie($setCookie);
         }
         $contenu = $reponse->header('Content-Type');
-        if ($contenu !== null && str_starts_with($contenu, 'application/json')) {
+        if ($contenu !== null && str_starts_with($contenu, 'application/json') && $reponse->header('Content-Encoding') === null) {
             $json = $reponse->json();
             if (isset($json['csrfToken']) && is_string($json['csrfToken'])) {
                 $this->csrfToken = $json['csrfToken'];

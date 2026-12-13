@@ -29,6 +29,9 @@ final class Kernel
         'X-Frame-Options' => 'DENY',
     ];
 
+    /** Taille maximale d'un corps de requête par défaut (http.max_body_bytes). */
+    public const DEFAULT_MAX_BODY_BYTES = 16 * 1024 * 1024;
+
     public function __construct(private readonly App $app)
     {
     }
@@ -68,6 +71,7 @@ final class Kernel
         $chemin = $chemin === '' ? '/' : ($chemin !== '/' ? rtrim($chemin, '/') : $chemin);
 
         [$route, $params] = $this->app->router()->match($request->method(), $chemin);
+        $this->controlerTaille($request);
         self::controlerOrigineEtType($request);
 
         [$session, $user] = $this->resoudreSession($request, $effacerCookie);
@@ -125,6 +129,21 @@ final class Kernel
      *  - « Sec-Fetch-Site: cross-site » (envoyé par les navigateurs récents)
      *    est refusé (403) : l'application ne sert jamais d'écriture intersite.
      */
+    /**
+     * Corps trop gros (Content-Length annoncé ou corps lu) : 413 too_large,
+     * avant toute lecture du JSON. Le client découpe alors son envoi.
+     */
+    private function controlerTaille(Request $request): void
+    {
+        $max = $this->app->config()->int('http.max_body_bytes', self::DEFAULT_MAX_BODY_BYTES);
+        $annoncee = $request->header('content-length');
+        $trop = strlen($request->body()) > $max
+            || ($annoncee !== null && ctype_digit($annoncee) && (strlen($annoncee) > 18 || (int) $annoncee > $max));
+        if ($trop) {
+            throw new ApiException(413, 'too_large', sprintf('Requête trop volumineuse : %d octets au plus. Découpez l\'envoi.', $max));
+        }
+    }
+
     private static function controlerOrigineEtType(Request $request): void
     {
         $methode = $request->method();

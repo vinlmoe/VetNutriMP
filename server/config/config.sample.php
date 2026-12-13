@@ -76,6 +76,34 @@ return [
         'login_account_max_failures' => 50,
     ],
 
+    'catalog' => [
+        // Instantanés de la base partagée (catalog-<version>.json.gz), produits
+        // par bin/import-catalog.php et servis par GET /api/v1/catalog/snapshot.
+        // HORS de la racine web. null : dossier var/catalog du serveur.
+        'snapshot_dir' => null,
+        // Fichier importé par « php bin/import-catalog.php » sans argument
+        // (tâche planifiée OVH) : fichier de exportCatalogRows envoyé par SFTP.
+        // Réimporter le même fichier ne publie rien.
+        'import_file' => null,
+        // Historique des modifications (catalog_history) gardé pour les N
+        // dernières versions publiées ; le plus ancien est effacé par
+        // bin/cron.php. 0 : tout garder.
+        'history_versions' => 10,
+    ],
+
+    'sync' => [
+        // Taille maximale d'une ligne synchronisée une fois stockée (octets,
+        // colonnes chiffrées comprises) : au-delà, refus value_too_long.
+        // Rester sous max_allowed_packet de MySQL.
+        'max_row_bytes' => 8388608,
+    ],
+
+    'http' => [
+        // Taille maximale du corps d'une requête (octets) : au-delà, 413
+        // too_large sans lire le corps. Rester sous post_max_size de PHP.
+        'max_body_bytes' => 16777216,
+    ],
+
     'maintenance' => [
         // Migrations par HTTP (hébergement sans SSH), désactivées si null.
         // Mettre l'empreinte SHA-256 d'un jeton aléatoire le temps de

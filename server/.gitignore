@@ -6,3 +6,5 @@
 # Caches de PHPUnit
 /.phpunit.cache/
 /.phpunit.result.cache
+# Instantanés du catalogue (catalog.snapshot_dir par défaut)
+/var/

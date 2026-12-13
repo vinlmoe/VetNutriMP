@@ -7,26 +7,35 @@ namespace VetNutri\Maintenance;
 use VetNutri\Auth\OneTimeTokens;
 use VetNutri\Auth\RateLimiter;
 use VetNutri\Auth\SessionManager;
+use VetNutri\Db\Database;
 use VetNutri\User\UserRepository;
 
 /**
  * Purges périodiques (bin/cron.php) : sessions expirées, jetons expirés ou
  * utilisés, anciennes tentatives de connexion, comptes jamais validés après
- * 30 jours (minimisation RGPD).
+ * 30 jours (minimisation RGPD), historique des imports du catalogue au-delà
+ * des $versionsHistorique dernières versions (0 : tout garder).
  */
 final class Purger
 {
     public const STALE_ACCOUNT_DAYS = 30;
+
+    /** Versions du catalogue dont l'historique d'import est gardé par défaut. */
+    public const CATALOG_HISTORY_VERSIONS = 10;
+
+    private const LOT_HISTORIQUE = 10000;
 
     public function __construct(
         private readonly SessionManager $sessions,
         private readonly OneTimeTokens $tokens,
         private readonly RateLimiter $rateLimiter,
         private readonly UserRepository $users,
+        private readonly Database $db,
+        private readonly int $versionsHistorique = self::CATALOG_HISTORY_VERSIONS,
     ) {
     }
 
-    /** @return array{sessions: int, tokens: int, loginAttempts: int, staleAccounts: int} */
+    /** @return array{sessions: int, tokens: int, loginAttempts: int, staleAccounts: int, catalogHistory: int} */
     public function run(): array
     {
         return [
@@ -34,6 +43,34 @@ final class Purger
             'tokens' => $this->tokens->purge(),
             'loginAttempts' => $this->rateLimiter->purge(),
             'staleAccounts' => $this->users->deleteStaleUnvalidated(self::STALE_ACCOUNT_DAYS),
+            'catalogHistory' => $this->purgeCatalogHistory(),
         ];
+    }
+
+    /**
+     * Historique des imports (actions import et deprecate) des versions
+     * antérieures aux $versionsHistorique dernières : le retour arrière reste
+     * possible sur ces versions. L'historique des propositions acceptées n'est
+     * pas touché. Par lots, pour ne pas tenir une longue transaction.
+     */
+    public function purgeCatalogHistory(): int
+    {
+        if ($this->versionsHistorique <= 0) {
+            return 0;
+        }
+        $derniere = (int) $this->db->fetchValue('SELECT COALESCE(MAX(version), 0) FROM catalog_versions');
+        $limite = $derniere - $this->versionsHistorique;
+        if ($limite < 1) {
+            return 0;
+        }
+        $total = 0;
+        do {
+            $n = $this->db->execute(
+                "DELETE FROM catalog_history WHERE catalog_version <= ? AND action IN ('import', 'deprecate') LIMIT " . self::LOT_HISTORIQUE,
+                [$limite]
+            );
+            $total += $n;
+        } while ($n === self::LOT_HISTORIQUE);
+        return $total;
     }
 }

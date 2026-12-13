@@ -15,6 +15,9 @@ final class Response
     /** @var list<string> valeurs d'en-têtes Set-Cookie */
     private array $cookies = [];
 
+    /** @var (\Closure(): void)|null corps envoyé en flux (gros fichier), voir stream() */
+    private ?\Closure $emetteur = null;
+
     /** @param array<string, string> $headers */
     public function __construct(
         private readonly int $status = 200,
@@ -26,10 +29,33 @@ final class Response
         }
     }
 
+    /**
+     * Réponse JSON. Un nombre à virgule garde sa partie décimale (12.0 et non
+     * 12) : la synchronisation rend chaque colonne Room avec son type.
+     */
     public static function json(mixed $donnees, int $status = 200): self
     {
-        $corps = json_encode($donnees, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $corps = json_encode($donnees, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR);
         return new self($status, $corps, ['Content-Type' => 'application/json; charset=utf-8']);
+    }
+
+    /**
+     * Réponse dont le corps est produit en flux par $emetteur (echo), sans
+     * être gardé en mémoire : instantané du catalogue (plusieurs Mo).
+     *
+     * @param callable(): void $emetteur
+     * @param array<string, string> $headers
+     */
+    public static function stream(int $status, callable $emetteur, array $headers = []): self
+    {
+        $reponse = new self($status, '', $headers);
+        $reponse->emetteur = \Closure::fromCallable($emetteur);
+        return $reponse;
+    }
+
+    public function isStreamed(): bool
+    {
+        return $this->emetteur !== null;
     }
 
     public static function noContent(): self
@@ -48,9 +74,19 @@ final class Response
         return $this->status;
     }
 
+    /** Corps de la réponse (pour une réponse en flux : produit et capturé en mémoire, tests). */
     public function body(): string
     {
-        return $this->body;
+        if ($this->emetteur === null) {
+            return $this->body;
+        }
+        ob_start();
+        try {
+            ($this->emetteur)();
+        } finally {
+            $corps = (string) ob_get_clean();
+        }
+        return $corps;
     }
 
     /** @return array<string, string> */
@@ -102,6 +138,10 @@ final class Response
             foreach ($this->cookies as $cookie) {
                 header('Set-Cookie: ' . $cookie, false);
             }
+        }
+        if ($this->emetteur !== null) {
+            ($this->emetteur)();
+            return;
         }
         echo $this->body;
     }

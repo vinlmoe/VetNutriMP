@@ -29,16 +29,23 @@ server/
 │   ├── Auth/            SessionManager, PasswordHasher, Totp, TwoFactor, RateLimiter, OneTimeTokens
 │   ├── User/            User, UserRepository
 │   ├── Workspace/       WorkspaceService, Access, InvitationService, Revisions, Role
+│   ├── Sync/            SyncService (GET/POST …/sync), RowCodec (format d'échange d'une ligne)
+│   ├── Catalog/         CatalogImporter (import de la base partagée), CatalogSnapshots
+│   │                    (instantanés gzip), JsonStreamReader (lecture JSON en flux),
+│   │                    ReservedIds (identifiants réservés à la base partagée)
 │   ├── Admin/           AdminLog, AdminBootstrap (premier administrateur)
 │   ├── Mail/            Mailer (mail() d'OVH, mémoire), MailTemplates
 │   ├── Maintenance/     Purger (tâche planifiée)
-│   ├── Schema/          DataSchema (règles), RoomSchemaConverter (schéma Room → SQL)
+│   ├── Schema/          DataSchema (règles), RoomSchemaConverter (schéma Room → SQL),
+│   │                    RoomTables (métadonnées des tables synchronisées, générées)
 │   └── Support/         Clock, Dates, Uuid, Tokens, Log
-├── migrations/          NNNN_nom.sql (0003 : générée depuis le schéma Room)
+├── migrations/          NNNN_nom.sql (0003 : générée depuis le schéma Room ; 0004 : à la main)
 ├── bin/                 ligne de commande : migrate.php, cron.php, genkey.php,
-│                        make-admin.php, generate-data-schema.php (développement)
+│                        make-admin.php, import-catalog.php,
+│                        generate-data-schema.php (développement)
+├── var/catalog/         instantanés du catalogue par défaut (créé à la demande, ignoré par Git)
 ├── docs/
-│   └── schema-donnees.md   décisions du schéma des données (migration 0003)
+│   └── schema-donnees.md   décisions du schéma des données (migrations 0003 et 0004)
 └── tests/               PHPUnit (Unit/ sans base, Integration/ avec base)
 ```
 
@@ -185,7 +192,8 @@ migration doit passer sur les deux. Pour tester MySQL 8 en local, par exemple :
 `VETNUTRI_TEST_DSN="mysql:host=127.0.0.1;port=3307;dbname=vetnutri_test;charset=utf8mb4" vendor/bin/phpunit`.
 
 Le job dépend aussi du schéma Room de l'application : `DataSchemaGenerationTest`
-vérifie que `migrations/0003_donnees.sql` est exactement la sortie du générateur et que
+vérifie que `migrations/0003_donnees.sql` et `src/Schema/RoomTables.php` sont exactement
+la sortie du générateur et que
 le **dernier** schéma Room exporté (`composeApp/schemas/…`) est entièrement classé. Une
 nouvelle version Room avec une table non classée fait donc échouer `server-php` : voir
 [docs/schema-donnees.md](docs/schema-donnees.md).
@@ -253,6 +261,207 @@ d'utilisateur envoyé par le client. Lever `ApiException` pour toute erreur dest
 client. Lecture du corps : `$req->string('name')`, `$req->rawString('password')`,
 `$req->int('maxUses', min: 1)`, `$req->enum('role', Role::ALL)`, `$req->json()`.
 
+## API : synchronisation
+
+Échange des données d'un espace avec les applications installées (étude, section
+« Synchronisation »). Code : `src/Sync/` (`SyncService`, `RowCodec`), routes
+`src/Routes/sync.php`. Mêmes règles que les autres routes d'espace : session, compte actif,
+CSRF et `Content-Type: application/json` pour l'envoi, `Access::require` d'abord (non-membre :
+404).
+
+**Périmètre.** Toutes les tables de données de l'espace (`DataSchema::WORKSPACE_TABLES`) et
+les lignes **personnelles** de l'espace dans les tables du catalogue (`workspace_id` = espace).
+Les lignes de la base partagée (`workspace_id NULL`) ne passent jamais par la synchronisation :
+elles se lisent par l'instantané du catalogue, et toute écriture sur l'une d'elles reçoit le
+statut `read_only`.
+
+**Format d'une ligne.** Objet `{ colonneRoom: valeur }` avec **exactement** les colonnes Room de
+la table (noms Room, casse comprise ; liste dans `src/Schema/RoomTables.php`, générée).
+Colonne inconnue ou manquante : modification refusée. Types : `bool` → `true`/`false` (0/1
+acceptés en entrée), `int` → entier 32 bits, `bigint` → entier 64 bits, `double` → nombre fini
+(un entier est accepté en entrée ; en sortie il garde sa partie décimale, `12.0`), `text` →
+chaîne ; `null` seulement si la colonne est nullable **côté serveur** : les colonnes Room nullables,
+plus `ESPECES_ALIMENTS.id` (NOT NULL et auto-incrémentée dans Room, propre à chaque appareil) qui est
+**toujours échangée à `null`** : toute valeur reçue est ignorée, le pull renvoie `null`, l'application
+la génère à l'insertion et applique la ligne par `(refAliment, espece)`. Longueurs : clés ≤ 191
+caractères, `VARCHAR(255)` ≤ 255 caractères, `TEXT` ≤ 65 535 octets, `MEDIUMTEXT` ≤ 16 Mo (pour une
+colonne chiffrée, c'est le chiffré qui doit tenir) ; **ligne entière** ≤ `sync.max_row_bytes` une fois
+stockée (8 Mo par défaut, chiffré compris, sous `max_allowed_packet`) : au-delà, `rejected` /
+`value_too_long` pour cette ligne seule. **Colonnes de clé** (clé primaire, clé d'identité, clé
+étrangère, index unique) : une valeur qui finit par une espace est refusée (`rejected` /
+`invalid_key`) : les clés serveur sont en `utf8mb4_bin`, classement PAD SPACE, où « Fer » et
+« Fer␣␣ » sont la même clé (pas dans Room). Colonnes chiffrées et index aveugle
+(`EXAM_GRADES.studentId`) : traités par le serveur, le client envoie et reçoit le clair. Les
+colonnes serveur (`workspace_id`, `workspace_scope`, `created_by`, `updated_by`, dates,
+`row_version`, `deleted`, `server_revision`, `research_opt_out`, et `version`/`deprecated`/
+`remplacePar` quand elles ne sont pas des colonnes Room) ne sont jamais écrites par le client.
+`FOOD.version` et `FOOD.deprecated` sont des colonnes Room : elles passent avec la ligne.
+
+**Identité d'une ligne** : sa clé primaire Room (`ESPECES_ALIMENTS` : la clé naturelle
+`(refAliment, espece)`, son `id` est toujours `null` ; `EXAM_GRADES` : retrouvée par l'index aveugle
+de `studentId`). Clés globales (`uuid`…) : une clé déjà prise dans un **autre** espace donne
+`rejected` / `id_unavailable`, sans rien révéler de l'autre ligne ; une clé d'une ligne partagée
+donne `read_only` ; une clé **réservée** à la base partagée (identifiant d'une fiche du catalogue,
+voir « Import ») : `rejected` / `id_unavailable` à la création. Clé composée autour d'un parent
+(`SUPPLEMENTAL_VARIABLES (idConsult, variableKind)`, `NUTRIENT_VALUES (refAliment, nutrientLabel)`…) :
+le parent est cherché **d'abord**, dans l'espace ou la base partagée ; s'il n'y est pas (absent ou
+d'un autre espace), création et mise à jour reçoivent `rejected` / `parent_missing` et une
+suppression `applied` / `unchanged`, sans regarder la ligne enfant (la réponse ne dit pas quelles
+lignes existent sous la fiche d'un autre espace). Les tables de `DataSchema::SCOPED_PRIMARY_KEYS` ont
+une clé par espace : pas de collision entre espaces ; mais une création personnelle qui reprend la
+clé d'une ligne **partagée** vivante (`CUSTOM_NUTRIENTS.label`, `HTML_SECTIONS.id`,
+`HTML_SECTION_LIBRARIES.id`) est refusée (`id_unavailable`) : dans la base Room du client, partagé et
+personnel ont une seule clé primaire.
+
+### `GET /api/v1/workspaces/{id}/sync?since=N&limit=L`
+
+Tout membre (lecture comprise). `since` (défaut 0) : dernière révision reçue ; `limit` (défaut
+500, 1 à 2000) : nombre de lignes visé.
+
+```json
+{
+  "revision": 42,
+  "changes": [
+    {"table": "ANIMALS", "row": {"uuid": "…", "nom": "Rex", …}, "deleted": false,
+     "rowVersion": 3, "revision": 41, "updatedAt": "2026-12-13T12:00:00.000Z"}
+  ],
+  "hasMore": false,
+  "nextSince": 42
+}
+```
+
+- Lignes de l'espace dont `server_revision > since`, triées par (révision, ordre topologique des
+  tables `RoomTables::ORDER`, clé primaire serveur). Toutes les lectures se font dans une même
+  transaction (instantané cohérent).
+- **Ligne supprimée** : `deleted: true` et la ligne **complète** (déchiffrée), comme une ligne
+  vivante : le client sait quoi supprimer et peut la restaurer.
+- **Pagination par révision** : une révision n'est jamais coupée. La page s'arrête avant la
+  révision qui ferait dépasser `limit` ; si la première révision dépasse à elle seule `limit`,
+  elle est renvoyée entière. `hasMore: true` : redemander avec `since = nextSince` (dernière
+  révision complète renvoyée). `hasMore: false` : `nextSince` = révision courante de l'espace.
+- **`since` supérieur à la révision de l'espace** : **409 `sync_reset_required`** (le serveur a
+  été restauré ou l'espace n'est pas celui que croit le client) ; le client doit repartir de
+  zéro (`since=0`) plutôt que de croire qu'il est à jour. `since` ou `limit` invalide : 422.
+
+### `POST /api/v1/workspaces/{id}/sync`
+
+```json
+{"changes": [
+  {"table": "ANIMALS", "row": {…}, "baseRowVersion": null},
+  {"table": "CONSULTATIONS", "row": {…}, "baseRowVersion": 2},
+  {"table": "WEIGHT", "row": {"uuid": "…"}, "baseRowVersion": 1, "deleted": true}
+]}
+```
+
+Réponse 200 :
+
+```json
+{"revision": 43, "results": [
+  {"index": 0, "status": "applied", "rowVersion": 1},
+  {"index": 1, "status": "conflict", "error": {"code": "row_version_mismatch", "message": "…"},
+   "rowVersion": 3, "serverRow": {"table": "CONSULTATIONS", "row": {…}, "deleted": false,
+   "rowVersion": 3, "revision": 40, "updatedAt": "…"}},
+  {"index": 2, "status": "applied", "rowVersion": 2}
+]}
+```
+
+- Au plus **500 modifications** (au-delà : 413 `too_many_changes`, rien n'est traité) ;
+  `changes` absent ou qui n'est pas une liste : 422. Corps de requête ≤ `http.max_body_bytes`
+  (16 Mo par défaut ; `post_max_size` de PHP doit le permettre) : au-delà, **413 `too_large`** avant
+  toute lecture ; le client découpe ses lots selon leur taille autant que leur nombre.
+- **Une ligne au plus une fois par lot.** Deux modifications de la même ligne (même table, même clé
+  d'identité) : **toutes** sont refusées (`rejected` / `duplicate_change`), le reste du lot passe. Le
+  client fusionne ses modifications d'une ligne jusqu'à son **dernier état** (une suppression suivie
+  d'une réinsertion sous la même clé, comme le fait le DAO de l'application pour les rations et les
+  variables d'une consultation, s'envoie comme une seule mise à jour de la ligne).
+- **Rôles** : `lecture` ne peut rien envoyer (403 `insufficient_role` pour tout le lot).
+  `ANIMALS`, `WEIGHT`, `CONSULTATIONS`, `SUPPLEMENTAL_VARIABLES`, `WEIGHT_FORECAST_LOGS` :
+  responsable, vétérinaire, assistant. Toutes les autres tables (rations, lignes de ration,
+  variables de ration, notation d'examen, explorations, catalogue personnel) : responsable et
+  vétérinaire. Dans un lot mixte, chaque modification est jugée selon sa table (`forbidden`).
+  Un **assistant** ne peut ni remplir ni changer le compte rendu et la prescription d'une
+  consultation (`cRendu`, `prescription*`) : `forbidden` / `protected_column` si ces valeurs
+  diffèrent de celles du serveur (ou ne sont pas vides à la création) ; il ne peut pas non plus
+  supprimer une consultation qui en a, ni une ligne dont la cascade toucherait des lignes qu'il ne
+  peut pas modifier (`cascade_forbidden`).
+- **Un envoi = une transaction = une révision.** `Revisions::next` est pris en premier : il
+  verrouille le compteur de l'espace jusqu'à la fin de la transaction, ce qui sérialise les envois
+  d'un même espace (un lecteur ne voit jamais la révision R avant que R−1 soit validée). Toutes
+  les écritures du lot portent cette révision. Si **aucune** modification n'est écrite (tout
+  refusé, en conflit ou déjà à jour), la transaction est annulée : la révision n'est pas
+  consommée et `revision` vaut la révision courante.
+- **Concurrence entre espaces** : la transaction d'envoi est en **READ COMMITTED** : la recherche
+  d'une clé absente (création) ne pose pas de verrou d'intervalle, deux espaces qui créent au même
+  moment des lignes de la même table ne s'interbloquent pas. Un interblocage restant (InnoDB 1213)
+  relance le lot entier (3 essais, il n'a rien laissé). Même identifiant créé au même instant par un
+  autre espace (validé entre la recherche et l'INSERT) : `rejected` / `id_unavailable` pour cette
+  modification seule. Interblocage persistant ou attente de verrou trop longue (1205, par exemple
+  derrière un import du catalogue qui modifie l'aliment cité) : **503 `server_busy`**
+  (`Retry-After: 5`), rien n'est écrit, le client renvoie le même lot.
+- **Ordre** : créations et mises à jour dans l'ordre topologique (parents d'abord), puis
+  suppressions dans l'ordre inverse (enfants d'abord) ; à rang égal, l'ordre de la requête. Un refus
+  qu'une autre modification du lot peut lever est **rejoué** tant que le lot progresse : création
+  refusée par un index unique (`unique_violation`) dont la ligne gênante est supprimée plus loin dans
+  le lot ; suppression refusée (`still_referenced`) d'un aliment dont la ration est supprimée dans le
+  même lot. Ces refus sont levés avant toute écriture. `results` est rangé par `index` (position
+  dans la requête).
+- **Statuts** : `applied` (`rowVersion` ; `unchanged: true` quand il n'y avait rien à écrire),
+  `conflict` (`serverRow`), `rejected`, `forbidden`, `read_only`, avec `error: {code, message}` sauf
+  pour `applied`. Pour `applied`, `rowVersion` est la version de la ligne **à la fin du lot** : une
+  ligne écrite puis rattrapée par la cascade ou la mise à `NULL` d'une suppression du même lot
+  annonce sa version finale, et `deleted: true` si elle a fini supprimée. Le contenu final se lit par
+  la réception (`GET … ?since=`) : le client applique aussi les lignes de sa propre révision.
+
+Règles d'une modification :
+
+| Situation | Résultat |
+|-----------|----------|
+| Ligne absente, `baseRowVersion: null` | création : `row_version` 1, `created_by/at` |
+| Ligne absente, `baseRowVersion` renseigné | `rejected` / `row_missing` (la renvoyer comme création) |
+| Ligne absente, `deleted: true` | `applied`, `unchanged` (rien à supprimer) |
+| Ligne présente, contenu identique et non supprimée | `applied`, `unchanged` (renvoi après une réponse perdue), quelle que soit `baseRowVersion` |
+| Ligne présente, `deleted: true` et déjà supprimée | `applied`, `unchanged` (suppression idempotente, utile après une cascade) |
+| Ligne présente, `baseRowVersion` ≠ `row_version` (ou null) | `conflict` + `serverRow` (ligne serveur déchiffrée) |
+| Ligne présente, bonne version | mise à jour (`row_version` + 1, `updated_by/at`, révision de l'envoi) ; si elle était supprimée et que `deleted` est faux : **restauration** |
+
+- **Suppression** : logique uniquement (`deleted = 1`, jamais de `DELETE`). Seules les colonnes
+  de la clé sont exigées dans `row` ; le contenu de la ligne n'est pas modifié. **Cascade** : les
+  lignes vivantes de l'espace rattachées par une clé étrangère Room en `CASCADE` (lien
+  d'appartenance : consultations, pesées, rations, lignes de ration, variables ; pour le catalogue
+  personnel, valeurs nutritionnelles, espèces, indications… d'un aliment) sont marquées supprimées
+  dans la même révision, récursivement ; de même, comme dans Room, les lignes **de l'espace** qui
+  citent la ligne supprimée par un lien de référence en `CASCADE`
+  (`DataSchema::REFERENCE_FOREIGN_KEYS` : lien d'un référentiel vers une équation personnelle
+  supprimée, référence bibliographique d'un aliment) ; une ligne partagée citée, elle, n'est jamais
+  supprimée par la synchronisation. Références Room `SET NULL` nullables (`FOOD.RefRation`,
+  `EQUATIONS.bibRef`, `REFERENCE_EV_NUTRIENTS.biblioRefId`) : mises à `NULL` dans les lignes
+  vivantes de l'espace, même révision. Référence qui interdit la suppression (`SET NULL` sur une
+  colonne non nullable, `RESTRICT`) : un aliment cité par une ligne de ration vivante de l'espace
+  ne se supprime pas (`rejected` / `still_referenced`). **Restauration** : renvoyer la ligne avec
+  `deleted: false` et la bonne `baseRowVersion` ; les enfants supprimés par la cascade restent
+  supprimés (à restaurer un par un, parents d'abord).
+- **Clés étrangères** (création, mise à jour, restauration) : parent d'un lien d'appartenance
+  absent ou supprimé dans l'espace → `rejected` / `parent_missing`. Fiche citée
+  (`ALIMENTS.refAlimUnif → FOOD`, `EQUATIONS.bibRef`, `REFERENCE_EV_EQUATIONS.equationId`…) :
+  elle doit exister, ne pas être supprimée et être partagée ou personnelle de **cet** espace, sinon
+  `rejected` / `reference_missing`, sans distinguer une fiche d'un autre espace d'une fiche
+  inexistante. Une clé étrangère dont une colonne est nulle n'est pas vérifiée (comme en SQL).
+- **Index uniques Room** (`ALIMENTS (refAlimUnif, refRation)`, `ALIMENTS_RECETTES (refAlimUnif,
+  refRecipe)`, `CONSULTATION_KEYWORDS.label`) : lignes **vivantes** de l'espace et, pour le
+  catalogue, de la base partagée → `rejected` / `unique_violation`. Une ligne supprimée ne compte
+  plus (Room la supprime physiquement) : la base porte la même règle (colonne générée
+  `unique_live`, migration 0004). Restaurer une ligne supprimée dont les valeurs ont été reprises
+  par une autre est refusé de même.
+- Codes de validation (`rejected`) : `invalid_change`, `unknown_table`, `invalid_row`,
+  `unknown_column`, `missing_column`, `invalid_type`, `null_not_allowed`, `value_too_long`,
+  `invalid_key`, `duplicate_change`.
+- **Aucune erreur SQL ne fuit** : les violations prévisibles sont vérifiées avant d'écrire (et le
+  doublon d'une création concurrente devient `id_unavailable`) ; interblocage et attente de verrou :
+  503 `server_busy` ; une erreur inattendue annule **tout** le lot (500 `internal_error` générique,
+  journalisé sans donnée).
+- Le serveur ne fait jamais confiance au client pour `workspace_id`, `created_by`,
+  `row_version`, `server_revision` ni pour l'état des lignes enfants.
+
 ## Chiffrement
 
 - Clé maîtresse : 32 octets (fichier base64, `bin/genkey.php`, droits 0600) **hors de la
@@ -300,7 +509,9 @@ l'espace client OVH.
    langage PHP 8.x, toutes les heures. Purge les sessions expirées, les jetons, les
    anciennes tentatives de connexion et les comptes non validés depuis 30 jours.
    Prévoir aussi la sauvegarde quotidienne de la base (mysqldump chiffré, à écrire).
-10. Vérifier `https://app.vetbrain.fr/api/v1/health` → `{"status":"ok", …}`.
+10. **Base partagée** : premier import du catalogue (voir « Catalogue partagé : import et
+    instantané »).
+11. Vérifier `https://app.vetbrain.fr/api/v1/health` → `{"status":"ok", …}`.
 
 ### Migrations
 
@@ -343,20 +554,244 @@ en paramètre, consulter son journal, puis la supprimer. Chaque changement est i
 dans `admin_log` (administrateur NULL, `"source": "cli"`). Les administrateurs suivants
 se nomment par l'API (`POST /admin/users/{id}/role`).
 
-## Tables de données (migration 0003)
+## Catalogue partagé : export des lignes
+
+Le catalogue (aliments, valeurs nutritionnelles, référentiels, équations, bibliographie,
+recettes, conseils, mots-clés) est livré à l'application au format domaine
+(`composeApp/src/commonMain/resources/data/vetnutri_export_init.json`). Pour la base
+partagée du serveur, il est converti au format des tables Room par l'application
+elle-même : import dans une base Room temporaire (même code qu'au premier lancement),
+puis relecture brute de chaque table.
+
+```bash
+./gradlew :composeApp:exportCatalogRows                       # composeApp/build/catalog/catalog-rows.json
+./gradlew :composeApp:exportCatalogRows -Psortie=chemin.json  # chemin relatif à la racine du dépôt
+```
+
+```json
+{ "format": "vetnutri-room-rows", "roomVersion": 43, "sourceVersion": "3.3.19",
+  "tables": { "FOOD": [ { "uuid": "…", "groupAlim": 0, … }, … ], "NUTRIENT_VALUES": [ … ], … } }
+```
+
+- Tables : `FOOD`, `NUTRIENT_VALUES`, `ENERGY_PER_SPECIES`, `ESPECES_ALIMENTS`,
+  `INDICATIONS_ALIMENTS`, `ALIMENT_BIBLIO_REFS`, `BIBLIO_REFS`, `EQUATIONS`, `REFERENCE_EV`,
+  `REFERENCE_EV_EQUATIONS`, `REFERENCE_EV_COEFFICIENTS`, `REFERENCE_EV_NUTRIENTS`,
+  `CUSTOM_NUTRIENTS`, `RECETTES`, `ALIMENTS_RECETTES`, `HTML_SECTIONS`,
+  `HTML_SECTION_LIBRARIES`, `CONSULTATION_KEYWORDS` (toujours présentes, tableau vide
+  si la table l'est).
+- Lignes : noms de colonnes Room, dans l'ordre du schéma ; valeurs selon le type SQLite
+  stocké (INTEGER → entier, REAL → nombre, TEXT → chaîne, NULL → `null`) ; booléens en
+  0/1. Une ligne par ligne de texte, triées par clé primaire.
+- Sortie déterministe (aucune date d'export) : deux exécutions donnent le même fichier.
+  Avec les données 3.3.19 : environ 59 Mo, 522 072 lignes dont 11 471 aliments et
+  506 056 valeurs nutritionnelles.
+
+Le fichier est un artefact de build : il ne se commite pas (ni ici, ni dans `server/`).
+Code : `Outils/ExportLignesCatalogue.kt` et `DataBase/LecteurLignesRoom.kt` (desktopMain),
+test `ExportLignesCatalogueTest`.
+
+## Catalogue partagé : import et instantané
+
+La base partagée (fiches communes à tous : `workspace_id NULL`, `workspace_scope ''`) se
+remplit par import du fichier de lignes ci-dessus ; chaque import qui change quelque chose
+publie une **version** (`catalog_versions`). Les clients ne la lisent pas ligne à ligne :
+ils téléchargent l'**instantané** de la dernière version (étude, « Bases partagées » et
+« Catalogue commun »). Code : `src/Catalog/`, `bin/import-catalog.php`, routes
+`src/Routes/catalog.php`.
+
+### Import : `bin/import-catalog.php`
+
+```bash
+php bin/import-catalog.php catalog-rows.json [--notes "Mise à jour Ciqual 2026"] [--allow-mass-removal]
+php bin/import-catalog.php                      # fichier de la config catalog.import_file
+php bin/import-catalog.php --rebuild-snapshot   # régénère l'instantané de la dernière version
+```
+
+Ligne de commande seulement (404 si le script est appelé par le web). Codes de sortie : 0
+(version publiée, ou rien à publier), 1 (refus ou erreur : rien n'est écrit). Le résumé
+donne, par table, les lignes créées, modifiées, dépréciées, supprimées, la durée et la
+mémoire maximale.
+
+- **Contrôles** (tout refus annule l'import entier, message en français) : `format`
+  `vetnutri-room-rows` ; `roomVersion` égal à `DataSchema::ROOM_VERSION` (sinon : mettre le
+  serveur à jour ou exporter avec la bonne version de l'application) ; les 18 tables du
+  catalogue présentes (une table vide s'écrit `[]`), aucune autre ; chaque ligne validée par
+  le **codec de la synchronisation** (`RowCodec` : colonnes exactement Room, types,
+  longueurs) ; clé en double refusée (`ESPECES_ALIMENTS` : doublon ignoré, Room l'autorise) ;
+  clés étrangères Room : parent d'appartenance présent dans le fichier, fiche citée présente
+  dans le fichier ou déjà dans la base partagée, aucune référence à une donnée d'espace
+  (`FOOD.RefRation` doit être nul) ; index uniques Room.
+- **Même fichier** que la dernière version publiée (empreinte SHA-256, `catalog_versions.source_sha256`) :
+  arrêt immédiat, sans lire ni verrouiller la base (« Même fichier que la dernière version
+  publiée : rien n'est publié »). La tâche planifiée quotidienne ne coûte donc rien tant que le
+  fichier ne change pas.
+- **Identifiants réservés** (`catalog_reserved_ids`, migration 0004) : avant d'écrire, l'import
+  réserve, dans une transaction validée aussitôt, l'identifiant de chaque fiche racine du fichier
+  (`FOOD`, `BIBLIO_REFS`, `EQUATIONS`, `REFERENCE_EV`, `REFERENCE_EV_COEFFICIENTS`,
+  `REFERENCE_EV_NUTRIENTS`, `RECETTES`, `ALIMENTS_RECETTES`, `CONSULTATION_KEYWORDS` : clé globale à
+  une colonne ; une ligne enfant est protégée par sa fiche). La synchronisation refuse ensuite toute
+  création personnelle sous l'un d'eux (`id_unavailable`). Les identifiants du catalogue sont publics
+  (livrés avec l'application) : **dès que le fichier de la prochaine version est connu**, le réserver
+  sans rien publier : `php bin/import-catalog.php --reserve catalog-rows.json` (« Identifiants
+  réservés : N nouveaux, M déjà réservés », et le nombre déjà pris par une fiche personnelle). Une
+  réservation reste acquise même si l'import est ensuite refusé.
+- **Identifiant déjà pris par une fiche personnelle** (créée avant sa réservation, supprimée
+  logiquement ou non) : l'import **ne s'arrête pas**. La fiche est **reprise** dans la base partagée :
+  `workspace_id NULL`, `workspace_scope ''` (ses lignes enfants suivent par la clé étrangère
+  d'appartenance), `remplacePar` vidé, puis écrasée par le contenu du fichier ; ses lignes enfants
+  absentes du fichier sont supprimées comme toute ligne partagée absente. Les rations de l'espace qui
+  la citaient citent la fiche partagée, de même identifiant. Chaque reprise est inscrite dans
+  `admin_log` (action `catalog_import_takeover`, cible `workspace` = l'espace, détails : table,
+  identifiant, état supprimé, version) et comptée dans le résumé (« fiches personnelles reprises »).
+  L'espace ne reçoit rien par sa synchronisation : ses appareils reçoivent la fiche par l'instantané,
+  sous le même identifiant.
+- **Version** : numéro suivant de `catalog_versions` (`published_by` NULL, `notes` : option
+  `--notes` ou « Import du catalogue (source 3.3.19). », `snapshot_sha256`). Les lignes créées
+  ou modifiées reçoivent `server_revision` = ce numéro (`row_version` + 1 pour une
+  modification) ; les autres gardent le leur.
+- **Historique** (`catalog_history`) **par fiche** : une ligne par fiche racine créée, modifiée,
+  supprimée (action `import`) ou dépréciée (`deprecate`), `row_id` = son identifiant ; les lignes
+  enfants (valeurs nutritionnelles, espèces, besoins d'un référentiel…) sont **regroupées** : une
+  ligne d'historique par fiche et par table enfant (`table_name` = table enfant, `row_id` =
+  identifiant de la fiche), `before_json` et `after_json` étant des objets indexés par la clé propre
+  de la ligne dans sa fiche (`"Calcium"`, `"CHIEN"`, l'`uuid` d'un besoin…). Contenu, au format de
+  l'instantané (ligne Room, `_server`, `_deleted`) :
+  - création : `before_json` NULL, `after_json` `{}` (la base et l'instantané de la version portent
+    le contenu) ; les lignes enfants d'une fiche créée par le même import ne sont pas notées ;
+  - modification : **colonnes changées seulement**, avant et après ;
+  - suppression : ligne complète avant, après NULL (dépréciation : colonnes changées).
+  Le retour arrière d'une version se fait depuis l'état courant avec les `before_json`. Volume
+  (catalogue 3.3.19) : environ 11 600 lignes d'historique pour la première publication, au lieu
+  d'une par ligne Room (522 072, 180 Mo) ; une publication qui change une valeur de chaque aliment
+  ajoute une ligne par aliment.
+- **Rétention** : `bin/cron.php` supprime l'historique d'import (actions `import` et `deprecate`)
+  des versions antérieures aux `catalog.history_versions` dernières (10 par défaut ; 0 : tout
+  garder). L'historique des propositions acceptées n'est pas touché.
+- **Idempotent** : un fichier identique à la base partagée (même contenu, quelle que soit la
+  présentation) ne publie rien : « Aucun changement… la version N reste la dernière ». Les
+  nombres à virgule sont comparés exactement (voir `Database::run`).
+- **Ligne partagée absente du fichier** : jamais supprimée physiquement (des rations la
+  citent). Fiche versionnée (`DataSchema::VERSIONED_TABLES`) : `deprecated = 1` (pour `FOOD`
+  la colonne Room, sinon la colonne serveur), elle reste dans l'instantané pour les
+  anciennes rations. Autre ligne : `deleted = 1` (absente de l'instantané), sauf si elle
+  **appartient** à une fiche versionnée absente elle aussi : elle reste alors telle quelle avec
+  sa fiche dépréciée (valeurs nutritionnelles d'un aliment retiré, besoins d'un référentiel
+  retiré). Une ligne d'une fiche toujours présente qui manque (une valeur nutritionnelle
+  retirée) est supprimée. Une fiche qui revient dans un import suivant est rétablie
+  (`deleted = 0`, `deprecated = 0` sauf si elle a été remplacée par `remplacePar`).
+- **Retrait massif** : si un import dépréciait ou supprimait plus de 20 % des lignes vivantes
+  d'une table (et plus de 10 lignes), il est refusé (fichier tronqué ?) ; `--allow-mass-removal`
+  l'accepte.
+- **Une transaction** pour tout l'import (READ COMMITTED, relancée une fois sur interblocage) et
+  un seul import à la fois **par base** : verrou MySQL `GET_LOCK` nommé
+  `vetnutri_catalog_import:<sha1 du nom de la base>` (le verrou nommé porte sur toute l'instance
+  SQL : deux bases du même serveur, préproduction et production, ne se bloquent pas). Le fichier est
+  lu **en flux** (`JsonStreamReader`) : un premier passage vérifie l'en-tête et repère chaque table,
+  le second lit les tables dans l'ordre des clés étrangères (`RoomTables::ORDER`), par lots de 500
+  lignes (requêtes préparées multi-lignes, toujours sous la limite de 65 535 marqueurs, historique
+  compris). Seules les empreintes des clés vues restent en mémoire.
+- **Verrous** : les lignes partagées sont relues **sans verrou** (la synchronisation n'écrit jamais
+  une ligne partagée, `GET_LOCK` sérialise les imports) ; seules les lignes réellement écrites sont
+  verrouillées, jusqu'à la fin de l'import. Un envoi de synchronisation qui crée une ligne citant une
+  fiche **modifiée** par l'import en cours attend la fin de l'import (contrôle de clé étrangère
+  d'InnoDB) ; au-delà de `innodb_lock_wait_timeout` (50 s), il reçoit 503 `server_busy` et le renvoie.
+  Planifier l'import aux **heures creuses**.
+- **Journal** : `admin_log`, action `catalog_import`, administrateur NULL, détails `source: cli`,
+  version source, nombres de lignes, empreinte de l'instantané.
+
+**Mesures** (catalogue 3.3.19 exporté par `exportCatalogRows` : 522 072 lignes dont 506 056 valeurs
+nutritionnelles, fichier de 59 Mo ; MariaDB 10.11 local, PHP 8.3, 4 cœurs) :
+
+| Opération | Durée | Mémoire maximale |
+|-----------|-------|------------------|
+| Première publication (base vide, réservations comprises) | 38 s | 58 Mo |
+| Fichier modifié (une fiche changée, tout le reste comparé) | 30 s | 56 Mo |
+| Même fichier que la dernière version (empreinte identique) | 1 s | 8 Mo |
+
+Après la première publication : `NUTRIENT_VALUES` 149 Mo (données et index), `catalog_history`
+11 642 lignes (3,6 Mo : une ligne par fiche créée, sans ses lignes enfants), `catalog_reserved_ids` 12 906
+identifiants (1,5 Mo). Un mutualisé est plus lent : compter plusieurs minutes et garder une marge
+sur `max_execution_time` de la tâche planifiée.
+
+**Sans SSH (OVH)** : envoyer le fichier par SFTP hors de la racine web (par exemple
+`~/vetnutri-prive/catalog-rows.json`), le déclarer dans `catalog.import_file`, puis créer
+une tâche planifiée **ponctuelle** sur `vetnutri/bin/import-catalog.php` (langage PHP 8.x),
+consulter son journal (résumé ou « Import refusé : … ») et la supprimer. Elle peut aussi
+rester quotidienne, de préférence la nuit : tant que le fichier ne change pas, elle s'arrête sur
+l'empreinte du fichier sans rien lire. Pour réserver les identifiants d'un nouveau fichier avant de
+le publier : même tâche avec l'argument `--reserve`.
+
+### Instantané
+
+À chaque publication, l'import écrit `catalog-<version>.json.gz` dans `catalog.snapshot_dir`
+(défaut : `var/catalog` du serveur, **hors de `public/`**) : écrit dans un fichier temporaire
+pendant la transaction, puis renommé une fois celle-ci validée. Les instantanés antérieurs à
+la version précédente sont supprimés (un client peut être en train de télécharger la
+précédente). Fichier perdu ou nouveau dossier : `--rebuild-snapshot` (même contenu, même
+empreinte).
+
+```json
+{"format": "vetnutri-catalog-snapshot", "version": 3, "publishedAt": "2026-12-13T12:00:00Z",
+ "roomVersion": 43, "tables": {
+"RECETTES": [ … ],
+"FOOD": [
+{"uuid": "…", "groupAlim": 0, …, "_server": {"version": 1, "deprecated": false, "remplacePar": null}},
+…
+```
+
+- Tables du catalogue dans l'ordre des clés étrangères (`RoomTables::ORDER`), une ligne de
+  table par ligne de texte, triées par clé primaire serveur : contenu déterministe.
+- Lignes partagées **non supprimées**, fiches dépréciées comprises (les anciennes rations en
+  ont besoin ; l'application les masque des listes).
+- Chaque ligne a exactement les colonnes Room (mêmes types que la synchronisation). Les
+  fiches versionnées portent en plus `_server` : `version`, `deprecated` (booléen) et
+  `remplacePar` (colonnes serveur ; pour `FOOD`, `version` et `deprecated` répètent les
+  colonnes Room). Le client retire `_server` avant d'écrire la ligne dans Room.
+- `catalog_versions.snapshot_sha256` : SHA-256 du JSON **non compressé**. Catalogue 3.3.19 :
+  51 Mo de JSON, **4,1 Mo** compressé.
+
+### `GET /api/v1/catalog/version`
+
+Compte actif. `{"version": 3, "publishedAt": "…Z", "sha256": "…"}` ; 404
+`catalog_not_published` tant qu'aucune version n'existe. Léger : le client l'interroge pour
+savoir s'il doit télécharger l'instantané.
+
+### `GET /api/v1/catalog/snapshot`
+
+Compte actif (**décision** : la base partagée n'est pas publique ; elle sert les comptes
+validés, comme le reste de l'API). Renvoie l'instantané de la dernière version :
+
+- `Accept-Encoding` qui accepte gzip : le fichier tel quel, `Content-Encoding: gzip`,
+  `Content-Length` ; sinon décompressé **à la volée, en flux** (jamais chargé en mémoire) ;
+- `ETag: W/"<version>-<sha256>"` (faible : le même pour les deux encodages),
+  `Cache-Control: private, no-cache` (le client garde sa copie et la revalide),
+  `Vary: Accept-Encoding` ;
+- `If-None-Match` correspondant (comparaison faible, liste ou `*`) : **304** sans corps ;
+- fichier absent : 503 `snapshot_unavailable` (journalisé ; relancer `--rebuild-snapshot`).
+
+Apache (`public/.htaccess`) ne force pas `no-store` sur cette route et ne la recompresse pas
+(`no-gzip`).
+
+## Tables de données (migrations 0003 et 0004)
 
 `migrations/0003_donnees.sql` (38 tables) est **générée** depuis le schéma Room exporté
 par l'application (v43, 29 tables de données) et contient aussi les tables des bases
-partagées et de la recherche. Ne pas la modifier à la main : changer les règles
+partagées et de la recherche. Le même script génère `src/Schema/RoomTables.php` :
+métadonnées des tables synchronisées (colonnes Room et types, clés, clés étrangères, ordre
+topologique), lues par l'API de synchronisation (le serveur déployé n'a pas
+`composeApp/schemas`). Ne modifier aucun des deux fichiers à la main : changer les règles
 (`src/Schema/DataSchema.php`) puis relancer
 
 ```bash
-php bin/generate-data-schema.php           # écrit la migration
-php bin/generate-data-schema.php --check   # code 1 si elle n'est pas à jour
+php bin/generate-data-schema.php           # écrit la migration et RoomTables.php
+php bin/generate-data-schema.php --check   # code 1 si l'un des deux n'est pas à jour
 ```
 
-Une nouvelle version du schéma Room demande une nouvelle migration (0004…), pas une
-régénération de 0003 une fois déployée. Décisions et détail :
+Une nouvelle version du schéma Room demande une nouvelle migration (0005…), pas une
+régénération de 0003 une fois déployée. `0004_synchronisation.sql`, écrite à la main,
+ajoute `catalog_reserved_ids`, `catalog_versions.source_sha256` et la colonne générée
+`unique_live` des index uniques Room (seules les lignes non supprimées y comptent) ; la
+vérification `--check` ne porte que sur 0003. Décisions et détail :
 [docs/schema-donnees.md](docs/schema-donnees.md).
 
 Chaque table de données porte : `workspace_id`, `created_by`, `updated_by`,

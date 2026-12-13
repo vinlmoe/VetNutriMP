@@ -5,7 +5,9 @@ declare(strict_types=1);
 /*
  * Tâche planifiée (OVH : « Tâches planifiées - Cron », une fois par heure) :
  * purge des sessions expirées, des jetons expirés ou utilisés, des anciennes
- * tentatives de connexion et des comptes non validés depuis 30 jours.
+ * tentatives de connexion, des comptes non validés depuis 30 jours et de
+ * l'historique des imports du catalogue au-delà des catalog.history_versions
+ * dernières versions.
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -20,11 +22,12 @@ use VetNutri\App;
 try {
     $resultat = App::fromConfigFile()->purger()->run();
     printf(
-        "Purge : %d session(s), %d jeton(s), %d tentative(s), %d compte(s) non validé(s).\n",
+        "Purge : %d session(s), %d jeton(s), %d tentative(s), %d compte(s) non validé(s), %d ligne(s) d'historique du catalogue.\n",
         $resultat['sessions'],
         $resultat['tokens'],
         $resultat['loginAttempts'],
-        $resultat['staleAccounts']
+        $resultat['staleAccounts'],
+        $resultat['catalogHistory']
     );
     exit(0);
 } catch (Throwable $e) {

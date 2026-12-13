@@ -40,8 +40,9 @@ Règles à respecter :
 - ViewModels, vues, services et navigation typent leurs dépendances avec les **interfaces** de
   repository. Hors `DataBase/`, `Repository/` et le code propre aux plateformes (`main.kt` et
   `Service/LegacyV2Migration.kt` desktop, `MainActivity.kt` et `Database/AndroidDatabase.kt` Android,
-  `MainViewController.kt` iOS), seuls `App.kt`, `AppContainer.kt` et `AppWithDatabase.kt` connaissent
-  Room (`AppDatabase`, DAO, implémentations `DatabaseXxxRepository`).
+  `MainViewController.kt` iOS, outil desktop `Outils/ExportLignesCatalogue.kt`), seuls `App.kt`,
+  `AppContainer.kt` et `AppWithDatabase.kt` connaissent Room (`AppDatabase`, DAO, implémentations
+  `DatabaseXxxRepository`). Les dépôts Room se construisent par `RoomRepositories` (`AppContainer.kt`).
 - La logique métier (calculs, équations) appartient au ViewModel, jamais au Composable.
 
 ---
@@ -108,6 +109,8 @@ composeApp/src/commonMain/kotlin/fr/vetbrain/vetnutri_mp/
 ├── Theme/                    # Couleurs, typographie, tailles
 └── Export/                   # Export PDF/JSON
 ```
+
+Outils JVM lancés par Gradle : `desktopMain/kotlin/fr/vetbrain/vetnutri_mp/Outils/` (`exportCatalogRows`).
 
 ---
 
@@ -192,6 +195,13 @@ dans la langue courante si `CatalogueRaces.trouver` la reconnaît (nom dans une 
 propre à une seule race), sinon telle quelle. Liste, fiche, troupeau, comptes rendus, valeur initiale des champs
 de modification (le texte enregistré ne change que si l'utilisateur modifie la race) ; la recherche de la liste
 compare aussi les trois noms. Les JSON partagés et les noms issus de `RaceCodeMapper` en profitent sans conversion.
+
+### Export des lignes du catalogue (serveur)
+`./gradlew :composeApp:exportCatalogRows` : outil JVM desktop `Outils/ExportLignesCatalogue.kt` qui importe
+`vetnutri_export_init.json` dans une base Room en mémoire (dépôts de `RoomRepositories`, même câblage que
+l'application) et relit chaque table du catalogue telle quelle (`DataBase/LecteurLignesRoom`, desktopMain) :
+fichier `vetnutri-room-rows` importé par `server/bin/import-catalog.php`. Test : `ExportLignesCatalogueTest`.
+Voir `server/README.md` (« Catalogue partagé »).
 
 ### Erreurs et journalisation
 - Jamais de `println` ni de `printStackTrace` : passer par `Utils/AppLog` (`d` = debug uniquement, `w`, `e`).

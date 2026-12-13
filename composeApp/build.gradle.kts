@@ -218,6 +218,31 @@ tasks.matching {
 tasks.matching { it.name == "embedAndSignAppleFrameworkForXcode" }
     .configureEach { dependsOn(syncInitialDataIos) }
 
+// Lignes Room du catalogue partagé (format des tables, pour la base du serveur) :
+// ./gradlew :composeApp:exportCatalogRows [-Psortie=<chemin, relatif à la racine du dépôt>]
+tasks.register<JavaExec>("exportCatalogRows") {
+    group = "vetnutri"
+    description = "Importe vetnutri_export_init.json dans une base Room temporaire et en exporte les lignes du catalogue."
+    dependsOn("desktopJar")
+    mainClass.set("fr.vetbrain.vetnutri_mp.Outils.ExportLignesCatalogueKt")
+    jvmArgs("-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8")
+    classpath = files(
+        tasks.named<Jar>("desktopJar").flatMap { it.archiveFile },
+        configurations.getByName("desktopRuntimeClasspath")
+    )
+    // Valeurs locales : les lambdas ne capturent ni le projet ni le script (cache de configuration).
+    val racine = rootProject.layout.projectDirectory
+    val source = initialDataFile
+    val sortie = providers.gradleProperty("sortie")
+        .map { racine.file(it).asFile }
+        .orElse(layout.buildDirectory.file("catalog/catalog-rows.json").map { it.asFile })
+    inputs.file(source)
+    outputs.file(sortie)
+    argumentProviders.add(CommandLineArgumentProvider {
+        listOf(source.asFile.absolutePath, sortie.get().absolutePath)
+    })
+}
+
 android {
     namespace = "fr.vetbrain.vetnutri_mp"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
