@@ -19,6 +19,7 @@ use VetNutri\Db\Database;
 use VetNutri\Db\Migrator;
 use VetNutri\Http\Kernel;
 use VetNutri\Http\Router;
+use VetNutri\Mail\FileMailer;
 use VetNutri\Mail\MailTemplates;
 use VetNutri\Mail\Mailer;
 use VetNutri\Mail\MemoryMailer;
@@ -226,6 +227,7 @@ final class App
     {
         return $this->service('mailer', fn (): Mailer => match ($this->config->string('mail.transport', 'mail')) {
             'memory' => new MemoryMailer(),
+            'file' => new FileMailer($this->config->string('mail.directory')),
             default => new PhpMailer($this->config->string('mail.from'), $this->config->string('mail.from_name', 'VetNutri')),
         });
     }

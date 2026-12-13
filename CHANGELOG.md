@@ -8,6 +8,8 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
   validés par un administrateur, double authentification des administrateurs, espaces personnels,
   cabinets et écoles avec rôles et clés d'invitation, chiffrement des données personnelles et schéma
   SQL des données généré depuis la base de l'application. Pas encore relié à l'application.
+- Serveur web : transport de courriel `file` pour les serveurs de test (un fichier par courriel) et
+  procédure de serveur de test dans `server/README.md`.
 - Code : les écrans et ViewModels dépendent des interfaces de repository, plus de Room directement ;
   identifiants UUID pour les nouveaux conseils et sections HTML.
 - Saisie de la race : suggestions hors ligne de 384 races de chiens (nomenclature FCI, variétés

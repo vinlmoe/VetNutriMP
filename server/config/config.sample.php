@@ -39,8 +39,11 @@ return [
     ],
 
     'mail' => [
-        // 'mail' : fonction mail() de PHP (OVH) ; 'memory' : aucun envoi (développement).
+        // 'mail' : fonction mail() de PHP (OVH) ; 'memory' : aucun envoi (développement) ;
+        // 'file' : un fichier par courriel dans 'directory' (serveur de test seulement :
+        // les fichiers contiennent des jetons valides ; dossier hors de public/).
         'transport' => 'mail',
+        'directory' => null,
         'from' => 'no-reply@vetbrain.fr',
         'from_name' => 'VetNutri',
     ],

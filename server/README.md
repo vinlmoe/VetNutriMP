@@ -117,10 +117,47 @@ GRANT ALL ON vetnutri.* TO 'vetnutri'@'127.0.0.1';
 GRANT ALL ON vetnutri_test.* TO 'vetnutri'@'127.0.0.1';
 ```
 
-En développement, `'mail' => ['transport' => 'memory']` évite tout envoi et
+En développement, `'mail' => ['transport' => 'memory']` évite tout envoi (`'file'` les écrit
+dans un dossier, voir « Serveur de test ») et
 `'debug' => true` ajoute le détail des erreurs 500 dans la réponse (jamais en production).
 Le cookie `__Host-` étant `Secure`, un navigateur ne le renvoie qu'en HTTPS (ou sur
 `localhost` pour certains navigateurs).
+
+## Serveur de test
+
+Instance jetable pour essayer l'API (locale, ou sous-domaine OVH dédié comme
+`test.vetbrain.fr` avec **sa propre base et sa propre clé maîtresse**, jamais celles de
+la production) :
+
+- `'env' => 'development'`, `'base_url'` du serveur de test ;
+- `'mail' => ['transport' => 'file', 'directory' => '/chemin/hors/public/courriels', …]` :
+  chaque courriel (confirmation d'adresse, réinitialisation, validation) devient un fichier
+  texte ; le jeton est dans le lien (`#jeton=…`). Ces fichiers contiennent des jetons
+  valides : dossier hors de la racine web, et jamais ce transport en production ;
+- configuration hors du dépôt possible avec la variable `VETNUTRI_CONFIG`.
+
+Parcours vérifié (inscription → confirmation → `make-admin.php` → double authentification
+→ `make-admin.php` → validation d'un second compte → création d'un cabinet) :
+
+```bash
+export VETNUTRI_CONFIG=~/vetnutri-test/config.php
+php bin/migrate.php
+php -S 127.0.0.1:8080 -t public public/index.php
+B=http://127.0.0.1:8080/api/v1; J='Content-Type: application/json'
+curl -XPOST $B/auth/register -H "$J" -d '{"email":"admin@test.invalid","password":"…","displayName":"Admin","profession":"veterinaire"}'
+curl -XPOST $B/auth/verify-email -H "$J" -d '{"token":"<jeton du fichier courriel>"}'
+php bin/make-admin.php admin@test.invalid            # code 2 : activer la double authentification
+curl -c cj -XPOST $B/auth/login -H "$J" -d '{"email":"admin@test.invalid","password":"…"}'
+curl -b cj $B/auth/me                                 # csrfToken → en-tête X-CSRF-Token
+curl -b cj -XPOST $B/auth/totp/setup -H "$J" -H "X-CSRF-Token: …" -d '{"password":"…"}'
+curl -b cj -XPOST $B/auth/totp/confirm -H "$J" -H "X-CSRF-Token: …" -d '{"code":"123456"}'
+php bin/make-admin.php admin@test.invalid            # code 0 : administrateur
+curl -b cj $B/admin/accounts                          # inscriptions en attente
+curl -b cj -XPOST $B/admin/accounts/<id>/validate -H "$J" -H "X-CSRF-Token: …" -d '{}'
+```
+
+Le code TOTP vient d'une application d'authentification (secret ou `uri` renvoyés par
+`totp/setup`) ou, en local, de `php -r "require 'bootstrap.php'; echo VetNutri\Auth\Totp::code('SECRET', time());"`.
 
 ## Tests
 
