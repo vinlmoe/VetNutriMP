@@ -489,6 +489,96 @@ final class CatalogGroupsTest extends IntegrationTestCase
         self::assertSame(201, $r->status(), $r->body());
     }
 
+    public function testCitationNonVerifieeNeRanimePasUneFicheRetiree(): void
+    {
+        $id = $this->groupe($this->a, [$this->bruno]);
+        $ref = $this->ligne('REFERENCE_EV', ['uuid' => Uuid::v4(), 'nom' => 'Chien rénal', 'espece' => 'CHIEN', 'maladie' => true]);
+        $this->sync($this->a, $this->wsA, [$this->creation('REFERENCE_EV', $ref)]);
+        $this->a->post("/workspaces/{$this->wsA}/catalog/shares", ['groupId' => $id, 'table' => 'REFERENCE_EV', 'rowId' => $ref['uuid']]);
+        $ration = $this->ration($this->b, $this->wsB, null, true, $ref['uuid']);
+        foreach ($this->a->get("/workspaces/{$this->wsA}/catalog/shares")->json()['shares'] as $p) {
+            $this->a->delete("/workspaces/{$this->wsA}/catalog/shares/{$p['id']}");
+        }
+
+        // Bruno supprime sa consultation : l'accès noté disparaît avec la dernière citation.
+        $this->sync($this->b, $this->wsB, [['table' => 'CONSULTATIONS', 'row' => $ration['consultation'], 'baseRowVersion' => 1, 'deleted' => true]]);
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM catalog_share_grants WHERE workspace_id = ?', [$this->wsB]));
+
+        // Il la recite par la colonne non vérifiée : rien ne lui est rouvert.
+        $this->ration($this->b, $this->wsB, null, true, $ref['uuid']);
+        self::assertSame([], $this->visible($this->b, $this->wsB)['fiches']);
+        self::assertSame(404, $this->b->post("/workspaces/{$this->wsB}/catalog/duplicate", ['table' => 'REFERENCE_EV', 'rowId' => $ref['uuid']])->status());
+        // Et cette citation ne fige pas la fiche d'Alice.
+        $r = $this->sync($this->a, $this->wsA, [['table' => 'REFERENCE_EV', 'row' => ['nom' => 'Chien rénal 2'] + $ref, 'baseRowVersion' => 1]]);
+        self::assertSame('applied', $r['results'][0]['status'], json_encode($r, JSON_THROW_ON_ERROR));
+    }
+
+    public function testCitationParUnInconnuNeFigeRien(): void
+    {
+        // Alice ne partage rien ; Chloé connaît l'identifiant de son référentiel.
+        $ref = $this->ligne('REFERENCE_EV', ['uuid' => Uuid::v4(), 'nom' => 'Chat âgé', 'espece' => 'CHAT']);
+        $this->sync($this->a, $this->wsA, [$this->creation('REFERENCE_EV', $ref)]);
+        $this->ration($this->c, $this->wsC, null, true, $ref['uuid']);
+        $maladie = $this->ligne('CONSULTATIONS', ['uuid' => Uuid::v4(), 'idAnim' => $this->ration($this->c, $this->wsC, null)['consultation']['idAnim'],
+            'date' => '2026-12-13', 'weight' => 4.0, 'referencesMaladiesJson' => $ref['uuid']]);
+        self::assertSame('applied', $this->sync($this->c, $this->wsC, [$this->creation('CONSULTATIONS', $maladie)])['results'][0]['status']);
+
+        $r = $this->sync($this->a, $this->wsA, [['table' => 'REFERENCE_EV', 'row' => ['nom' => 'Chat âgé 2'] + $ref, 'baseRowVersion' => 1]]);
+        self::assertSame('applied', $r['results'][0]['status'], json_encode($r, JSON_THROW_ON_ERROR));
+        $r = $this->sync($this->a, $this->wsA, [['table' => 'REFERENCE_EV', 'row' => ['nom' => 'Chat âgé 2'] + $ref, 'baseRowVersion' => 2, 'deleted' => true]]);
+        self::assertSame('applied', $r['results'][0]['status'], json_encode($r, JSON_THROW_ON_ERROR));
+        // La citation d'Alice elle-même fige toujours sa fiche.
+        $ref2 = $this->ligne('REFERENCE_EV', ['uuid' => Uuid::v4(), 'nom' => 'Chien', 'espece' => 'CHIEN']);
+        $this->sync($this->a, $this->wsA, [$this->creation('REFERENCE_EV', $ref2)]);
+        $this->ration($this->a, $this->wsA, null, true, $ref2['uuid']);
+        $r = $this->sync($this->a, $this->wsA, [['table' => 'REFERENCE_EV', 'row' => ['nom' => 'Chien 2'] + $ref2, 'baseRowVersion' => 1]]);
+        self::assertSame('versioned_row_in_use', $r['results'][0]['error']['code']);
+    }
+
+    public function testFicheRemplaceeNeSeModifiePlusParLaSynchronisation(): void
+    {
+        $f1 = $this->aliment($this->a, $this->wsA, 'Pâtée Alice');
+        $fiche = $this->app->fiches()->read('FOOD', $f1['uuid'], $this->wsA)['fiche'];
+        $fiche['rows']['FOOD'][0]['nameDef'] = 'Pâtée Alice 2';
+        $r = $this->a->post("/workspaces/{$this->wsA}/catalog/FOOD/{$f1['uuid']}/new-version", ['content' => $fiche]);
+        self::assertSame(201, $r->status(), $r->body());
+        $ligne = $this->db()->fetchOne('SELECT row_version FROM FOOD WHERE uuid = ?', [$f1['uuid']]);
+        $valeur = $this->ligne('NUTRIENT_VALUES', ['refAliment' => $f1['uuid'], 'nutrientLabel' => 'PROT', 'value' => 1.0]);
+
+        $r = $this->sync($this->a, $this->wsA, [
+            ['table' => 'FOOD', 'row' => ['deprecated' => 0, 'nameDef' => 'réactivée'] + $f1, 'baseRowVersion' => (int) $ligne['row_version']],
+            ['table' => 'NUTRIENT_VALUES', 'row' => $valeur, 'baseRowVersion' => 1],
+        ]);
+        self::assertSame(['fiche_replaced', 'fiche_replaced'], array_column(array_column($r['results'], 'error'), 'code'), json_encode($r, JSON_THROW_ON_ERROR));
+        self::assertSame(['deprecated' => 1, 'nameDef' => 'Pâtée Alice'], $this->db()->fetchOne('SELECT deprecated, nameDef FROM FOOD WHERE uuid = ?', [$f1['uuid']]));
+        // La suppression reste possible.
+        $r = $this->sync($this->a, $this->wsA, [['table' => 'FOOD', 'row' => $f1, 'baseRowVersion' => (int) $ligne['row_version'], 'deleted' => true]]);
+        self::assertSame('applied', $r['results'][0]['status'], json_encode($r, JSON_THROW_ON_ERROR));
+    }
+
+    public function testEmpreinteDesFichesVisiblesSansLireLesLignes(): void
+    {
+        $id = $this->groupe($this->a, [$this->bruno]);
+        $f1 = $this->aliment($this->a, $this->wsA, 'Pâtée Alice');
+        $this->a->post("/workspaces/{$this->wsA}/catalog/shares", ['groupId' => $id, 'table' => 'FOOD', 'rowId' => $f1['uuid']]);
+        $vue = $this->visible($this->b, $this->wsB);
+        $empreinte = $vue['fingerprint'];
+        self::assertSame($empreinte, $this->app->groupCatalog()->fingerprint($this->app->access()->require($this->bruno->id, $this->wsB)));
+
+        // Inchangée : ni lignes lues ni contenu (since, If-None-Match).
+        $r = $this->b->get("/workspaces/{$this->wsB}/catalog/visible?since=$empreinte");
+        self::assertSame(['fingerprint' => $empreinte, 'unchanged' => true], $r->json());
+        self::assertSame(304, $this->b->get("/workspaces/{$this->wsB}/catalog/visible", ['If-None-Match' => '"' . $empreinte . '"'])->status());
+
+        // Une valeur de la fiche change chez Alice : l'empreinte change.
+        $valeur = $this->ligne('NUTRIENT_VALUES', ['refAliment' => $f1['uuid'], 'nutrientLabel' => 'PROT', 'value' => 10.5]);
+        self::assertSame('applied', $this->sync($this->a, $this->wsA, [['table' => 'NUTRIENT_VALUES', 'row' => $valeur, 'baseRowVersion' => 1]])['results'][0]['status']);
+        $r = $this->b->get("/workspaces/{$this->wsB}/catalog/visible?since=$empreinte");
+        self::assertFalse($r->json()['unchanged']);
+        self::assertNotSame($empreinte, $r->json()['fingerprint']);
+        self::assertContains(10.5, array_column(array_column($r->json()['changes'], 'row'), 'value'));
+    }
+
     // --- Outils -----------------------------------------------------------------
 
     /**

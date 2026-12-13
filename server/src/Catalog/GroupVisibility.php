@@ -26,14 +26,16 @@ use VetNutri\Sync\RowCodec;
  *  - « withdrawn » : plus partagée (partage arrêté, départ du groupe), mais
  *    citée par une ligne vivante de V qui l'a citée pendant qu'elle lui était
  *    visible (catalog_share_grants) : les rations déjà faites restent
- *    analysables.
+ *    analysables. L'accès noté disparaît dès que plus aucune ligne de V ne
+ *    cite la fiche (releaseGrants à l'écriture, ou à la lecture suivante).
  * Les fiches partagées (workspace_id NULL) et celles de V ne passent pas ici.
  * Seules FOOD, REFERENCE_EV, EQUATIONS et BIBLIO_REFS sont citables ; un
  * nutriment personnalisé (clé = étiquette, propre à chaque base) se lit
  * seulement (« shared »).
  *
- * Ce service ne fait que des lectures, sauf grant() (dans la transaction de
- * l'écriture qui cite).
+ * Ce service ne fait que des lectures, sauf grantCitations() et
+ * releaseGrants() (dans la transaction de l'écriture qui cite) et la
+ * suppression d'un accès noté qui ne couvre plus aucune citation.
  */
 final class GroupVisibility
 {
@@ -115,7 +117,10 @@ final class GroupVisibility
                 continue;
             }
             if ($this->citations->countIn($table, $id, $espace) === 0) {
-                continue; // plus citée : plus lisible
+                // Plus citée : plus lisible, et l'accès noté s'éteint (une nouvelle
+                // citation par une colonne non vérifiée ne le ranime pas).
+                $this->revoquer($espace, $table, $id);
+                continue;
             }
             self::ajouter($fiches, $table, $id, $proprietaire, self::ACCESS_WITHDRAWN, []);
             $retirees[$table . "\0" . $id] = [$table, $id, $proprietaire];
@@ -132,21 +137,29 @@ final class GroupVisibility
      * lisible (partagée, référence ou retirée encore citée). Faux pour une
      * fiche partagée, de l'espace lui-même ou inexistante : l'appelant les
      * a déjà traitées.
+     *
+     * La ligne principale de la fiche est lue avec un verrou partagé (dans la
+     * transaction de l'appelant) : le propriétaire ne peut ni la supprimer ni
+     * la modifier en place tant que la citation n'est pas validée, et une
+     * suppression en cours est vue validée avant d'accepter la citation.
      */
     public function isCitable(string $espace, string $table, string $id): bool
     {
         if (!in_array($table, self::CITABLE_TABLES, true)) {
             return false;
         }
-        $proprietaire = $this->proprietaire($table, $id);
+        $proprietaire = $this->proprietaire($table, $id, true);
         if ($proprietaire === null || $proprietaire === $espace) {
             return false;
         }
         if ($this->partageeDirectement($espace, $table, $id, $proprietaire)) {
             return true;
         }
-        if ($this->accordee($espace, $table, $id) && $this->citations->countIn($table, $id, $espace) > 0) {
-            return true;
+        if ($this->accordee($espace, $table, $id)) {
+            if ($this->citations->countIn($table, $id, $espace) > 0) {
+                return true;
+            }
+            $this->revoquer($espace, $table, $id);
         }
         // Référence d'une fiche lisible (cas rare : calcul complet).
         return ($this->readableFiches($espace)[$table . "\0" . $id] ?? null) !== null;
@@ -178,6 +191,39 @@ final class GroupVisibility
                 );
             }
         }
+    }
+
+    /**
+     * Fiches d'autres espaces dont l'espace vient de retirer ou de modifier
+     * une citation (ligne supprimée, cascade comprise, ou mise à jour) :
+     * l'accès noté (catalog_share_grants) disparaît pour celles que plus
+     * aucune ligne vivante de l'espace ne cite. Un accès ne couvre ainsi que
+     * des citations continues depuis le temps où la fiche était visible. À
+     * appeler à la fin de l'écriture, dans sa transaction.
+     *
+     * @param list<array{0: string, 1: string}> $fiches [table, identifiant]
+     */
+    public function releaseGrants(string $espace, array $fiches): void
+    {
+        $vues = [];
+        foreach ($fiches as [$table, $id]) {
+            $cle = $table . "\0" . $id;
+            if (isset($vues[$cle]) || !in_array($table, self::CITABLE_TABLES, true)) {
+                continue;
+            }
+            $vues[$cle] = true;
+            if ($this->accordee($espace, $table, $id) && $this->citations->countIn($table, $id, $espace) === 0) {
+                $this->revoquer($espace, $table, $id);
+            }
+        }
+    }
+
+    private function revoquer(string $espace, string $table, string $id): void
+    {
+        $this->db->execute(
+            'DELETE FROM catalog_share_grants WHERE workspace_id = ? AND table_name = ? AND row_id = ?',
+            [$espace, $table, $id]
+        );
     }
 
     /**
@@ -223,10 +269,10 @@ final class GroupVisibility
     }
 
     /** Espace propriétaire d'une fiche citable (null : absente ou partagée). */
-    private function proprietaire(string $table, string $id): ?string
+    private function proprietaire(string $table, string $id, bool $verrou = false): ?string
     {
         $valeur = $this->db->fetchValue(
-            'SELECT `workspace_id` FROM ' . self::q($table) . ' WHERE ' . self::q(Fiches::idColumn($table)) . ' = ?',
+            'SELECT `workspace_id` FROM ' . self::q($table) . ' WHERE ' . self::q(Fiches::idColumn($table)) . ' = ?' . ($verrou ? ' LOCK IN SHARE MODE' : ''),
             [$id]
         );
         return $valeur === null ? null : (string) $valeur;

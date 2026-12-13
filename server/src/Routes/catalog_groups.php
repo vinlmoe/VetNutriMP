@@ -144,15 +144,21 @@ return static function (Router $r): void {
 
     $r->get('/workspaces/{id}/catalog/visible', static function (Request $req, App $app): Response {
         $membre = $app->access()->requireForRequest($req, $req->param('id'));
-        $contenu = $app->groupCatalog()->visible($membre);
-        $etag = '"' . $contenu['fingerprint'] . '"';
+        // Empreinte d'abord (sans lire les lignes) : une liste inchangée ne coûte
+        // ni la lecture des fiches ni leur encodage.
+        $empreinte = $app->groupCatalog()->fingerprint($membre);
+        $depuis = $req->query('since');
+        $connue = Negotiation::etagMatches($req->header('If-None-Match'), '"' . $empreinte . '"')
+            || ($depuis !== null && hash_equals($empreinte, $depuis));
+        $contenu = $connue ? null : $app->groupCatalog()->visible($membre);
+        $empreinte = $contenu['fingerprint'] ?? $empreinte;
+        $etag = '"' . $empreinte . '"';
         $entetes = ['ETag' => $etag, 'Cache-Control' => 'private, no-cache'];
         if (Negotiation::etagMatches($req->header('If-None-Match'), $etag)) {
             return new Response(304, '', $entetes);
         }
-        $depuis = $req->query('since');
-        $reponse = ($depuis !== null && hash_equals($contenu['fingerprint'], $depuis))
-            ? Response::json(['fingerprint' => $contenu['fingerprint'], 'unchanged' => true])
+        $reponse = $contenu === null || ($depuis !== null && hash_equals($empreinte, $depuis))
+            ? Response::json(['fingerprint' => $empreinte, 'unchanged' => true])
             : Response::json(['unchanged' => false] + $contenu);
         foreach ($entetes as $nom => $valeur) {
             $reponse = $reponse->withHeader($nom, $valeur);

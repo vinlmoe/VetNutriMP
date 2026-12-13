@@ -7,7 +7,7 @@ declare(strict_types=1);
  * base partagée, depuis le fichier produit par la tâche Gradle
  * exportCatalogRows (format « vetnutri-room-rows »).
  *
- *   php bin/import-catalog.php catalog-rows.json [--notes "texte"] [--allow-mass-removal]
+ *   php bin/import-catalog.php catalog-rows.json [--notes "texte"] [--allow-mass-removal] [--allow-in-place-update]
  *   php bin/import-catalog.php --reserve catalog-rows.json
  *   php bin/import-catalog.php --rebuild-snapshot
  *
@@ -19,6 +19,10 @@ declare(strict_types=1);
  * d'eux) ; l'import le fait aussi, avant d'écrire.
  * --allow-mass-removal : accepte qu'un import déprécie ou supprime plus de
  * 20 % des lignes d'une table (refusé sinon : fichier tronqué ?).
+ * --allow-in-place-update : accepte que le fichier change en place le contenu
+ * de fiches déjà remplacées ou utilisées par des espaces (rations,
+ * consultations, fiches personnelles) ; refusé sinon (règle des versions :
+ * publier plutôt une nouvelle version de ces fiches).
  * --rebuild-snapshot : régénère l'instantané de la dernière version (fichier
  * perdu, nouveau dossier catalog.snapshot_dir).
  *
@@ -40,6 +44,7 @@ use VetNutri\Catalog\CatalogImportException;
 $fichier = null;
 $notes = null;
 $retraitMassif = false;
+$enPlace = false;
 $regenerer = false;
 $reserver = false;
 $arguments = array_slice($argv, 1);
@@ -56,6 +61,9 @@ for ($i = 0; $i < count($arguments); $i++) {
         case '--allow-mass-removal':
             $retraitMassif = true;
             break;
+        case '--allow-in-place-update':
+            $enPlace = true;
+            break;
         case '--rebuild-snapshot':
             $regenerer = true;
             break;
@@ -64,7 +72,7 @@ for ($i = 0; $i < count($arguments); $i++) {
             break;
         default:
             if (str_starts_with($argument, '--') || $fichier !== null) {
-                fwrite(STDERR, "Usage : php bin/import-catalog.php [catalog-rows.json] [--notes \"texte\"] [--allow-mass-removal]\n"
+                fwrite(STDERR, "Usage : php bin/import-catalog.php [catalog-rows.json] [--notes \"texte\"] [--allow-mass-removal] [--allow-in-place-update]\n"
                     . "        php bin/import-catalog.php --reserve [catalog-rows.json]\n"
                     . "        php bin/import-catalog.php --rebuild-snapshot\n");
                 exit(1);
@@ -113,11 +121,11 @@ try {
         exit(0);
     }
 
-    $r = $app->catalogImporter()->import($fichier, $notes, $retraitMassif);
+    $r = $app->catalogImporter()->import($fichier, $notes, $retraitMassif, $enPlace);
     $duree = microtime(true) - $debut;
     foreach ($r['tables'] as $table => $n) {
         $details = [];
-        foreach (['created' => 'créées', 'updated' => 'modifiées', 'deprecated' => 'dépréciées', 'deleted' => 'supprimées', 'kept' => 'gardées avec leur fiche', 'duplicates' => 'doublons ignorés', 'takenOver' => 'fiches personnelles reprises (voir admin_log)'] as $cle => $libelle) {
+        foreach (['created' => 'créées', 'updated' => 'modifiées', 'deprecated' => 'dépréciées', 'deleted' => 'supprimées', 'kept' => 'gardées avec leur fiche', 'duplicates' => 'doublons ignorés', 'takenOver' => 'fiches personnelles reprises (voir admin_log)', 'keptRetired' => 'retirées par un administrateur, laissées retirées', 'keptPublished' => 'publiées par un administrateur, gardées', 'inPlace' => 'fiches utilisées modifiées en place (--allow-in-place-update)'] as $cle => $libelle) {
             if ($n[$cle] > 0) {
                 $details[] = $n[$cle] . ' ' . $libelle;
             }

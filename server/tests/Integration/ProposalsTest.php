@@ -123,7 +123,7 @@ final class ProposalsTest extends IntegrationTestCase
         self::assertSame('withdrawn', $r->json()['proposal']['status']);
         self::assertSame('invalid_status', $this->client->post('/catalog/proposals/' . $p['id'] . '/withdraw')->error());
         self::assertSame('invalid_status', $this->client->patch('/catalog/proposals/' . $p['id'], ['rowVersion' => 3, 'justification' => 'x'])->error());
-        self::assertSame('invalid_status', $this->adminClient->post('/admin/catalog/proposals/' . $p['id'] . '/accept')->error());
+        self::assertSame('invalid_status', $this->adminClient->post('/admin/catalog/proposals/' . $p['id'] . '/accept', ['rowVersion' => $this->versionDe($p['id'])])->error());
         self::assertSame([], $this->mailer->sentTo('veto@example.org'), 'aucun courriel pour ses propres actions');
     }
 
@@ -214,8 +214,8 @@ final class ProposalsTest extends IntegrationTestCase
         $this->publierCatalogue();
         $id = $this->proposer('revision', 'FOOD', self::FOOD_A, $this->ficheAvec(self::FOOD_A, ['Calcium' => 1.5]))->json()['proposal']['id'];
 
-        self::assertSame(422, $this->adminClient->post("/admin/catalog/proposals/$id/request-info", ['response' => ' '])->status());
-        $r = $this->adminClient->post("/admin/catalog/proposals/$id/request-info", ['response' => 'Quelle est la source ?']);
+        self::assertSame(422, $this->adminClient->post("/admin/catalog/proposals/$id/request-info", ['rowVersion' => $this->versionDe($id)] + ['response' => ' '])->status());
+        $r = $this->adminClient->post("/admin/catalog/proposals/$id/request-info", ['rowVersion' => $this->versionDe($id)] + ['response' => 'Quelle est la source ?']);
         self::assertSame(200, $r->status(), $r->body());
         self::assertSame('needs_info', $r->json()['proposal']['status']);
         $courriel = $this->mailer->last();
@@ -228,13 +228,13 @@ final class ProposalsTest extends IntegrationTestCase
         $r = $this->client->patch("/catalog/proposals/$id", ['rowVersion' => $vue['rowVersion'], 'source' => 'Étiquette du sac']);
         self::assertSame('pending', $r->json()['proposal']['status']);
 
-        self::assertSame(422, $this->adminClient->post("/admin/catalog/proposals/$id/refuse", [])->status());
-        $r = $this->adminClient->post("/admin/catalog/proposals/$id/refuse", ['response' => 'Valeur non confirmée par l\'analyse']);
+        self::assertSame(422, $this->adminClient->post("/admin/catalog/proposals/$id/refuse", ['rowVersion' => $this->versionDe($id)])->status());
+        $r = $this->adminClient->post("/admin/catalog/proposals/$id/refuse", ['rowVersion' => $this->versionDe($id)] + ['response' => 'Valeur non confirmée par l\'analyse']);
         self::assertSame('refused', $r->json()['proposal']['status']);
         self::assertStringContainsString('Proposition refusée', (string) $this->mailer->last()?->subject);
         self::assertStringContainsString('non confirmée', (string) $this->mailer->last()?->body);
-        self::assertSame('invalid_status', $this->adminClient->post("/admin/catalog/proposals/$id/accept")->error());
-        self::assertSame('invalid_status', $this->adminClient->post("/admin/catalog/proposals/$id/refuse", ['response' => 'x'])->error());
+        self::assertSame('invalid_status', $this->adminClient->post("/admin/catalog/proposals/$id/accept", ['rowVersion' => $this->versionDe($id)])->error());
+        self::assertSame('invalid_status', $this->adminClient->post("/admin/catalog/proposals/$id/refuse", ['rowVersion' => $this->versionDe($id)] + ['response' => 'x'])->error());
 
         // Journal : décisions tracées, sans la réponse (texte libre).
         $actions = array_column($this->app->adminLog()->list(), 'action');
@@ -259,7 +259,7 @@ final class ProposalsTest extends IntegrationTestCase
         $referentiel['rows']['REFERENCE_EV_NUTRIENTS'][0]['quantite'] = 2.0;
         $pRef = $this->proposer('revision', 'REFERENCE_EV', self::REF, $referentiel)->json()['proposal']['id'];
 
-        $r = $this->adminClient->post("/admin/catalog/proposals/$pAliment/accept", ['response' => 'Merci']);
+        $r = $this->adminClient->post("/admin/catalog/proposals/$pAliment/accept", ['rowVersion' => $this->versionDe($pAliment)] + ['response' => 'Merci']);
         self::assertSame(200, $r->status(), $r->body());
         self::assertSame('accepted', $r->json()['proposal']['status']);
         self::assertFalse($r->json()['proposal']['published']);
@@ -276,10 +276,10 @@ final class ProposalsTest extends IntegrationTestCase
 
         // Une seule décision en attente par fiche.
         $pDouble = $this->proposer('revision', 'FOOD', self::FOOD_A, $this->ficheAvec(self::FOOD_A, ['Calcium' => 1.7]))->json()['proposal']['id'];
-        self::assertSame('pending_change_exists', $this->adminClient->post("/admin/catalog/proposals/$pDouble/accept")->error());
+        self::assertSame('pending_change_exists', $this->adminClient->post("/admin/catalog/proposals/$pDouble/accept", ['rowVersion' => $this->versionDe($pDouble)])->error());
         self::assertSame('pending', $this->db()->fetchValue('SELECT status FROM catalog_proposals WHERE id = ?', [$pDouble]));
 
-        $nouveauRef = (string) $this->adminClient->post("/admin/catalog/proposals/$pRef/accept")->json()['pendingChange']['newId'];
+        $nouveauRef = (string) $this->adminClient->post("/admin/catalog/proposals/$pRef/accept", ['rowVersion' => $this->versionDe($pRef)])->json()['pendingChange']['newId'];
         $biblio = ['table' => 'BIBLIO_REFS', 'rowId' => 'x', 'rows' => ['BIBLIO_REFS' => [$this->ligne('BIBLIO_REFS', ['uuid' => 'x', 'firstAuthor' => 'Durand', 'year' => 2026])]]];
         $r = $this->adminClient->post('/admin/catalog/fiches', ['table' => 'BIBLIO_REFS', 'content' => $biblio]);
         self::assertSame(201, $r->status(), $r->body());
@@ -378,7 +378,7 @@ final class ProposalsTest extends IntegrationTestCase
     {
         $this->publierCatalogue();
         $id = $this->proposer('revision', 'FOOD', self::FOOD_A, $this->ficheAvec(self::FOOD_A, ['Calcium' => 1.5]))->json()['proposal']['id'];
-        $attente = $this->adminClient->post("/admin/catalog/proposals/$id/accept")->json()['pendingChange'];
+        $attente = $this->adminClient->post("/admin/catalog/proposals/$id/accept", ['rowVersion' => $this->versionDe($id)])->json()['pendingChange'];
 
         self::assertSame(404, $this->adminClient->delete('/admin/catalog/pending/999999')->status());
         self::assertSame(404, $this->adminClient->delete('/admin/catalog/pending/abc')->status());
@@ -398,7 +398,7 @@ final class ProposalsTest extends IntegrationTestCase
         $this->publierCatalogue();
         $id = $this->proposer('revision', 'FOOD', self::FOOD_A, $this->ficheAvec(self::FOOD_A, ['Calcium' => 1.5]))->json()['proposal']['id'];
         $this->adminClient->post('/admin/catalog/fiches/FOOD/' . self::FOOD_B . '/deprecate');
-        $attente = $this->adminClient->post("/admin/catalog/proposals/$id/accept")->json()['pendingChange'];
+        $attente = $this->adminClient->post("/admin/catalog/proposals/$id/accept", ['rowVersion' => $this->versionDe($id)])->json()['pendingChange'];
         // La fiche visée est retirée entre la décision et la publication (import).
         $this->db()->execute('UPDATE FOOD SET deprecated = 1 WHERE uuid = ?', [self::FOOD_A]);
 
@@ -459,7 +459,7 @@ final class ProposalsTest extends IntegrationTestCase
         self::assertSame([6.0, 9.5], array_column($p['content']['rows']['NUTRIENT_VALUES'], 'value'));
         self::assertSame('proposal_exists', $this->client->post('/catalog/proposals', $this->corps('creation', 'FOOD', $aliment['uuid']) + ['workspaceId' => $ws])->error());
 
-        $r = $this->adminClient->post('/admin/catalog/proposals/' . $p['id'] . '/accept');
+        $r = $this->adminClient->post('/admin/catalog/proposals/' . $p['id'] . '/accept', ['rowVersion' => $this->versionDe($p['id'])]);
         self::assertSame(200, $r->status(), $r->body());
         self::assertSame('accept_personal', $r->json()['pendingChange']['action']);
         self::assertSame($aliment['uuid'], $r->json()['proposal']['resultId']);
@@ -517,7 +517,7 @@ final class ProposalsTest extends IntegrationTestCase
         $retouche = $this->client->get("/catalog/proposals/$id")->json()['proposal']['content'];
         $retouche['rows']['NUTRIENT_VALUES'][0]['value'] = 10.0;
 
-        $r = $this->adminClient->post("/admin/catalog/proposals/$id/accept", ['content' => $retouche, 'response' => 'Protéines arrondies']);
+        $r = $this->adminClient->post("/admin/catalog/proposals/$id/accept", ['rowVersion' => $this->versionDe($id)] + ['content' => $retouche, 'response' => 'Protéines arrondies']);
         self::assertSame(200, $r->status(), $r->body());
         self::assertTrue($r->json()['retouched']);
         self::assertSame('create', $r->json()['pendingChange']['action']);
@@ -547,12 +547,12 @@ final class ProposalsTest extends IntegrationTestCase
         $p = $this->client->post('/catalog/proposals', $this->corps('creation', 'FOOD', $aliment['uuid']) + ['workspaceId' => $ws])->json()['proposal'];
         $this->sync($ws, [['table' => 'FOOD', 'row' => ['nameDef' => 'Pâtée maison (recette 2)'] + $aliment, 'baseRowVersion' => 1]]);
 
-        self::assertSame('personal_fiche_changed', $this->adminClient->post('/admin/catalog/proposals/' . $p['id'] . '/accept')->error());
+        self::assertSame('personal_fiche_changed', $this->adminClient->post('/admin/catalog/proposals/' . $p['id'] . '/accept', ['rowVersion' => $this->versionDe($p['id'])])->error());
         // L'auteur met sa proposition à jour : le contenu est relu sur le serveur.
         $r = $this->client->patch('/catalog/proposals/' . $p['id'], ['rowVersion' => 1]);
         self::assertSame('Pâtée maison (recette 2)', $r->json()['proposal']['content']['rows']['FOOD'][0]['nameDef']);
         self::assertSame(422, $this->client->patch('/catalog/proposals/' . $p['id'], ['rowVersion' => 2, 'content' => $r->json()['proposal']['content']])->status());
-        self::assertSame(200, $this->adminClient->post('/admin/catalog/proposals/' . $p['id'] . '/accept')->status());
+        self::assertSame(200, $this->adminClient->post('/admin/catalog/proposals/' . $p['id'] . '/accept', ['rowVersion' => $this->versionDe($p['id'])])->status());
     }
 
     public function testFicheVersionneeCiteeNeSeModifiePlusEnPlace(): void
@@ -669,9 +669,228 @@ final class ProposalsTest extends IntegrationTestCase
         self::assertSame(['deprecated' => 1, 'remplacePar' => 'OMEGA_9_V2'], $this->db()->fetchOne('SELECT deprecated, remplacePar FROM CUSTOM_NUTRIENTS WHERE label = ?', ['OMEGA_9']));
     }
 
+    // --- Correctifs : décisions et import ---------------------------------------
+
+    public function testDecisionRefuseeSiLAuteurAModifieLaPropositionDepuisLaRelecture(): void
+    {
+        $this->publierCatalogue();
+        $id = $this->proposer('revision', 'FOOD', self::FOOD_A, $this->ficheAvec(self::FOOD_A, ['Calcium' => 1.5]))->json()['proposal']['id'];
+        $relue = $this->adminClient->get("/admin/catalog/proposals/$id/diff")->json()['proposal'];
+        self::assertSame(1, $relue['rowVersion']);
+
+        // L'auteur change le contenu entre la relecture et la décision.
+        $r = $this->client->patch("/catalog/proposals/$id", ['rowVersion' => 1, 'content' => $this->ficheAvec(self::FOOD_A, ['Calcium' => 15.0])]);
+        self::assertSame(200, $r->status(), $r->body());
+
+        self::assertSame(422, $this->adminClient->post("/admin/catalog/proposals/$id/accept", [])->status(), 'rowVersion obligatoire');
+        $r = $this->adminClient->post("/admin/catalog/proposals/$id/accept", ['rowVersion' => $relue['rowVersion']]);
+        self::assertSame(409, $r->status(), $r->body());
+        self::assertSame('row_version_mismatch', $r->error());
+        self::assertSame(2, $r->json()['rowVersion']);
+        foreach (['refuse', 'request-info'] as $decision) {
+            $r = $this->adminClient->post("/admin/catalog/proposals/$id/$decision", ['rowVersion' => 1, 'response' => 'Non']);
+            self::assertSame('row_version_mismatch', $r->error(), $decision);
+        }
+        self::assertSame('pending', $this->db()->fetchValue('SELECT status FROM catalog_proposals WHERE id = ?', [$id]));
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM catalog_pending_changes'));
+        // Après relecture de la nouvelle version : accepté, avec le contenu relu.
+        self::assertSame(200, $this->adminClient->post("/admin/catalog/proposals/$id/accept", ['rowVersion' => 2])->status());
+    }
+
+    public function testFicheDUnCabinetQuitteParSonAuteurNePassePasDansLaBasePartagee(): void
+    {
+        $this->publierCatalogue();
+        $responsable = $this->createUser('responsable@example.org');
+        $cabinet = (string) $this->app->workspaces()->create($responsable->id, 'cabinet', 'Clinique des Lilas')['id'];
+        $this->app->workspaces()->addMember($cabinet, $this->veto->id, Role::VETERINAIRE);
+        [$aliment] = $this->alimentPersonnel($cabinet);
+        $p = $this->client->post('/catalog/proposals', $this->corps('creation', 'FOOD', $aliment['uuid']) + ['workspaceId' => $cabinet])->json()['proposal'];
+        $p2 = $this->client->post('/catalog/proposals', $this->corps('creation', 'FOOD', $aliment['uuid']) + ['workspaceId' => $cabinet]);
+        self::assertSame('proposal_exists', $p2->error());
+
+        // Accepté sans retouche pendant que l'auteur est membre, puis il quitte le cabinet : la
+        // publication refuse le transfert (aucune version publiée, la fiche reste au cabinet).
+        self::assertSame(200, $this->adminClient->post('/admin/catalog/proposals/' . $p['id'] . '/accept', ['rowVersion' => $this->versionDe($p['id'])])->status());
+        $this->app->workspaces()->removeMember($cabinet, $this->veto->id);
+        $r = $this->adminClient->post('/admin/catalog/publish', ['notes' => 'x']);
+        self::assertSame('pending_change_invalid', $r->error());
+        self::assertStringContainsString('plus vétérinaire', (string) $r->json()['message']);
+        self::assertSame($cabinet, $this->db()->fetchValue('SELECT workspace_id FROM FOOD WHERE uuid = ?', [$aliment['uuid']]));
+
+        // Décision annulée, nouvelle acceptation sans retouche : refusée ; avec retouche : nouvelle fiche.
+        $attente = $this->adminClient->get('/admin/catalog/pending')->json()['changes'][0];
+        self::assertSame(204, $this->adminClient->delete('/admin/catalog/pending/' . $attente['id'])->status());
+        $r = $this->adminClient->post('/admin/catalog/proposals/' . $p['id'] . '/accept', ['rowVersion' => $this->versionDe($p['id'])]);
+        self::assertSame('author_no_longer_member', $r->error());
+        // L'ancien membre ne relit plus le contenu de la fiche du cabinet.
+        $vue = $this->client->get('/catalog/proposals/' . $p['id'])->json()['proposal'];
+        self::assertNull($vue['content']);
+        $retouche = $p['content'];
+        $retouche['rows']['FOOD'][0]['nameDef'] = 'Pâtée maison (revue)';
+        $r = $this->adminClient->post('/admin/catalog/proposals/' . $p['id'] . '/accept', ['rowVersion' => $this->versionDe($p['id']), 'content' => $retouche]);
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertSame('create', $r->json()['pendingChange']['action']);
+    }
+
+    public function testNutrimentPersonnelAccepteSansRetoucheEstEnLectureSeule(): void
+    {
+        $this->publierCatalogue();
+        $ws = $this->personnel($this->veto);
+        $nutriment = $this->ligne('CUSTOM_NUTRIENTS', ['label' => 'MON_NUT', 'displayName' => 'Mon nutriment', 'unite' => 'mg']);
+        self::assertSame('applied', $this->sync($ws, [$this->creation('CUSTOM_NUTRIENTS', $nutriment)])['results'][0]['status']);
+        $p = $this->client->post('/catalog/proposals', $this->corps('creation', 'CUSTOM_NUTRIENTS', 'MON_NUT') + ['workspaceId' => $ws])->json()['proposal'];
+        $r = $this->adminClient->post('/admin/catalog/proposals/' . $p['id'] . '/accept', ['rowVersion' => $this->versionDe($p['id'])]);
+        self::assertSame('accept_personal', $r->json()['pendingChange']['action'], $r->body());
+        self::assertSame(201, $this->adminClient->post('/admin/catalog/publish', ['notes' => 'Nutriment'])->status());
+
+        // Clé à portée : la ligne a quitté la portée de l'espace ; l'auteur reçoit read_only.
+        foreach ([2, null] as $base) {
+            $r = $this->sync($ws, [['table' => 'CUSTOM_NUTRIENTS', 'row' => ['displayName' => 'Modifié'] + $nutriment, 'baseRowVersion' => $base]]);
+            self::assertSame(['read_only', 'shared_row'], [$r['results'][0]['status'], $r['results'][0]['error']['code']], json_encode($r, JSON_THROW_ON_ERROR));
+        }
+    }
+
+    public function testEtiquetteDeNutrimentChoisieSansConsulterLesAutresBases(): void
+    {
+        $this->publierCatalogue();
+        $ws = $this->personnel($this->veto);
+        $autre = $this->createUser('autre@example.org');
+        $wsAutre = $this->personnel($autre);
+        $nutriment = fn (string $label): array => $this->ligne('CUSTOM_NUTRIENTS', ['label' => $label, 'displayName' => $label, 'unite' => 'mg']);
+        $r = $this->client()->actingAs($autre)->post("/workspaces/$wsAutre/sync", ['changes' => [$this->creation('CUSTOM_NUTRIENTS', $nutriment('OMEGA_ZZ_V2'))]]);
+        self::assertSame('applied', $r->json()['results'][0]['status']);
+        $this->sync($ws, [$this->creation('CUSTOM_NUTRIENTS', $nutriment('OMEGA_ZZ'))]);
+        $fiche = $this->app->fiches()->read('CUSTOM_NUTRIENTS', 'OMEGA_ZZ', $ws)['fiche'];
+        $r = $this->client->post("/workspaces/$ws/catalog/CUSTOM_NUTRIENTS/OMEGA_ZZ/new-version", ['content' => $fiche]);
+        self::assertSame(201, $r->status(), $r->body());
+        self::assertSame('OMEGA_ZZ_V2', $r->json()['id'], 'la base de l\'autre espace n\'influe pas sur la réponse');
+        // Sa propre base, elle, compte : V3 pour la suivante.
+        $fiche = $this->app->fiches()->read('CUSTOM_NUTRIENTS', 'OMEGA_ZZ_V2', $ws)['fiche'];
+        self::assertSame('OMEGA_ZZ_V3', $this->client->post("/workspaces/$ws/catalog/CUSTOM_NUTRIENTS/OMEGA_ZZ_V2/new-version", ['content' => $fiche])->json()['id']);
+        // Proposition de création : l'étiquette d'un autre espace ne compte pas non plus.
+        $creation = ['table' => 'CUSTOM_NUTRIENTS', 'rowId' => 'OMEGA_ZZ_V2', 'rows' => ['CUSTOM_NUTRIENTS' => [$nutriment('OMEGA_ZZ_V2')]]];
+        $id = $this->proposer('creation', 'CUSTOM_NUTRIENTS', null, $creation)->json()['proposal']['id'];
+        $r = $this->adminClient->post("/admin/catalog/proposals/$id/accept", ['rowVersion' => $this->versionDe($id)]);
+        self::assertSame('OMEGA_ZZ_V2', $r->json()['proposal']['resultId'], $r->body());
+        self::assertSame(201, $this->adminClient->post('/admin/catalog/publish', ['notes' => 'Nutriment'])->status());
+    }
+
+    public function testImportApresPublicationRespecteLesDecisions(): void
+    {
+        $this->publierCatalogue();
+        $this->adminClient->post('/admin/catalog/fiches/FOOD/' . self::FOOD_B . '/deprecate', ['reason' => 'Retiré du marché']);
+        $this->adminClient->post('/admin/catalog/fiches/REFERENCE_EV/' . self::REF . '/deprecate');
+        $biblio = ['table' => 'BIBLIO_REFS', 'rowId' => 'x', 'rows' => ['BIBLIO_REFS' => [$this->ligne('BIBLIO_REFS', ['uuid' => 'x', 'firstAuthor' => 'Durand', 'year' => 2026])]]];
+        $nouvelle = (string) $this->adminClient->post('/admin/catalog/fiches', ['table' => 'BIBLIO_REFS', 'content' => $biblio])->json()['pendingChange']['newId'];
+        self::assertSame(201, $this->adminClient->post('/admin/catalog/publish', ['notes' => 'Retraits'])->status());
+
+        // Nouveau fichier de l'application : il contient toujours les fiches retirées (actives)
+        // et ignore la fiche créée par l'administrateur ; une valeur d'un autre aliment change.
+        $fichier = $this->nouveauFichier(static function (array $tables): array {
+            $tables['NUTRIENT_VALUES'][2]['value'] = 0.75; // aliment-b, retiré : non cité, modifiable
+            return $tables;
+        });
+        $r = $this->app->catalogImporter()->import($fichier);
+        self::assertSame(CatalogImporter::STATUS_PUBLISHED, $r['status']);
+        self::assertSame(1, (int) $this->db()->fetchValue('SELECT deprecated FROM FOOD WHERE uuid = ?', [self::FOOD_B]), 'retrait gardé (colonne Room)');
+        self::assertSame(1, (int) $this->db()->fetchValue('SELECT deprecated FROM REFERENCE_EV WHERE uuid = ?', [self::REF]), 'retrait gardé (colonne serveur)');
+        self::assertSame(1, $r['tables']['FOOD']['keptRetired']);
+        self::assertSame(1, $r['tables']['REFERENCE_EV']['keptRetired']);
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT deprecated FROM BIBLIO_REFS WHERE uuid = ?', [$nouvelle]), 'fiche publiée gardée');
+        self::assertSame(1, $r['tables']['BIBLIO_REFS']['keptPublished']);
+        self::assertSame(0, $r['tables']['BIBLIO_REFS']['deprecated']);
+    }
+
+    public function testImportNeModifiePasEnPlaceUneFicheCiteeOuRemplacee(): void
+    {
+        $this->publierCatalogue();
+        $ws = $this->personnel($this->veto);
+        $this->rationCitant($ws, self::FOOD_A, null);
+        $r = $this->adminClient->post('/admin/catalog/fiches/FOOD/' . self::FOOD_A . '/new-version', ['content' => $this->ficheAvec(self::FOOD_A, ['Calcium' => 2.0])]);
+        $nouvelle = (string) $r->json()['pendingChange']['newId'];
+        self::assertSame(201, $this->adminClient->post('/admin/catalog/publish', ['notes' => 'Calcium'])->status());
+        $avant = $this->app->fiches()->read('FOOD', self::FOOD_A, '')['fiche'];
+
+        // Le fichier change une valeur de l'ancienne fiche (citée et remplacée) : refusé, rien n'est écrit.
+        $fichier = $this->nouveauFichier(static function (array $tables): array {
+            $tables['NUTRIENT_VALUES'][0]['value'] = 9.99; // aliment-a, Calcium
+            return $tables;
+        });
+        try {
+            $this->app->catalogImporter()->import($fichier);
+            self::fail('import accepté');
+        } catch (\VetNutri\Catalog\CatalogImportException $e) {
+            self::assertStringContainsString('FOOD aliment-a (remplacée)', $e->getMessage());
+            self::assertStringContainsString('--allow-in-place-update', $e->getMessage());
+        }
+        self::assertSame($avant, $this->app->fiches()->read('FOOD', self::FOOD_A, '')['fiche']);
+        self::assertSame(2, (int) $this->db()->fetchValue('SELECT MAX(version) FROM catalog_versions'));
+
+        // Une valeur enfant ajoutée ou retirée compte aussi ; fiche seulement citée : « citée ».
+        $fichier = $this->nouveauFichier(static function (array $tables): array {
+            $tables['NUTRIENT_VALUES'][] = ['refAliment' => 'aliment-b', 'nutrientLabel' => 'Sodium', 'value' => 0.1] + $tables['NUTRIENT_VALUES'][2];
+            return $tables;
+        });
+        $this->rationCitant($ws, self::FOOD_B, null);
+        try {
+            $this->app->catalogImporter()->import($fichier);
+            self::fail('import accepté');
+        } catch (\VetNutri\Catalog\CatalogImportException $e) {
+            self::assertStringContainsString('FOOD aliment-b (citée)', $e->getMessage());
+        }
+
+        // Option explicite : accepté ; la version publiée absente du fichier reste vivante.
+        $r = $this->app->catalogImporter()->import($fichier, null, false, true);
+        self::assertSame(CatalogImporter::STATUS_PUBLISHED, $r['status']);
+        self::assertSame(1, $r['tables']['FOOD']['inPlace']);
+        self::assertSame(['deprecated' => 0, 'remplacePar' => null], $this->db()->fetchOne('SELECT deprecated, remplacePar FROM FOOD WHERE uuid = ?', [$nouvelle]));
+        self::assertSame(['deprecated' => 1, 'remplacePar' => $nouvelle], $this->db()->fetchOne('SELECT deprecated, remplacePar FROM FOOD WHERE uuid = ?', [self::FOOD_A]));
+    }
+
+    public function testPublicationSupprimeLesTemporairesAbandonnes(): void
+    {
+        $this->publierCatalogue();
+        $dossier = $this->dossier . '/instantanes';
+        $ancien = $dossier . '/.catalog-7.json.gz.0a1b2c.tmp';
+        $recent = $dossier . '/.catalog-8.json.gz.3d4e5f.tmp';
+        $autre = $dossier . '/.catalog-notes.tmp';
+        foreach ([$ancien, $recent, $autre] as $f) {
+            file_put_contents($f, 'x');
+        }
+        touch($ancien, time() - 7200);
+        touch($autre, time() - 7200);
+        $this->adminClient->post('/admin/catalog/fiches/FOOD/' . self::FOOD_B . '/deprecate');
+        self::assertSame(201, $this->adminClient->post('/admin/catalog/publish', ['notes' => 'x'])->status());
+        self::assertFileDoesNotExist($ancien);
+        self::assertFileExists($recent, 'peut-être en cours d\'écriture');
+        self::assertFileExists($autre, 'nom non produit par l\'écriture d\'un instantané');
+    }
+
     // --- Outils -----------------------------------------------------------------
 
     private string $fichierCatalogue = '';
+
+    /** rowVersion actuelle d'une proposition (relue par l'administrateur avant sa décision). */
+    private function versionDe(string $id): int
+    {
+        return (int) $this->db()->fetchValue('SELECT row_version FROM catalog_proposals WHERE id = ?', [$id]);
+    }
+
+    /**
+     * Nouveau fichier du catalogue : celui de publierCatalogue() modifié par
+     * $modifier (tables Room), sourceVersion changée (nouvelle empreinte).
+     *
+     * @param callable(array<string, list<array<string, mixed>>>): array<string, list<array<string, mixed>>> $modifier
+     */
+    private function nouveauFichier(callable $modifier): string
+    {
+        $contenu = json_decode((string) file_get_contents($this->fichierCatalogue), true, 512, JSON_THROW_ON_ERROR);
+        $contenu['tables'] = $modifier($contenu['tables']);
+        $contenu['sourceVersion'] = '3.3.20';
+        $fichier = $this->dossier . '/lignes-' . bin2hex(random_bytes(3)) . '.json';
+        file_put_contents($fichier, json_encode($contenu, JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR));
+        return $fichier;
+    }
 
     /** Publie la version 1 de la base partagée par l'import (comme bin/import-catalog.php). */
     private function publierCatalogue(): void

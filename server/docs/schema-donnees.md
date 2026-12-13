@@ -1,9 +1,10 @@
-# Schéma serveur des données de l'application (migrations 0003 à 0006)
+# Schéma serveur des données de l'application (migrations 0003 à 0007)
 
 Ce document explique `migrations/0003_donnees.sql` (générée), `migrations/0004_synchronisation.sql`
 (écrite à la main, voir § 5 « Index » et § 7), `migrations/0005_propositions.sql` (écrite à la
-main, § 6 et § 7) et `migrations/0006_visibilite_groupes.sql` (écrite à la main, § 7 : partage des
-bases personnelles par des groupes) : les tables des données de
+main, § 6 et § 7), `migrations/0006_visibilite_groupes.sql` (écrite à la main, § 7 : partage des
+bases personnelles par des groupes) et `migrations/0007_index_citations.sql` (écrite à la main,
+§ 5 « Index ») : les tables des données de
 l'application (animaux, consultations, rations, catalogue d'aliments et de référentiels…)
 côté MySQL/MariaDB, et les tables des bases partagées et de la recherche. Étude de
 référence : `docs/ETUDE_HEBERGEMENT_WEB_2026-12-13.tex` (sections « Base de données »,
@@ -290,6 +291,15 @@ dernier dans l'index unique : `NULL` n'entrant en conflit avec rien, seules les 
 supprimées sont contraintes. La colonne n'est pas une colonne Room : `RowCodec` ne la lit
 ni ne l'écrit.
 
+**Index des citations (0007).** La règle des versions compte les lignes qui citent une fiche
+(`Citations`) à chaque écriture d'une fiche personnelle existante (un comptage par fiche et par
+envoi) et pour chaque fiche partagée que l'import changerait. Les colonnes qui citent sont déjà
+indexées par leur clé étrangère, sauf deux : `idx_NUTRIENT_VALUES_nutrientLabel
+(nutrientLabel, workspace_scope)` (la clé primaire commence par `refAliment`) et
+`idx_CONSULTATIONS_referenceGeneraleId (referenceGeneraleId(64))`, index sur un préfixe de la
+colonne `TEXT` (identifiants uuid ; l'égalité relit la valeur complète). `referencesMaladiesJson`
+(liste) reste lue par balayage, seulement quand les égalités ne suffisent pas à conclure.
+
 ## 6. Versions du catalogue
 
 Règle de l'étude : une fiche publiée ne change jamais. La modifier crée une nouvelle fiche
@@ -306,7 +316,11 @@ consultations passées gardent l'ancienne fiche et leurs valeurs.
 - Un aliment retiré du marché : `deprecated = 1`, `remplacePar` vide.
 - Import du catalogue (`bin/import-catalog.php`) : une fiche absente du fichier importé est
   dépréciée de la même façon (`remplacePar` vide) ; les autres lignes absentes sont supprimées
-  logiquement, sauf celles qui appartiennent à une fiche dépréciée. L'instantané publié garde
+  logiquement, sauf celles qui appartiennent à une fiche dépréciée. Les décisions publiées
+  tiennent : une fiche remplacée ou retirée (`catalog_history`, action `retire`) reste dépréciée,
+  une fiche née d'une publication (`create`, `accept_personal`, ou désignée par un `remplacePar`)
+  absente du fichier est gardée ; un fichier qui changerait en place une fiche remplacée ou citée
+  par une donnée d'un espace est refusé (option `--allow-in-place-update`). L'instantané publié garde
   les fiches dépréciées et porte leurs colonnes serveur dans `_server`. Détail :
   `server/README.md`, « Catalogue partagé : import et instantané ».
 - Décisions des administrateurs (0005) : propositions acceptées, créations, nouvelles versions et
@@ -315,8 +329,11 @@ consultations passées gardent l'ancienne fiche et leurs valeurs.
   `workspace_scope ''`, la clé étrangère `ON UPDATE CASCADE` des lignes enfants suit) et garde son
   identifiant, réservé ensuite dans `catalog_reserved_ids`.
 - Fiches personnelles : même règle (`POST /workspaces/{id}/catalog/{table}/{rowId}/new-version`) ;
-  une fiche citée par une ligne vivante ne se modifie plus en place par la synchronisation
-  (`versioned_row_in_use`). Nouvelle étiquette d'un nutriment personnalisé : `<ÉTIQUETTE>_V<n>`.
+  une fiche citée par une ligne vivante (de son espace, ou d'un espace qui l'a lue à travers un
+  groupe : `catalog_share_grants`) ne se modifie plus en place par la synchronisation
+  (`versioned_row_in_use`), une fiche remplacée (`remplacePar`) non plus (`fiche_replaced`).
+  Nouvelle étiquette d'un nutriment personnalisé : `<ÉTIQUETTE>_V<n>`, libre dans la base partagée
+  et là où l'espace la verra (jamais déduite des bases des autres espaces).
   Détail : `server/README.md`, « Base partagée : propositions et publication ».
 
 ## 7. Tables du serveur sans équivalent Room
@@ -335,7 +352,7 @@ tables Room dans 0003.
 | `catalog_groups` | groupes de partage des bases personnelles ; nom chiffré avec la clé **système** (un groupe réunit plusieurs espaces) |
 | `catalog_group_members` | membres d'un groupe : des **espaces** (l'espace personnel d'un compte invité par son adresse, ou un cabinet), rôle `responsable`/`membre`, état de l'invitation |
 | `catalog_shares` | ce qu'un espace partage avec un groupe : une fiche (`table_name`, `row_id`) ou toute sa base (`''`, `''` ; chaînes vides plutôt que `NULL` pour que la clé unique s'applique, `CHECK` sur la cohérence des deux). 0006 (`0006_visibilite_groupes`) : index `(owner_workspace_id, table_name, row_id)` (copie des partages à la nouvelle version d'une fiche, contrôle d'une fiche citée) |
-| `catalog_share_grants` (0006) | fiches d'un autre espace citées par un espace pendant qu'elles lui étaient visibles (espace qui cite, table, fiche, espace propriétaire, date ; une ligne par espace et par fiche, `FOOD`, `REFERENCE_EV`, `EQUATIONS`, `BIBLIO_REFS`). Après l'arrêt du partage ou un départ, la fiche reste lisible tant qu'une ligne vivante de l'espace la cite (« retirée ») ; sans cette trace, une colonne non vérifiée (`CONSULTATIONS.referenceGeneraleId`) suffirait à lire la fiche de n'importe qui. `CASCADE` sur les deux espaces |
+| `catalog_share_grants` (0006) | fiches d'un autre espace citées par un espace pendant qu'elles lui étaient visibles (espace qui cite, table, fiche, espace propriétaire, date ; une ligne par espace et par fiche, `FOOD`, `REFERENCE_EV`, `EQUATIONS`, `BIBLIO_REFS`). Après l'arrêt du partage ou un départ, la fiche reste lisible tant qu'une ligne vivante de l'espace la cite (« retirée ») ; sans cette trace, une colonne non vérifiée (`CONSULTATIONS.referenceGeneraleId`) suffirait à lire la fiche de n'importe qui. La ligne est **effacée** dès que plus aucune ligne vivante de l'espace ne cite la fiche (citation supprimée ou modifiée par un envoi, sinon à la lecture suivante) : une citation ultérieure par une colonne non vérifiée ne la ranime pas (le commentaire de 0006 « rien n'est effacé » ne vaut plus). Seules les citations d'un espace qui a cette ligne comptent pour figer la fiche de son propriétaire. `CASCADE` sur les deux espaces |
 | `research_consents` | journal des accords et retraits d'un espace pour la recherche (accord en vigueur = dernière ligne ; version de la règle) |
 | `research_exports` | journal des extractions (administrateur) : finalité, critères JSON, seuil k, version de la règle, nombres d'animaux et d'exclusions, rapport, empreinte du fichier ; aucun identifiant d'animal ou d'espace |
 | `research_export_transmissions` | transmissions d'un jeu de données : destinataire chiffré (clé système), référence et date de l'engagement signé, administrateur, date ; `RESTRICT` sur l'extraction |

@@ -9,9 +9,13 @@ declare(strict_types=1);
  *   GET    /admin/catalog/proposals?status=pending&kind=&table=&limit=&offset=
  *                                                     file des propositions (plus anciennes d'abord ; status=all)
  *   GET    /admin/catalog/proposals/{id}/diff         comparaison avec la fiche partagée actuelle
- *   POST   /admin/catalog/proposals/{id}/accept       {content?, response?} → changement en attente
- *   POST   /admin/catalog/proposals/{id}/refuse       {response}
- *   POST   /admin/catalog/proposals/{id}/request-info {response}
+ *   POST   /admin/catalog/proposals/{id}/accept       {rowVersion, content?, response?} → changement en attente
+ *   POST   /admin/catalog/proposals/{id}/refuse       {rowVersion, response}
+ *   POST   /admin/catalog/proposals/{id}/request-info {rowVersion, response}
+ *
+ * rowVersion : version de la proposition relue par l'administrateur (diff) ;
+ * si l'auteur l'a modifiée depuis, 409 row_version_mismatch (avec la version
+ * actuelle) et rien n'est décidé.
  *   POST   /admin/catalog/fiches                      {table, content} nouvelle fiche partagée → 201
  *   POST   /admin/catalog/fiches/{table}/{rowId}/new-version {content}           → 201
  *   POST   /admin/catalog/fiches/{table}/{rowId}/deprecate   {reason?} retrait du marché → 201
@@ -80,6 +84,7 @@ return static function (Router $r): void {
         return $app->proposals()->accept(
             $req->param('id'),
             $req->requireUser()->id,
+            Proposals::readVersion($corps),
             $corps['content'] ?? null,
             Proposals::texte($corps, 'response', false, Proposals::RESPONSE_MAX),
         );
@@ -87,11 +92,13 @@ return static function (Router $r): void {
 
     foreach (['refuse' => Proposals::STATUS_REFUSED, 'request-info' => Proposals::STATUS_NEEDS_INFO] as $chemin => $statut) {
         $r->post('/admin/catalog/proposals/{id}/' . $chemin, static function (Request $req, App $app) use ($statut): array {
+            $corps = $req->json();
             return $app->proposals()->decide(
                 $req->param('id'),
                 $req->requireUser()->id,
+                Proposals::readVersion($corps),
                 $statut,
-                (string) Proposals::texte($req->json(), 'response', true, Proposals::RESPONSE_MAX),
+                (string) Proposals::texte($corps, 'response', true, Proposals::RESPONSE_MAX),
             );
         }, $admin);
     }

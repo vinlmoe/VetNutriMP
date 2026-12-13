@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace VetNutri\Sync;
 
+use VetNutri\Catalog\CatalogSnapshots;
 use VetNutri\Catalog\Citations;
 use VetNutri\Catalog\Fiches;
 use VetNutri\Catalog\GroupVisibility;
@@ -303,6 +304,8 @@ final class SyncService
                     }
                 }
                 if ($contexte->writes > 0) {
+                    // Fiches de groupe que l'espace ne cite plus : leur accès noté s'éteint.
+                    $this->visibility->releaseGrants($contexte->workspaceId, $contexte->releasedCitations);
                     $this->etatFinal($resultats, $lignes);
                 }
                 ksort($resultats);
@@ -463,6 +466,11 @@ final class SyncService
         if ($existante !== null && $existante['workspace_id'] === null) {
             throw ChangeRejected::readOnly();
         }
+        if ($existante === null && $this->passeeDansLaBasePartagee($ctx, $table, $cle)) {
+            // Clé à portée (nutriment personnalisé) : la fiche acceptée sans retouche
+            // a quitté la portée de l'espace pour celle de la base partagée.
+            throw ChangeRejected::readOnly();
+        }
         if ($existante !== null && $existante['workspace_id'] !== $ctx->workspaceId) {
             // Clé globale prise par un autre espace : ne rien en dire.
             throw self::identifiantIndisponible();
@@ -512,6 +520,30 @@ final class SyncService
     }
 
     /**
+     * Ligne d'une table à clé à portée (CUSTOM_NUTRIENTS…) que l'espace a vue
+     * passer dans la base partagée (catalog_transfers) et qui y est encore.
+     *
+     * @param array<string, mixed> $cle clé serveur dans la portée de l'espace
+     */
+    private function passeeDansLaBasePartagee(SyncContext $ctx, string $table, array $cle): bool
+    {
+        if (!DataSchema::isCatalog($table) || ($cle[DataSchema::CATALOG_SCOPE_COLUMN] ?? null) !== $ctx->workspaceId) {
+            return false;
+        }
+        $cle[DataSchema::CATALOG_SCOPE_COLUMN] = '';
+        if ($this->db->fetchValue(
+            'SELECT 1 FROM ' . self::q($table) . ' WHERE ' . self::condition(array_keys($cle)) . ' AND `workspace_id` IS NULL',
+            array_values($cle)
+        ) === null) {
+            return false;
+        }
+        return $this->db->fetchValue(
+            'SELECT 1 FROM catalog_transfers WHERE workspace_id = ? AND table_name = ? AND key_json = ? LIMIT 1',
+            [$ctx->workspaceId, $table, CatalogSnapshots::json($cle)]
+        ) !== null;
+    }
+
+    /**
      * Parent d'un lien d'appartenance qui fait partie de la clé d'identité
      * (SUPPLEMENTAL_VARIABLES.idConsult, NUTRIENT_VALUES.refAliment…) et qui
      * n'est ni de cet espace ni partagé (supprimé compris) : nom de la table
@@ -553,11 +585,20 @@ final class SyncService
      *    ni écriture d'une de ses lignes enfants (rejected /
      *    versioned_row_in_use) : en créer une nouvelle version
      *    (POST /workspaces/{id}/catalog/{table}/{rowId}/new-version).
+     *  - fiche remplacée par une nouvelle version (remplacePar renseigné) :
+     *    ni mise à jour ni restauration, ni écriture d'une ligne enfant
+     *    (rejected / fiche_replaced) ; seule sa suppression reste permise.
      * Restent permises : la création d'une fiche, sa suppression (logique),
      * l'écriture d'une fiche créée dans le même envoi ou dont la fiche est
-     * supprimée. Les citations créées par ce même envoi ne comptent pas.
+     * supprimée. Les citations créées par ce même envoi ne comptent pas ; les
+     * citations d'un autre espace ne comptent que s'il a pu lire la fiche
+     * (catalog_share_grants, Citations::count). Un comptage par fiche et par
+     * envoi (SyncContext::citedBefore).
      * Exception : une fiche citée par une ligne d'un AUTRE espace (fiche de
      * groupe dans la ration d'un membre) ne se supprime pas (still_referenced).
+     * La ligne principale de la fiche est verrouillée avant ces comptages (une
+     * citation concurrente d'un membre, qui la lit avec un verrou partagé, est
+     * ainsi validée avant, ou attend).
      *
      * @param array<string, mixed> $room
      * @param array<string, mixed>|null $existante
@@ -599,21 +640,50 @@ final class SyncService
             if (($estRacine && $supprimer) || isset($ctx->createdFiches[$cle])) {
                 continue;
             }
-            if (!$estRacine) {
+            if ($estRacine) {
+                $etatRacine = $existante;
+            } else {
+                // Ligne principale verrouillée (FOR UPDATE) : voir plus haut.
                 $cleRacine = $this->codec->serverKey($racine, $ctx->workspaceId, [Fiches::idColumn($racine) => $id]);
-                $supprimee = $this->db->fetchValue(
-                    'SELECT `deleted` FROM ' . self::q($racine) . ' WHERE ' . self::condition(array_keys($cleRacine)) . ' AND `workspace_id` = ?',
+                $etatRacine = $this->db->fetchOne(
+                    'SELECT `deleted`, `remplacePar` FROM ' . self::q($racine) . ' WHERE ' . self::condition(array_keys($cleRacine)) . ' AND `workspace_id` = ? FOR UPDATE',
                     [...array_values($cleRacine), $ctx->workspaceId]
                 );
-                if ($supprimee === null || (int) $supprimee === 1) {
+                if ($etatRacine === null || (int) $etatRacine['deleted'] === 1) {
                     continue;
                 }
             }
-            if ($this->citations->count($racine, $id, $ctx->workspaceId) > ($ctx->createdCitations[$cle] ?? 0)) {
+            if (($etatRacine['remplacePar'] ?? null) !== null) {
+                throw ChangeRejected::rejected(
+                    'fiche_replaced',
+                    'Cette fiche a été remplacée par une nouvelle version : elle ne se modifie plus (seule sa suppression reste possible).'
+                );
+            }
+            $ctx->citedBefore[$cle] ??= $this->citations->count($racine, $id, $ctx->workspaceId, $ctx->createdCitations[$cle] ?? 0)
+                > ($ctx->createdCitations[$cle] ?? 0);
+            if ($ctx->citedBefore[$cle]) {
                 throw ChangeRejected::rejected(
                     'versioned_row_in_use',
                     'Cette fiche est déjà utilisée (ration, consultation ou autre fiche) : elle ne se modifie plus en place, créez-en une nouvelle version.'
                 );
+            }
+        }
+    }
+
+    /**
+     * Citations d'une ligne modifiée ou supprimée par l'envoi : le comptage
+     * mémorisé des fiches citées est oublié ; $retiree (valeurs d'avant) :
+     * la fiche est notée pour releaseGrants. Les colonnes qui citent ne sont
+     * pas chiffrées : la ligne stockée convient.
+     *
+     * @param array<string, mixed> $ligne ligne Room ou stockée
+     */
+    private static function noterCitationsTouchees(SyncContext $ctx, string $table, array $ligne, bool $retiree): void
+    {
+        foreach (Citations::citedBy($table, $ligne) as $fiche) {
+            unset($ctx->citedBefore[$fiche[0] . "\0" . $fiche[1]]);
+            if ($retiree) {
+                $ctx->releasedCitations[] = $fiche;
             }
         }
     }
@@ -682,6 +752,8 @@ final class SyncService
         foreach (array_keys($cle) as $colonne) {
             unset($valeurs[$colonne]); // la clé ne change pas
         }
+        self::noterCitationsTouchees($ctx, $table, $existante, true);
+        self::noterCitationsTouchees($ctx, $table, $room, false);
         $valeurs += ['deleted' => 0, 'updated_by' => $ctx->userId, 'updated_at' => $ctx->now, 'server_revision' => $ctx->revision];
         $affectations = array_map(static fn (string $c): string => self::q($c) . ' = ?', array_keys($valeurs));
         $affectations[] = '`row_version` = `row_version` + 1';
@@ -745,6 +817,7 @@ final class SyncService
         }
 
         foreach ($ensemble as $element) {
+            self::noterCitationsTouchees($ctx, $element['table'], $element['row'], true);
             $cle = self::cleServeur($element['table'], $element['row']);
             $this->db->execute(
                 'UPDATE ' . self::q($element['table'])
@@ -839,7 +912,9 @@ final class SyncService
                 // étrangère de la base garde la ligne) ; une fiche personnelle
                 // de l'espace ne change que par un envoi de l'espace, déjà
                 // sérialisé par le compteur de révision. Un verrou partagé
-                // attendrait ici la fin d'un import qui l'a relue.
+                // attendrait ici la fin d'un import qui l'a relue. Une fiche de
+                // groupe (personnelle d'un AUTRE espace, autre compteur) est,
+                // elle, lue avec un verrou partagé par isCitable().
                 $conditions[] = '(`workspace_id` IS NULL OR `workspace_id` = ?)';
                 $verrou = '';
             }

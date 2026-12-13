@@ -63,6 +63,23 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
   départ, une fiche déjà citée reste lisible à travers ces citations ; une fiche citée par un membre
   ne se modifie plus en place et ne se supprime pas ; une nouvelle version reste partagée. Migration
   `0006_visibilite_groupes`.
+- Serveur web, corrections de la base partagée et des groupes : une fiche de groupe retirée n'est
+  plus rouverte par une nouvelle citation dans une consultation (l'accès noté s'efface avec la
+  dernière citation) ; la citation d'un référentiel par un espace qui ne l'a jamais lu ne fige plus
+  et ne bloque plus la suppression de la fiche de son propriétaire ; l'étiquette d'un nouveau
+  nutriment personnalisé ne dépend plus des bases des autres espaces ; une fiche remplacée ne se
+  modifie plus par la synchronisation (`fiche_replaced`) ; un nutriment passé dans la base partagée
+  répond `read_only` à son auteur. Décisions des administrateurs : `rowVersion` obligatoire pour
+  accepter, refuser ou demander un complément (409 `row_version_mismatch` si l'auteur a modifié la
+  proposition entre-temps) ; une fiche d'un cabinet ne passe plus dans la base partagée si son
+  auteur a quitté le cabinet (`author_no_longer_member`). Import du catalogue : un retrait décidé
+  par un administrateur et les fiches qu'il a publiées tiennent face à un nouveau fichier ; un
+  fichier qui modifierait en place une fiche remplacée ou utilisée par des espaces est refusé (option
+  `--allow-in-place-update`). Performances et robustesse : citations comptées une fois par fiche et
+  par envoi, avec de nouveaux index (migration `0007_index_citations`) ; empreinte des fiches de
+  groupe calculée sans lire les lignes (réponse « inchangée » et 304 bon marché) ; verrous pris dans
+  le même ordre par la publication et la synchronisation ; citation et suppression simultanées d'une
+  fiche de groupe sérialisées ; fichiers temporaires d'instantané abandonnés supprimés.
 - Application desktop : la tâche `exportCatalogRows` est compatible avec le cache de configuration de
   Gradle et l'outil d'export construit ses repositories comme l'application (`RoomRepositories`).
 - Serveur web : les nombres à virgule sont écrits en base sans arrondi (ils perdaient leurs

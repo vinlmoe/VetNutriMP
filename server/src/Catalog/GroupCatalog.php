@@ -38,9 +38,21 @@ final class GroupCatalog
         private readonly SyncService $sync,
         private readonly CatalogGroups $groups,
         private readonly Revisions $revisions,
-        private readonly ReservedIds $reservedIds,
         private readonly Clock $clock,
     ) {
+    }
+
+    /**
+     * Empreinte de ce que visible() renverrait, calculée sans lire les lignes
+     * des fiches : liste des fiches lisibles (propriétaire, table, accès,
+     * groupes), révision courante de chaque propriétaire (toute écriture de
+     * ses fiches la fait avancer), nom affiché des propriétaires et des
+     * groupes. Elle change dès que le contenu change (parfois sans qu'il
+     * change : écriture d'une autre donnée du propriétaire).
+     */
+    public function fingerprint(Membership $membre): string
+    {
+        return $this->db->transaction(fn (): string => $this->empreinte($this->visibility->readableFiches($membre->workspaceId)));
     }
 
     /**
@@ -54,6 +66,7 @@ final class GroupCatalog
         // Une transaction : toutes les lectures voient le même instantané.
         return $this->db->transaction(function () use ($membre): array {
             $lisibles = $this->visibility->readableFiches($membre->workspaceId);
+            $empreinte = $this->empreinte($lisibles);
 
             /** @var array<string, array<string, list<string>>> $parProprietaire propriétaire => table => identifiants */
             $parProprietaire = [];
@@ -120,8 +133,31 @@ final class GroupCatalog
                 'fiches' => $liste,
                 'changes' => array_column($changements, 'change'),
             ];
-            return ['fingerprint' => hash('sha256', CatalogSnapshots::json($resultat))] + $resultat;
+            return ['fingerprint' => $empreinte] + $resultat;
         });
+    }
+
+    /** @param array<string, array{table: string, id: string, owner: string, access: string, groups: list<string>}> $lisibles */
+    private function empreinte(array $lisibles): string
+    {
+        $proprietaires = [];
+        $groupes = [];
+        foreach ($lisibles as $f) {
+            $proprietaires[$f['owner']] = true;
+            foreach ($f['groups'] as $g) {
+                $groupes[$g] = true;
+            }
+        }
+        ksort($proprietaires, SORT_STRING);
+        ksort($groupes, SORT_STRING);
+        $etat = ['format' => 1, 'fiches' => array_values($lisibles), 'owners' => [], 'groups' => []];
+        foreach (array_keys($proprietaires) as $p) {
+            $etat['owners'][] = [$p, $this->revisions->current((string) $p), $this->groups->espaceAffiche((string) $p)];
+        }
+        foreach (array_keys($groupes) as $g) {
+            $etat['groups'][] = [$g, $this->groups->nom((string) $g)];
+        }
+        return hash('sha256', CatalogSnapshots::json($etat));
     }
 
     /**
@@ -138,7 +174,7 @@ final class GroupCatalog
             return $this->db->transactionWithRetry(function () use ($membre, $espace, $table, $rowId): array {
                 $fiche = $this->source($espace, $table, $rowId);
                 $revision = $this->revisions->next($espace);
-                $nouvelId = $this->nouvelId($table, $rowId);
+                $nouvelId = $this->nouvelId($espace, $table, $rowId);
                 $copie = Fiches::rewrite($fiche, $nouvelId, 1);
                 $this->fiches->checkReferences($copie, $espace);
                 $maintenant = $this->clock->now()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s.v');
@@ -180,13 +216,16 @@ final class GroupCatalog
         throw ApiException::notFound('fiche_not_found', 'Fiche introuvable dans la base partagée ou vos groupes.');
     }
 
-    /** uuid v4 ; nutriment personnalisé : son étiquette si elle est libre partout, sinon « <ÉTIQUETTE>_V<n> ». */
-    private function nouvelId(string $table, string $rowId): string
+    /**
+     * uuid v4 ; nutriment personnalisé : son étiquette si elle est libre pour
+     * l'espace (Fiches::labelAvailable), sinon « <ÉTIQUETTE>_V<n> ».
+     */
+    private function nouvelId(string $espace, string $table, string $rowId): string
     {
-        if ($table === 'CUSTOM_NUTRIENTS' && !$this->fiches->labelTaken($rowId) && !$this->reservedIds->isReserved($table, $rowId)) {
-            return $rowId;
+        if ($table !== 'CUSTOM_NUTRIENTS') {
+            return Uuid::v4();
         }
-        return $table === 'CUSTOM_NUTRIENTS' ? $this->fiches->newId($table, $rowId, 2) : Uuid::v4();
+        return $this->fiches->labelAvailable($rowId, $espace) ? $rowId : $this->fiches->newId($table, $rowId, 2, $espace);
     }
 
     /**

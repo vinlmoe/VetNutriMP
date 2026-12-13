@@ -88,7 +88,21 @@ final class CatalogPublisher
                     'source_sha256' => $precedente,
                 ]);
 
+                // Révisions des espaces d'origine des transferts prises d'abord, dans
+                // l'ordre des identifiants : la synchronisation et les nouvelles versions
+                // prennent la révision de l'espace AVANT les lignes de ses fiches ; les
+                // prendre ici après ces lignes ouvrirait un interblocage.
                 $revisions = [];
+                $sources = [];
+                foreach ($changements as $c) {
+                    if ($c['action'] === Proposals::ACTION_ACCEPT_PERSONAL && $c['source_workspace_id'] !== null) {
+                        $sources[(string) $c['source_workspace_id']] = true;
+                    }
+                }
+                ksort($sources, SORT_STRING);
+                foreach (array_keys($sources) as $espace) {
+                    $revisions[$espace] = $this->revisions->next((string) $espace);
+                }
                 $propositions = [];
                 $compteurs = [];
                 foreach ($changements as $changement) {
@@ -219,6 +233,12 @@ final class CatalogPublisher
 
             case Proposals::ACTION_ACCEPT_PERSONAL:
                 $espace = (string) $changement['source_workspace_id'];
+                if ($proposition !== null) {
+                    $ligne = $this->db->fetchOne('SELECT workspace_id, author_id FROM catalog_proposals WHERE id = ?', [$proposition]);
+                    if ($ligne === null || !$this->proposals->auteurToujoursMembre($ligne)) {
+                        throw Proposals::auteurPlusMembre();
+                    }
+                }
                 $actuelle = $this->fiches->read($table, (string) $cible, $espace, true);
                 if ($actuelle === null || (int) $actuelle['root']['deleted'] === 1 || (int) $actuelle['root']['deprecated'] !== 0) {
                     throw ApiException::conflict('fiche_not_found', 'la fiche personnelle a été supprimée ou remplacée.');
@@ -310,13 +330,20 @@ final class CatalogPublisher
         return $lue;
     }
 
-    /** Identifiant de la nouvelle fiche libre (aucune ligne, dans aucune portée). */
+    /**
+     * Identifiant de la nouvelle fiche libre : aucune ligne sous cette clé
+     * globale ; nutriment personnalisé (clé à portée) : étiquette absente de
+     * la base partagée (une base personnelle qui a la même se résout dans
+     * l'application, voir Fiches::newId).
+     */
     private function verifierIdentifiantLibre(string $table, string $id): void
     {
-        $pris = $this->db->fetchValue(
-            'SELECT 1 FROM `' . $table . '` WHERE `' . Fiches::idColumn($table) . '` = ? LIMIT 1',
-            [$id]
-        );
+        $pris = $table === 'CUSTOM_NUTRIENTS'
+            ? ($this->fiches->labelTaken($id, '') ? 1 : null)
+            : $this->db->fetchValue(
+                'SELECT 1 FROM `' . $table . '` WHERE `' . Fiches::idColumn($table) . '` = ? LIMIT 1',
+                [$id]
+            );
         if ($pris !== null) {
             throw ApiException::conflict('id_unavailable', 'l\'identifiant de la nouvelle fiche est déjà pris.');
         }

@@ -191,6 +191,10 @@ final class Proposals
         if ($ligne === null || ($ligne['author_id'] !== $user->id && !$admin)) {
             throw self::introuvable();
         }
+        // Fiche d'un espace que l'auteur a quitté : plus son contenu (content null).
+        if (!$admin && !$this->auteurToujoursMembre($ligne)) {
+            return $this->toArray($ligne, false) + ['content' => null];
+        }
         return $this->toArray($ligne, true, $admin);
     }
 
@@ -328,13 +332,20 @@ final class Proposals
     /**
      * Accepte une proposition (pending ou needs_info), éventuellement retouchée
      * ($contenu) : la décision devient un changement en attente de publication.
+     * $versionLue : rowVersion de la proposition que l'administrateur a relue
+     * (409 row_version_mismatch si l'auteur l'a modifiée depuis).
+     * Fiche personnelle acceptée sans retouche : son auteur doit être encore
+     * vétérinaire ou responsable de l'espace d'origine (409
+     * author_no_longer_member ; une acceptation avec retouche crée une
+     * nouvelle fiche partagée et laisse celle de l'espace intacte).
      *
      * @return array{proposal: array<string, mixed>, pendingChange: array<string, mixed>, retouched: bool}
      */
-    public function accept(string $id, string $adminId, mixed $contenu, ?string $reponse): array
+    public function accept(string $id, string $adminId, int $versionLue, mixed $contenu, ?string $reponse): array
     {
-        $resultat = $this->db->transaction(function () use ($id, $adminId, $contenu, $reponse): array {
+        $resultat = $this->db->transaction(function () use ($id, $adminId, $versionLue, $contenu, $reponse): array {
             $ligne = $this->ligneVerrouillee($id);
+            self::verifierVersionLue($ligne, $versionLue);
             if (!in_array($ligne['status'], self::OUVERTS, true)) {
                 throw ApiException::conflict('invalid_status', 'Seule une proposition en attente (ou en attente de complément) peut être acceptée.');
             }
@@ -361,7 +372,11 @@ final class Proposals
                 $this->fiches->checkReferences($finale, null);
                 if ($espace !== null && !$retouche) {
                     // Sans retouche : la fiche personnelle passe telle quelle dans la base
-                    // partagée et garde son identifiant ; elle ne doit pas avoir changé.
+                    // partagée et garde son identifiant ; elle ne doit pas avoir changé,
+                    // et son auteur doit encore pouvoir en décider pour l'espace.
+                    if (!$this->auteurToujoursMembre($ligne)) {
+                        throw self::auteurPlusMembre();
+                    }
                     $actuelle = $this->fichePersonnelle($table, (string) $cible, $espace, true);
                     if (CatalogSnapshots::json($actuelle['fiche']) !== CatalogSnapshots::json($propose)) {
                         throw ApiException::conflict(
@@ -384,7 +399,7 @@ final class Proposals
                     $changement = [
                         'action' => self::ACTION_CREATE,
                         'target_id' => null,
-                        'new_id' => $this->idCreation($table, $finale),
+                        'new_id' => $this->idCreation($table, $finale, $espace),
                         'content' => $finale,
                     ];
                     $nouvelleFiche = $espace !== null;
@@ -426,13 +441,14 @@ final class Proposals
      *
      * @return array<string, mixed>
      */
-    public function decide(string $id, string $adminId, string $statut, string $reponse): array
+    public function decide(string $id, string $adminId, int $versionLue, string $statut, string $reponse): array
     {
         if (!in_array($statut, [self::STATUS_REFUSED, self::STATUS_NEEDS_INFO], true)) {
             throw new \InvalidArgumentException('Décision inconnue : ' . $statut);
         }
-        $resultat = $this->db->transaction(function () use ($id, $adminId, $statut, $reponse): array {
+        $resultat = $this->db->transaction(function () use ($id, $adminId, $versionLue, $statut, $reponse): array {
             $ligne = $this->ligneVerrouillee($id);
+            self::verifierVersionLue($ligne, $versionLue);
             if (!in_array($ligne['status'], self::OUVERTS, true)) {
                 throw ApiException::conflict('invalid_status', 'Seule une proposition en attente (ou en attente de complément) peut recevoir cette décision.');
             }
@@ -472,7 +488,7 @@ final class Proposals
             $attente = $this->insererChangement($table, [
                 'action' => self::ACTION_CREATE,
                 'target_id' => null,
-                'new_id' => $this->idCreation($table, $fiche),
+                'new_id' => $this->idCreation($table, $fiche, null),
                 'content' => $fiche,
             ], $adminId, null);
             $this->log->record($adminId, 'catalog_fiche_create', 'catalog_pending_change', (string) $attente['id'], [
@@ -611,7 +627,7 @@ final class Proposals
                 }
                 $this->fiches->checkReferences($fiche, $espace);
                 $version = (int) $ancienne['root']['version'] + 1;
-                $nouvelId = $this->fiches->newId($table, $rowId, $version);
+                $nouvelId = $this->fiches->newId($table, $rowId, $version, $espace);
                 $maintenant = $this->clock->now()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s.v');
                 $nouvelle = Fiches::rewrite($fiche, $nouvelId, $version);
                 $this->fiches->insert($nouvelle, $espace, $version, $membre->userId, $revision, $maintenant);
@@ -675,17 +691,20 @@ final class Proposals
 
     /**
      * Identifiant d'une fiche partagée créée : uuid généré par le serveur ;
-     * CUSTOM_NUTRIENTS garde son étiquette si elle est libre dans toutes les
-     * portées, sinon « <ÉTIQUETTE>_V<n> ».
+     * CUSTOM_NUTRIENTS garde son étiquette si elle est libre dans la base
+     * partagée et, pour une proposition d'un espace ($espace), là où cet
+     * espace la verrait (Fiches::labelAvailable), sinon « <ÉTIQUETTE>_V<n> ».
+     * Les bases des autres espaces ne sont pas consultées (la réponse ne doit
+     * rien en révéler).
      *
      * @param array<string, mixed> $fiche
      */
-    private function idCreation(string $table, array $fiche): string
+    private function idCreation(string $table, array $fiche, ?string $espace): string
     {
-        if ($table === 'CUSTOM_NUTRIENTS' && !$this->fiches->labelTaken((string) $fiche['rowId'])) {
+        if ($table === 'CUSTOM_NUTRIENTS' && $this->fiches->labelAvailable((string) $fiche['rowId'], $espace)) {
             return (string) $fiche['rowId'];
         }
-        return $this->fiches->newId($table, (string) $fiche['rowId'], 2);
+        return $this->fiches->newId($table, (string) $fiche['rowId'], 2, $espace);
     }
 
     /**
@@ -803,6 +822,58 @@ final class Proposals
     private function ligne(string $id): array
     {
         return $this->trouver($id) ?? throw self::introuvable();
+    }
+
+    /**
+     * rowVersion d'une décision d'administrateur (accepter, refuser, demander
+     * un complément), obligatoire : la version de la proposition relue.
+     *
+     * @param array<string, mixed> $corps
+     */
+    public static function readVersion(array $corps): int
+    {
+        $version = $corps['rowVersion'] ?? null;
+        if (!is_int($version) || $version < 1) {
+            throw ApiException::validation('« rowVersion » (version de la proposition relue) est obligatoire.', 'rowVersion');
+        }
+        return $version;
+    }
+
+    /**
+     * Vrai si l'auteur d'une proposition de fiche personnelle est encore
+     * vétérinaire ou responsable de l'espace d'origine (proposition d'une
+     * fiche partagée : toujours vrai).
+     *
+     * @param array<string, mixed> $ligne
+     */
+    public function auteurToujoursMembre(array $ligne): bool
+    {
+        if ($ligne['workspace_id'] === null) {
+            return true;
+        }
+        return $ligne['author_id'] !== null
+            && $this->access->can((string) $ligne['author_id'], (string) $ligne['workspace_id'], Role::VETERINARIANS);
+    }
+
+    public static function auteurPlusMembre(): ApiException
+    {
+        return ApiException::conflict(
+            'author_no_longer_member',
+            'L\'auteur de la proposition n\'est plus vétérinaire ou responsable de l\'espace d\'origine : la fiche de cet espace ne peut pas passer dans la base partagée (acceptez-la avec une retouche pour en créer une nouvelle).'
+        );
+    }
+
+    /** @param array<string, mixed> $ligne */
+    private static function verifierVersionLue(array $ligne, int $versionLue): void
+    {
+        if ((int) $ligne['row_version'] !== $versionLue) {
+            throw new ApiException(
+                409,
+                'row_version_mismatch',
+                'La proposition a changé depuis votre lecture : relisez-la avant de décider.',
+                ['rowVersion' => (int) $ligne['row_version']]
+            );
+        }
     }
 
     /** @return array<string, mixed> */

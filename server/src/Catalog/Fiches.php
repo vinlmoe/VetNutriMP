@@ -285,31 +285,74 @@ final class Fiches
 
     /**
      * Identifiant d'une nouvelle fiche : uuid v4, ou pour CUSTOM_NUTRIENTS
-     * (clé = étiquette normalisée [A-Z0-9_]) « <ÉTIQUETTE>_V<n> », libre dans
-     * toutes les portées (dans la base Room d'un client, partagé et personnel
-     * ont une seule clé primaire).
+     * (clé = étiquette normalisée [A-Z0-9_]) « <ÉTIQUETTE>_V<n> », libre là où
+     * la fiche sera vue (labelAvailable) : base partagée et, pour une fiche de
+     * l'espace $espace, sa portée et les nutriments de groupe qu'il lit (dans
+     * la base Room d'un client, partagé et personnel ont une seule clé
+     * primaire). Les portées des autres espaces ne sont pas consultées : la
+     * réponse ne doit rien dire de leur contenu ; une étiquette déjà prise
+     * dans une base personnelle qui la reçoit plus tard (nutriment partagé
+     * publié ensuite, partage de groupe) se résout dans l'application.
      */
-    public function newId(string $table, string $ancien, int $version): string
+    public function newId(string $table, string $ancien, int $version, ?string $espace = null): string
     {
         if ($table !== 'CUSTOM_NUTRIENTS') {
             return Uuid::v4();
         }
+        $visibles = $this->nutrimentsVisibles($espace);
         $base = (string) preg_replace('/_V\d+$/', '', $ancien);
         for ($n = max(2, $version); ; $n++) {
             $suffixe = '_V' . $n;
             $candidat = mb_substr($base, 0, 191 - strlen($suffixe)) . $suffixe;
-            if (!$this->labelTaken($candidat)) {
+            if ($this->etiquetteLibre($candidat, $espace, $visibles)) {
                 return $candidat;
             }
         }
     }
 
-    /** Étiquette de nutriment déjà prise dans une portée quelconque (supprimée comprise). */
-    public function labelTaken(string $label, ?string $portee = null): bool
+    /**
+     * Étiquette de nutriment libre pour une nouvelle fiche de la base partagée
+     * ($espace null) ou de l'espace $espace : absente (supprimée comprise) de
+     * la base partagée, des créations en attente de publication et, pour un
+     * espace, de sa portée et des nutriments de groupe qu'il lit.
+     */
+    public function labelAvailable(string $label, ?string $espace): bool
+    {
+        return $this->etiquetteLibre($label, $espace, $this->nutrimentsVisibles($espace));
+    }
+
+    /** @param array<string, true> $visibles */
+    private function etiquetteLibre(string $label, ?string $espace, array $visibles): bool
+    {
+        if ($this->labelTaken($label, '') || ($espace !== null && $this->labelTaken($label, $espace)) || isset($visibles[$label])) {
+            return false;
+        }
+        return $this->db->fetchValue(
+            "SELECT 1 FROM catalog_pending_changes WHERE target_table = 'CUSTOM_NUTRIENTS' AND new_id = ? LIMIT 1",
+            [$label]
+        ) === null;
+    }
+
+    /** @return array<string, true> étiquettes des nutriments d'autres espaces lisibles par $espace */
+    private function nutrimentsVisibles(?string $espace): array
+    {
+        $visibles = [];
+        if ($espace !== null && $this->visibility !== null) {
+            foreach ($this->visibility->readableFiches($espace) as $fiche) {
+                if ($fiche['table'] === 'CUSTOM_NUTRIENTS') {
+                    $visibles[$fiche['id']] = true;
+                }
+            }
+        }
+        return $visibles;
+    }
+
+    /** Étiquette de nutriment déjà prise dans la portée $portee (supprimée comprise). */
+    public function labelTaken(string $label, string $portee): bool
     {
         return $this->db->fetchValue(
-            'SELECT 1 FROM `CUSTOM_NUTRIENTS` WHERE `label` = ?' . ($portee === null ? '' : ' AND `workspace_scope` = ?') . ' LIMIT 1',
-            $portee === null ? [$label] : [$label, $portee]
+            'SELECT 1 FROM `CUSTOM_NUTRIENTS` WHERE `label` = ? AND `workspace_scope` = ? LIMIT 1',
+            [$label, $portee]
         ) !== null;
     }
 

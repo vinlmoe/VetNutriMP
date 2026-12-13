@@ -44,6 +44,18 @@ use VetNutri\Sync\RowCodec;
  *    deleted = 1, sauf si elle appartient (lien d'appartenance) à une fiche
  *    versionnée elle aussi absente : elle reste alors telle quelle avec sa
  *    fiche dépréciée (valeurs nutritionnelles d'un aliment retiré…) ;
+ *  - décisions des administrateurs (publications) respectées : une fiche
+ *    remplacée (remplacePar) ou retirée du marché (catalog_history « retire »)
+ *    reste dépréciée même si le fichier la contient encore ; une fiche créée
+ *    par une publication (création, nouvelle version, fiche personnelle
+ *    acceptée) absente du fichier est gardée, pas dépréciée ;
+ *  - règle des versions : une fiche existante remplacée, ou citée par une
+ *    donnée d'un espace (ration, recette, consultation, fiche personnelle),
+ *    dont le fichier changerait le contenu (ligne principale ou lignes
+ *    enfants) fait refuser tout l'import, avec la liste de ces fiches ; à
+ *    publier par une nouvelle version (POST /admin/catalog/fiches/…/
+ *    new-version), ou option $miseAJourEnPlacePermise
+ *    (--allow-in-place-update) pour l'accepter en connaissance de cause ;
  *  - une seule transaction (READ COMMITTED, relancée sur interblocage) ;
  *    lectures sans verrou : seules les lignes écrites sont verrouillées
  *    (la synchronisation n'écrit jamais une ligne partagée, et GET_LOCK
@@ -94,6 +106,14 @@ final class CatalogImporter
     /** @var array<string, array<string, true>> fiches créées par cet import, par table */
     private array $fichesCreees = [];
 
+    /** @var array<string, string|null> protection d'une fiche existante (« table\0id » => replaced, cited ou null) */
+    private array $protections = [];
+
+    /** @var array<string, string> fiches protégées que le fichier modifierait en place (« table\0id » => raison) */
+    private array $enPlace = [];
+
+    private bool $enPlacePermis = false;
+
     /** @var array<string, string> table enfant => table de sa fiche (lien d'appartenance) */
     private static array $fichesParente = [];
 
@@ -115,6 +135,7 @@ final class CatalogImporter
         private readonly AdminLog $log,
         private readonly Clock $clock,
         private readonly ReservedIds $reservedIds,
+        private readonly Citations $citations,
     ) {
     }
 
@@ -138,9 +159,10 @@ final class CatalogImporter
      *   dernière version publiée, 0 si aucune)
      * @throws CatalogImportException fichier refusé ; rien n'est écrit
      */
-    public function import(string $chemin, ?string $notes = null, bool $retraitMassifPermis = false): array
+    public function import(string $chemin, ?string $notes = null, bool $retraitMassifPermis = false, bool $miseAJourEnPlacePermise = false): array
     {
         $this->reinitialiser();
+        $this->enPlacePermis = $miseAJourEnPlacePermise;
         $lecteur = new JsonStreamReader($chemin);
         $entete = $this->indexer($lecteur);
         $empreinte = (string) hash_file('sha256', $chemin);
@@ -276,13 +298,17 @@ final class CatalogImporter
 
                 foreach (CatalogSnapshots::tables() as $table) {
                     $this->tableCourante = $table;
-                    $this->stats[$table] = ['rows' => 0, 'created' => 0, 'updated' => 0, 'unchanged' => 0, 'deprecated' => 0, 'deleted' => 0, 'kept' => 0, 'duplicates' => 0, 'takenOver' => 0];
+                    $this->stats[$table] = [
+                        'rows' => 0, 'created' => 0, 'updated' => 0, 'unchanged' => 0, 'deprecated' => 0, 'deleted' => 0, 'kept' => 0,
+                        'duplicates' => 0, 'takenOver' => 0, 'keptRetired' => 0, 'keptPublished' => 0, 'inPlace' => 0,
+                    ];
                     $this->importerTable($lecteur, $table, $entete['positions'][$table]);
                     $this->viderHistorique(true);
                 }
                 $this->tableCourante = '';
                 $this->traiterAbsentes($retraitMassifPermis);
                 $this->viderHistorique(true);
+                $this->refuserModificationsEnPlace();
 
                 if ($this->ecritures === 0) {
                     throw new NothingChanged();
@@ -551,7 +577,12 @@ final class CatalogImporter
             $texte = implode("\0", array_map('strval', $cles[$i]));
             $existante = $existantes[$texte] ?? null;
             $stocke = $this->codec->toStored($table, '', $room);
+            $fiche = Fiches::ficheOf($table, $room);
+            $estRacine = $fiche !== null && $fiche[0] === $table;
             if ($existante === null) {
+                if ($fiche !== null && !$estRacine && !isset($this->fichesCreees[$fiche[0]][$fiche[1]])) {
+                    $this->noterEnPlace($fiche[0], $fiche[1]); // nouvelle ligne enfant d'une fiche existante
+                }
                 $nouvelles[] = $stocke;
                 $this->noterHistorique($table, $cles[$i], $room, 'import', null, []);
                 $this->stats[$table]['created']++;
@@ -560,20 +591,33 @@ final class CatalogImporter
             if ($existante['workspace_id'] !== null) {
                 $existante = $this->reprendre($table, $cles[$i], $existante);
             }
-            if (!$versionneeServeur && in_array($table, DataSchema::VERSIONED_TABLES, true) && ($existante['remplacePar'] ?? null) !== null) {
-                // FOOD remplacé par une publication (règle des versions) : la colonne Room
-                // deprecated reste à 1 quoi que dise le fichier, comme remplacePar.
+            // Décisions publiées : fiche remplacée (remplacePar) ou retirée du marché par
+            // un administrateur. Elle reste dépréciée quoi que dise le fichier (exporté
+            // de l'application, qui ignore ces décisions).
+            $retiree = $estRacine && $this->retireeParDecision($table, $existante);
+            $figee = $estRacine && (($existante['remplacePar'] ?? null) !== null || $retiree);
+            if ($retiree) {
+                $this->stats[$table]['keptRetired']++;
+            }
+            if ($figee && !$versionneeServeur) {
+                // FOOD : colonne Room deprecated maintenue à 1.
                 $room['deprecated'] = 1;
                 $stocke = $this->codec->toStored($table, '', $room);
             }
             $avant = $this->codec->fromStored($table, $existante);
-            $deprecieeVoulue = $versionneeServeur && $existante['remplacePar'] === null ? 0 : (int) ($existante['deprecated'] ?? 0);
+            $deprecieeVoulue = $versionneeServeur && !$figee ? 0 : (int) ($existante['deprecated'] ?? 0);
             $identique = $avant === $room
                 && (int) $existante['deleted'] === 0
                 && (!$versionneeServeur || (int) $existante['deprecated'] === $deprecieeVoulue);
             if ($identique) {
                 $this->stats[$table]['unchanged']++;
                 continue;
+            }
+            if ($fiche !== null && !isset($this->fichesCreees[$fiche[0]][$fiche[1]])
+                && ((int) $existante['deleted'] === 1 || self::sansDepreciation($avant) !== self::sansDepreciation($room))) {
+                // Contenu d'une fiche existante changé en place (une fiche dépréciée
+                // par un import précédent qui revient telle quelle ne l'est pas).
+                $this->noterEnPlace($fiche[0], $fiche[1]);
             }
             $valeurs = $stocke;
             foreach (array_keys($cles[$i]) as $colonne) {
@@ -720,6 +764,13 @@ final class CatalogImporter
             $retirees = 0;
             foreach ($absentes as $empreinte => $ligne) {
                 $sort = $this->sortAbsente($table, $versionnee, $proprietaire, $ligne);
+                if ($sort === 'keep_published') {
+                    // Fiche publiée par un administrateur, que le fichier de l'application
+                    // ne connaît pas : seule une décision (retrait) la retire.
+                    $this->sorts[$table][$empreinte] = 'keep';
+                    $this->stats[$table]['keptPublished']++;
+                    continue;
+                }
                 $this->sorts[$table][$empreinte] = $sort;
                 if ($sort === 'keep') {
                     $this->stats[$table]['kept']++;
@@ -751,7 +802,7 @@ final class CatalogImporter
     private function sortAbsente(string $table, bool $versionnee, ?array $proprietaire, array $ligne): string
     {
         if ($versionnee) {
-            return 'deprecate';
+            return $this->publieeParDecision($table, (string) $ligne[Fiches::idColumn($table)]) ? 'keep_published' : 'deprecate';
         }
         if ($proprietaire === null) {
             return 'delete';
@@ -784,6 +835,10 @@ final class CatalogImporter
         }
         $avant = $this->codec->fromStored($table, $existante);
         $formeAvant = self::formeHistorique($table, $avant, $existante);
+        $fiche = Fiches::ficheOf($table, $avant);
+        if ($sort === 'delete' && $fiche !== null && $fiche[0] !== $table && !isset($this->fichesCreees[$fiche[0]][$fiche[1]])) {
+            $this->noterEnPlace($fiche[0], $fiche[1]); // ligne enfant retirée d'une fiche existante
+        }
         if ($sort === 'deprecate') {
             // FOOD : colonne Room deprecated ; autres fiches versionnées : colonne serveur.
             $this->mettreAJour($table, $cle, ['deprecated' => 1]);
@@ -796,6 +851,102 @@ final class CatalogImporter
             $this->stats[$table]['deleted']++;
         }
         $this->viderHistorique();
+    }
+
+    // --- Décisions publiées et règle des versions -----------------------------
+
+    /**
+     * Fiche partagée retirée du marché par une publication (dépréciée sans
+     * remplaçant, avec une ligne « retire » dans catalog_history).
+     *
+     * @param array<string, mixed> $existante ligne principale stockée
+     */
+    private function retireeParDecision(string $table, array $existante): bool
+    {
+        if ((int) ($existante['deprecated'] ?? 0) !== 1 || ($existante['remplacePar'] ?? null) !== null) {
+            return false;
+        }
+        return $this->db->fetchValue(
+            "SELECT 1 FROM catalog_history WHERE table_name = ? AND row_id = ? AND action = 'retire' LIMIT 1",
+            [$table, (string) $existante[Fiches::idColumn($table)]]
+        ) !== null;
+    }
+
+    /**
+     * Fiche partagée née d'une publication : création, fiche personnelle
+     * acceptée (catalog_history), ou nouvelle version (elle remplace une
+     * fiche partagée).
+     */
+    private function publieeParDecision(string $table, string $id): bool
+    {
+        if ($this->db->fetchValue(
+            "SELECT 1 FROM catalog_history WHERE table_name = ? AND row_id = ? AND action IN ('create', 'accept_personal') LIMIT 1",
+            [$table, $id]
+        ) !== null) {
+            return true;
+        }
+        return $this->db->fetchValue(
+            'SELECT 1 FROM ' . self::q($table) . " WHERE `remplacePar` = ? AND `workspace_scope` = '' LIMIT 1",
+            [$id]
+        ) !== null;
+    }
+
+    /**
+     * Le fichier change en place le contenu d'une fiche partagée existante :
+     * refusé à la fin de l'import (refuserModificationsEnPlace) si elle est
+     * remplacée ou citée par une donnée d'un espace, sauf option.
+     */
+    private function noterEnPlace(string $table, string $id): void
+    {
+        $cle = $table . "\0" . $id;
+        if (!array_key_exists($cle, $this->protections)) {
+            $remplacePar = $this->db->fetchValue(
+                'SELECT `remplacePar` FROM ' . self::q($table) . ' WHERE ' . self::q(Fiches::idColumn($table)) . " = ? AND `workspace_scope` = ''",
+                [$id]
+            );
+            $this->protections[$cle] = match (true) {
+                $remplacePar !== null => 'remplacée',
+                $this->citations->countFromWorkspaces($table, $id) > 0 => 'citée',
+                default => null,
+            };
+            if ($this->protections[$cle] !== null && $this->enPlacePermis) {
+                $this->stats[$table]['inPlace']++;
+            }
+        }
+        if ($this->protections[$cle] !== null && !$this->enPlacePermis) {
+            $this->enPlace[$cle] = $this->protections[$cle];
+        }
+    }
+
+    /** @throws CatalogImportException fiches protégées modifiées en place (rien n'est écrit) */
+    private function refuserModificationsEnPlace(): void
+    {
+        if ($this->enPlace === []) {
+            return;
+        }
+        $exemples = [];
+        foreach (array_slice($this->enPlace, 0, 10, true) as $cle => $raison) {
+            [$table, $id] = explode("\0", $cle, 2);
+            $exemples[] = sprintf('%s %s (%s)', $table, self::extrait($id), $raison);
+        }
+        throw new CatalogImportException(sprintf(
+            'Le fichier modifierait en place %d fiche(s) déjà remplacée(s) ou utilisée(s) par des espaces (rations, consultations, fiches personnelles) : %s%s. '
+            . 'Une fiche existante ne se modifie pas en place : publiez-en une nouvelle version (POST /admin/catalog/fiches/{table}/{rowId}/new-version), '
+            . 'ou relancez avec --allow-in-place-update pour l\'accepter en connaissance de cause.',
+            count($this->enPlace),
+            implode(', ', $exemples),
+            count($this->enPlace) > count($exemples) ? '…' : ''
+        ));
+    }
+
+    /**
+     * @param array<string, mixed> $room
+     * @return array<string, mixed>
+     */
+    private static function sansDepreciation(array $room): array
+    {
+        unset($room['deprecated']);
+        return $room;
     }
 
     // --- Historique ---------------------------------------------------------
@@ -996,6 +1147,8 @@ final class CatalogImporter
         $this->historique = [];
         $this->groupes = [];
         $this->fichesCreees = [];
+        $this->protections = [];
+        $this->enPlace = [];
         $this->stats = [];
         $this->version = 0;
         $this->ecritures = 0;

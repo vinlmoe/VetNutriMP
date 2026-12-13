@@ -282,7 +282,6 @@ final class App
             $this->sync(),
             $this->catalogGroups(),
             $this->revisions(),
-            $this->reservedIds(),
             $this->clock(),
         ));
     }
@@ -348,6 +347,7 @@ final class App
             $this->adminLog(),
             $this->clock(),
             $this->reservedIds(),
+            $this->citations(),
         ));
     }
 

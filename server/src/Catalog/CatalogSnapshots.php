@@ -43,6 +43,9 @@ final class CatalogSnapshots
     private const SUFFIXE = '.json.gz';
     private const TAILLE_BLOC = 262144;
 
+    /** Âge (secondes) au-delà duquel un fichier temporaire est abandonné. */
+    private const AGE_TEMPORAIRE = 3600;
+
     public function __construct(
         private readonly Database $db,
         private readonly RowCodec $codec,
@@ -90,6 +93,7 @@ final class CatalogSnapshots
     public function write(int $version, string $publishedAtIso): array
     {
         $this->preparerDossier();
+        $this->nettoyerTemporaires();
         $temporaire = sprintf('%s/.%s%d%s.%s.tmp', $this->dossier, self::PREFIXE, $version, self::SUFFIXE, bin2hex(random_bytes(6)));
         $gz = @gzopen($temporaire, 'wb6');
         if ($gz === false) {
@@ -245,6 +249,26 @@ final class CatalogSnapshots
     public static function json(mixed $valeur): string
     {
         return json_encode($valeur, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Fichiers temporaires abandonnés (processus arrêté pendant l'écriture,
+     * max_execution_time…) de plus d'une heure : supprimés. Seuls les noms
+     * produits par write() sont visés (« .catalog-<n>.json.gz.<hex>.tmp »).
+     */
+    private function nettoyerTemporaires(): void
+    {
+        $limite = time() - self::AGE_TEMPORAIRE;
+        foreach (scandir($this->dossier) ?: [] as $nom) {
+            if (!preg_match('/^\.' . preg_quote(self::PREFIXE, '/') . '\d+' . preg_quote(self::SUFFIXE, '/') . '\.[0-9a-f]+\.tmp$/D', $nom)) {
+                continue;
+            }
+            $chemin = $this->dossier . '/' . $nom;
+            $date = @filemtime($chemin);
+            if (is_file($chemin) && !is_link($chemin) && $date !== false && $date < $limite) {
+                @unlink($chemin);
+            }
+        }
     }
 
     private function preparerDossier(): void
