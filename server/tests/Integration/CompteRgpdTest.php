@@ -148,8 +148,14 @@ final class CompteRgpdTest extends IntegrationTestCase
         self::assertSame('invalid_password', $r->error());
         self::assertNotNull($this->app->users()->findById($user->id));
 
+        // Entrées antérieures du journal qui visent le compte.
+        $this->app->adminLog()->record(null, 'account_validate', 'user', $user->id, ['to' => 'active']);
+        $this->app->adminLog()->record(null, 'user_totp_reset', 'user', $user->id);
+
         $r = $client->post('/account/delete', ['password' => self::PASSWORD]);
         self::assertSame(200, $r->status(), $r->body());
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM admin_log WHERE target_id = ?', [$user->id]));
+        self::assertSame(1, (int) $this->db()->fetchValue("SELECT COUNT(*) FROM admin_log WHERE action = 'user_totp_reset' AND target_id IS NULL"));
         self::assertSame(2, $r->json()['workspacesDeleted']);
         self::assertSame(1, $r->json()['workspacesLeft']);
         self::assertStringContainsString('Max-Age=0', implode(';', $r->response->cookies()));

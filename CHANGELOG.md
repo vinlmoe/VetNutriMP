@@ -4,6 +4,14 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ## Non publié
 
+### Corrigé
+
+- Suppression de compte : refusée tant qu'un espace effacé est le seul responsable d'un groupe de partage
+  du catalogue qui garde d'autres membres (`sole_group_responsible`) ; les groupes supprimés et les partages
+  retirés sont annoncés avant la confirmation (`groupBlockers`, `groupsDeleted`, `groupsLeft`).
+- Suppression de compte : les anciennes entrées du journal d'administration qui visaient le compte perdent
+  leur cible (`target_id` effacé).
+
 ## 3.4.0 — 2026-12-14
 
 Versions applicatives **3.4.0 (340)** pour Android, iOS et Desktop ; première version de la version web

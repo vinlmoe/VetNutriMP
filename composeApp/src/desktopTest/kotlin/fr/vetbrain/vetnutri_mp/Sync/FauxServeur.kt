@@ -112,6 +112,9 @@ class FauxServeur(val espace: String = "ws-1") {
 
     /** Compte supprimé par `POST /account/delete` : plus aucune connexion. */
     var compteSupprime = false
+    /** Groupe de partage dont l'espace est le seul responsable : apparaît après l'ouverture des conséquences. */
+    var groupeSansAutreResponsable = false
+    private var consequencesLues = false
 
     /** Envois reçus en mode tout ou rien (`atomic`). */
     var envoisAtomiques = 0
@@ -220,11 +223,19 @@ class FauxServeur(val espace: String = "ws-1") {
             chemin == "/auth/me" -> repondre(200, profil())
             chemin == "/account/export" -> repondre(200, """{"format": "vetnutri-account-export", "exportedAt": "2026-12-14T10:00:00Z",
                 "profile": {"email": "veto@test.invalid"}, "workspaces": [{"id": "$espace", "rows": {}}]}""")
-            chemin == "/account/deletion" -> repondre(200, """{"canDelete": true, "blockers": [], "lastAdmin": false,
+            chemin == "/account/deletion" -> {
+                val obstacle = groupeSansAutreResponsable && consequencesLues
+                consequencesLues = true
+                repondre(200, """{"canDelete": ${!obstacle}, "blockers": [], "lastAdmin": false,
+                "groupBlockers": ${if (obstacle) """[{"id": "g1", "name": "Club", "otherMembers": 1}]""" else "[]"},
+                "groupsDeleted": [{"id": "g2", "name": "Solo"}],
+                "groupsLeft": [{"id": "g3", "name": "Réseau", "sharesRemoved": 2}],
                 "workspacesDeleted": [${espaceJson()}], "workspacesLeft": [], "examSubmissionsDeleted": 0, "totpRequired": false}""")
+            }
             chemin == "/account/delete" -> {
                 val o = json.parseToJsonElement(corps!!).jsonObject
                 if (o["password"]?.jsonPrimitive?.content != motDePasse) return erreur(403, "invalid_password", "Mot de passe incorrect.")
+                if (groupeSansAutreResponsable) return erreur(409, "sole_group_responsible", "Seul responsable d'un groupe de partage.")
                 compteSupprime = true
                 jetons.clear()
                 repondre(200, """{"deleted": true, "workspacesDeleted": 1, "workspacesLeft": 0}""",

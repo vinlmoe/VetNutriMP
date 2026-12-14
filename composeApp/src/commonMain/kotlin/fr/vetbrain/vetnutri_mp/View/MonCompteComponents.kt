@@ -199,6 +199,18 @@ private fun ContenuMonCompte(synchronisation: SynchronisationService, site: Stri
                         if (impact.examSubmissionsDeleted > 0) {
                             Text(translate("compte.suppression.copies", impact.examSubmissionsDeleted.toString()), style = MaterialTheme.typography.body2)
                         }
+                        if (impact.groupsDeleted.isNotEmpty()) {
+                            Text(translate("compte.suppression.groupesSupprimes", impact.groupsDeleted.joinToString(", ") { it.name }), style = MaterialTheme.typography.body2)
+                        }
+                        impact.groupsLeft.forEach { g ->
+                            Text(translate("compte.suppression.groupeQuitte", g.name, g.sharesRemoved.toString()), style = MaterialTheme.typography.body2)
+                        }
+                        impact.groupBlockers.forEach { g ->
+                            Text(
+                                    translate("compte.suppression.obstacleGroupe", g.name, g.otherMembers.toString()),
+                                    color = VetNutriColors.Error, style = MaterialTheme.typography.body2
+                            )
+                        }
                         impact.blockers.forEach { o ->
                             Text(
                                     translate("compte.suppression.obstacle", o.name, o.otherMembers.toString(), o.students.toString()),

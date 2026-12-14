@@ -309,8 +309,11 @@ vigueur à la connexion. Après la suppression : la page web revient à la conne
 dissocie (données locales gardées). Version des conditions : **même date** dans `VERSION_CONDITIONS`,
 `server/src/Legal/Terms.php` (`VERSION`), les quatre pages `server/public/*.html` et
 `docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex` (vérifié par `Compte/CompteTest`). Serveur : `AccountService`
-(export, suppression : seul responsable d'un espace avec d'autres membres ou dernier administrateur refusés,
-mot de passe et code TOTP si activé), tests `CompteRgpdTest`.
+(export, suppression : seul responsable d'un espace avec d'autres membres, espace effacé seul responsable d'un
+groupe de partage qui garde d'autres membres (409 `sole_group_responsible`) ou dernier administrateur refusés ;
+groupes sans autre membre supprimés, partages des espaces effacés retirés et annoncés (`groupsLeft`) ; anciennes
+entrées `admin_log` visant le compte sans cible ; mot de passe et code TOTP si activé), tests `CompteRgpdTest`,
+`CatalogGroupsTest::testSuppressionDuCompteRespecteLeDernierResponsableDuGroupe`.
 
 ### Robustesse de la synchronisation
 - Réception : chaque ligne reçue s'applique dans un point de reprise (`EcritureLocale.essayer`, SAVEPOINT) ;

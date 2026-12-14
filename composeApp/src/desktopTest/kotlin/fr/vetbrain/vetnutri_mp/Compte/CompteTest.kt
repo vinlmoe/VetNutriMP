@@ -158,6 +158,33 @@ class CompteTest {
     }
 
     @Test
+    fun groupeDePartageSansAutreResponsableBloqueLaSuppression() = runBlocking {
+        val c = ConteneurWeb(serveur.client(), "http://serveur.test")
+        val session = SessionWebViewModel(c.api, c.magasin, Dispatchers.Unconfined)
+        session.connecter("veto@test.invalid", "secret", "")
+        attendre("espace ouvert") { session.etat.value is EtatSessionWeb.EspaceOuvert }
+        val vm = MonCompteViewModel({ ClientCompte(c.api) }, { _, _ -> true }, Dispatchers.Unconfined)
+        vm.charger().join()
+
+        // Conséquences annoncées : groupe supprimé, groupe quitté avec ses partages.
+        serveur.groupeSansAutreResponsable = true
+        vm.demanderSuppression().join()
+        val impact = vm.ecran.value.impact!!
+        assertTrue(impact.canDelete)
+        assertEquals(listOf("Solo"), impact.groupsDeleted.map { it.name })
+        assertEquals(2, impact.groupsLeft.single().sharesRemoved)
+
+        // Refus du serveur : conséquences relues, l'obstacle est montré et la suppression n'a pas lieu.
+        vm.confirmerSuppression("secret", "").join()
+        assertFalse(vm.ecran.value.supprime)
+        assertFalse(serveur.compteSupprime)
+        val relu = vm.ecran.value.impact!!
+        assertFalse(relu.canDelete)
+        assertEquals("Club", relu.groupBlockers.single().name)
+        assertEquals(1, relu.groupBlockers.single().otherMembers)
+    }
+
+    @Test
     fun sansCompteLaFonctionEstExpliquee() = runBlocking {
         val vm = MonCompteViewModel({ null }, { _, _ -> true }, Dispatchers.Unconfined)
         vm.charger().join()

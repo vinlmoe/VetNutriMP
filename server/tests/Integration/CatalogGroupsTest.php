@@ -605,6 +605,39 @@ final class CatalogGroupsTest extends IntegrationTestCase
         self::assertContains(10.5, array_column(array_column($r->json()['changes'], 'row'), 'value'));
     }
 
+    // --- Suppression d'un compte membre de groupes ------------------------------
+
+    public function testSuppressionDuCompteRespecteLeDernierResponsableDuGroupe(): void
+    {
+        $id = $this->groupe($this->a, [$this->bruno]);
+        $this->a->post("/workspaces/{$this->wsA}/catalog/shares", ['groupId' => $id]);
+        $seul = (string) $this->a->post('/catalog/groups', ['name' => 'Solo'])->json()['group']['id'];
+
+        $impact = $this->a->get('/account/deletion')->json();
+        self::assertFalse($impact['canDelete']);
+        self::assertSame([$id], array_column($impact['groupBlockers'], 'id'));
+        self::assertSame('Club', $impact['groupBlockers'][0]['name']);
+        self::assertSame([$seul], array_column($impact['groupsDeleted'], 'id'));
+
+        $r = $this->a->post('/account/delete', ['password' => self::PASSWORD]);
+        self::assertSame(409, $r->status());
+        self::assertSame('sole_group_responsible', $r->error());
+        self::assertSame($id, $r->json()['groups'][0]['id']);
+        self::assertNotNull($this->app->users()->findById($this->alice->id), 'rien n\'est supprimé');
+        self::assertSame(1, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM catalog_shares WHERE group_id = ?', [$id]));
+
+        // Responsabilité transmise : le groupe reste à Bruno, les partages d'Alice sont annoncés puis retirés.
+        self::assertSame(200, $this->a->patch("/catalog/groups/$id/members/{$this->wsB}", ['role' => 'responsable'])->status());
+        $impact = $this->a->get('/account/deletion')->json();
+        self::assertTrue($impact['canDelete']);
+        self::assertSame([$id], array_column($impact['groupsLeft'], 'id'));
+        self::assertSame(1, $impact['groupsLeft'][0]['sharesRemoved']);
+        $r = $this->a->post('/account/delete', ['password' => self::PASSWORD]);
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertSame('responsable', $this->db()->fetchValue('SELECT role FROM catalog_group_members WHERE group_id = ? AND workspace_id = ?', [$id, $this->wsB]));
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM catalog_groups WHERE id = ?', [$seul]));
+    }
+
     // --- Outils -----------------------------------------------------------------
 
     /**

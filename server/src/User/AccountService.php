@@ -30,9 +30,14 @@ use VetNutri\Workspace\WorkspaceType;
  *
  * Suppression refusée (409) tant que le compte est le seul responsable actif d'un cabinet ou
  * d'une école qui a d'autres membres ou des étudiants (transférer d'abord le rôle de
- * responsable), ou s'il est le dernier administrateur actif. Le journal (admin_log, action
- * account_deleted) ne garde aucune donnée personnelle : ni identifiant, ni adresse, ni nom,
- * seulement des nombres.
+ * responsable), ou s'il est le dernier administrateur actif. Même règle pour les groupes de
+ * partage du catalogue : un espace effacé qui est le seul responsable d'un groupe ayant d'autres
+ * membres acceptés bloque la suppression (409 sole_group_responsible, comme
+ * CatalogGroups::quitter) ; un groupe dont il est le seul membre accepté est supprimé ; dans les
+ * autres groupes, l'espace en sort et ses partages disparaissent (annoncés par deletionImpact).
+ * Le journal (admin_log, action account_deleted) ne garde aucune donnée personnelle : ni
+ * identifiant, ni adresse, ni nom, seulement des nombres ; les entrées antérieures qui visaient
+ * le compte (target_type 'user') perdent leur cible (target_id effacé).
  */
 final class AccountService
 {
@@ -74,11 +79,28 @@ final class AccountService
                 $quittes[] = $resume;
             }
         }
+        $groupes = $this->groupesCatalogue(array_column($detenus, 'id'));
+        $groupesObstacles = [];
+        $groupesSupprimes = [];
+        $groupesQuittes = [];
+        foreach ($groupes as $g) {
+            $resume = ['id' => $g['id'], 'name' => $g['name']];
+            if ($g['obstacle']) {
+                $groupesObstacles[] = $resume + ['otherMembers' => $g['autresMembres']];
+            } elseif ($g['supprime']) {
+                $groupesSupprimes[] = $resume;
+            } else {
+                $groupesQuittes[] = $resume + ['sharesRemoved' => $g['partages']];
+            }
+        }
         $dernierAdmin = $this->estDernierAdministrateur($user);
         $remises = (int) $this->db->fetchValue('SELECT COUNT(*) FROM exam_submissions WHERE student_user_id = ?', [$user->id]);
         return [
-            'canDelete' => $obstacles === [] && !$dernierAdmin,
+            'canDelete' => $obstacles === [] && $groupesObstacles === [] && !$dernierAdmin,
             'blockers' => $obstacles,
+            'groupBlockers' => $groupesObstacles,
+            'groupsDeleted' => $groupesSupprimes,
+            'groupsLeft' => $groupesQuittes,
             'lastAdmin' => $dernierAdmin,
             'workspacesDeleted' => $detenus,
             'workspacesLeft' => $quittes,
@@ -279,6 +301,18 @@ final class AccountService
                 ]);
             }
             $detenus = array_values(array_filter($appartenances, static fn (array $a): bool => $a['detenu']));
+            $groupes = $this->groupesCatalogue(array_column($detenus, 'id'), true);
+            $groupesObstacles = array_values(array_filter($groupes, static fn (array $g): bool => $g['obstacle']));
+            if ($groupesObstacles !== []) {
+                throw new ApiException(409, 'sole_group_responsible', 'Un de vos espaces est le seul responsable d\'un groupe de partage qui a d\'autres membres : nommez un autre espace responsable avant de supprimer votre compte.', [
+                    'groups' => array_map(static fn (array $g): array => ['id' => $g['id'], 'name' => $g['name']], $groupesObstacles),
+                ]);
+            }
+            foreach ($groupes as $g) {
+                if ($g['supprime']) {
+                    $this->db->execute('DELETE FROM catalog_groups WHERE id = ?', [$g['id']]);
+                }
+            }
             foreach ($detenus as $a) {
                 $this->db->execute('DELETE FROM workspaces WHERE id = ?', [$a['id']]);
             }
@@ -292,6 +326,8 @@ final class AccountService
                 }
             }
             $this->db->execute('UPDATE users SET validated_by = NULL WHERE validated_by = ?', [$user->id]);
+            // Anciennes entrées du journal qui visaient le compte : l'action reste, la cible part.
+            $this->db->execute("UPDATE admin_log SET target_id = NULL WHERE target_type = 'user' AND target_id = ?", [$user->id]);
             $this->db->execute('DELETE FROM users WHERE id = ?', [$user->id]);
             $compte = [
                 'workspacesDeleted' => count($detenus),
@@ -343,6 +379,55 @@ final class AccountService
                 'etudiants' => $etudiants,
                 'detenu' => $detenu,
                 'obstacle' => $obstacle,
+            ];
+        }
+        return $resultat;
+    }
+
+    /**
+     * Groupes de partage du catalogue où un des espaces effacés est membre accepté, avec ce que
+     * la suppression en ferait : groupe supprimé (aucun autre membre accepté), obstacle (seul
+     * responsable alors que d'autres membres restent) ou groupe quitté (partages retirés).
+     *
+     * @param list<string> $espaces
+     * @return list<array{id: string, name: string, autresMembres: int, partages: int, supprime: bool, obstacle: bool}>
+     */
+    private function groupesCatalogue(array $espaces, bool $verrouiller = false): array
+    {
+        if ($espaces === []) {
+            return [];
+        }
+        $marques = implode(',', array_fill(0, count($espaces), '?'));
+        $lignes = $this->db->fetchAll(
+            "SELECT group_id, MAX(role = 'responsable') AS responsable FROM catalog_group_members
+             WHERE workspace_id IN ($marques) AND status = 'accepted' GROUP BY group_id ORDER BY group_id",
+            $espaces
+        );
+        $resultat = [];
+        foreach ($lignes as $l) {
+            $groupe = (string) $l['group_id'];
+            $autres = (int) $this->db->fetchValue(
+                "SELECT COUNT(*) FROM catalog_group_members WHERE group_id = ? AND status = 'accepted' AND workspace_id NOT IN ($marques)"
+                    . ($verrouiller ? ' FOR UPDATE' : ''),
+                array_merge([$groupe], $espaces)
+            );
+            $autresResponsables = (int) $this->db->fetchValue(
+                "SELECT COUNT(*) FROM catalog_group_members WHERE group_id = ? AND status = 'accepted' AND role = 'responsable' AND workspace_id NOT IN ($marques)",
+                array_merge([$groupe], $espaces)
+            );
+            $partages = (int) $this->db->fetchValue(
+                "SELECT COUNT(*) FROM catalog_shares WHERE group_id = ? AND owner_workspace_id IN ($marques)",
+                array_merge([$groupe], $espaces)
+            );
+            $chiffre = $this->db->fetchValue('SELECT name_enc FROM catalog_groups WHERE id = ?', [$groupe]);
+            $supprime = $autres === 0;
+            $resultat[] = [
+                'id' => $groupe,
+                'name' => $chiffre === null ? '' : $this->cipher->decrypt(null, 'catalog_groups', 'name_enc', $groupe, (string) $chiffre),
+                'autresMembres' => $autres,
+                'partages' => $partages,
+                'supprime' => $supprime,
+                'obstacle' => !$supprime && (int) $l['responsable'] === 1 && $autresResponsables === 0,
             ];
         }
         return $resultat;

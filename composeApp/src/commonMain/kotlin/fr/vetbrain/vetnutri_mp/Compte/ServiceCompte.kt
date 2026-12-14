@@ -60,7 +60,21 @@ data class ImpactSuppression(
         val workspacesDeleted: List<EspaceResume> = emptyList(),
         val workspacesLeft: List<EspaceResume> = emptyList(),
         val examSubmissionsDeleted: Int = 0,
-        val totpRequired: Boolean = false
+        val totpRequired: Boolean = false,
+        /** Groupes de partage dont un espace effacé est le seul responsable alors que d'autres membres restent. */
+        val groupBlockers: List<GroupeSuppression> = emptyList(),
+        /** Groupes de partage supprimés (aucun autre membre). */
+        val groupsDeleted: List<GroupeSuppression> = emptyList(),
+        /** Groupes de partage quittés ; les partages de vos espaces y disparaissent. */
+        val groupsLeft: List<GroupeSuppression> = emptyList()
+)
+
+@Serializable
+data class GroupeSuppression(
+        val id: String = "",
+        val name: String = "",
+        val otherMembers: Int = 0,
+        val sharesRemoved: Int = 0
 )
 
 @Serializable
