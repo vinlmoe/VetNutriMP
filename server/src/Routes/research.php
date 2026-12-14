@@ -10,7 +10,8 @@ declare(strict_types=1);
  *   PUT    /workspaces/{id}/research/consent {granted, policyVersion}
  *                                                          donne ou retire l'accord (responsable ; jamais une école)
  *   GET    /workspaces/{id}/research/opt-outs              animaux exclus de la recherche (tout membre)
- *   GET    /workspaces/{id}/research/opt-outs/{animalId}   opposition d'un animal (tout membre)
+ *   GET    /workspaces/{id}/research/opt-outs/{animalId}   opposition d'un animal (tout membre ; canChange :
+ *                                                          faux pour le rôle lecture, qui ne peut pas la modifier)
  *   PUT    /workspaces/{id}/research/opt-outs/{animalId}   « Exclure de la recherche » (responsable, vétérinaire, assistant)
  *   DELETE /workspaces/{id}/research/opt-outs/{animalId}   lève l'opposition (mêmes rôles)
  *
@@ -54,17 +55,19 @@ return static function (Router $r): void {
 
     $r->get('/workspaces/{id}/research/opt-outs/{animalId}', static function (Request $req, App $app): array {
         $membre = $app->access()->requireForRequest($req, $req->param('id'));
-        return $app->researchOptOuts()->get($membre->workspaceId, $req->param('animalId'));
+        // canChange : le rôle permet-il de modifier l'opposition (pas le rôle lecture).
+        return $app->researchOptOuts()->get($membre->workspaceId, $req->param('animalId'))
+            + ['canChange' => $membre->hasRole(Role::EDITORS)];
     });
 
     $r->put('/workspaces/{id}/research/opt-outs/{animalId}', static function (Request $req, App $app): array {
         $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::EDITORS);
-        return $app->researchOptOuts()->set($membre->workspaceId, $req->param('animalId'), $membre->userId, true);
+        return $app->researchOptOuts()->set($membre->workspaceId, $req->param('animalId'), $membre->userId, true) + ['canChange' => true];
     });
 
     $r->delete('/workspaces/{id}/research/opt-outs/{animalId}', static function (Request $req, App $app): array {
         $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::EDITORS);
-        return $app->researchOptOuts()->set($membre->workspaceId, $req->param('animalId'), $membre->userId, false);
+        return $app->researchOptOuts()->set($membre->workspaceId, $req->param('animalId'), $membre->userId, false) + ['canChange' => true];
     });
 
     $r->get('/admin/research/exports', static function (Request $req, App $app): array {

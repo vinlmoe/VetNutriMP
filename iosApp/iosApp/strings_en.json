@@ -3013,6 +3013,9 @@
         "recherche.mention.texte": "Information about your animal is recorded in the VetNutriMP software, hosted in France. In anonymised form, without your name or your animal's name, it may contribute to veterinary nutrition research. You can object by telling your veterinarian.",
         "recherche.exclusion.troupeau": "Research: herds are never extracted.",
         "recherche.exclusion.sansCompte": "Objection to research: available with an account linked to a workspace.",
+        "recherche.accord.texteAncien": "The server's privacy policy (%1$s) is newer than the text shown by this application (%2$s): update the application to read the new policy before giving consent.",
+        "recherche.exclusion.ancienEspace": "Research: this record belongs to a workspace this device has left; the objection is managed from that workspace.",
+        "recherche.exclusion.roleLecture": "Your role (read-only) does not allow changing the objection.",
         "recherche.exclusion.case": "Exclude from research",
         "recherche.exclusion.aide": "The owner objects to the anonymised reuse of this animal's data; it is never extracted."
     }

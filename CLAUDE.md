@@ -201,13 +201,23 @@ Conception : `docs/RECHERCHE_DONNEES_ANONYMISEES.tex` ; serveur : `server/src/Re
 `Recherche/ServiceRecherche` (`ClientRecherche` sur `AppelApi`, lié à un espace ; fourni par
 `SynchronisationService.recherche()` : espace ouvert en web, espace associé dans une application, null sans
 session ni espace). `ViewModel/RechercheViewModel.kt` (`AccordRechercheViewModel` : l'accord ne part qu'après
-la case cochée, jamais cochée d'avance, avec la version de la règle affichée ; `ExclusionRechercheViewModel`).
+la case cochée, jamais cochée d'avance, avec la version du texte embarqué `VERSION_TEXTE_RECHERCHE`, égale à
+`ResearchConsents::POLICY_VERSION` (à changer ensemble, avec les textes `recherche.info` et
+`recherche.mention.texte`) ; règle du serveur plus récente : message, pas de case ; `ExclusionRechercheViewModel` :
+`canChange` du serveur, faux pour le rôle lecture → case désactivée ; fiche d'un ancien espace
+(`statutFiche("ANIMALS", …)` en `ANCIEN_ESPACE`) → ni lecture ni écriture, l'opposition appartient à l'espace qui
+détient la fiche).
 Vues `View/RechercheComponents.kt` : `SectionRechercheAnonymisee` (Paramètres > Compte et synchronisation,
 colonne de droite ; Compte en web : information, accord, historique, mention à remettre aux clients) et
 `CaseExclusionRecherche` (Identification de la fiche animal ; masquée en lecture seule, phrase pour un
 troupeau, explication sans compte). Accord : responsable seulement (titulaire d'un espace personnel), jamais
 une école. Extraction : administrateur avec code TOTP à chaque lancement, en ligne de commande seulement ;
-règles dans `Research/Anonymizer` (une par test, `AnonymizerTest`). Tests : `Recherche/RechercheTest`
+règles dans `Research/Anonymizer` (une par test, `AnonymizerTest`). Jeu publié (format 2) : ni année ni âge par
+consultation (ils redonnaient dates de visite et de naissance), seulement délais en jours, année et classe d'âge
+de la première consultation ; k-anonymat sur **tout** quasi-identifiant publié (`Anonymizer::cleGroupe` : espèce,
+race, sexe, stérilisé, classe d'âge, année ; un champ publié ajouté à l'animal doit y entrer), généralisé pas à pas
+(année, puis race en classe, puis statut stérilisé) avant exclusion ; pesées filtrées par les mêmes années que les
+consultations. Tests : `Recherche/RechercheTest`
 (desktopTest), `server/tests/Integration/RechercheTest.php`.
 
 ### Mode troupeau

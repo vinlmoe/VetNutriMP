@@ -1301,7 +1301,7 @@ tests : `tests/Unit/AnonymizerTest.php` (chaque règle), `tests/Integration/Rech
 |-------|-------|
 | `GET /api/v1/workspaces/{id}/research/consent` | accord en vigueur (`granted` : dernière décision, pour la version actuelle de la règle `currentPolicyVersion`), `eligible` (faux pour une école), `canDecide` (responsable), `outdated`, historique (tout membre) |
 | `PUT …/research/consent` `{granted, policyVersion}` | donne ou retire l'accord (responsable ; école : 403 `research_school_excluded` ; accord sur une autre version que l'actuelle : 409 `policy_outdated`). Chaque décision ajoute une ligne à `research_consents` (jamais effacée) |
-| `GET …/research/opt-outs` · `GET …/research/opt-outs/{animalId}` | animaux exclus de l'espace · opposition d'un animal (tout membre) |
+| `GET …/research/opt-outs` · `GET …/research/opt-outs/{animalId}` | animaux exclus de l'espace · opposition d'un animal (tout membre ; `canChange` faux pour le rôle lecture) |
 | `PUT` / `DELETE …/research/opt-outs/{animalId}` | « Exclure de la recherche » / lever l'opposition (responsable, vétérinaire, assistant) ; l'animal n'a pas à être déjà envoyé |
 | `GET /api/v1/admin/research/exports` | journal des extractions et transmissions (`AUTH_ADMIN`), sans destinataire ni fichier |
 
@@ -1320,11 +1320,15 @@ Code : `--totp 123456`, variable `VETNUTRI_TOTP`, sinon demandé au clavier. Cod
 1 erreur (paramètres), 3 refus (compte non administrateur, double authentification absente, code
 faux ; un code faux est noté `research_auth_failed` dans `admin_log`). `k` vaut 5 par défaut et
 jamais moins. Sorties dans `research.export_dir` (`var/research` par défaut ; refusé dans
-`public/`) : `research-<id>.json` (jeu de données) et `research-<id>-rapport.json` (animaux,
-exclusions par motif, `k`, races regroupées, SHA-256), journal `research_exports` et `admin_log`
+`public/`) : `research-<id>.json` (jeu de données, format 2 : délais en jours, année et classe d'âge de la
+première consultation seulement, ni année ni âge par consultation ; pesées limitées aux années des critères) et
+`research-<id>-rapport.json` (animaux, exclusions par motif, `k`, généralisations : races regroupées, années et
+statuts stérilisés retirés, SHA-256), journal `research_exports` et `admin_log`
 (`research_export`). Une transmission vérifie que le fichier est intact (même empreinte) puis note
 destinataire (chiffré), référence et date de l'engagement signé dans
-`research_export_transmissions`. Seules des colonnes en clair sont lues (rien n'est déchiffré).
+`research_export_transmissions`. Seules des colonnes en clair sont lues (rien n'est déchiffré). Le
+k-anonymat porte sur tous les quasi-identifiants publiés de l'animal (espèce, race, sexe, statut stérilisé,
+classe d'âge, année de la première consultation).
 Règles d'anonymisation : section « Règles » de la note de conception. Le code TOTP change toutes les
 30 s : lancer la commande par SSH (offre Pro), pas par une tâche planifiée.
 

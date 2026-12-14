@@ -161,8 +161,10 @@ final class ResearchCommand
     {
         $rapport = $r['report'];
         fwrite($this->sortie, sprintf(
-            "Extraction %s : %d animaux (%d consultations), k = %d, %d espace(s) avec accord, %d race(s) regroupée(s) en classe.\n",
-            $r['exportId'], $rapport['animals'], $rapport['consultations'], $rapport['k'], $rapport['workspacesWithConsent'], $rapport['generalizedBreeds']
+            "Extraction %s : %d animaux (%d consultations), k = %d, %d espace(s) avec accord, %d race(s) regroupée(s) en classe, "
+                . "%d année(s) et %d statut(s) stérilisé(s) retirés.\n",
+            $r['exportId'], $rapport['animals'], $rapport['consultations'], $rapport['k'], $rapport['workspacesWithConsent'], $rapport['generalizedBreeds'],
+            $rapport['generalizedYears'], $rapport['generalizedNeutered']
         ));
         fwrite($this->sortie, "Exclusions :\n");
         foreach ($rapport['excluded'] as $motif => $n) {

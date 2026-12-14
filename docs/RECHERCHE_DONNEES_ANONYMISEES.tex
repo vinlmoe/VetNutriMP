@@ -49,7 +49,13 @@ Rien n'est publié automatiquement : un jeu de données ne sort que par un admin
         d'examen) : aucun accord n'y est possible (403 \code{research\_school\_excluded}), et une
         ligne écrite à la main n'en fait pas un espace extrait.
   \item Donner l'accord exige la version de la règle affichée (\code{policyVersion}) : un texte
-        qui a changé entre-temps donne 409 \code{policy\_outdated}. Dans l'application, la case
+        qui a changé entre-temps donne 409 \code{policy\_outdated}. Le client envoie la version
+        du \textbf{texte qu'il affiche}, livré avec l'application
+        (\code{VERSION\_TEXTE\_RECHERCHE}, \code{Recherche/ServiceRecherche.kt}, égale à
+        \code{POLICY\_VERSION} : vérifié par un test), jamais la version que le serveur vient de
+        renvoyer. Une application ancienne face à une règle plus récente n'affiche ni la case ni
+        le bouton, mais un message demandant de la mettre à jour ; si l'écart survient entre la
+        lecture et l'envoi, le serveur refuse. Dans l'application, la case
         \og J'ai lu\ldots{}\fg{} n'est jamais cochée d'avance et le bouton reste inactif tant
         qu'elle ne l'est pas.
   \item Le retrait vaut pour les extractions suivantes ; un jeu déjà produit ne peut plus être
@@ -75,7 +81,15 @@ La migration \code{0010\_recherche.sql} la remplace par une table \code{research
         peut être notée pour un animal qu'une application installée n'a pas encore envoyé.
 \end{itemize}
 Lever l'opposition retire la ligne. Droits : tout membre lit ; responsable, vétérinaire et
-assistant (rôles qui écrivent) posent ou lèvent l'opposition ; le rôle lecture ne le peut pas.
+assistant (rôles qui écrivent) posent ou lèvent l'opposition ; le rôle lecture ne le peut pas
+(la lecture d'une opposition renvoie \code{canChange}, faux pour ce rôle : la case est désactivée
+avec une explication).
+
+L'opposition est tenue par l'espace qui \textbf{détient} la fiche sur le serveur (clé
+\og espace, animal\fg{} lue par l'extraction). Dans une application installée qui a changé
+d'espace, les fiches de l'ancien espace (portée \code{former\_workspace}) restent affichées mais
+ne partent plus : leur case est remplacée par une phrase (l'opposition se gère depuis cet
+espace), pour ne pas écrire dans le nouvel espace une opposition que l'extraction ne lirait pas.
 
 \section{API}
 \begin{longtable}{>{\raggedright}p{6.6cm}p{8.6cm}}
@@ -88,7 +102,7 @@ droit de décider, historique (tout membre) \\
 l'accord (responsable ; jamais une école) \\
 \code{GET /workspaces/\{id\}/research/opt-outs} & animaux exclus de l'espace \\
 \code{GET|PUT|DELETE \ldots/research/opt-outs/\{animalId\}} & opposition d'un animal (lecture : tout
-membre ; écriture : responsable, vétérinaire, assistant) \\
+membre, avec \code{canChange} ; écriture : responsable, vétérinaire, assistant) \\
 \code{GET /admin/research/exports} & journal des extractions et transmissions (administrateur,
 session validée par la double authentification), sans destinataire ni fichier \\
 \bottomrule
@@ -110,7 +124,8 @@ installée, espace associé (null sans session ou sans espace). ViewModels
         l'explication seulement.
   \item Fiche de l'animal, Identification : case \og Exclure de la recherche\fg{}. Masquée pour une
         copie ouverte en lecture seule ; remplacée par une phrase pour un troupeau (jamais
-        extrait) ; expliquée dans une application sans compte associé.
+        extrait) et pour une fiche d'un espace quitté ; désactivée pour le rôle lecture ;
+        expliquée dans une application sans compte associé.
 \end{itemize}
 
 \section{Extraction}
@@ -142,9 +157,10 @@ Dossier \code{research.export\_dir} de la configuration (\code{var/research} par
 s'il est dans la racine web \code{public/}. Fichiers en mode 0600 :
 \begin{itemize}
   \item \code{research-<id>.json} : jeu de données (format \code{vetnutri-research-dataset}
-        version 1 : finalité, critères, \(k\), unités, animaux) ;
+        version 2 : finalité, critères, \(k\), unités, animaux) ;
   \item \code{research-<id>-rapport.json} : rapport (nombre d'animaux et de consultations, espaces
-        avec accord, races regroupées, exclusions par motif, \(k\), empreinte SHA-256 du jeu).
+        avec accord, généralisations du \(k\)-anonymat : races regroupées, années et statuts
+        stérilisés retirés, exclusions par motif, \(k\), empreinte SHA-256 du jeu).
 \end{itemize}
 Journal \code{research\_exports} : date, administrateur, finalité, critères, \(k\), version de la
 règle, nombres d'animaux et d'exclusions, rapport, empreinte SHA-256 et nom du fichier ; entrée
@@ -172,27 +188,36 @@ Moteur pur \code{Research/Anonymizer} ; chaque règle a son test
   \item \textbf{Nouveaux identifiants} aléatoires (64 bits) pour chaque animal, consultation et
         ration, propres à l'extraction : un animal ne se relie ni à la base ni d'une extraction à
         l'autre. Les animaux sont triés par ces identifiants (ordre sans rapport avec la base).
-  \item \textbf{Âge et dates} : la date de naissance est remplacée par l'âge en mois révolus à
-        chaque consultation pour le chien et le chat, par une classe d'âge (moins de 1 an, 1 à 6
-        ans, 7 à 11 ans, 12 ans et plus) pour les autres espèces ; chaque consultation et chaque
-        pesée est datée en \textbf{jours depuis la première consultation} de l'animal dans le jeu,
-        plus l'année de la consultation. Aucune date complète ne sort.
-  \item \textbf{\(k\)-anonymat} (\(k \geq 5\), paramétrable vers le haut) sur la combinaison
-        espèce, race, sexe, classe d'âge à la première consultation. La race saisie (texte libre)
-        est normalisée (minuscules, sans accents ni ponctuation ; un texte de plus de 60 caractères
-        est traité comme non précisé). Un animal dont la combinaison compte moins de \(k\) animaux
-        voit sa race \textbf{regroupée en classe} (\og non précisée\fg{}, \og croisée ou
-        commune\fg{}, \og autre race\fg{}) ; s'il reste dans un groupe de moins de \(k\), il est
-        \textbf{exclu}. Une race gardée est donc portée par au moins \(k\) animaux, ce qui écarte
-        aussi un texte de race idiosyncrasique.
+  \item \textbf{Âge et dates} : la date de naissance est remplacée par la \textbf{classe d'âge à
+        la première consultation} (moins de 1 an, 1 à 6 ans, 7 à 11 ans, 12 ans et plus), seule
+        donnée d'âge publiée ; chaque consultation et chaque pesée est datée en \textbf{jours
+        depuis la première consultation} de l'animal dans le jeu ; seule l'année de cette
+        première consultation est donnée. Aucune date complète ne sort, et aucune ne se
+        reconstruit : une année par consultation situerait la première visite à quelques jours
+        près dès que deux visites encadrent un 1\textsuperscript{er} janvier, et un âge (en mois ou en classe)
+        par consultation donnerait le jour de naissance par son passage d'une valeur à la
+        suivante entre deux visites proches. Les pesées suivent les mêmes critères d'années que
+        les consultations (rien hors de la période annoncée).
+  \item \textbf{\(k\)-anonymat} (\(k \geq 5\), paramétrable vers le haut) sur \textbf{tous les
+        quasi-identifiants publiés} de l'animal : espèce, race, sexe, statut stérilisé, classe
+        d'âge à la première consultation, année de la première consultation
+        (\code{Anonymizer::cleGroupe} ; un test vérifie que chaque champ publié de l'animal en
+        fait partie). La race saisie (texte libre) est normalisée (minuscules, sans accents ni
+        ponctuation ; un texte de plus de 60 caractères est traité comme non précisé). Un groupe
+        de moins de \(k\) animaux est généralisé pas à pas, les groupes étant recalculés après
+        chaque pas : année retirée (\code{null}), puis race \textbf{regroupée en classe}
+        (\og non précisée\fg{}, \og croisée ou commune\fg{}, \og autre race\fg{}), puis statut
+        stérilisé retiré (\code{null}) ; un animal qui reste dans un groupe de moins de \(k\) est
+        \textbf{exclu}. Chaque combinaison publiée est donc portée par au moins \(k\) animaux,
+        ce qui écarte aussi un texte de race idiosyncrasique.
   \item \textbf{Exclusions}, comptées par motif dans le rapport : espace école, espace sans accord
         en vigueur, animal supprimé, opposition du client, troupeau (ses effectifs et groupes
         identifieraient l'élevage), copie d'examen (\code{exam}), hors critères (espèce, période,
         nombre de consultations), sans consultation datée, \(k\)-anonymat. Les lignes supprimées
         (consultations, pesées, rations, aliments) sont ignorées.
   \item \label{it:restent}\textbf{Ce qui reste} : espèce, race ou classe, sexe et statut
-        reproducteur, année de la première consultation, classe d'âge ; par consultation : délai,
-        année, âge, type de consultation, poids, poids idéal, NEC, état musculaire, masse grasse,
+        reproducteur, année de la première consultation, classe d'âge à cette date ; par
+        consultation : délai, type de consultation, poids, poids idéal, NEC, état musculaire, masse grasse,
         eau, coefficient d'ajustement, valeurs de K, paramètres physiologiques (portée, poids
         adulte, coefficients de gestation et de lactation), référentiels, rations ; pesées
         (délai, poids).

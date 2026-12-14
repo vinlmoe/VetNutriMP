@@ -31,7 +31,7 @@ use VetNutri\Workspace\WorkspaceType;
 final class ResearchExporter
 {
     public const FORMAT = 'vetnutri-research-dataset';
-    public const FORMAT_VERSION = 1;
+    public const FORMAT_VERSION = 2;
 
     /** Motifs d'exclusion du rapport, dans l'ordre où ils sont appliqués. */
     public const MOTIFS = [
@@ -209,6 +209,8 @@ final class ResearchExporter
             'animals' => $animaux,
             'consultations' => array_sum(array_map(static fn (array $a): int => count($a['consultations']), $anonymisation['animals'])),
             'generalizedBreeds' => $anonymisation['generalizedBreeds'],
+            'generalizedYears' => $anonymisation['generalizedYears'],
+            'generalizedNeutered' => $anonymisation['generalizedNeutered'],
             'excluded' => $exclus,
             'excludedTotal' => array_sum($exclus),
         ];
@@ -223,9 +225,10 @@ final class ResearchExporter
             'criteria' => $criteres,
             'k' => $k,
             'units' => [
-                'day' => 'jours depuis la première consultation de l\'animal dans ce jeu',
-                'ageMonths' => 'âge en mois révolus à la consultation (chien, chat)',
-                'ageClass' => 'classe d\'âge (autres espèces ; et à la première consultation pour le k-anonymat)',
+                'day' => 'jours depuis la première consultation de l\'animal dans ce jeu (consultations et pesées)',
+                'firstConsultationYear' => 'année de la première consultation ; null si retirée pour le k-anonymat',
+                'ageClass' => 'classe d\'âge à la première consultation (seule donnée d\'âge publiée)',
+                'neutered' => 'statut stérilisé ; null si inconnu ou retiré pour le k-anonymat',
                 'weightKg' => 'kg', 'quantity' => 'quantité de la ration telle que saisie (g par jour pour un aliment)',
                 'catalogId' => 'identifiant de la fiche dans la base partagée VetNutri (version publiée)',
             ],
@@ -394,6 +397,22 @@ final class ResearchExporter
     }
 
     /**
+     * Date datée et comprise dans les années des critères (consultation ou pesée).
+     *
+     * @param array{yearFrom: int|null, yearTo: int|null} $criteres
+     */
+    public static function dansLesAnnees(string $date, array $criteres): bool
+    {
+        $jour = Anonymizer::date($date);
+        if ($jour === null) {
+            return false;
+        }
+        $annee = (int) $jour->format('Y');
+        return ($criteres['yearFrom'] === null || $annee >= $criteres['yearFrom'])
+            && ($criteres['yearTo'] === null || $annee <= $criteres['yearTo']);
+    }
+
+    /**
      * Dossiers bruts des animaux retenus d'un espace qui a donné son accord.
      * Colonnes en clair seulement ; lignes supprimées ignorées.
      *
@@ -440,11 +459,7 @@ final class ResearchExporter
             if (!isset($retenus[$c['idAnim']])) {
                 continue;
             }
-            $date = Anonymizer::date((string) $c['date']);
-            $annee = $date === null ? null : (int) $date->format('Y');
-            if ($annee === null
-                || ($criteres['yearFrom'] !== null && $annee < $criteres['yearFrom'])
-                || ($criteres['yearTo'] !== null && $annee > $criteres['yearTo'])) {
+            if (!self::dansLesAnnees((string) $c['date'], $criteres)) {
                 continue;
             }
             $c['references'] = [];
@@ -508,10 +523,13 @@ final class ResearchExporter
             $retenus[$c['idAnim']]['consultations'][] = $c;
         }
 
+        // Pesées soumises aux mêmes critères d'années que les consultations
+        // (minimisation : rien hors de la période annoncée).
         foreach ($this->db->fetchAll('SELECT refAnimal, date, value FROM `WEIGHT` WHERE workspace_id = ? AND deleted = 0', [$espace]) as $p) {
-            if (isset($retenus[$p['refAnimal']])) {
-                $retenus[$p['refAnimal']]['weights'][] = $p;
+            if (!isset($retenus[$p['refAnimal']]) || !self::dansLesAnnees((string) $p['date'], $criteres)) {
+                continue;
             }
+            $retenus[$p['refAnimal']]['weights'][] = $p;
         }
 
         $sortie = [];

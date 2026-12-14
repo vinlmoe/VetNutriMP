@@ -17,7 +17,13 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
   extraction, âges et délais à la place des dates, k-anonymat k ≥ 5 avec races regroupées en classes,
   exclusions comptées par motif ; jeu de données et rapport hors de la racine web, journal avec
   empreinte SHA-256, journal des transmissions avec la référence de l'engagement signé). Note de
-  conception : `docs/RECHERCHE_DONNEES_ANONYMISEES.tex`.
+  conception : `docs/RECHERCHE_DONNEES_ANONYMISEES.tex`. Après relecture : jeu de données au format 2
+  (ni année ni âge par consultation, qui permettaient de retrouver les dates de visite et de naissance :
+  délais en jours, année et classe d'âge de la première consultation seulement), k-anonymat sur tous
+  les quasi-identifiants publiés (statut stérilisé et année compris, généralisés pas à pas avant
+  exclusion), pesées limitées aux années demandées ; l'accord part avec la version du texte affiché par
+  l'application (une application ancienne face à une règle plus récente demande sa mise à jour) ; case
+  « Exclure de la recherche » désactivée pour le rôle lecture et masquée pour la fiche d'un espace quitté.
 - Notation d'examen en ligne (écoles) : un enseignant (vétérinaire ou responsable d'une école) publie
   un examen (identifiants d'examen et d'exercice de la notation, consignes, ouverture, clôture) et
   donne aux étudiants une clé d'inscription « étudiant ». L'étudiant, inscrit sans aucun accès aux

@@ -23,8 +23,15 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 class RechercheTest {
 
-    /** Faux serveur des routes /workspaces/{id}/research/… (règle 2026-12). */
-    private class FauxApi(private val responsable: Boolean = true) : AppelApi {
+    /**
+     * Faux serveur des routes /workspaces/{id}/research/… (règle [regle], 2026-12 par défaut ;
+     * [lecture] : rôle lecture, opposition non modifiable).
+     */
+    private class FauxApi(
+            private val responsable: Boolean = true,
+            private val regle: String = "2026-12",
+            private val lecture: Boolean = false
+    ) : AppelApi {
         val appels = mutableListOf<String>()
         var accord = false
         val exclus = mutableSetOf<String>()
@@ -37,25 +44,29 @@ class RechercheTest {
             return when {
                 reste == "/consent" && methode == "PUT" -> {
                     val c = Json.parseToJsonElement(corps!!).jsonObject
-                    require(c["policyVersion"]?.jsonPrimitive?.content == "2026-12")
-                    accord = c["granted"]!!.jsonPrimitive.boolean
+                    val granted = c["granted"]!!.jsonPrimitive.boolean
+                    if (granted && c["policyVersion"]?.jsonPrimitive?.content != regle) {
+                        throw fr.vetbrain.vetnutri_mp.Sync.SyncException("409 policy_outdated")
+                    }
+                    accord = granted
                     etat()
                 }
                 reste == "/consent" -> etat()
                 reste.startsWith("/opt-outs/") -> {
                     val animal = reste.removePrefix("/opt-outs/")
+                    if (methode != "GET" && lecture) throw fr.vetbrain.vetnutri_mp.Sync.SyncException("403 insufficient_role")
                     when (methode) {
                         "PUT" -> exclus += animal
                         "DELETE" -> exclus -= animal
                     }
-                    """{"animalId":"$animal","optedOut":${animal in exclus},"decidedAt":null}"""
+                    """{"animalId":"$animal","optedOut":${animal in exclus},"decidedAt":null,"canChange":${!lecture}}"""
                 }
                 else -> error("route inconnue $methode $chemin")
             }
         }
 
         private fun etat() = """{"workspaceId":"ws 1","eligible":true,"canDecide":$responsable,"granted":$accord,
-            "policyVersion":${if (accord) "\"2026-12\"" else "null"},"currentPolicyVersion":"2026-12","outdated":false,
+            "policyVersion":${if (accord) "\"$regle\"" else "null"},"currentPolicyVersion":"$regle","outdated":false,
             "decidedAt":null,"decidedByMe":true,"history":[],"champFutur":1}"""
     }
 
@@ -95,6 +106,71 @@ class RechercheTest {
         vm.cocher(true)
         vm.donnerAccord().join()
         assertFalse(api.accord, "un rôle non responsable ne fait que lire")
+    }
+
+    /**
+     * Relecture J7 : l'accord part avec la version du texte livré avec l'application, jamais avec
+     * celle que le serveur vient de renvoyer ; règle plus récente : pas d'accord, message.
+     */
+    @Test
+    fun accordPourLaVersionDuTexteAffiche() = runBlocking {
+        val api = FauxApi(regle = "2027-06")
+        val vm = AccordRechercheViewModel({ ClientRecherche(api, "ws 1") }, Dispatchers.Unconfined)
+        vm.charger().join()
+        assertFalse(vm.ecran.value.texteAJour, "texte de l'application (2026-12) plus ancien que la règle du serveur")
+        vm.cocher(true)
+        vm.donnerAccord().join()
+        assertFalse(api.accord, "aucun accord pour un texte non affiché")
+        assertEquals(listOf("GET /workspaces/ws%201/research/consent"), api.appels)
+        assertNotNull(vm.ecran.value.erreur)
+        assertFalse(vm.ecran.value.caseCochee)
+
+        // Règle changée entre la lecture et l'envoi : la version du texte part, le serveur refuse.
+        val serveur = FauxApi(regle = "2026-12")
+        val course = AccordRechercheViewModel({ ClientRecherche(serveur, "ws 1") }, Dispatchers.Unconfined, versionTexte = "2025-01")
+        course.charger().join()
+        assertFalse(course.ecran.value.texteAJour)
+        val envoi = ClientRecherche(serveur, "ws 1")
+        assertTrue(runCatching { envoi.definirAccord(true, "2025-01") }.isFailure)
+        assertFalse(serveur.accord)
+    }
+
+    /** La version du texte embarqué suit celle du serveur (ResearchConsents::POLICY_VERSION). */
+    @Test
+    fun versionDuTexteEgaleALaRegleDuServeur() {
+        val racine = java.io.File(System.getProperty("user.dir")).let { d ->
+            if (java.io.File(d, "server").isDirectory) d else d.parentFile
+        }
+        val php = java.io.File(racine, "server/src/Research/ResearchConsents.php").readText()
+        assertEquals(VERSION_TEXTE_RECHERCHE, Regex("POLICY_VERSION = '([^']+)'").find(php)!!.groupValues[1])
+    }
+
+    /** Relecture J7 : rôle lecture, case désactivée et aucune écriture envoyée. */
+    @Test
+    fun oppositionEnLectureSeulePourLeRoleLecture() = runBlocking {
+        val api = FauxApi(lecture = true)
+        val vm = ExclusionRechercheViewModel({ ClientRecherche(api, "ws 1") }, "a1", Dispatchers.Unconfined)
+        vm.charger().join()
+        assertFalse(vm.ecran.value.modifiable)
+        vm.definir(true).join()
+        assertEquals(listOf("GET"), api.appels.map { it.substringBefore(' ') }, "pas de PUT refusé par le serveur")
+        assertNull(vm.ecran.value.erreur)
+        assertFalse(vm.ecran.value.exclu)
+    }
+
+    /**
+     * Relecture J7 : fiche d'un espace quitté, son opposition est tenue par cet espace ; rien n'est
+     * lu ni écrit dans l'espace associé.
+     */
+    @Test
+    fun oppositionMasqueePourUneFicheDUnAncienEspace() = runBlocking {
+        val api = FauxApi()
+        val vm = ExclusionRechercheViewModel({ ClientRecherche(api, "ws 1") }, "a1", Dispatchers.Unconfined, ficheDUnAncienEspace = { true })
+        vm.charger().join()
+        assertTrue(vm.ecran.value.ancienEspace)
+        vm.definir(true).join()
+        assertEquals(emptyList(), api.appels)
+        assertTrue(api.exclus.isEmpty())
     }
 
     @Test

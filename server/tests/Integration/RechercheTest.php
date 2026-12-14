@@ -136,7 +136,9 @@ final class RechercheTest extends IntegrationTestCase
         $animal = Uuid::v4();
 
         $lecture = $this->client()->actingAs($lecteur);
-        self::assertSame(['animalId' => $animal, 'optedOut' => false, 'decidedAt' => null], $lecture->get("/workspaces/$ws/research/opt-outs/$animal")->json());
+        // Rôle lecture : lecture seule annoncée (canChange), modification refusée.
+        self::assertSame(['animalId' => $animal, 'optedOut' => false, 'decidedAt' => null, 'canChange' => false], $lecture->get("/workspaces/$ws/research/opt-outs/$animal")->json());
+        self::assertTrue($this->client()->actingAs($assistant)->get("/workspaces/$ws/research/opt-outs/$animal")->json()['canChange']);
         self::assertSame(403, $lecture->request('PUT', "/workspaces/$ws/research/opt-outs/$animal")->status());
 
         // Animal pas encore envoyé par l'application : l'opposition est notée quand même.
@@ -236,7 +238,9 @@ final class RechercheTest extends IntegrationTestCase
         self::assertSame(2025, $animal['firstConsultationYear']);
         $c = $animal['consultations'][0];
         self::assertSame(0, $c['day']);
-        self::assertSame(52, $c['ageMonths']);
+        self::assertSame('1 à 6 ans', $animal['ageClass']);
+        self::assertArrayNotHasKey('ageMonths', $c, 'pas d\'âge par consultation');
+        self::assertArrayNotHasKey('year', $c, 'pas d\'année par consultation');
         self::assertSame(12.5, $c['weightKg']);
         self::assertSame(6, $c['bodyConditionScore']);
         self::assertSame([['catalogId' => 'REF-CHIEN-ADULTE', 'version' => 3]], $c['references']);
@@ -258,6 +262,34 @@ final class RechercheTest extends IntegrationTestCase
         $ids2 = array_column(json_decode((string) file_get_contents($r2['file']), true)['animals'], 'id');
         self::assertSame([], array_intersect(array_column($jeu['animals'], 'id'), $ids2));
         self::assertNotSame($r['sha256'], $r2['sha256']);
+    }
+
+    /** Relecture J7 : les pesées suivent les critères d'années, comme les consultations. */
+    public function testPeseesLimiteesAuxAnneesDesCriteres(): void
+    {
+        [$admin, $secret] = $this->createAdmin();
+        $veto = $this->createUser('veto@example.org');
+        $ws = $this->personnel($veto);
+        $client = $this->client()->actingAs($veto);
+        $this->accorder($client, $ws);
+        for ($i = 0; $i < 5; $i++) {
+            $animal = $this->dossier($client, $ws);
+            $this->envoyerOk($client, $ws, array_map(
+                fn (string $date): array => ['WEIGHT', $this->ligne('WEIGHT', ['uuid' => Uuid::v4(), 'refAnimal' => $animal, 'date' => $date, 'value' => 11.0])],
+                ['2019-01-01', '2024-12-31', '2025-06-01', '2026-06-01']
+            ));
+        }
+        $r = $this->app->researchExporter()->export($this->authentifier($admin, $secret), 'Étude du rationnement des chiens adultes', ['species' => ['DOG'], 'yearFrom' => 2025, 'yearTo' => 2025], 5);
+        $jeu = json_decode((string) file_get_contents($r['file']), true);
+        self::assertCount(5, $jeu['animals']);
+        foreach ($jeu['animals'] as $animal) {
+            self::assertSame([-12, 139], array_column($animal['weights'], 'day'), 'seules les pesées de 2025 sortent');
+        }
+
+        // Sans critère d'années : toutes les pesées.
+        $r = $this->app->researchExporter()->export($this->authentifier($admin, $secret), 'Étude du rationnement des chiens adultes', ['species' => ['DOG']], 5);
+        $jeu = json_decode((string) file_get_contents($r['file']), true);
+        self::assertCount(5, $jeu['animals'][0]['weights']);
     }
 
     public function testSeulUnAdministrateurAvecDoubleAuthentification(): void

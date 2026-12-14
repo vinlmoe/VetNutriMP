@@ -17,18 +17,27 @@ use DateTimeImmutable;
  * troupeau, copie d'examen, ligne supprimée) sont déjà écartés et comptés.
  *
  * Sortie : animaux sans identifiant direct, avec de nouveaux identifiants
- * aléatoires propres à l'extraction, des âges et des délais à la place des
- * dates, et un k-anonymat (k ≥ {@see K_MIN}) sur espèce, race, sexe et classe
- * d'âge : race regroupée en classe, puis animal exclu si son groupe reste
- * plus petit que k.
+ * aléatoires propres à l'extraction, des délais à la place des dates et un
+ * k-anonymat (k ≥ {@see K_MIN}) sur tous les quasi-identifiants publiés.
+ *
+ * Dates : seuls sortent les jours écoulés depuis la première consultation,
+ * l'année de cette première consultation et la classe d'âge à cette date. Ni
+ * l'année de chaque consultation (un écart en jours qui enjambe un 1er janvier
+ * situerait la première visite à quelques jours près), ni l'âge à chaque
+ * consultation (le passage d'un mois, ou d'une classe, au suivant entre deux
+ * visites proches donnerait le jour de naissance).
+ *
+ * k-anonymat : la clé est exactement ce qui est publié sur l'animal (espèce,
+ * race, sexe, statut stérilisé, classe d'âge à la première consultation, année
+ * de la première consultation). Un groupe plus petit que k est généralisé pas à
+ * pas ({@see GENERALISATIONS}) : année retirée, puis race regroupée en classe,
+ * puis statut stérilisé retiré ; l'animal est exclu si son groupe reste trop
+ * petit.
  */
 final class Anonymizer
 {
     /** Seuil minimal du k-anonymat (jamais moins, quel que soit le paramètre). */
     public const K_MIN = 5;
-
-    /** Espèces assez nombreuses pour garder l'âge en mois ; les autres n'ont que des classes d'âge. */
-    public const ESPECES_COURANTES = ['DOG', 'CAT'];
 
     /** Classes d'âge (bornes en mois, incluses à gauche). */
     public const CLASSES_AGE = [
@@ -42,6 +51,9 @@ final class Anonymizer
     public const RACE_NON_PRECISEE = 'classe : non précisée';
     public const RACE_CROISEE = 'classe : croisée ou commune';
     public const RACE_AUTRE = 'classe : autre race';
+
+    /** Généralisations successives d'un groupe trop petit (champ publié retouché). */
+    public const GENERALISATIONS = ['firstConsultationYear', 'breed', 'neutered'];
 
     /** Libellés et numéros de l'énumération Espece de l'application → libellé canonique. */
     private const ESPECES = [
@@ -219,7 +231,7 @@ final class Anonymizer
      * aliment : ['shared' => bool, 'uuid', 'version', 'groupAlim', 'typeAlim', 'quantity', 'refTarget'].
      *
      * @param list<array<string, mixed>> $dossiers
-     * @return array{animals: list<array<string, mixed>>, excluded: array<string, int>, generalizedBreeds: int}
+     * @return array{animals: list<array<string, mixed>>, excluded: array<string, int>, generalizedBreeds: int, generalizedYears: int, generalizedNeutered: int}
      */
     public function anonymize(array $dossiers): array
     {
@@ -231,60 +243,81 @@ final class Anonymizer
                 $exclus['sans_consultation_datee']++;
                 continue;
             }
+            // Race exacte d'abord ; regroupée en classe si son groupe est trop petit.
+            $animal['breed'] = $animal['_race'] === '' ? self::RACE_NON_PRECISEE : $animal['_race'];
             $animaux[] = $animal;
         }
 
-        // k-anonymat : race exacte gardée si le groupe compte au moins k animaux,
-        // sinon regroupée en classe ; exclusion si le groupe reste trop petit.
-        $groupes = [];
-        foreach ($animaux as $i => $a) {
-            $groupes[self::cleGroupe($a['species'], $a['_race'], $a['sex'], $a['_classeAge'])][] = $i;
-        }
-        $generalisees = 0;
-        foreach ($groupes as $indices) {
-            if (count($indices) >= $this->k) {
+        // k-anonymat sur la combinaison publiée : chaque groupe trop petit est
+        // généralisé d'un cran, puis les groupes sont recalculés.
+        $generalises = array_fill_keys(self::GENERALISATIONS, 0);
+        foreach (self::GENERALISATIONS as $champ) {
+            foreach ($this->groupesTropPetits($animaux) as $indices) {
                 foreach ($indices as $i) {
-                    $animaux[$i]['breed'] = $animaux[$i]['_race'] === '' ? self::RACE_NON_PRECISEE : $animaux[$i]['_race'];
-                    $animaux[$i]['breedGeneralized'] = false;
+                    if ($champ === 'breed') {
+                        $animaux[$i]['breed'] = self::classeRace($animaux[$i]['_race']);
+                        $animaux[$i]['breedGeneralized'] = true;
+                    } elseif ($animaux[$i][$champ] === null) {
+                        continue;
+                    } else {
+                        $animaux[$i][$champ] = null;
+                    }
+                    $generalises[$champ]++;
                 }
-                continue;
-            }
-            foreach ($indices as $i) {
-                $animaux[$i]['breed'] = self::classeRace($animaux[$i]['_race']);
-                $animaux[$i]['breedGeneralized'] = true;
-                $generalisees++;
             }
         }
-        $groupes = [];
-        foreach ($animaux as $i => $a) {
-            $groupes[self::cleGroupe($a['species'], $a['breed'], $a['sex'], $a['_classeAge'])][] = $i;
-        }
-        $gardes = [];
-        foreach ($groupes as $indices) {
-            if (count($indices) < $this->k) {
-                $exclus['k_anonymat'] += count($indices);
-                continue;
-            }
+        $exclusIndices = [];
+        foreach ($this->groupesTropPetits($animaux) as $indices) {
+            $exclus['k_anonymat'] += count($indices);
             foreach ($indices as $i) {
-                $gardes[] = $animaux[$i];
+                $exclusIndices[$i] = true;
             }
         }
 
         $sortie = [];
-        foreach ($gardes as $a) {
+        foreach ($animaux as $i => $a) {
+            if (isset($exclusIndices[$i])) {
+                continue;
+            }
             unset($a['_race']);
-            $a['ageClass'] = $a['_classeAge'];
-            unset($a['_classeAge']);
             $sortie[] = $a;
         }
         // Ordre sans rapport avec la base (identifiants aléatoires).
         usort($sortie, static fn (array $x, array $y): int => strcmp($x['id'], $y['id']));
-        return ['animals' => $sortie, 'excluded' => $exclus, 'generalizedBreeds' => $generalisees];
+        return [
+            'animals' => $sortie,
+            'excluded' => $exclus,
+            'generalizedBreeds' => $generalises['breed'],
+            'generalizedYears' => $generalises['firstConsultationYear'],
+            'generalizedNeutered' => $generalises['neutered'],
+        ];
     }
 
-    private static function cleGroupe(string $espece, string $race, string $sexe, string $classeAge): string
+    /**
+     * Quasi-identifiants publiés d'un animal : la clé du k-anonymat ne doit
+     * rien laisser de côté de ce qui sort dans le jeu.
+     *
+     * @param array<string, mixed> $a
+     */
+    public static function cleGroupe(array $a): string
     {
-        return $espece . "\x1F" . $race . "\x1F" . $sexe . "\x1F" . $classeAge;
+        return json_encode(
+            [$a['species'], $a['breed'], $a['sex'], $a['neutered'], $a['ageClass'], $a['firstConsultationYear']],
+            JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
+        );
+    }
+
+    /**
+     * @param list<array<string, mixed>> $animaux
+     * @return list<list<int>> indices des animaux de chaque groupe de moins de k animaux
+     */
+    private function groupesTropPetits(array $animaux): array
+    {
+        $groupes = [];
+        foreach ($animaux as $i => $a) {
+            $groupes[self::cleGroupe($a)][] = $i;
+        }
+        return array_values(array_filter($groupes, fn (array $indices): bool => count($indices) < $this->k));
     }
 
     /**
@@ -309,19 +342,16 @@ final class Anonymizer
         usort($consultations, static fn (array $x, array $y): int => $x[0] <=> $y[0]);
         $origine = $consultations[0][0];
         $espece = self::espece(isset($a['specieId']) ? (string) $a['specieId'] : null);
-        $courante = in_array($espece, self::ESPECES_COURANTES, true);
         $naissance = self::date(isset($a['birthdate']) ? (string) $a['birthdate'] : null);
         [$sexe, $sterilise] = self::sexe((int) ($a['sexId'] ?? -1));
 
         $sortieConsultations = [];
         foreach ($consultations as [$date, $c]) {
-            $age = self::ageEnMois($naissance, $date);
+            // Ni année ni âge par consultation : avec les délais, ils redonneraient
+            // les dates de visite et de naissance (voir l'en-tête de la classe).
             $sortieConsultations[] = [
                 'id' => ($this->nouvelId)(),
                 'day' => self::joursDepuis($origine, $date),
-                'year' => (int) $date->format('Y'),
-                // Âge en mois pour le chien et le chat ; classe pour les espèces rares.
-                ...($courante ? ['ageMonths' => $age] : ['ageClass' => self::classeAge($age)]),
                 'type' => isset($c['typeConsultation']) ? (string) $c['typeConsultation'] : null,
                 'weightKg' => self::positif($c['weight'] ?? null),
                 'idealWeightKg' => self::positif($c['idealWeight'] ?? null),
@@ -363,11 +393,11 @@ final class Anonymizer
             'sex' => $sexe,
             'neutered' => $sterilise,
             'firstConsultationYear' => (int) $origine->format('Y'),
+            // Classe d'âge à la première consultation, seule donnée d'âge publiée.
+            'ageClass' => self::classeAge(self::ageEnMois($naissance, $origine)),
             'weights' => $pesees,
             'consultations' => $sortieConsultations,
             '_race' => self::normaliserRace(isset($a['race']) ? (string) $a['race'] : null),
-            // Classe d'âge à la première consultation (quasi-identifiant du k-anonymat).
-            '_classeAge' => self::classeAge(self::ageEnMois($naissance, $origine)),
         ];
     }
 

@@ -27,6 +27,7 @@ import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
 import fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
 import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Sync.PorteeFiche
 import fr.vetbrain.vetnutri_mp.Sync.SynchronisationService
 import fr.vetbrain.vetnutri_mp.Theme.AppSizes
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
@@ -95,6 +96,13 @@ private fun AccordRecherche(synchronisation: SynchronisationService) {
         Text(translate("recherche.accord.responsableSeul"), style = MaterialTheme.typography.caption)
     } else if (accord.granted) {
         OutlinedButton(onClick = viewModel::demanderRetrait, enabled = !ecran.chargement) { Text(translate("recherche.accord.retirer")) }
+    } else if (!ecran.texteAJour) {
+        // Règle du serveur plus récente que le texte affiché : l'accord porterait sur un texte non lu.
+        Text(
+                translate("recherche.accord.texteAncien", accord.currentPolicyVersion, ecran.versionTexte),
+                color = VetNutriColors.Error,
+                style = MaterialTheme.typography.body2
+        )
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(
@@ -102,11 +110,11 @@ private fun AccordRecherche(synchronisation: SynchronisationService) {
                     onCheckedChange = viewModel::cocher,
                     colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary)
             )
-            Text(translate("recherche.accord.case", accord.currentPolicyVersion), style = MaterialTheme.typography.body2, modifier = Modifier.weight(1f))
+            Text(translate("recherche.accord.case", ecran.versionTexte), style = MaterialTheme.typography.body2, modifier = Modifier.weight(1f))
         }
         Button(
                 onClick = { viewModel.donnerAccord() },
-                enabled = ecran.caseCochee && !ecran.chargement,
+                enabled = ecran.caseCochee && ecran.texteAJour && !ecran.chargement,
                 colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
         ) { Text(translate("recherche.accord.donner")) }
     }
@@ -136,7 +144,9 @@ private fun AccordRecherche(synchronisation: SynchronisationService) {
 /**
  * Case « Exclure de la recherche » de la fiche d'un animal (opposition du client), enregistrée
  * sur le serveur pour l'espace ouvert ou associé. Masquée sans service de synchronisation
- * (aperçus) et pour une copie consultée en lecture seule ; expliquée sans compte.
+ * (aperçus) et pour une copie consultée en lecture seule ; expliquée sans compte et pour la
+ * fiche d'un espace quitté (son opposition appartient à cet espace) ; désactivée pour le rôle
+ * lecture.
  */
 @Composable
 fun CaseExclusionRecherche(animal: AnimalEv, lectureSeule: Boolean) {
@@ -148,25 +158,33 @@ fun CaseExclusionRecherche(animal: AnimalEv, lectureSeule: Boolean) {
     }
     val etatSync by synchronisation.etat.collectAsState()
     val viewModel = rememberViewModel(synchronisation, animal.uuid, etatSync.espace?.id, etatSync.sessionOuverte) {
-        ExclusionRechercheViewModel({ synchronisation.recherche() }, animal.uuid)
+        ExclusionRechercheViewModel(
+                { synchronisation.recherche() },
+                animal.uuid,
+                ficheDUnAncienEspace = { synchronisation.statutFiche("ANIMALS", animal.uuid)?.portee == PorteeFiche.ANCIEN_ESPACE }
+        )
     }
     val ecran by viewModel.ecran.collectAsState()
+    val modifiable = ecran.modifiable && !etatSync.roleLecture
     LaunchedEffect(viewModel) { viewModel.charger() }
 
     when (ecran.disponible) {
         null -> Unit
         false -> Text(translate("recherche.exclusion.sansCompte"), style = MaterialTheme.typography.caption)
-        true -> Column {
+        true -> if (ecran.ancienEspace) {
+            Text(translate("recherche.exclusion.ancienEspace"), style = MaterialTheme.typography.caption)
+        } else Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(
                         checked = ecran.exclu,
                         onCheckedChange = { viewModel.definir(it) },
-                        enabled = !ecran.chargement,
+                        enabled = modifiable && !ecran.chargement,
                         colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary)
                 )
                 Text(translate("recherche.exclusion.case"), style = MaterialTheme.typography.body2)
             }
             Text(translate("recherche.exclusion.aide"), style = MaterialTheme.typography.caption)
+            if (!modifiable) Text(translate("recherche.exclusion.roleLecture"), style = MaterialTheme.typography.caption)
             ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.caption) }
         }
     }

@@ -3013,6 +3013,9 @@
         "recherche.mention.texte": "Les informations concernant votre animal sont enregistrées dans le logiciel VetNutriMP, hébergé en France. Elles peuvent, sous forme anonymisée et sans votre nom ni celui de votre animal, contribuer à des travaux de recherche en nutrition vétérinaire. Vous pouvez vous y opposer en le signalant à votre vétérinaire.",
         "recherche.exclusion.troupeau": "Recherche : les troupeaux ne sont jamais extraits.",
         "recherche.exclusion.sansCompte": "Opposition à la recherche : disponible avec un compte associé à un espace.",
+        "recherche.accord.texteAncien": "La règle de confidentialité du serveur (%1$s) est plus récente que le texte affiché par cette application (%2$s) : mettez l'application à jour pour lire la nouvelle règle avant de donner l'accord.",
+        "recherche.exclusion.ancienEspace": "Recherche : cette fiche appartient à un espace que l'appareil a quitté ; l'opposition se gère depuis cet espace.",
+        "recherche.exclusion.roleLecture": "Votre rôle (lecture) ne permet pas de modifier l'opposition.",
         "recherche.exclusion.case": "Exclure de la recherche",
         "recherche.exclusion.aide": "Le propriétaire s'oppose à la réutilisation anonymisée des données de cet animal ; il n'est jamais extrait."
     }

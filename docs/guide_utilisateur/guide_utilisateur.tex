@@ -1298,18 +1298,25 @@ L'accord est facultatif et distinct des conditions d'utilisation ; seul le respo
 (le titulaire pour un espace personnel) le donne ou le retire, les autres membres voient son état.
 \ui{Retirer l'accord} vaut pour les extractions suivantes. L'historique des décisions reste
 affiché. Si la règle de confidentialité change, l'accord donné pour l'ancienne version n'est plus
-en vigueur et la section propose de le renouveler. Une école ne participe jamais à la recherche.
+en vigueur et la section propose de le renouveler. Si le serveur annonce une règle plus récente que
+le texte affiché par votre application, la case est remplacée par un message : mettez l'application
+à jour pour lire la nouvelle règle avant de donner l'accord. Une école ne participe jamais à la
+recherche.
 
 \textbf{Information des clients} : la même section donne la \ui{Mention à remettre aux clients},
 à reprendre dans votre affichage ou vos conditions. Si un client s'y oppose, ouvrez la fiche de
 son animal, section \ui{Identification}, et cochez \ui{Exclure de la recherche} : l'animal n'est
-plus jamais extrait. Un troupeau ne l'est jamais.
+plus jamais extrait. Un troupeau ne l'est jamais. Le rôle lecture voit la case sans pouvoir la
+modifier. Dans une application qui a changé d'espace, la fiche d'un animal de l'ancien espace
+n'affiche pas la case : son opposition se gère depuis cet espace (ré-associez l'appareil à cet
+espace, ou passez par la version web).
 
 \textbf{Ce qui est extrait} : seul un administrateur du service réalise une extraction, pour une
 finalité et des critères précis. Les noms et coordonnées des propriétaires, le nom des animaux,
 l'identité des vétérinaires et des cliniques, les textes libres (observations, comptes rendus,
-prescriptions\dots) et les identifiants sont supprimés ; les dates deviennent des âges et des délais ;
-les combinaisons trop rares (espèce, race, sexe, âge) sont regroupées ou exclues. Le jeu de données
+prescriptions\dots) et les identifiants sont supprimés ; les dates deviennent des délais en jours,
+avec seulement l'année et la classe d'âge de la première consultation ; les combinaisons trop rares
+(espèce, race, sexe, stérilisation, âge, année) sont regroupées ou exclues. Le jeu de données
 n'est transmis, chiffré, qu'à un chercheur qui s'engage par écrit à ne pas chercher à réidentifier ;
 les résultats ne sont publiés que sous forme agrégée.
 

@@ -1279,18 +1279,24 @@ information\dots} (it is never ticked in advance) then \ui{Give consent}. Consen
 separate from the terms of use; only the workspace manager (the owner of a personal workspace) gives
 or withdraws it, other members see its status. \ui{Withdraw consent} applies to subsequent
 extractions. The history of decisions stays visible. If the privacy policy changes, consent given
-for the earlier version is no longer in force and the section offers to renew it. A school never
-takes part in research.
+for the earlier version is no longer in force and the section offers to renew it. If the server
+announces a newer policy than the text shown by your application, the tick box is replaced by a
+message: update the application to read the new policy before giving consent. A school never takes
+part in research.
 
 \textbf{Informing clients}: the same section gives the \ui{Notice for clients}, to include in your
 display or terms. If a client objects, open the animal record, \ui{Identification} section, and tick
-\ui{Exclude from research}: the animal is never extracted. A herd never is.
+\ui{Exclude from research}: the animal is never extracted. A herd never is. The read-only role sees
+the box but cannot change it. In an application that has changed workspace, the record of an animal
+from the former workspace does not show the box: its objection is managed from that workspace
+(link the device to it again, or use the web version).
 
 \textbf{What is extracted}: only an administrator of the service runs an extraction, for a stated
 purpose and criteria. Owners' names and contact details, animal names, the identity of
 veterinarians and clinics, free text (observations, reports, prescriptions\dots) and identifiers are
-removed; dates become ages and intervals; combinations that are too rare (species, breed, sex, age)
-are grouped or excluded. The dataset is only sent, encrypted, to a researcher who undertakes in
+removed; dates become intervals in days, with only the year and age class of the first
+consultation; combinations that are too rare (species, breed, sex, neutering, age, year) are grouped
+or excluded. The dataset is only sent, encrypted, to a researcher who undertakes in
 writing not to attempt re-identification; results are only published in aggregate form.
 
 \section{Web version}

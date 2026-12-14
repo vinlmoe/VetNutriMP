@@ -24,7 +24,7 @@ final class AnonymizerTest extends TestCase
         }
         $animal = (new Anonymizer())->anonymize($dossiers)['animals'][0];
         self::assertSame(
-            ['id', 'species', 'breed', 'breedGeneralized', 'sex', 'neutered', 'firstConsultationYear', 'weights', 'consultations', 'ageClass'],
+            ['id', 'species', 'breed', 'breedGeneralized', 'sex', 'neutered', 'firstConsultationYear', 'ageClass', 'weights', 'consultations'],
             array_keys($animal),
             'seules les colonnes prévues sortent'
         );
@@ -81,9 +81,11 @@ final class AnonymizerTest extends TestCase
         self::assertSame('2026-12-13', Anonymizer::date('2026-12-13T10:00')?->format('Y-m-d'));
 
         $animal = (new Anonymizer())->anonymize($this->groupe(5))['animals'][0];
-        self::assertSame(36, $animal['consultations'][0]['ageMonths']);
-        self::assertSame(42, $animal['consultations'][1]['ageMonths']);
-        self::assertSame('1 à 6 ans', $animal['ageClass']);
+        self::assertSame('1 à 6 ans', $animal['ageClass'], 'âge publié : classe à la première consultation');
+        foreach ($animal['consultations'] as $c) {
+            self::assertArrayNotHasKey('ageMonths', $c, 'pas d\'âge par consultation');
+            self::assertArrayNotHasKey('ageClass', $c);
+        }
     }
 
     public function testClassesDAgePourLesEspecesRares(): void
@@ -96,10 +98,7 @@ final class AnonymizerTest extends TestCase
 
         $animal = (new Anonymizer())->anonymize($this->groupe(5, ['specieId' => 'LAPIN']))['animals'][0];
         self::assertSame('LAPIN', $animal['species']);
-        foreach ($animal['consultations'] as $c) {
-            self::assertArrayNotHasKey('ageMonths', $c);
-            self::assertSame('1 à 6 ans', $c['ageClass']);
-        }
+        self::assertSame('1 à 6 ans', $animal['ageClass']);
     }
 
     public function testDatesRemplaceesParDesDelaisEtLAnnee(): void
@@ -107,7 +106,7 @@ final class AnonymizerTest extends TestCase
         $resultat = (new Anonymizer())->anonymize($this->groupe(5));
         $animal = $resultat['animals'][0];
         self::assertSame([0, 177], array_column($animal['consultations'], 'day'));
-        self::assertSame([2025, 2025], array_column($animal['consultations'], 'year'));
+        self::assertSame([], array_column($animal['consultations'], 'year'), 'pas d\'année par consultation');
         self::assertSame(2025, $animal['firstConsultationYear']);
         self::assertSame([['day' => -14, 'weightKg' => 30.5], ['day' => 177, 'weightKg' => 31.0]], $animal['weights'], 'pesée à 0 ignorée');
         self::assertDoesNotMatchRegularExpression('/\d{4}-\d{2}-\d{2}/', $this->json($resultat), 'aucune date complète (naissance, consultation, pesée)');
@@ -131,6 +130,7 @@ final class AnonymizerTest extends TestCase
         self::assertSame([Anonymizer::RACE_AUTRE => 5, 'labrador retriever' => 5], $races);
         self::assertSame(2, $r['excluded']['k_anonymat']);
         self::assertSame(7, $r['generalizedBreeds']);
+        self::assertSame(7, $r['generalizedYears'], 'année retirée avant de regrouper la race');
         foreach ($r['animals'] as $a) {
             self::assertSame($a['breed'] !== 'labrador retriever', $a['breedGeneralized']);
         }
@@ -144,6 +144,69 @@ final class AnonymizerTest extends TestCase
         self::assertCount(5, $r['animals']);
         self::assertSame(5, $r['excluded']['k_anonymat']);
         self::assertSame(['M'], array_values(array_unique(array_column($r['animals'], 'sex'))));
+    }
+
+    /**
+     * Relecture J7 : année par consultation et âge en mois exact redonnaient
+     * les dates de visite (écart qui enjambe un 1er janvier) et de naissance
+     * (passage de 59 à 60 mois entre deux visites proches).
+     */
+    public function testDatesDeVisiteEtDeNaissanceNonReconstructibles(): void
+    {
+        $dossiers = [];
+        foreach ([0, 0, 0, 0, 0] as $i => $sexe) {
+            $dossiers[] = $this->dossierDates("lab-$i", $sexe, '2020-03-17', ['2024-12-30', '2025-01-02', '2025-03-15', '2025-03-18']);
+        }
+        $r = (new Anonymizer())->anonymize($dossiers);
+        self::assertCount(5, $r['animals']);
+        foreach ($r['animals'] as $animal) {
+            self::assertSame(2024, $animal['firstConsultationYear']);
+            self::assertSame('1 à 6 ans', $animal['ageClass']);
+            self::assertSame([0, 3, 75, 78], array_column($animal['consultations'], 'day'));
+            foreach ($animal['consultations'] as $c) {
+                self::assertSame([], array_intersect(['year', 'ageMonths', 'ageClass'], array_keys($c)), 'ni année ni âge par consultation');
+            }
+        }
+    }
+
+    /**
+     * Relecture J7 : la clé du k-anonymat laissait de côté le statut stérilisé
+     * et l'année ; un labrador castré parmi 4 entiers sortait seul de sa
+     * combinaison publiée.
+     */
+    public function testKAnonymatSurTousLesQuasiIdentifiantsPublies(): void
+    {
+        $dossiers = [];
+        foreach ([0, 1, 0, 0, 0] as $i => $sexe) {
+            $dossiers[] = $this->dossierDates("lab-$i", $sexe, '2020-03-17', ['2025-01-02', '2025-03-15']);
+        }
+        // Un sixième, même profil, suivi à partir de 2024 : seul de son année.
+        $dossiers[] = $this->dossierDates('lab-annee', 0, '2020-03-17', ['2024-06-02']);
+        $r = (new Anonymizer())->anonymize($dossiers);
+        // L'année retirée réunit les 5 entiers ; le castré, seul même sans race
+        // ni statut, est exclu.
+        self::assertCount(5, $r['animals']);
+        $this->assertKAnonyme($r['animals'], 5);
+        self::assertSame(1, $r['excluded']['k_anonymat']);
+        self::assertSame(6, $r['generalizedYears']);
+        self::assertSame([null], array_values(array_unique(array_column($r['animals'], 'firstConsultationYear'))));
+        self::assertSame([false], array_values(array_unique(array_column($r['animals'], 'neutered'))));
+        self::assertSame(['labrador'], array_values(array_unique(array_column($r['animals'], 'breed'))));
+
+        // Toute la combinaison publiée de l'animal entre dans la clé.
+        $publie = array_diff(array_keys($r['animals'][0]), ['id', 'breedGeneralized', 'weights', 'consultations']);
+        sort($publie);
+        self::assertSame(['ageClass', 'breed', 'firstConsultationYear', 'neutered', 'sex', 'species'], array_values($publie));
+
+        // Groupe assez grand avec un castré seul : il est exclu plutôt que d'être reconnaissable.
+        $dossiers = [];
+        foreach ([0, 0, 0, 0, 0, 1] as $i => $sexe) {
+            $dossiers[] = $this->dossierDates("lab-b$i", $sexe, '2020-03-17', ['2025-01-02']);
+        }
+        $r = (new Anonymizer())->anonymize($dossiers);
+        $this->assertKAnonyme($r['animals'], 5);
+        self::assertSame(1, $r['excluded']['k_anonymat']);
+        self::assertSame([false], array_values(array_unique(array_column($r['animals'], 'neutered'))));
     }
 
     public function testKJamaisInferieurA5(): void
@@ -252,6 +315,36 @@ final class AnonymizerTest extends TestCase
             ];
         }
         return $dossiers;
+    }
+
+    /**
+     * Chaque combinaison publiée (clé du k-anonymat) compte au moins $k animaux.
+     *
+     * @param list<array<string, mixed>> $animaux
+     */
+    private function assertKAnonyme(array $animaux, int $k): void
+    {
+        foreach (array_count_values(array_map(Anonymizer::cleGroupe(...), $animaux)) as $cle => $n) {
+            self::assertGreaterThanOrEqual($k, $n, "combinaison publiée $cle");
+        }
+    }
+
+    /**
+     * Labrador ($sexId) né le $naissance, une consultation par date.
+     *
+     * @param list<string> $dates
+     * @return array<string, mixed>
+     */
+    private function dossierDates(string $uuid, int $sexId, string $naissance, array $dates): array
+    {
+        return [
+            'animal' => ['uuid' => $uuid, 'specieId' => 'DOG', 'sexId' => $sexId, 'birthdate' => $naissance, 'race' => 'Labrador'],
+            'weights' => [],
+            'consultations' => array_map(
+                static fn (string $d): array => ['uuid' => "$uuid-$d", 'date' => $d, 'weight' => 30.0, 'references' => [], 'rations' => []],
+                $dates
+            ),
+        ];
     }
 
     /** @param array<string, mixed> $resultat */

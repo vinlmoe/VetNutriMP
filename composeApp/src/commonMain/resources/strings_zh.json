@@ -2275,6 +2275,9 @@
         "recherche.mention.texte": "有关您动物的信息记录在托管于法国的 VetNutriMP 软件中。这些信息可在匿名化后（不含您的姓名和动物名称）用于兽医营养研究。您可以告知您的兽医以表示反对。",
         "recherche.exclusion.troupeau": "研究：畜群从不被提取。",
         "recherche.exclusion.sansCompte": "反对研究：需要关联到空间的账户。",
+        "recherche.accord.texteAncien": "服务器的隐私规则（%1$s）比本应用显示的文本（%2$s）更新：请先更新应用并阅读新规则，再给予同意。",
+        "recherche.exclusion.ancienEspace": "研究：此记录属于本设备已离开的空间；反对意见需在该空间中管理。",
+        "recherche.exclusion.roleLecture": "您的角色（只读）不允许修改反对意见。",
         "recherche.exclusion.case": "排除于研究之外",
         "recherche.exclusion.aide": "主人反对以匿名方式再利用该动物的数据；该动物永远不会被提取。"
     }
