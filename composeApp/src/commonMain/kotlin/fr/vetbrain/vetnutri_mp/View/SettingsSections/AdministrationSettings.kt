@@ -3,6 +3,7 @@ package fr.vetbrain.vetnutri_mp.View.SettingsSections
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -64,7 +65,10 @@ fun AdministrationSettings(
     // suppressions en masse désactivées, suppression des animaux propagée à l'espace)
     val catalogueDuServeur by produceState(false, viewModel) { value = viewModel.catalogueGereParLeServeur() }
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+    Column(
+            modifier = modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
+    ) {
         // Section d'administration
         SettingsSection(
                 title = translate(LocalizationKeys.Administration.TITLE),

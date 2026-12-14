@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +57,9 @@ import fr.vetbrain.vetnutri_mp.ViewModel.EtatSessionWeb
 import fr.vetbrain.vetnutri_mp.ViewModel.SessionWebViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel
 import fr.vetbrain.vetnutri_mp.View.SettingsSections.libelleRole
+import org.jetbrains.compose.resources.painterResource
+import vetnutrimp.composeapp.generated.resources.Res
+import vetnutrimp.composeapp.generated.resources.logo_vetnutri
 
 /**
  * Racine de la version web (pendant d'`App` des applications installées) : connexion, choix de
@@ -110,6 +114,18 @@ private fun CarteCentreeWeb(contenu: @Composable () -> Unit) {
     }
 }
 
+/** Logo de l'application, centré en tête des cartes de connexion et d'inscription. */
+@Composable
+private fun LogoWeb() {
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Image(
+                painter = painterResource(Res.drawable.logo_vetnutri),
+                contentDescription = "VetNutri",
+                modifier = Modifier.size(96.dp)
+        )
+    }
+}
+
 @Composable
 private fun ConnexionWebView(
         etat: EtatSessionWeb.Connexion,
@@ -121,6 +137,7 @@ private fun ConnexionWebView(
     var motDePasse by remember { mutableStateOf("") }
     var code by remember(etat.totpDemande) { mutableStateOf("") }
     CarteCentreeWeb {
+        LogoWeb()
         Text("VetNutri", style = MaterialTheme.typography.h5, color = VetNutriColors.Primary)
         Text(translate("web.connexion.titre"), style = MaterialTheme.typography.subtitle1)
         Text(translate("web.connexion.intro"), style = MaterialTheme.typography.caption)
@@ -175,6 +192,7 @@ private fun InscriptionWebView(
     var cle by remember { mutableStateOf("") }
     var accepte by remember { mutableStateOf(false) }
     CarteCentreeWeb {
+        LogoWeb()
         Text("VetNutri", style = MaterialTheme.typography.h5, color = VetNutriColors.Primary)
         Text(translate("web.inscription.titre"), style = MaterialTheme.typography.subtitle1)
         Text(translate("web.inscription.intro"), style = MaterialTheme.typography.caption)
@@ -356,7 +374,10 @@ private fun CompteWebSection(
         onDeconnecter: () -> Unit,
         onCompteSupprime: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+    Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
+    ) {
         Text(translate("web.compte.titre"), style = MaterialTheme.typography.h6)
         Text(etat.profil.user.displayName?.let { "$it · ${etat.profil.user.email}" } ?: etat.profil.user.email)
         Text("${translate("web.compte.espace")} : ${etat.espace.name} (${libelleEspace(etat.espace)})")

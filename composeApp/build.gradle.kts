@@ -277,6 +277,13 @@ val cspSiteWeb = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; styl
     "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://fonts.gstatic.com; " +
     "object-src 'none'; base-uri 'none'; form-action 'none'"
 
+// Safari 27.2 : webpack réécrit skiko.mjs par le chargeur webpack/skiko-sans-appel-terminal.cjs
+// (branché par webpack.config.d/skiko-safari.js). Le chargeur est une entrée de la tâche : le
+// modifier relance l'assemblage.
+tasks.matching { it.name.startsWith("wasmJsBrowser") && it.name.endsWith("Webpack") }.configureEach {
+    inputs.file(layout.projectDirectory.file("webpack/skiko-sans-appel-terminal.cjs"))
+}
+
 tasks.register<Sync>("siteWeb") {
     group = "vetnutri"
     description = "Construit la version web (wasmJs, production) dans composeApp/build/siteWeb."

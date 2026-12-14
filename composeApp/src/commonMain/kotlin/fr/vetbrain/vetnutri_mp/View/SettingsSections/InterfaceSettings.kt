@@ -1,6 +1,7 @@
 package fr.vetbrain.vetnutri_mp.View.SettingsSections
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ZoomIn
@@ -27,7 +28,10 @@ import kotlin.math.roundToInt
 fun InterfaceSettings(viewModel: SettingsViewModel, modifier: Modifier = Modifier) {
     val uiScale by viewModel.uiScale.collectAsState()
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+    Column(
+        modifier = modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(24.dp)
+    ) {
         // Section pour l'échelle de l'interface
         SettingsSection(
             title = translate(LocalizationKeys.Settings.SCALE_TITLE),
