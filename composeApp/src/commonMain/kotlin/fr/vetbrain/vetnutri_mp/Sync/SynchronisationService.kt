@@ -98,6 +98,13 @@ interface SynchronisationService {
      * session du compte ; null sans session ouverte (application sans compte : expliqué).
      */
     suspend fun compte(): fr.vetbrain.vetnutri_mp.Compte.ServiceCompte?
+
+    /**
+     * Administration du site avec la session du compte ; null sans session ouverte. Le serveur
+     * refuse (403) un compte qui n'est pas administrateur ou une session sans double
+     * authentification : l'écran l'explique.
+     */
+    suspend fun administration(): fr.vetbrain.vetnutri_mp.Administration.ServiceAdministration?
 }
 
 /** Lignes de l'appareil par table synchronisée (seulement les tables non vides). */

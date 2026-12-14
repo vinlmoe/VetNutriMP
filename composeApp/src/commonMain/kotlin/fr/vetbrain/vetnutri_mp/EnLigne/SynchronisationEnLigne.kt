@@ -205,4 +205,8 @@ class SynchronisationEnLigne(
     /** « Mon compte » : la session de la page. */
     override suspend fun compte(): fr.vetbrain.vetnutri_mp.Compte.ServiceCompte =
             fr.vetbrain.vetnutri_mp.Compte.ClientCompte(api)
+
+    /** Administration du site : la session de la page. */
+    override suspend fun administration(): fr.vetbrain.vetnutri_mp.Administration.ServiceAdministration =
+            fr.vetbrain.vetnutri_mp.Administration.ClientAdministration(api)
 }

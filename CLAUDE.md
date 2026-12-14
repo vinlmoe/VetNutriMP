@@ -62,7 +62,7 @@ La navigation est manuelle (sans Voyager/Decompose). Les écrans sont décrits d
 
 | Fichier | Rôle |
 |---------|------|
-| `Screen.kt` | 27 destinations (sealed objects) |
+| `Screen.kt` | 28 destinations (sealed objects) |
 | `AppNavController.kt` | État mutable de navigation (`screen`, `selectedXxxId`, etc.) |
 | `AppNavHost.kt` | `when(nav.screen)` — dispatch vers les Composables d'écran |
 | `AppNavModels.kt` | `AppNavModels` (ViewModels) + `AppNavRepositories` (repos directs) |
@@ -315,6 +315,21 @@ groupe de partage qui garde d'autres membres (409 `sole_group_responsible`) ou d
 groupes sans autre membre supprimés, partages des espaces effacés retirés et annoncés (`groupsLeft`) ; anciennes
 entrées `admin_log` visant le compte sans cible ; mot de passe et code TOTP si activé), tests `CompteRgpdTest`,
 `CatalogGroupsTest::testSuppressionDuCompteRespecteLeDernierResponsableDuGroupe`.
+
+### Administration du site et double authentification
+`Administration/ServiceAdministration.kt` (commonMain) : interface `ServiceAdministration` et `ClientAdministration`
+(routes `/admin/…` et `/admin/catalog/…` du serveur, par `AppelApi`), obtenu par
+`SynchronisationService.administration()` (null sans session). Écran `Screen.AdministrationSite`
+(`View/AdministrationSiteView.kt`, `AdministrationSiteViewModel`) : onglets Comptes (inscriptions à valider ou
+refuser, rôle, désactivation, réinitialisation du TOTP), Base partagée (propositions comparées à la fiche
+actuelle, décision avec la `rowVersion` relue ; changements en attente ; publication), Journal, Clés d'invitation.
+Le serveur refuse (403) un compte non administrateur ou une session sans TOTP : `accesRefuse`, expliqué à
+l'écran. Non porté : création, nouvelle version directe et retrait d'une fiche partagée (`/admin/catalog/fiches`),
+acceptation avec retouche. Accès : bouton de « Mon compte » (`SectionMonCompte`), montré aux administrateurs,
+par `LocalOuvrirAdministrationSite` (fourni par `AppNavHost` autour de Paramètres). Double authentification :
+`ServiceCompte.securite()` (`EtatSecurite` : rôle, TOTP actif, session validée), `preparerTotp` (mot de passe →
+secret), `confirmerTotp` (code → codes de secours, montrés une seule fois ; `DialogueActivationTotp`). Le premier
+administrateur se nomme toujours par `server/bin/make-admin.php`. Tests : `Administration/AdministrationTest`.
 
 ### Robustesse de la synchronisation
 - Réception : chaque ligne reçue s'applique dans un point de reprise (`EcritureLocale.essayer`, SAVEPOINT) ;

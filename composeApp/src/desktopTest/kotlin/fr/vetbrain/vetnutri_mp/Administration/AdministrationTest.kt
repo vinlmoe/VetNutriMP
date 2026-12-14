@@ -1,0 +1,343 @@
+package fr.vetbrain.vetnutri_mp.Administration
+
+import fr.vetbrain.vetnutri_mp.Compte.ClientCompte
+import fr.vetbrain.vetnutri_mp.Examens.AppelApi
+import fr.vetbrain.vetnutri_mp.Localization.LocalizationManager
+import fr.vetbrain.vetnutri_mp.Sync.ApiException
+import fr.vetbrain.vetnutri_mp.View.cleLisible
+import fr.vetbrain.vetnutri_mp.View.valeurLisible
+import fr.vetbrain.vetnutri_mp.ViewModel.AdministrationSiteViewModel
+import fr.vetbrain.vetnutri_mp.ViewModel.MonCompteViewModel
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * Administration du site (comptes, propositions, publication, journal) et activation de la
+ * double authentification, contre un faux serveur qui répond comme `server/src/Routes/admin.php`,
+ * `admin_catalog.php` et `auth.php`.
+ */
+class AdministrationTest {
+
+    /** Faux serveur : comptes, une proposition, changements en attente ; note chaque appel. */
+    private class FauxApi : AppelApi {
+        val appels = mutableListOf<Triple<String, String, String?>>()
+        var interdit = false
+        var administrateur = true
+        var totpActif = false
+        var sessionValidee = false
+        val statuts = mutableMapOf("u-1" to "pending_admin", "u-2" to "pending_admin", "u-3" to "active")
+        val roles = mutableMapOf("u-3" to "user")
+        var versionProposition = 3
+        var statutProposition = "pending"
+        var changements = 0
+        var versionCatalogue = 7
+
+        private fun compte(id: String) =
+                """{"id": "$id", "email": "$id@test.invalid", "displayName": "Dr $id", "status": "${statuts[id]}",
+                    "role": "${roles[id] ?: "user"}", "totpEnabled": false, "createdAt": "2026-12-01T10:00:00Z", "invitedOnly": false}"""
+
+        private fun proposition() =
+                """{"id": "p-1", "kind": "revision", "status": "$statutProposition", "targetTable": "FOOD", "targetId": "f-1",
+                    "label": "Croquettes test", "justification": "Nouvelle analyse", "rowVersion": $versionProposition,
+                    "author": {"id": "u-3", "displayName": "Dr u-3"}, "createdAt": "2026-12-02T10:00:00Z"}"""
+
+        override suspend fun appelJson(methode: String, chemin: String, corps: String?): String {
+            appels += Triple(methode, chemin, corps)
+            if (chemin.startsWith("/admin") && interdit) throw ApiException(403, "admin_required", "Réservé aux administrateurs.")
+            val route = chemin.substringBefore('?')
+            val parametres = chemin.substringAfter('?', "")
+            val o = corps?.takeIf { it.isNotEmpty() }?.let { Json.parseToJsonElement(it).jsonObject }
+            return when {
+                route == "/auth/me" ->
+                    """{"user": {"id": "u-0", "email": "moi@test.invalid", "role": "${if (administrateur) "admin" else "user"}",
+                        "totpEnabled": $totpActif}, "role": "${if (administrateur) "admin" else "user"}",
+                        "session": {"totpVerified": $sessionValidee}, "csrfToken": "c"}"""
+                route == "/auth/totp/setup" -> {
+                    if (o?.get("password")?.jsonPrimitive?.content != "secret") throw ApiException(403, "invalid_password", "Mot de passe incorrect.")
+                    """{"secret": "JBSWY3DPEHPK3PXP", "uri": "otpauth://totp/x", "enabled": false}"""
+                }
+                route == "/auth/totp/confirm" -> {
+                    if (o?.get("code")?.jsonPrimitive?.content != "123456") throw ApiException(422, "validation_error", "Code incorrect.")
+                    totpActif = true
+                    sessionValidee = true
+                    """{"enabled": true, "recoveryCodes": ["AAAA-BBBB", "CCCC-DDDD"]}"""
+                }
+                route == "/admin/accounts" -> {
+                    val statut = parametres.substringAfter("status=").substringBefore('&')
+                    """{"status": "$statut", "accounts": [${statuts.filterValues { it == statut }.keys.joinToString(",") { compte(it) }}]}"""
+                }
+                route.endsWith("/validate") -> {
+                    val id = route.split('/')[3]
+                    statuts[id] = "active"
+                    """{"account": ${compte(id)}}"""
+                }
+                route.endsWith("/refuse") && route.startsWith("/admin/accounts") -> {
+                    val id = route.split('/')[3]
+                    statuts[id] = "refused"
+                    """{"account": ${compte(id)}}"""
+                }
+                route.endsWith("/role") -> {
+                    val id = route.split('/')[3]
+                    if (statuts[id] != "active") throw ApiException(403, "totp_required_for_admin", "Double authentification obligatoire.")
+                    roles[id] = o!!["role"]!!.jsonPrimitive.content
+                    """{"user": ${compte(id)}}"""
+                }
+                route.endsWith("/disable") -> {
+                    val id = route.split('/')[3]
+                    statuts[id] = "disabled"
+                    """{"user": ${compte(id)}}"""
+                }
+                route == "/admin/catalog/proposals" ->
+                    """{"proposals": [${if (parametres.contains("status=$statutProposition")) proposition() else ""}], "total": 1}"""
+                route == "/admin/catalog/proposals/p-1/diff" ->
+                    """{"proposal": ${proposition()}, "base": "shared", "tables": [{"table": "NUTRIENT_VALUES", "unchanged": 40, "rows": [
+                        {"key": {"nutrientId": "CA"}, "status": "changed", "columns": [{"column": "value", "before": 1.0, "after": 1.2, "deltaPercent": 20}]},
+                        {"key": {"nutrientId": "ZN"}, "status": "added", "row": {"nutrientId": "ZN", "value": 12, "unit": null}}]}],
+                        "summary": {"added": 1, "removed": 0, "changed": 1, "unchanged": 40}}"""
+                route.startsWith("/admin/catalog/proposals/p-1/") -> {
+                    if (o!!["rowVersion"]!!.jsonPrimitive.int != versionProposition) {
+                        throw ApiException(409, "row_version_mismatch", "Proposition modifiée.")
+                    }
+                    statutProposition = when (route.substringAfterLast('/')) {
+                        "accept" -> "accepted".also { changements++ }
+                        "refuse" -> "refused"
+                        else -> "needs_info"
+                    }
+                    "{}"
+                }
+                route == "/admin/catalog/pending" ->
+                    """{"changes": [${(1..changements).joinToString(",") { """{"id": $it, "action": "new_version", "table": "FOOD", "targetId": "f-1", "label": "Croquettes test"}""" }}]}"""
+                route.startsWith("/admin/catalog/pending/") -> {
+                    changements--
+                    statutProposition = "pending"
+                    ""
+                }
+                route == "/admin/catalog/publish" -> {
+                    val publies = changements
+                    changements = 0
+                    """{"version": ${++versionCatalogue}, "publishedAt": "2026-12-14T10:00:00Z", "sha256": null, "changes": $publies, "proposals": ["p-1"]}"""
+                }
+                route == "/admin/log" ->
+                    """{"entries": [{"id": 5, "adminId": null, "action": "user_role", "targetType": "user", "targetId": "u-3",
+                        "details": {"from": "user", "to": "admin"}, "createdAt": "2026-12-03T10:00:00Z"},
+                        {"id": 4, "adminId": "u-0", "action": "catalog_publish", "details": [], "createdAt": "2026-12-02T10:00:00Z"}]}"""
+                route == "/admin/invitations" ->
+                    """{"invitations": [{"id": "k-1", "workspaceId": "w-1", "role": "etudiant", "expiresAt": "2027-01-01T00:00:00Z",
+                        "maxUses": 30, "uses": 2, "revokedAt": null, "valid": true,
+                        "usedBy": [{"userId": "u-3", "usedAt": "2026-12-03T10:00:00Z"}],
+                        "workspace": {"id": "w-1", "type": "school", "name": "École test"}}]}"""
+                else -> throw ApiException(404, "not_found", "Route inconnue : $methode $chemin")
+            }
+        }
+    }
+
+    private val api = FauxApi()
+    private fun viewModel() = AdministrationSiteViewModel({ ClientAdministration(api) }, Dispatchers.Unconfined)
+
+    @BeforeTest
+    fun francais() = LocalizationManager.initialize("fr")
+
+    @Test
+    fun lesInscriptionsEnAttenteSeValidentEtSeRefusent() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        assertEquals(listOf("u-1", "u-2"), vm.ecran.value.comptes.map { it.id })
+
+        vm.valider(vm.ecran.value.comptes.first()).join()
+        assertEquals("active", api.statuts["u-1"])
+        assertEquals(listOf("u-2"), vm.ecran.value.comptes.map { it.id }, "la file est relue après la validation")
+        assertNotNull(vm.ecran.value.message)
+
+        // Sans motif, rien ne part
+        val avant = api.appels.size
+        vm.refuser(vm.ecran.value.comptes.first(), "  ").join()
+        assertEquals("pending_admin", api.statuts["u-2"])
+        assertTrue(api.appels.drop(avant).none { it.second.endsWith("/refuse") })
+
+        vm.refuser(vm.ecran.value.comptes.first(), "Profession non vérifiable").join()
+        assertEquals("refused", api.statuts["u-2"])
+        assertTrue(api.appels.last { it.second.endsWith("/refuse") }.third!!.contains("Profession non vérifiable"))
+        assertTrue(vm.ecran.value.comptes.isEmpty())
+    }
+
+    @Test
+    fun roleEtDesactivationDUnCompteActif() = runBlocking {
+        val vm = viewModel()
+        vm.choisirStatutComptes(StatutCompte.ACTIF).join()
+        val compte = vm.ecran.value.comptes.single()
+        assertFalse(compte.administrateur)
+
+        vm.changerRole(compte, true).join()
+        assertEquals("admin", api.roles["u-3"])
+        assertTrue(vm.ecran.value.comptes.single().administrateur)
+
+        vm.desactiver(compte).join()
+        assertEquals("disabled", api.statuts["u-3"])
+        assertTrue(vm.ecran.value.comptes.isEmpty(), "le compte désactivé quitte la liste des actifs")
+    }
+
+    @Test
+    fun unCompteNonAdministrateurVoitLAccesRefuse() = runBlocking {
+        api.interdit = true
+        val vm = viewModel()
+        vm.charger().join()
+        assertTrue(vm.ecran.value.accesRefuse)
+        assertNull(vm.ecran.value.erreur)
+        assertFalse(vm.ecran.value.chargement)
+    }
+
+    @Test
+    fun unAutreRefusNeFermePasLEcran() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        vm.changerRole(vm.ecran.value.comptes.first(), true).join()
+        assertNotNull(vm.ecran.value.erreur)
+        assertFalse(vm.ecran.value.accesRefuse)
+    }
+
+    @Test
+    fun sansSessionLAdministrationEstIndisponible() = runBlocking {
+        val vm = AdministrationSiteViewModel({ null }, Dispatchers.Unconfined)
+        vm.charger().join()
+        assertEquals(false, vm.ecran.value.disponible)
+    }
+
+    @Test
+    fun propositionCompareeAccepteePuisPubliee() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        val proposition = vm.ecran.value.propositions.single()
+        vm.ouvrirProposition(proposition).join()
+        val comparaison = assertNotNull(vm.ecran.value.comparaison)
+        assertEquals(1, comparaison.summary.changed)
+        assertEquals("changed", comparaison.tables.single().rows.first().status)
+        assertEquals(20.0, comparaison.tables.single().rows.first().columns.single().deltaPercent)
+
+        vm.accepter("Merci").join()
+        assertNull(vm.ecran.value.comparaison)
+        val envoi = Json.parseToJsonElement(api.appels.last { it.second.endsWith("/accept") }.third!!).jsonObject
+        assertEquals(3, envoi["rowVersion"]!!.jsonPrimitive.int, "la décision porte la version relue")
+        assertEquals("Merci", envoi["response"]!!.jsonPrimitive.content)
+        assertEquals(1, vm.ecran.value.changements.size)
+        assertTrue(vm.ecran.value.propositions.isEmpty(), "la proposition acceptée quitte la file en attente")
+
+        // Sans notes, pas de publication
+        vm.publier(" ").join()
+        assertEquals(1, vm.ecran.value.changements.size)
+        vm.publier("Mise à jour de décembre").join()
+        assertTrue(vm.ecran.value.changements.isEmpty())
+        assertTrue(vm.ecran.value.message!!.contains("8"), vm.ecran.value.message)
+    }
+
+    @Test
+    fun propositionModifieeParLAuteurEstRelueSansDecision() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        vm.ouvrirProposition(vm.ecran.value.propositions.single()).join()
+        api.versionProposition = 4 // l'auteur modifie sa proposition entre-temps
+
+        vm.refuserProposition("Valeurs incohérentes").join()
+        assertEquals("pending", api.statutProposition, "rien n'est décidé")
+        assertEquals(4, vm.ecran.value.comparaison?.proposal?.rowVersion, "la proposition est relue")
+        assertNotNull(vm.ecran.value.erreur)
+
+        vm.refuserProposition("Valeurs incohérentes").join()
+        assertEquals("refused", api.statutProposition)
+        assertNull(vm.ecran.value.comparaison)
+    }
+
+    @Test
+    fun refusEtComplementExigentUneReponse() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        vm.ouvrirProposition(vm.ecran.value.propositions.single()).join()
+        vm.refuserProposition("").join()
+        vm.demanderComplement("  ").join()
+        assertEquals("pending", api.statutProposition)
+        vm.demanderComplement("Quelle est la source ?").join()
+        assertEquals("needs_info", api.statutProposition)
+    }
+
+    @Test
+    fun changementEnAttenteAnnuleRemetLaPropositionEnAttente() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        vm.ouvrirProposition(vm.ecran.value.propositions.single()).join()
+        vm.accepter("").join()
+        assertNull(Json.parseToJsonElement(api.appels.last { it.second.endsWith("/accept") }.third!!).jsonObject["response"])
+
+        vm.annulerChangement(vm.ecran.value.changements.single()).join()
+        assertEquals("DELETE", api.appels.last { it.second.startsWith("/admin/catalog/pending/") }.first)
+        assertTrue(vm.ecran.value.changements.isEmpty())
+        assertEquals(1, vm.ecran.value.propositions.size)
+    }
+
+    @Test
+    fun journalEtClesDInvitation() = runBlocking {
+        val vm = viewModel()
+        vm.chargerJournal().join()
+        vm.chargerInvitations().join()
+        val ecran = vm.ecran.value
+        assertEquals(listOf(5L, 4L), ecran.journal.map { it.id })
+        assertNull(ecran.journal.first().adminId, "entrée de la ligne de commande")
+        assertFalse(ecran.journalASuivre, "page incomplète : pas de suite")
+        val cle = ecran.invitations.single()
+        assertEquals("École test", cle.workspace?.name)
+        assertEquals(1, cle.usedBy.size)
+        assertTrue(cle.valid)
+    }
+
+    @Test
+    fun valeursDUneComparaisonLisibles() {
+        assertEquals("—", valeurLisible(null))
+        assertEquals("—", valeurLisible(JsonNull))
+        assertEquals("Croquettes", valeurLisible(JsonPrimitive("Croquettes")))
+        assertEquals("1.2", valeurLisible(JsonPrimitive(1.2)))
+        assertEquals("nutrientId = CA", cleLisible(Json.parseToJsonElement("""{"nutrientId": "CA"}""")))
+    }
+
+    // --- Double authentification (Mon compte) ---------------------------------------------------
+
+    @Test
+    fun activationDeLaDoubleAuthentification() = runBlocking {
+        val vm = MonCompteViewModel({ ClientCompte(api) }, { _, _ -> true }, Dispatchers.Unconfined)
+        vm.charger().join()
+        val securite = assertNotNull(vm.ecran.value.securite)
+        assertTrue(securite.administrateur)
+        assertFalse(securite.totpActif)
+        assertFalse(securite.peutAdministrer, "administrateur sans session validée : pas d'administration")
+
+        vm.ouvrirActivationTotp()
+        vm.preparerTotp("faux").join()
+        assertNull(vm.ecran.value.preparationTotp)
+        assertNotNull(vm.ecran.value.erreur)
+
+        vm.preparerTotp("secret").join()
+        assertEquals("JBSWY3DPEHPK3PXP", vm.ecran.value.preparationTotp?.secret)
+
+        vm.confirmerTotp("000000").join()
+        assertTrue(vm.ecran.value.codesSecours.isEmpty())
+        assertNotNull(vm.ecran.value.preparationTotp, "code faux : le secret reste affiché")
+
+        vm.confirmerTotp("123 456").join()
+        assertEquals(listOf("AAAA-BBBB", "CCCC-DDDD"), vm.ecran.value.codesSecours)
+        assertTrue(vm.ecran.value.securite!!.peutAdministrer)
+
+        vm.fermerActivationTotp()
+        assertTrue(vm.ecran.value.codesSecours.isEmpty(), "les codes de secours ne sont montrés qu'une fois")
+        assertFalse(vm.ecran.value.activationTotp)
+    }
+}

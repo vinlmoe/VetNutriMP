@@ -2,7 +2,9 @@ package fr.vetbrain.vetnutri_mp.ViewModel
 
 import androidx.lifecycle.ViewModel
 import fr.vetbrain.vetnutri_mp.Compte.EtatConditions
+import fr.vetbrain.vetnutri_mp.Compte.EtatSecurite
 import fr.vetbrain.vetnutri_mp.Compte.ImpactSuppression
+import fr.vetbrain.vetnutri_mp.Compte.PreparationTotp
 import fr.vetbrain.vetnutri_mp.Compte.ServiceCompte
 import fr.vetbrain.vetnutri_mp.Compte.VERSION_CONDITIONS
 import fr.vetbrain.vetnutri_mp.Localization.translate
@@ -37,6 +39,14 @@ data class EcranMonCompte(
         val erreur: String? = null,
         /** Compte supprimé : la vue ferme la session (version web) ou dissocie l'appareil. */
         val supprime: Boolean = false,
+        /** Rôle de site et double authentification ; null avant la lecture. */
+        val securite: EtatSecurite? = null,
+        /** Dialogue d'activation de la double authentification ouvert. */
+        val activationTotp: Boolean = false,
+        /** Secret à saisir dans l'application d'authentification (après le mot de passe). */
+        val preparationTotp: PreparationTotp? = null,
+        /** Codes de secours, montrés une seule fois après l'activation. */
+        val codesSecours: List<String> = emptyList(),
         /** Version du texte des conditions livré avec l'application. */
         val versionTexte: String = VERSION_CONDITIONS
 ) {
@@ -92,6 +102,30 @@ class MonCompteViewModel(
     fun charger(): Job = action { s ->
         val conditions = s.conditions()
         _ecran.update { it.copy(conditions = conditions, caseConditions = false) }
+        val securite = s.securite()
+        _ecran.update { it.copy(securite = securite) }
+    }
+
+    // --- Double authentification ------------------------------------------------------------
+
+    fun ouvrirActivationTotp() = _ecran.update { it.copy(activationTotp = true, preparationTotp = null, codesSecours = emptyList(), erreur = null) }
+
+    /** Ferme le dialogue ; les codes de secours ne seront plus montrés. */
+    fun fermerActivationTotp() = _ecran.update { it.copy(activationTotp = false, preparationTotp = null, codesSecours = emptyList()) }
+
+    /** Étape 1 : le mot de passe donne le secret à saisir dans l'application d'authentification. */
+    fun preparerTotp(motDePasse: String): Job = action { s ->
+        if (motDePasse.isEmpty()) return@action
+        val preparation = s.preparerTotp(motDePasse)
+        _ecran.update { it.copy(preparationTotp = preparation) }
+    }
+
+    /** Étape 2 : un code de l'application active la double authentification. */
+    fun confirmerTotp(code: String): Job = action { s ->
+        if (code.isBlank() || _ecran.value.preparationTotp == null) return@action
+        val codes = s.confirmerTotp(code)
+        val securite = s.securite()
+        _ecran.update { it.copy(codesSecours = codes, preparationTotp = null, securite = securite) }
     }
 
     private companion object {

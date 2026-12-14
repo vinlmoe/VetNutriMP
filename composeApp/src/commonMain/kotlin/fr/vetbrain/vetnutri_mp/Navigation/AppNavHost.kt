@@ -386,6 +386,9 @@ internal fun AppNavHost(
                     )
                 }
             ) { paddingValues ->
+                androidx.compose.runtime.CompositionLocalProvider(
+                    fr.vetbrain.vetnutri_mp.View.LocalOuvrirAdministrationSite provides { nav.navigate(Screen.AdministrationSite) }
+                ) {
                 SettingsView(
                     viewModel = models.settingsViewModel,
                     importViewModel = models.importViewModel,
@@ -403,6 +406,7 @@ internal fun AppNavHost(
                     onBulkBiblioClick = { nav.navigate(Screen.BulkAddBiblioToFoods) },
                     isExamMode = examSession != null
                 )
+                }
             }
         }
 
@@ -441,6 +445,17 @@ internal fun AppNavHost(
                 viewModel = models.multiRationViewModel,
                 onNavigateBack = { nav.navigate(Screen.List) },
                 modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        Screen.AdministrationSite -> {
+            val synchronisation = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
+            val administrationViewModel = fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel(synchronisation) {
+                fr.vetbrain.vetnutri_mp.ViewModel.AdministrationSiteViewModel({ synchronisation?.administration() })
+            }
+            fr.vetbrain.vetnutri_mp.View.AdministrationSiteView(
+                viewModel = administrationViewModel,
+                onNavigateBack = { nav.navigate(Screen.Settings) }
             )
         }
 

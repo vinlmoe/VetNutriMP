@@ -48,6 +48,12 @@ import fr.vetbrain.vetnutri_mp.ViewModel.MonCompteViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel
 
 /**
+ * Ouvre l'écran « Administration du site » ; fourni par la navigation autour de Paramètres, null
+ * ailleurs (le bouton n'est alors pas montré).
+ */
+val LocalOuvrirAdministrationSite = androidx.compose.runtime.compositionLocalOf<(() -> Unit)?> { null }
+
+/**
  * Liens vers les conditions générales d'utilisation et la politique de confidentialité publiées
  * par le site [site] (adresse du serveur ; à défaut, [PagesLegales.SITE_PAR_DEFAUT]), dans la
  * langue de l'interface (anglais pour une autre langue que le français).
@@ -171,6 +177,32 @@ private fun ContenuMonCompte(synchronisation: SynchronisationService, site: Stri
     }
     LiensLegaux(site)
 
+    // Double authentification et administration du site
+    ecran.securite?.let { securite ->
+        Text(translate("compte.securite.titre"), style = MaterialTheme.typography.subtitle2, fontWeight = FontWeight.Bold)
+        Text(
+                translate(if (securite.totpActif) "compte.securite.totpActif" else "compte.securite.totpInactif"),
+                style = MaterialTheme.typography.body2
+        )
+        if (!securite.totpActif) {
+            OutlinedButton(onClick = viewModel::ouvrirActivationTotp, enabled = !ecran.chargement) {
+                Text(translate("compte.securite.activer"))
+            }
+        }
+        if (securite.administrateur) {
+            val ouvrirAdministration = LocalOuvrirAdministrationSite.current
+            if (!securite.sessionValidee) {
+                Text(translate("compte.securite.sessionNonValidee"), color = VetNutriColors.Error, style = MaterialTheme.typography.body2)
+            } else if (ouvrirAdministration != null) {
+                Button(
+                        onClick = ouvrirAdministration,
+                        colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
+                ) { Text(translate("admin.titre")) }
+            }
+        }
+    }
+    if (ecran.activationTotp) DialogueActivationTotp(ecran, viewModel)
+
     // Export et suppression
     Text(translate("compte.export.aide"), style = MaterialTheme.typography.caption)
     Row(horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
@@ -249,6 +281,83 @@ private fun ContenuMonCompte(synchronisation: SynchronisationService, site: Stri
                 dismissButton = { TextButton(onClick = viewModel::annulerSuppression) { Text(translate("general.cancel")) } }
         )
     }
+}
+
+/**
+ * Activation de la double authentification : mot de passe, puis secret à saisir dans une
+ * application d'authentification et code de vérification, puis codes de secours (une seule fois).
+ */
+@Composable
+private fun DialogueActivationTotp(ecran: fr.vetbrain.vetnutri_mp.ViewModel.EcranMonCompte, viewModel: MonCompteViewModel) {
+    var motDePasse by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    val preparation = ecran.preparationTotp
+    val termine = ecran.codesSecours.isNotEmpty()
+    AlertDialog(
+            // Pas de fermeture par un clic à côté : les codes de secours ne sont montrés qu'une fois.
+            onDismissRequest = {},
+            title = { Text(translate("compte.securite.activer")) },
+            text = {
+                Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
+                ) {
+                    when {
+                        termine -> {
+                            Text(translate("compte.securite.codesSecours"), fontWeight = FontWeight.Bold)
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Text(ecran.codesSecours.joinToString("\n"), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                            }
+                        }
+                        preparation != null -> {
+                            Text(translate("compte.securite.secret"), style = MaterialTheme.typography.body2)
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Text(
+                                        preparation.secret.chunked(4).joinToString(" "),
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontWeight = FontWeight.Bold
+                                )
+                            }
+                            OutlinedTextField(
+                                    value = code, onValueChange = { code = it.take(12) }, singleLine = true,
+                                    label = { Text(translate("compte.securite.code")) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        else -> {
+                            Text(translate("compte.securite.aide"), style = MaterialTheme.typography.body2)
+                            OutlinedTextField(
+                                    value = motDePasse, onValueChange = { motDePasse = it }, singleLine = true,
+                                    label = { Text(translate("compte.suppression.motDePasse")) },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                    modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
+                }
+            },
+            confirmButton = {
+                val couleurs = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
+                when {
+                    termine -> Button(onClick = viewModel::fermerActivationTotp, colors = couleurs) {
+                        Text(translate("compte.securite.codesNotes"))
+                    }
+                    preparation != null -> Button(
+                            onClick = { viewModel.confirmerTotp(code) },
+                            enabled = code.isNotBlank() && !ecran.chargement, colors = couleurs
+                    ) { Text(translate("compte.securite.confirmer")) }
+                    else -> Button(
+                            onClick = { viewModel.preparerTotp(motDePasse) },
+                            enabled = motDePasse.isNotEmpty() && !ecran.chargement, colors = couleurs
+                    ) { Text(translate("compte.securite.continuer")) }
+                }
+            },
+            dismissButton = {
+                if (!termine) TextButton(onClick = viewModel::fermerActivationTotp) { Text(translate("general.cancel")) }
+            }
+    )
 }
 
 private fun nomsEspaces(espaces: List<EspaceResume>): String =

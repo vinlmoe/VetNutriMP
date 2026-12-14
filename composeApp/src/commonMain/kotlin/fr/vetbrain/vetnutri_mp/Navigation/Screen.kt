@@ -28,4 +28,5 @@ internal sealed class Screen {
     object BulkAddBiblioToFoods : Screen()
     object MultiRation : Screen()
     object ExamensEnLigne : Screen()
+    object AdministrationSite : Screen()
 }

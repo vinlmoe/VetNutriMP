@@ -36,7 +36,36 @@ interface ServiceCompte {
 
     /** Accepte la version [version] des conditions (celle dont le texte est proposé). */
     suspend fun accepterConditions(version: String = VERSION_CONDITIONS): EtatConditions
+
+    /** Rôle de site du compte et état de sa double authentification. */
+    suspend fun securite(): EtatSecurite
+
+    /**
+     * Prépare la double authentification (mot de passe exigé) : secret à saisir dans une
+     * application d'authentification. Rien n'est activé avant [confirmerTotp].
+     */
+    suspend fun preparerTotp(motDePasse: String): PreparationTotp
+
+    /**
+     * Active la double authentification avec un code de l'application ; renvoie les codes de
+     * secours, montrés une seule fois. Les autres sessions du compte sont fermées.
+     */
+    suspend fun confirmerTotp(code: String): List<String>
 }
+
+/** Rôle de site et double authentification du compte connecté (`/auth/me`). */
+data class EtatSecurite(
+        val administrateur: Boolean = false,
+        val totpActif: Boolean = false,
+        /** La session en cours a été validée par un code : exigé pour administrer le site. */
+        val sessionValidee: Boolean = false
+) {
+    /** Le compte peut ouvrir l'administration du site avec cette session. */
+    val peutAdministrer: Boolean get() = administrateur && sessionValidee
+}
+
+@Serializable
+data class PreparationTotp(val secret: String = "", val uri: String = "")
 
 @Serializable
 data class EspaceResume(val id: String, val type: String, val name: String = "", val role: String? = null)
@@ -116,6 +145,41 @@ class ClientCompte(private val api: AppelApi) : ServiceCompte {
     override suspend fun accepterConditions(version: String): EtatConditions =
             lire("POST", "/account/terms", EtatConditions.serializer(),
                     json.encodeToString(CorpsConditions.serializer(), CorpsConditions(version)))
+
+    override suspend fun securite(): EtatSecurite {
+        val profil = lire("GET", "/auth/me", ProfilSecurite.serializer())
+        return EtatSecurite(
+                administrateur = (profil.role ?: profil.user?.role) == "admin",
+                totpActif = profil.user?.totpEnabled == true,
+                sessionValidee = profil.session?.totpVerified == true
+        )
+    }
+
+    override suspend fun preparerTotp(motDePasse: String): PreparationTotp =
+            lire("POST", "/auth/totp/setup", PreparationTotp.serializer(),
+                    json.encodeToString(CorpsMotDePasse.serializer(), CorpsMotDePasse(motDePasse)))
+
+    override suspend fun confirmerTotp(code: String): List<String> =
+            lire("POST", "/auth/totp/confirm", ReponseTotp.serializer(),
+                    json.encodeToString(CorpsCode.serializer(), CorpsCode(code.filterNot { it.isWhitespace() }))).recoveryCodes
+
+    @Serializable
+    private data class ProfilSecurite(val role: String? = null, val user: CompteSecurite? = null, val session: SessionSecurite? = null)
+
+    @Serializable
+    private data class CompteSecurite(val role: String? = null, val totpEnabled: Boolean = false)
+
+    @Serializable
+    private data class SessionSecurite(val totpVerified: Boolean = false)
+
+    @Serializable
+    private data class CorpsMotDePasse(val password: String)
+
+    @Serializable
+    private data class CorpsCode(val code: String)
+
+    @Serializable
+    private data class ReponseTotp(val recoveryCodes: List<String> = emptyList())
 
     @Serializable
     private data class CorpsSuppression(val password: String, val totp: String? = null)

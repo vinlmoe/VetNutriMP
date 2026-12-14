@@ -218,6 +218,8 @@ fun SettingsView(
                                         )
                                 }
                                 2 -> { // Importation
+                                        // Carte puis liste défilante l'une sous l'autre (dans la Box, elles se recouvraient)
+                                        Column(modifier = Modifier.fillMaxSize()) {
                                         // Affichage du nombre de conseils
                                         Card(
                                                 modifier =
@@ -1231,6 +1233,7 @@ fun SettingsView(
                                                                 color = Color.White
                                                         )
                                                 }
+                                        }
                                         }
                                 }
                                 3 -> { // Excel Import/Export
