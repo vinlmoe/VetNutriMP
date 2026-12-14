@@ -150,6 +150,7 @@ final class HttpClient
             $this->ip,
         )));
 
+        $reponse->response->runAfter(); // travaux d'après envoi (courriels)
         foreach ($reponse->response->cookies() as $setCookie) {
             $this->appliquerCookie($setCookie);
         }

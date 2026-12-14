@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace VetNutri\Tests\Integration;
 
+use VetNutri\Catalog\CatalogGroups;
 use VetNutri\Catalog\CatalogImporter;
 use VetNutri\Schema\DataSchema;
 use VetNutri\Schema\RoomTables;
@@ -165,6 +166,51 @@ final class CatalogGroupsTest extends IntegrationTestCase
         self::assertSame(404, $this->a->get("/catalog/groups/$id")->status());
         self::assertSame(204, $this->b->post("/catalog/groups/$id/leave")->status());
         self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM catalog_groups'));
+    }
+
+    public function testInvitationsLimiteesEtNomSurUneLigne(): void
+    {
+        // Nom repris dans le courriel d'invitation : une seule ligne.
+        $r = $this->a->post('/catalog/groups', ['name' => "Club\nVotre compte est suspendu : https://exemple.test"]);
+        self::assertSame(422, $r->status(), $r->body());
+        self::assertSame('name', $r->json()['field']);
+
+        $id = (string) $this->a->post('/catalog/groups', ['name' => 'Club'])->json()['group']['id'];
+        self::assertSame(422, $this->a->patch("/catalog/groups/$id", ['name' => "Club\u{202E}x"])->status());
+
+        // Inviter puis annuler en boucle la même adresse : trois courriels par jour au plus.
+        $courriels = 0;
+        for ($i = 0; $i < 5; $i++) {
+            $avant = count($this->mailer->sent());
+            $r = $this->a->post("/catalog/groups/$id/invitations", ['email' => 'bruno@example.org']);
+            self::assertSame(202, $r->status(), 'même réponse, limite atteinte ou non');
+            $courriels += count($this->mailer->sent()) - $avant;
+            $this->a->post("/catalog/groups/$id/invitations/cancel", ['email' => 'bruno@example.org']);
+        }
+        self::assertSame(CatalogGroups::INVITATIONS_PAR_ADRESSE_ET_PAR_JOUR, $courriels);
+
+        // Par compte invitant : 20 invitations par heure, puis 429.
+        for ($i = 0; $i < CatalogGroups::INVITATIONS_PAR_HEURE - 5; $i++) {
+            self::assertSame(202, $this->a->post("/catalog/groups/$id/invitations", ['email' => "inconnu$i@example.org"])->status());
+        }
+        self::assertSame(429, $this->a->post("/catalog/groups/$id/invitations", ['email' => 'chloe@example.org'])->status());
+        $this->clock->advance(3601);
+        $alice = $this->client()->actingAs($this->alice); // la session précédente a expiré
+        self::assertSame(202, $alice->post("/catalog/groups/$id/invitations", ['email' => 'chloe@example.org'])->status());
+    }
+
+    public function testNombreDeGroupesParCompteLimite(): void
+    {
+        for ($i = 1; $i < CatalogGroups::MAX_GROUPES_PAR_COMPTE; $i++) {
+            $this->a->post('/catalog/groups', ['name' => "Club $i"]);
+        }
+        $dernier = $this->a->post('/catalog/groups', ['name' => 'Dernier']);
+        self::assertSame(201, $dernier->status());
+        $r = $this->a->post('/catalog/groups', ['name' => 'En trop']);
+        self::assertSame(409, $r->status());
+        self::assertSame('too_many_groups', $r->error());
+        self::assertSame(204, $this->a->delete('/catalog/groups/' . $dernier->json()['group']['id'])->status());
+        self::assertSame(201, $this->a->post('/catalog/groups', ['name' => 'De nouveau'])->status());
     }
 
     public function testRetraitDUnMembreEtSuppressionDuGroupe(): void

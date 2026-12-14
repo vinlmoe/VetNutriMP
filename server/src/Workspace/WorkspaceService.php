@@ -26,6 +26,9 @@ use VetNutri\Support\Uuid;
  */
 final class WorkspaceService
 {
+    /** Cabinets et écoles qu'un compte peut avoir créés. */
+    public const MAX_ESPACES_PAR_COMPTE = 20;
+
     public const PERSONAL_NAME = 'Espace personnel';
     private const NOM_MAX = 200;
     private const COORDONNEES_MAX = 4000;
@@ -71,6 +74,15 @@ final class WorkspaceService
         return $this->db->transaction(function () use ($createurId, $type, $nom, $coordonnees): array {
             $this->exigerCompteActif($createurId);
             $this->exigerCompteValide($createurId);
+            // Verrou sur le compte : deux créations simultanées ne passent pas le plafond ensemble.
+            $this->db->fetchValue('SELECT id FROM users WHERE id = ? FOR UPDATE', [$createurId]);
+            $crees = (int) $this->db->fetchValue(
+                "SELECT COUNT(*) FROM workspaces WHERE created_by = ? AND type <> 'personal'",
+                [$createurId]
+            );
+            if ($crees >= self::MAX_ESPACES_PAR_COMPTE) {
+                throw ApiException::conflict('too_many_workspaces', sprintf('Vous avez déjà créé %d cabinets ou écoles.', self::MAX_ESPACES_PAR_COMPTE));
+            }
             $id = $this->inserer($type, $nom, $coordonnees, null, $createurId);
             $this->insererMembre($id, $createurId, Role::RESPONSABLE);
             return $this->get($id) + ['role' => Role::RESPONSABLE];

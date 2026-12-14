@@ -339,6 +339,12 @@ final class SyncTest extends IntegrationTestCase
             $r = $this->envoyer($clientA, $ws, [['table' => 'CONSULTATIONS', 'row' => $changement + $pesee, 'baseRowVersion' => 3]])->json();
             self::assertSame('forbidden', $r['results'][0]['status']);
         }
+        // Rattacher la consultation rédigée à un autre animal : refusé (permis au vétérinaire).
+        $autreAnimal = $this->animal();
+        $this->envoyerOk($clientA, $ws, [$this->creation('ANIMALS', $autreAnimal)]);
+        $r = $this->envoyer($clientA, $ws, [['table' => 'CONSULTATIONS', 'row' => ['idAnim' => $autreAnimal['uuid']] + $pesee, 'baseRowVersion' => 3]])->json();
+        self::assertSame('forbidden', $r['results'][0]['status']);
+        self::assertSame('protected_column', $r['results'][0]['error']['code']);
         // Supprimer la consultation rédigée, ou l'animal (cascade) : refusé.
         $r = $this->envoyer($clientA, $ws, [['table' => 'CONSULTATIONS', 'row' => ['uuid' => $consultation['uuid']], 'baseRowVersion' => 3, 'deleted' => true]])->json();
         self::assertSame('forbidden', $r['results'][0]['status']);
@@ -362,6 +368,13 @@ final class SyncTest extends IntegrationTestCase
         $this->envoyerOk($clientV, $ws, [$this->creation('CONSULTATIONS', $simple), $this->creation('RATIONS', $rationSimple)]);
         $r = $this->envoyer($clientA, $ws, [['table' => 'CONSULTATIONS', 'row' => $simple, 'baseRowVersion' => 1, 'deleted' => true]])->json();
         self::assertSame('cascade_forbidden', $r['results'][0]['error']['code']);
+        // Ni de la rattacher à un autre animal ; sans ration ni compte rendu, c'est permis.
+        $r = $this->envoyer($clientA, $ws, [['table' => 'CONSULTATIONS', 'row' => ['idAnim' => $autreAnimal['uuid']] + $simple, 'baseRowVersion' => 1]])->json();
+        self::assertSame('protected_column', $r['results'][0]['error']['code']);
+        $libre = $this->consultation($animal['uuid']);
+        $this->envoyerOk($clientA, $ws, [$this->creation('CONSULTATIONS', $libre)]);
+        $r = $this->envoyerOk($clientA, $ws, [['table' => 'CONSULTATIONS', 'row' => ['idAnim' => $autreAnimal['uuid']] + $libre, 'baseRowVersion' => 1]]);
+        self::assertSame('applied', $r['results'][0]['status']);
     }
 
     public function testAssistantEtListesDePrescriptionVides(): void
@@ -426,8 +439,18 @@ final class SyncTest extends IntegrationTestCase
             self::assertSame(3, $change['revision']);
             self::assertSame(2, $change['rowVersion']);
         }
-        // Ligne complète renvoyée pour une ligne supprimée (déchiffrée).
-        self::assertSame($animal, $pull['changes'][0]['row']);
+        // Une ligne supprimée ne garde que sa clé et ses liens : son contenu (nom du
+        // propriétaire, compte rendu, description…) est vidé en base, pas seulement masqué.
+        $supprime = $pull['changes'][0]['row'];
+        self::assertSame($animal['uuid'], $supprime['uuid']);
+        self::assertSame(array_keys($animal), array_keys($supprime), 'mêmes colonnes, pour les applications');
+        self::assertNull($supprime['nom']);
+        self::assertNull($supprime['ownerName']);
+        self::assertNull($this->db()->fetchValue('SELECT ownerName_enc FROM ANIMALS WHERE uuid = ?', [$animal['uuid']]));
+        $consultationSupprimee = $pull['changes'][1]['row'];
+        self::assertSame($animal['uuid'], $consultationSupprimee['idAnim'], 'lien gardé');
+        self::assertNull($consultationSupprimee['observation']);
+        self::assertNull($this->db()->fetchValue('SELECT description_enc FROM RATIONS WHERE deleted = 1 LIMIT 1'));
         // Aucune suppression physique ; le journal de prévision (sans clé étrangère Room) et l'autre animal restent.
         self::assertSame(2, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM ANIMALS'));
         self::assertSame(0, (int) $this->db()->fetchValue('SELECT deleted FROM WEIGHT_FORECAST_LOGS'));
@@ -1003,6 +1026,52 @@ final class SyncTest extends IntegrationTestCase
         self::assertSame(413, $r->status());
         self::assertSame('too_large', $r->json()['error']);
         self::assertSame(1, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM ANIMALS'));
+    }
+
+    /** Lignes supprimées avant le nettoyage à la suppression : vidées par la tâche planifiée. */
+    public function testTachePlanifieeVideLesAnciennesLignesSupprimees(): void
+    {
+        $user = $this->createUser();
+        $ws = $this->personnel($user);
+        $client = $this->client()->actingAs($user);
+        $animal = $this->animal();
+        $vivant = $this->animal();
+        $this->envoyerOk($client, $ws, [$this->creation('ANIMALS', $animal), $this->creation('ANIMALS', $vivant)]);
+        // Ancienne suppression : la marque seule, le contenu resté en base.
+        $this->db()->execute('UPDATE ANIMALS SET deleted = 1 WHERE uuid = ?', [$animal['uuid']]);
+        $avant = $this->db()->fetchOne('SELECT row_version, server_revision FROM ANIMALS WHERE uuid = ?', [$animal['uuid']]);
+
+        self::assertSame(1, $this->app->purger()->run()['deletedRows']);
+        $ligne = $this->db()->fetchOne('SELECT * FROM ANIMALS WHERE uuid = ?', [$animal['uuid']]);
+        self::assertNull($ligne['ownerName_enc']);
+        self::assertNull($ligne['nom_enc']);
+        self::assertSame([$avant['row_version'], $avant['server_revision']], [$ligne['row_version'], $ligne['server_revision']], 'ni version ni révision changées');
+        self::assertNotNull($this->db()->fetchValue('SELECT ownerName_enc FROM ANIMALS WHERE uuid = ?', [$vivant['uuid']]), 'ligne vivante intacte');
+        self::assertSame(0, $this->app->purger()->run()['deletedRows'], 'rien à refaire');
+    }
+
+    /** Route publique : quelques champs seulement, 64 Kio au plus. */
+    public function testCorpsDUneRoutePubliqueBorne(): void
+    {
+        $r = $this->client()->post('/auth/login', ['email' => 'a@example.org', 'password' => str_repeat('x', 70000)]);
+        self::assertSame(413, $r->status());
+        self::assertSame('too_large', $r->json()['error']);
+    }
+
+    /** Une ligne cite un nombre borné de fiches (chacune coûte des requêtes). */
+    public function testNombreDeFichesCiteesBorne(): void
+    {
+        $user = $this->createUser();
+        $ws = $this->personnel($user);
+        $client = $this->client()->actingAs($user);
+        $animal = $this->animal();
+        $ids = array_map(static fn (int $i): string => "ref-$i", range(1, 201));
+        $r = $this->envoyerOk($client, $ws, [
+            $this->creation('ANIMALS', $animal),
+            $this->creation('CONSULTATIONS', $this->consultation($animal['uuid'], ['referencesMaladiesJson' => json_encode($ids)])),
+        ]);
+        self::assertSame(['applied', 'rejected'], array_column($r['results'], 'status'));
+        self::assertSame('too_many_citations', $r['results'][1]['error']['code']);
     }
 
     // --- Concurrence entre espaces --------------------------------------------

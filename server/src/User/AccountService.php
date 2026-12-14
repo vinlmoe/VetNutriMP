@@ -8,6 +8,7 @@ use VetNutri\Admin\AdminLog;
 use VetNutri\Catalog\Proposals;
 use VetNutri\Crypto\FieldCipher;
 use VetNutri\Db\Database;
+use VetNutri\Exam\ExamService;
 use VetNutri\Exam\SchoolStudents;
 use VetNutri\Http\ApiException;
 use VetNutri\Legal\Terms;
@@ -236,7 +237,7 @@ final class AccountService
     private function remises(string $userId): array
     {
         $lignes = $this->db->fetchAll(
-            'SELECT s.*, e.title, e.exam_code, e.exercise_code, e.grades_published_at, w.name_enc,
+            'SELECT s.*, e.title, e.exam_code, e.exercise_code, e.grades_published_at, e.status, e.opens_at, e.closes_at, w.name_enc,
                     r.result_enc, r.graded_attempt
              FROM exam_submissions s
              JOIN exams e ON e.id = s.exam_id
@@ -250,7 +251,7 @@ final class AccountService
             $id = (string) $l['id'];
             $copie = $this->cipher->decrypt($ecole, 'exam_submissions', 'copy_enc', $id, (string) $l['copy_enc']);
             $note = null;
-            if ($l['grades_published_at'] !== null && $l['result_enc'] !== null) {
+            if ($l['result_enc'] !== null && ExamService::notesVisiblesDeLEtudiant($l, $this->clock->now())) {
                 $note = json_decode($this->cipher->decrypt($ecole, 'exam_results', 'result_enc', $id, (string) $l['result_enc']), true);
             }
             return [

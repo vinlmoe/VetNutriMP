@@ -514,6 +514,7 @@ final class ExamensTest extends IntegrationTestCase
         $this->clore($examen);
         self::assertSame(200, $this->prof->post("$base/results/publish")->status());
         self::assertEquals(11, $this->eleve->get("/student/exams/{$examen['id']}")->json()['result']['score']);
+        self::assertStringContainsString('Critère secret', $this->eleve->get('/account/export')->body());
 
         // Examen rouvert après la publication : la note et le barème redeviennent invisibles.
         $r = $this->prof->patch($base, ['status' => 'publie']);
@@ -523,6 +524,8 @@ final class ExamensTest extends IntegrationTestCase
         self::assertNull($vu['result']);
         self::assertFalse($vu['gradesPublished']);
         self::assertStringNotContainsString('Critère secret', $this->eleve->get('/student/exams')->body());
+        // Même règle pour l'export du compte : il ne montre pas plus que la vue.
+        self::assertStringNotContainsString('Critère secret', $this->eleve->get('/account/export')->body());
     }
 
     public function testLaCopieGardeSonAuteurApresLeDepartDeLEtudiant(): void

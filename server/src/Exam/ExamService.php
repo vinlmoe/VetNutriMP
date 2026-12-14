@@ -428,8 +428,7 @@ final class ExamService
             [$examId, $userId]
         );
         $ouvert = $this->accepteRemise($l);
-        // Notes visibles de l'étudiant : publiées, et l'examen n'accepte plus de copies.
-        $publie = $l['grades_published_at'] !== null && !$ouvert;
+        $publie = self::notesVisiblesDeLEtudiant($l, $this->clock->now());
         $vue = [
             'id' => $examId,
             'schoolId' => $ecole,
@@ -489,10 +488,28 @@ final class ExamService
     /** @param array<string, mixed> $examen */
     private function accepteRemise(array $examen): bool
     {
-        $maintenant = $this->clock->now();
+        return self::ouvertAuxRemises($examen, $this->clock->now());
+    }
+
+    /** @param array<string, mixed> $examen ligne de exams (status, opens_at, closes_at) */
+    private static function ouvertAuxRemises(array $examen, \DateTimeImmutable $maintenant): bool
+    {
         return $examen['status'] === self::STATUS_PUBLISHED
             && Dates::fromDb((string) $examen['opens_at']) <= $maintenant
             && $maintenant < Dates::fromDb((string) $examen['closes_at']);
+    }
+
+    /**
+     * Notes visibles de l'étudiant : publiées, et l'examen n'accepte plus de
+     * copies. Règle unique de la vue étudiant et de l'export du compte
+     * (AccountService) : un examen rouvert après la publication ne montre
+     * plus ni note ni barème, par aucun des deux chemins.
+     *
+     * @param array<string, mixed> $examen ligne de exams (grades_published_at, status, opens_at, closes_at)
+     */
+    public static function notesVisiblesDeLEtudiant(array $examen, \DateTimeImmutable $maintenant): bool
+    {
+        return $examen['grades_published_at'] !== null && !self::ouvertAuxRemises($examen, $maintenant);
     }
 
     /** @param array<string, mixed> $examen */

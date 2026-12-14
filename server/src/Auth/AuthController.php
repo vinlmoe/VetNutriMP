@@ -277,7 +277,9 @@ final class AuthController
         $user = $app->users()->findByEmail($email);
         if ($user !== null && !$user->isBlocked()) {
             $jeton = $app->tokens()->create(OneTimeTokens::PASSWORD_RESET, $user->id);
-            self::envoyer($app, $app->mailTemplates()->passwordReset($user->email, self::nomPourCourriel($user), $jeton));
+            $message = $app->mailTemplates()->passwordReset($user->email, self::nomPourCourriel($user), $jeton);
+            // Courriel envoyé après la réponse : sa durée ne dit pas si l'adresse a un compte.
+            return $reponse->after(static fn () => self::envoyer($app, $message));
         }
         return $reponse;
     }
@@ -346,14 +348,14 @@ final class AuthController
         // Essais limités comme à la connexion : sur une session laissée
         // ouverte, le code ne doit pas pouvoir être cherché par essais.
         $limiteur = $app->rateLimiter();
-        if ($limiteur->isLimited('totp_confirm', $user->id, self::REAUTH_MAX, self::REAUTH_FENETRE)) {
+        if (!$limiteur->reserve('totp_confirm', $user->id, self::REAUTH_MAX, self::REAUTH_FENETRE)) {
             throw ApiException::tooManyRequests(self::REAUTH_FENETRE);
         }
         try {
             $codes = $app->twoFactor()->confirm($user->id, $code);
         } catch (ApiException $e) {
-            if ($e->errorCode() === 'validation_error') {
-                $limiteur->hit('totp_confirm', $user->id);
+            if ($e->errorCode() !== 'validation_error') {
+                $limiteur->release('totp_confirm', $user->id); // pas un code faux : essai non compté
             }
             throw $e;
         }
@@ -462,19 +464,21 @@ final class AuthController
             $limiteur->recordTotpFailure($user->id, $user->email, $req->ip());
             throw ApiException::unauthorized('invalid_totp', 'Code de double authentification incorrect.');
         }
+        $limiteur->recordTotpSuccess($user->id);
     }
 
     private static function exigerMotDePasse(Request $req, App $app, User $user): void
     {
         $motDePasse = (string) $req->rawString('password', true, PasswordHasher::MAX_BYTES);
         $limiteur = $app->rateLimiter();
-        if ($limiteur->isLimited('reauth', $user->id, self::REAUTH_MAX, self::REAUTH_FENETRE)) {
+        // Essai compté avant la vérification (requêtes simultanées), retiré si le mot de passe est bon.
+        if (!$limiteur->reserve('reauth', $user->id, self::REAUTH_MAX, self::REAUTH_FENETRE)) {
             throw ApiException::tooManyRequests(self::REAUTH_FENETRE);
         }
         if (!$app->passwords()->verify($motDePasse, $user->passwordHash)) {
-            $limiteur->hit('reauth', $user->id);
             throw ApiException::forbidden('invalid_password', 'Mot de passe incorrect.');
         }
+        $limiteur->release('reauth', $user->id);
     }
 
     /**

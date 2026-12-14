@@ -9,6 +9,7 @@ use VetNutri\Research\ResearchCommand;
 use VetNutri\Research\ResearchConsents;
 use VetNutri\Research\ResearchException;
 use VetNutri\Schema\RoomTables;
+use VetNutri\Research\ResearchOptOuts;
 use VetNutri\Support\Uuid;
 use VetNutri\Tests\Support\HttpClient;
 use VetNutri\Tests\Support\IntegrationTestCase;
@@ -124,6 +125,20 @@ final class RechercheTest extends IntegrationTestCase
     }
 
     // --- Opposition par animal --------------------------------------------------------------
+
+    public function testOppositionsSansFicheBornees(): void
+    {
+        $responsable = $this->createUser('r@example.org');
+        $ws = $this->app->workspaces()->create($responsable->id, 'cabinet', 'Clinique')['id'];
+        $maintenant = '2026-12-13 12:00:00';
+        for ($i = 0; $i < ResearchOptOuts::MAX_SANS_FICHE; $i++) {
+            $this->db()->insert('research_opt_outs', ['workspace_id' => $ws, 'animal_uuid' => Uuid::v4(), 'decided_by' => $responsable->id, 'decided_at' => $maintenant]);
+        }
+        $client = $this->client()->actingAs($responsable);
+        $r = $client->request('PUT', "/workspaces/$ws/research/opt-outs/" . Uuid::v4());
+        self::assertSame(409, $r->status(), $r->body());
+        self::assertSame('too_many_pending_opt_outs', $r->error());
+    }
 
     public function testOppositionParAnimal(): void
     {

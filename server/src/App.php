@@ -483,6 +483,7 @@ final class App
             $this->db(),
             $this->config->int('catalog.history_versions', Purger::CATALOG_HISTORY_VERSIONS),
             $this->knownDevices(),
+            new \VetNutri\Sync\DeletedRowScrubber($this->db(), $this->rowCodec()),
         ));
     }
 

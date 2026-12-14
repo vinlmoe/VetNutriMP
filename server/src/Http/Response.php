@@ -18,6 +18,9 @@ final class Response
     /** @var (\Closure(): void)|null corps envoyé en flux (gros fichier), voir stream() */
     private ?\Closure $emetteur = null;
 
+    /** @var list<\Closure(): void> travaux faits après l'envoi de la réponse, voir after() */
+    private array $apres = [];
+
     /** @param array<string, string> $headers */
     public function __construct(
         private readonly int $status = 200,
@@ -51,6 +54,31 @@ final class Response
         $reponse = new self($status, '', $headers);
         $reponse->emetteur = \Closure::fromCallable($emetteur);
         return $reponse;
+    }
+
+    /**
+     * Travail fait APRÈS l'envoi de la réponse au client (envoi d'un courriel) :
+     * la durée de la requête ne dit pas s'il a eu lieu. Le client est libéré
+     * avant le travail quand PHP le permet (fastcgi_finish_request) ; sinon le
+     * travail a lieu quand même, en fin de requête.
+     *
+     * @param callable(): void $travail
+     */
+    public function after(callable $travail): self
+    {
+        $copie = clone $this;
+        $copie->apres[] = \Closure::fromCallable($travail);
+        return $copie;
+    }
+
+    /** Exécute les travaux d'après envoi (send() le fait ; les tests l'appellent). */
+    public function runAfter(): void
+    {
+        $travaux = $this->apres;
+        $this->apres = [];
+        foreach ($travaux as $travail) {
+            $travail();
+        }
     }
 
     public function isStreamed(): bool
@@ -141,9 +169,15 @@ final class Response
         }
         if ($this->emetteur !== null) {
             ($this->emetteur)();
-            return;
+        } else {
+            echo $this->body;
         }
-        echo $this->body;
+        if ($this->apres !== []) {
+            if (function_exists('fastcgi_finish_request')) {
+                fastcgi_finish_request();
+            }
+            $this->runAfter();
+        }
     }
 
     private static function normaliser(string $nom): string

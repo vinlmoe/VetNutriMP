@@ -18,6 +18,9 @@ use VetNutri\Support\Dates;
  */
 final class ResearchOptOuts
 {
+    /** Oppositions notées pour des animaux dont la fiche n'est pas (encore) dans l'espace. */
+    public const MAX_SANS_FICHE = 200;
+
     public function __construct(
         private readonly Database $db,
         private readonly Clock $clock,
@@ -52,6 +55,18 @@ final class ResearchOptOuts
     {
         self::validerAnimal($animalId);
         if ($exclu) {
+            // L'opposition peut précéder l'envoi de la fiche par l'application ; mais le nombre
+            // d'oppositions sans fiche est borné, sinon la table grossirait d'identifiants inventés.
+            if ($this->db->fetchValue('SELECT 1 FROM `ANIMALS` WHERE `workspace_id` = ? AND `uuid` = ? LIMIT 1', [$workspaceId, $animalId]) === null) {
+                $sansFiche = (int) $this->db->fetchValue(
+                    'SELECT COUNT(*) FROM research_opt_outs o WHERE o.workspace_id = ? AND o.animal_uuid <> ?
+                       AND NOT EXISTS (SELECT 1 FROM `ANIMALS` a WHERE a.`workspace_id` = o.workspace_id AND a.`uuid` = o.animal_uuid)',
+                    [$workspaceId, $animalId]
+                );
+                if ($sansFiche >= self::MAX_SANS_FICHE) {
+                    throw ApiException::conflict('too_many_pending_opt_outs', 'Trop d\'oppositions notées pour des animaux qui ne sont pas encore dans l\'espace : synchronisez d\'abord leurs fiches.');
+                }
+            }
             // Déjà exclu : date et auteur d'origine gardés.
             $this->db->execute(
                 'INSERT IGNORE INTO research_opt_outs (workspace_id, animal_uuid, decided_by, decided_at) VALUES (?, ?, ?, ?)',

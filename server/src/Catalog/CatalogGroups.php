@@ -58,6 +58,11 @@ final class CatalogGroups
     public const STATUS_DECLINED = 'declined';
 
     public const NAME_MAX = 200;
+    /** Groupes qu'un compte peut avoir créés en même temps. */
+    public const MAX_GROUPES_PAR_COMPTE = 20;
+    /** Invitations par courriel : par compte invitant et par heure ; par adresse invitée et par jour. */
+    public const INVITATIONS_PAR_HEURE = 20;
+    public const INVITATIONS_PAR_ADRESSE_ET_PAR_JOUR = 3;
 
     public function __construct(
         private readonly Database $db,
@@ -89,6 +94,10 @@ final class CatalogGroups
         $id = Uuid::v4();
         $maintenant = $this->maintenant();
         $this->db->transaction(function () use ($id, $nom, $espace, $user, $maintenant): void {
+            $this->db->fetchValue('SELECT id FROM users WHERE id = ? FOR UPDATE', [$user->id]);
+            if ((int) $this->db->fetchValue('SELECT COUNT(*) FROM catalog_groups WHERE created_by = ?', [$user->id]) >= self::MAX_GROUPES_PAR_COMPTE) {
+                throw ApiException::conflict('too_many_groups', sprintf('Vous avez déjà créé %d groupes de partage : supprimez-en un avant d\'en créer un autre.', self::MAX_GROUPES_PAR_COMPTE));
+            }
             $this->db->insert('catalog_groups', [
                 'id' => $id,
                 'name_enc' => $this->cipher->encrypt(null, 'catalog_groups', 'name_enc', $id, $nom),
@@ -686,6 +695,11 @@ final class CatalogGroups
         $nom = trim($nom);
         if ($nom === '') {
             throw ApiException::validation('Le nom du groupe est obligatoire.', 'name');
+        }
+        // Repris dans un courriel d'invitation : une seule ligne, sans caractère de contrôle
+        // ni de direction (même règle que le nom affiché d'un compte).
+        if (preg_match('/[\p{Cc}\p{Zl}\p{Zp}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u', $nom) !== 0) {
+            throw ApiException::validation('Le nom du groupe doit tenir sur une ligne.', 'name');
         }
         if (mb_strlen($nom) > self::NAME_MAX) {
             throw ApiException::validation('Le nom du groupe est trop long.', 'name');

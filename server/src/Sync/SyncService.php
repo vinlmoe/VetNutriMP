@@ -454,6 +454,10 @@ final class SyncService
         }
         $supprimer = $entree['deleted'];
         $room = $this->codec->validate($table, $entree['row'], $supprimer);
+        // Chaque fiche citée coûte des requêtes (droits, comptages) : liste bornée.
+        if (!$supprimer && count(Citations::citedBy($table, $room)) > Citations::MAX_PAR_LIGNE) {
+            throw ChangeRejected::rejected('too_many_citations', sprintf('Une ligne cite au plus %d fiches.', Citations::MAX_PAR_LIGNE));
+        }
 
         // Clé composée autour d'un parent (variables d'une consultation, valeurs
         // d'un aliment…) : le parent doit être de cet espace (ou partagé) AVANT
@@ -829,11 +833,14 @@ final class SyncService
         foreach ($ensemble as $element) {
             self::noterCitationsTouchees($ctx, $element['table'], $element['row'], true);
             $cle = self::cleServeur($element['table'], $element['row']);
+            // Le contenu part avec la ligne : seule la marque de suppression reste (clé et liens).
+            $vide = (new DeletedRowScrubber($this->db, $this->codec))->contenuVide($element['table'], $ctx->workspaceId, $element['row']);
+            $affectations = implode('', array_map(static fn (string $c): string => self::q($c) . ' = ?, ', array_keys($vide)));
             $this->db->execute(
                 'UPDATE ' . self::q($element['table'])
-                . ' SET `deleted` = 1, `row_version` = `row_version` + 1, `updated_by` = ?, `updated_at` = ?, `server_revision` = ?'
+                . ' SET ' . $affectations . '`deleted` = 1, `row_version` = `row_version` + 1, `updated_by` = ?, `updated_at` = ?, `server_revision` = ?'
                 . ' WHERE ' . self::condition(array_keys($cle)),
-                [$ctx->userId, $ctx->now, $ctx->revision, ...array_values($cle)]
+                [...array_values($vide), $ctx->userId, $ctx->now, $ctx->revision, ...array_values($cle)]
             );
         }
         foreach ($misesANull as [$enfant, $fk, $condition, $params]) {
@@ -1022,6 +1029,24 @@ final class SyncService
             return;
         }
         $serveur = $existante === null ? null : $this->codec->fromStored($table, $existante);
+        // Rattacher à un autre animal une consultation rédigée, ou qui porte une ration,
+        // déplacerait le compte rendu et la prescription du vétérinaire : refusé aussi.
+        if ($serveur !== null && $room['idAnim'] !== $serveur['idAnim']) {
+            $redigee = false;
+            foreach ($protegees as $colonne) {
+                $redigee = $redigee || !self::protegeeVide($serveur[$colonne]);
+            }
+            $redigee = $redigee || $this->db->fetchValue(
+                'SELECT 1 FROM `RATIONS` WHERE `idConsult` = ? AND `workspace_id` = ? AND `deleted` = 0 LIMIT 1',
+                [(string) $serveur['uuid'], $ctx->workspaceId]
+            ) !== null;
+            if ($redigee) {
+                throw ChangeRejected::forbidden(
+                    'protected_column',
+                    'Seul un vétérinaire rattache à un autre animal une consultation rédigée ou qui porte une ration.'
+                );
+            }
+        }
         foreach ($protegees as $colonne) {
             $permise = $serveur === null
                 ? self::protegeeVide($room[$colonne])

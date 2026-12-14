@@ -61,6 +61,26 @@ final class RateLimiter
         return $this->count($bucket, $sujet, $fenetre) >= ($max ?? $this->maxEchecs);
     }
 
+    /**
+     * Compte une tentative PUIS dit si elle tient dans le plafond : des
+     * requêtes simultanées ne passent pas ensemble (chacune voit celles des
+     * autres), au contraire de isLimited() suivi de hit().
+     */
+    public function reserve(string $bucket, string $sujet, int $max, ?int $fenetre = null): bool
+    {
+        $this->hit($bucket, $sujet);
+        return $this->count($bucket, $sujet, $fenetre) <= $max;
+    }
+
+    /** Retire l'essai le plus récent du sujet : le secret essayé était le bon. */
+    public function release(string $bucket, string $sujet): void
+    {
+        $this->db->execute(
+            'DELETE FROM login_attempts WHERE bucket = ? AND subject_hash = ? ORDER BY attempted_at DESC LIMIT 1',
+            [$bucket, $this->empreinte($bucket, $sujet)]
+        );
+    }
+
     public function count(string $bucket, string $sujet, ?int $fenetre = null): int
     {
         $depuis = $this->clock->now()->modify('-' . ($fenetre ?? $this->fenetre) . ' seconds');
@@ -128,19 +148,30 @@ final class RateLimiter
         }
     }
 
-    /** Lève 429 si le compte a reçu trop de codes de double authentification faux. */
+    /**
+     * À appeler AVANT de vérifier un code de double authentification : compte
+     * l'essai, et lève 429 si le compte a déjà reçu trop de codes faux. L'essai
+     * est compté d'avance pour que des requêtes simultanées ne puissent pas
+     * essayer chacune un code ; un bon code le retire (recordTotpSuccess, ou
+     * recordLoginSuccess à la connexion).
+     */
     public function assertTotpAllowed(string $userId): void
     {
-        if ($this->isLimited(self::BUCKET_LOGIN_TOTP, $userId)) {
+        if (!$this->reserve(self::BUCKET_LOGIN_TOTP, $userId, $this->maxEchecs)) {
             throw $this->tooManyAttempts();
         }
     }
 
-    /** Code de double authentification faux : compté pour le compte et comme échec de connexion. */
+    /** Code de double authentification faux (déjà compté pour le compte) : aussi un échec de connexion. */
     public function recordTotpFailure(string $userId, string $email, string $ip): void
     {
-        $this->hit(self::BUCKET_LOGIN_TOTP, $userId);
         $this->recordLoginFailure($email, $ip);
+    }
+
+    /** Bon code hors connexion (confirmation d'identité) : l'essai compté d'avance est retiré. */
+    public function recordTotpSuccess(string $userId): void
+    {
+        $this->release(self::BUCKET_LOGIN_TOTP, $userId);
     }
 
     /**

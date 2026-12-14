@@ -56,18 +56,21 @@ return static function (Router $r): void {
     $r->post('/invitations/redeem', static function (Request $req, App $app) use ($bucket, $maxEchecs, $fenetre): array {
         $userId = $req->requireUser()->id;
         $limiteur = $app->rateLimiter();
-        if ($limiteur->isLimited($bucket, $userId, $maxEchecs, $fenetre)) {
+        $cle = (string) $req->string('key', true, 200);
+        // Essai compté avant la vérification (des requêtes simultanées ne passent pas
+        // ensemble), retiré si la clé n'était pas fausse.
+        if (!$limiteur->reserve($bucket, $userId, $maxEchecs, $fenetre)) {
             throw ApiException::tooManyRequests($fenetre);
         }
-        $cle = (string) $req->string('key', true, 200);
         try {
             $membre = $app->invitations()->redeem($cle, $userId);
         } catch (ApiException $e) {
-            if ($e->errorCode() === 'invalid_invitation') {
-                $limiteur->hit($bucket, $userId);
+            if ($e->errorCode() !== 'invalid_invitation') {
+                $limiteur->release($bucket, $userId);
             }
             throw $e;
         }
+        $limiteur->release($bucket, $userId);
         $espace = $app->workspaces()->get($membre->workspaceId);
         if ($membre->role === Role::STUDENT) {
             // Étudiant : inscrit, pas membre ; il ne reçoit que le nom de l'école (comme

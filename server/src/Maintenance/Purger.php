@@ -9,13 +9,15 @@ use VetNutri\Auth\OneTimeTokens;
 use VetNutri\Auth\RateLimiter;
 use VetNutri\Auth\SessionManager;
 use VetNutri\Db\Database;
+use VetNutri\Sync\DeletedRowScrubber;
 use VetNutri\User\UserRepository;
 
 /**
  * Purges périodiques (bin/cron.php) : sessions expirées, jetons expirés ou
  * utilisés, anciennes tentatives de connexion, comptes jamais validés après
  * 30 jours (minimisation RGPD), historique des imports du catalogue au-delà
- * des $versionsHistorique dernières versions (0 : tout garder).
+ * des $versionsHistorique dernières versions (0 : tout garder), contenu
+ * des lignes supprimées d'un espace (DeletedRowScrubber).
  */
 final class Purger
 {
@@ -34,10 +36,11 @@ final class Purger
         private readonly Database $db,
         private readonly int $versionsHistorique = self::CATALOG_HISTORY_VERSIONS,
         private readonly ?KnownDevices $knownDevices = null,
+        private readonly ?DeletedRowScrubber $scrubber = null,
     ) {
     }
 
-    /** @return array{sessions: int, tokens: int, loginAttempts: int, staleAccounts: int, catalogHistory: int, knownDevices: int} */
+    /** @return array{sessions: int, tokens: int, loginAttempts: int, staleAccounts: int, catalogHistory: int, knownDevices: int, deletedRows: int} */
     public function run(): array
     {
         return [
@@ -47,6 +50,8 @@ final class Purger
             'staleAccounts' => $this->users->deleteStaleUnvalidated(self::STALE_ACCOUNT_DAYS),
             'catalogHistory' => $this->purgeCatalogHistory(),
             'knownDevices' => $this->knownDevices?->purge() ?? 0,
+            // Lignes supprimées avant que la suppression ne vide leur contenu.
+            'deletedRows' => $this->scrubber?->scrubExisting() ?? 0,
         ];
     }
 

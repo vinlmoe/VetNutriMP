@@ -8,6 +8,7 @@ use VetNutri\Support\Uuid;
 use VetNutri\Tests\Support\IntegrationTestCase;
 use VetNutri\User\User;
 use VetNutri\Workspace\Role;
+use VetNutri\Workspace\WorkspaceService;
 
 /**
  * Routes /workspaces/* : création, lecture, modification, membres,
@@ -70,6 +71,17 @@ final class WorkspaceRoutesTest extends IntegrationTestCase
         self::assertSame('coordonnees', $r->json()['field']);
         $r = $client->post('/workspaces', ['type' => 'cabinet', 'name' => 'X', 'coordonnees' => 'texte']);
         self::assertSame(422, $r->status());
+    }
+
+    public function testNombreDEspacesCreesParCompteBorne(): void
+    {
+        $user = $this->createUser();
+        for ($i = 0; $i < WorkspaceService::MAX_ESPACES_PAR_COMPTE; $i++) {
+            $this->app->workspaces()->create($user->id, 'cabinet', "Cabinet $i");
+        }
+        $r = $this->client()->actingAs($user)->post('/workspaces', ['type' => 'ecole', 'name' => 'En trop']);
+        self::assertSame(409, $r->status(), $r->body());
+        self::assertSame('too_many_workspaces', $r->error());
     }
 
     public function testCompteEnAttenteNAccedePasAuxEspaces(): void
