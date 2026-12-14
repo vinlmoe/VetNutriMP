@@ -389,6 +389,13 @@ class SyncManager(
         return if (client.aUneSession()) fr.vetbrain.vetnutri_mp.Examens.ClientExamens(client) else null
     }
 
+    override suspend fun recherche(): fr.vetbrain.vetnutri_mp.Recherche.ServiceRecherche? {
+        val etatLocal = store.lireEtat()
+        val espace = etatLocal.workspaceId ?: return null
+        val client = api ?: etatLocal.serverUrl?.let { client(it) } ?: return null
+        return if (client.aUneSession()) fr.vetbrain.vetnutri_mp.Recherche.ClientRecherche(client, espace) else null
+    }
+
     private suspend fun clientEtEspace(): Pair<SyncApiClient, String>? {
         val client = api?.takeIf { it.aUneSession() } ?: return null
         val espace = store.lireEtat().workspaceId ?: return null

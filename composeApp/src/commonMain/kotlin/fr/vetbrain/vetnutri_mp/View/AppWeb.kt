@@ -237,6 +237,8 @@ private fun CompteWebSection(
             onChangerEspace?.let { OutlinedButton(onClick = it) { Text(translate("web.espace.changer")) } }
             Button(onClick = onDeconnecter) { Text(translate("sync.connexion.deconnecter")) }
         }
+        // Recherche sur données anonymisées : accord de l'espace ouvert
+        SectionRechercheAnonymisee(fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current)
     }
 }
 

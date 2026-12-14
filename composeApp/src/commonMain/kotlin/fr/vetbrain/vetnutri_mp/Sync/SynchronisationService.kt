@@ -85,6 +85,13 @@ interface SynchronisationService {
      * compte ; null sans session ouverte (application sans compte : la fonction est masquée).
      */
     suspend fun examens(): fr.vetbrain.vetnutri_mp.Examens.ServiceExamens?
+
+    /**
+     * Recherche sur données anonymisées (accord de l'espace, opposition par animal) pour l'espace
+     * ouvert ou associé ; null sans session ouverte ou sans espace associé (la fonction est
+     * masquée ou expliquée).
+     */
+    suspend fun recherche(): fr.vetbrain.vetnutri_mp.Recherche.ServiceRecherche?
 }
 
 /** Lignes de l'appareil par table synchronisée (seulement les tables non vides). */

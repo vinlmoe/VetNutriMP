@@ -183,7 +183,8 @@ Recherche : impossible en SQL sur ces colonnes ; elle reste côté client
 ### Autres colonnes ajoutées
 
 - `ANIMALS.research_opt_out TINYINT(1) DEFAULT 0` : le client s'oppose à la réutilisation
-  pour la recherche.
+  pour la recherche. **Retirée par la migration 0010** au profit de la table
+  `research_opt_outs` (espace, animal, auteur, date ; gérée par l'API, hors synchronisation).
 - Fiches versionnées du catalogue (`FOOD`, `REFERENCE_EV`, `EQUATIONS`, `BIBLIO_REFS`,
   `CUSTOM_NUTRIENTS`) : `remplacePar` (fiche qui la remplace), `version` (déjà dans
   `FOOD`, ajoutée ailleurs, défaut 1) et `deprecated` (déjà dans `FOOD`, `INT` comme
@@ -356,6 +357,7 @@ tables Room dans 0003.
 | `research_consents` | journal des accords et retraits d'un espace pour la recherche (accord en vigueur = dernière ligne ; version de la règle) |
 | `research_exports` | journal des extractions (administrateur) : finalité, critères JSON, seuil k, version de la règle, nombres d'animaux et d'exclusions, rapport, empreinte du fichier ; aucun identifiant d'animal ou d'espace |
 | `research_export_transmissions` | transmissions d'un jeu de données : destinataire chiffré (clé système), référence et date de l'engagement signé, administrateur, date ; `RESTRICT` sur l'extraction |
+| `research_opt_outs` (migration 0010) | opposition d'un client pour son animal : espace, identifiant de l'animal (sans clé étrangère : notée avant le premier envoi), auteur, date ; une ligne = animal exclu |
 
 **Écart de nom** : la demande parlait d'une table `groups`. `GROUPS` est un **mot réservé
 de MySQL 8** (fonctions de fenêtrage) : toute requête devrait le mettre entre accents

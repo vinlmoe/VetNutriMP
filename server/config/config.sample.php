@@ -91,6 +91,14 @@ return [
         'history_versions' => 10,
     ],
 
+    'research' => [
+        // Jeux de données anonymisés et rapports produits par
+        // « php bin/research-export.php » (administrateur avec double
+        // authentification). HORS de la racine web : refusé dans public/.
+        // null : dossier var/research du serveur.
+        'export_dir' => null,
+    ],
+
     'sync' => [
         // Taille maximale d'une ligne synchronisée une fois stockée (octets,
         // colonnes chiffrées comprises) : au-delà, refus value_too_long.

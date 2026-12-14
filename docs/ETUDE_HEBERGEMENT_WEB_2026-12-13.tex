@@ -663,8 +663,11 @@ référentiels utilisés, rations (aliments et quantités), apports calculés, c
   \item Chaque transmission est journalisée (jeu de données, destinataire, date,
         engagement signé).
   \item Tables : \code{research\_consents} (espace, accord, date, version de la règle),
-        colonne \code{research\_opt\_out} sur \code{ANIMALS}, \code{research\_exports}
-        (journal).
+        \code{research\_opt\_outs} (opposition par animal : espace, animal, auteur, date ;
+        table serveur gérée par l'API plutôt qu'une colonne sur \code{ANIMALS}, pour laisser
+        inchangés le schéma Room et le format de synchronisation), \code{research\_exports}
+        (journal des extractions) et \code{research\_export\_transmissions} (journal des
+        transmissions). Mise en œuvre (jalon 7) : \code{docs/RECHERCHE\_DONNEES\_ANONYMISEES.tex}.
 \end{itemize}
 
 \section{RGPD}

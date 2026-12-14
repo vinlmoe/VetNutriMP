@@ -375,6 +375,8 @@ private fun Reglages(etat: EtatSynchronisation, ecran: EcranSync, viewModel: Syn
 
 @Composable
 private fun Listes(etat: EtatSynchronisation, ecran: EcranSync, viewModel: SyncViewModel) {
+    // Recherche sur données anonymisées : accord de l'espace associé
+    fr.vetbrain.vetnutri_mp.View.SectionRechercheAnonymisee(fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current)
     CarteSync(translate("sync.conflits.titre")) {
         if (ecran.conflits.isEmpty()) Text(translate("sync.conflits.aucun"), style = MaterialTheme.typography.body2)
         ecran.conflits.take(MAX_LIGNES).forEach { c ->

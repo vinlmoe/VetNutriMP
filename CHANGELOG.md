@@ -4,6 +4,20 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ## Non publié
 
+- Recherche sur données anonymisées : dans Paramètres (Compte et synchronisation, ou Compte dans la
+  version web), section « Recherche sur données anonymisées » avec le texte d'information, l'accord de
+  l'espace (facultatif, case jamais cochée d'avance, donné ou retiré par le responsable, lu par les
+  autres rôles, historique conservé ; une école n'est jamais extraite) et la mention à remettre aux
+  clients. Case « Exclure de la recherche » sur la fiche de l'animal (opposition du client, enregistrée
+  sur le serveur : version web et applications associées à un espace). Serveur : migration
+  `0010_recherche.sql` (table `research_opt_outs` à la place de la colonne `ANIMALS.research_opt_out` :
+  schéma Room et synchronisation inchangés), routes `/workspaces/{id}/research/…`, commande
+  `bin/research-export.php` réservée à un administrateur avec double authentification (finalité et
+  critères obligatoires ; identifiants et textes libres supprimés, nouveaux identifiants à chaque
+  extraction, âges et délais à la place des dates, k-anonymat k ≥ 5 avec races regroupées en classes,
+  exclusions comptées par motif ; jeu de données et rapport hors de la racine web, journal avec
+  empreinte SHA-256, journal des transmissions avec la référence de l'engagement signé). Note de
+  conception : `docs/RECHERCHE_DONNEES_ANONYMISEES.tex`.
 - Notation d'examen en ligne (écoles) : un enseignant (vétérinaire ou responsable d'une école) publie
   un examen (identifiants d'examen et d'exercice de la notation, consignes, ouverture, clôture) et
   donne aux étudiants une clé d'inscription « étudiant ». L'étudiant, inscrit sans aucun accès aux

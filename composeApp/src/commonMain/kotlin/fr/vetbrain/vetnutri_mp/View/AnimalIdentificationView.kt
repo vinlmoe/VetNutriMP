@@ -130,6 +130,9 @@ fun AnimalIdentificationView(
                     value = if (animal.dead) translate(Animal.STATUS_DEAD) else translate(Animal.STATUS_ALIVE)
             )
 
+            // Opposition du client à la recherche (compte associé à un espace)
+            CaseExclusionRecherche(animal, lectureSeule)
+
             // Résumé
             if (animal.summary.isNotEmpty()) {
                 Text(text = Animal.SUMMARY.translate(), style = MaterialTheme.typography.subtitle1)

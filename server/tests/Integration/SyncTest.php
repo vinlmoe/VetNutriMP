@@ -77,7 +77,7 @@ final class SyncTest extends IntegrationTestCase
         self::assertSame($ws, $animal['workspace_id']);
         self::assertSame($user->id, $animal['created_by']);
         self::assertSame(1, (int) $animal['server_revision']);
-        self::assertSame(0, (int) $animal['research_opt_out']);
+        self::assertArrayNotHasKey('research_opt_out', $animal);
         $consultation = $this->db()->fetchOne('SELECT cRendu_enc, observation_enc FROM CONSULTATIONS');
         self::assertNotNull($consultation);
         self::assertStringNotContainsString('Insuffisance', (string) $consultation['cRendu_enc']);

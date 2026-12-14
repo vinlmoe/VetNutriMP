@@ -38,17 +38,20 @@ server/
 │   │                    CatalogGroups (groupes, partages), GroupVisibility (fiches lisibles
 │   │                    par un autre espace), GroupCatalog (fiches de groupe, duplication)
 │   ├── Exam/            ExamService (examens, remises, notes), SchoolStudents (étudiants d'une école)
+│   ├── Research/        ResearchConsents (accord), ResearchOptOuts (opposition par animal),
+│   │                    Anonymizer (règles), ResearchExporter, ResearchCommand (extraction)
 │   ├── Admin/           AdminLog, AdminBootstrap (premier administrateur)
 │   ├── Mail/            Mailer (mail() d'OVH, mémoire), MailTemplates
 │   ├── Maintenance/     Purger (tâche planifiée)
 │   ├── Schema/          DataSchema (règles), RoomSchemaConverter (schéma Room → SQL),
 │   │                    RoomTables (métadonnées des tables synchronisées, générées)
 │   └── Support/         Clock, Dates, Uuid, Tokens, Log
-├── migrations/          NNNN_nom.sql (0003 : générée depuis le schéma Room ; 0004 à 0009 : à la main)
+├── migrations/          NNNN_nom.sql (0003 : générée depuis le schéma Room ; 0004 à 0010 : à la main)
 ├── bin/                 ligne de commande : migrate.php, cron.php, genkey.php,
-│                        make-admin.php, import-catalog.php,
+│                        make-admin.php, import-catalog.php, research-export.php,
 │                        generate-data-schema.php (développement)
 ├── var/catalog/         instantanés du catalogue par défaut (créé à la demande, ignoré par Git)
+├── var/research/        jeux de données anonymisés par défaut (mode 0600, ignoré par Git)
 ├── docs/
 │   └── schema-donnees.md   décisions du schéma des données (migrations 0003 à 0006)
 └── tests/               PHPUnit (Unit/ sans base, Integration/ avec base)
@@ -298,7 +301,7 @@ stockée (8 Mo par défaut, chiffré compris, sous `max_allowed_packet`) : au-de
 « Fer␣␣ » sont la même clé (pas dans Room). Colonnes chiffrées et index aveugle
 (`EXAM_GRADES.studentId`) : traités par le serveur, le client envoie et reçoit le clair. Les
 colonnes serveur (`workspace_id`, `workspace_scope`, `created_by`, `updated_by`, dates,
-`row_version`, `deleted`, `server_revision`, `research_opt_out`, et `version`/`deprecated`/
+`row_version`, `deleted`, `server_revision`, et `version`/`deprecated`/
 `remplacePar` quand elles ne sont pas des colonnes Room) ne sont jamais écrites par le client.
 `FOOD.version` et `FOOD.deprecated` sont des colonnes Room : elles passent avec la ligne.
 
@@ -1287,6 +1290,44 @@ envoyée après une nouvelle remise, elle est marquée `outdated` (chez l'étudi
 comptée dans la réponse du `PUT`). La publication attend la clôture : aucun étudiant ne lit sa note ni
 le barème pendant qu'il peut encore rendre une copie.
 
+## Recherche sur données anonymisées
+
+Conception : [docs/RECHERCHE_DONNEES_ANONYMISEES.tex](../docs/RECHERCHE_DONNEES_ANONYMISEES.tex). Code :
+`src/Research/`, `src/Routes/research.php`, `bin/research-export.php` ; migration `0010_recherche.sql`
+(`research_opt_outs`, retrait de la colonne `ANIMALS.research_opt_out`, `research_exports.file_name`) ;
+tests : `tests/Unit/AnonymizerTest.php` (chaque règle), `tests/Integration/RechercheTest.php`.
+
+| Route | Effet |
+|-------|-------|
+| `GET /api/v1/workspaces/{id}/research/consent` | accord en vigueur (`granted` : dernière décision, pour la version actuelle de la règle `currentPolicyVersion`), `eligible` (faux pour une école), `canDecide` (responsable), `outdated`, historique (tout membre) |
+| `PUT …/research/consent` `{granted, policyVersion}` | donne ou retire l'accord (responsable ; école : 403 `research_school_excluded` ; accord sur une autre version que l'actuelle : 409 `policy_outdated`). Chaque décision ajoute une ligne à `research_consents` (jamais effacée) |
+| `GET …/research/opt-outs` · `GET …/research/opt-outs/{animalId}` | animaux exclus de l'espace · opposition d'un animal (tout membre) |
+| `PUT` / `DELETE …/research/opt-outs/{animalId}` | « Exclure de la recherche » / lever l'opposition (responsable, vétérinaire, assistant) ; l'animal n'a pas à être déjà envoyé |
+| `GET /api/v1/admin/research/exports` | journal des extractions et transmissions (`AUTH_ADMIN`), sans destinataire ni fichier |
+
+Aucune route ne lance une extraction ni ne sert un jeu de données. Extraction (administrateur actif,
+double authentification activée, code TOTP ou de secours demandé à chaque lancement) :
+
+```bash
+php bin/research-export.php --admin admin@exemple.fr --purpose "finalité de l'étude (20 caractères au moins)" \
+    --species DOG,CAT [--year-from 2024] [--year-to 2026] [--min-consultations 1] [--k 5]
+php bin/research-export.php --admin admin@exemple.fr --transmission <exportId> \
+    --recipient "Dr X, laboratoire Y" --commitment-ref "ENG-2027-001" --commitment-date 2027-01-15
+php bin/research-export.php --admin admin@exemple.fr --list
+```
+
+Code : `--totp 123456`, variable `VETNUTRI_TOTP`, sinon demandé au clavier. Codes de sortie : 0 fait,
+1 erreur (paramètres), 3 refus (compte non administrateur, double authentification absente, code
+faux ; un code faux est noté `research_auth_failed` dans `admin_log`). `k` vaut 5 par défaut et
+jamais moins. Sorties dans `research.export_dir` (`var/research` par défaut ; refusé dans
+`public/`) : `research-<id>.json` (jeu de données) et `research-<id>-rapport.json` (animaux,
+exclusions par motif, `k`, races regroupées, SHA-256), journal `research_exports` et `admin_log`
+(`research_export`). Une transmission vérifie que le fichier est intact (même empreinte) puis note
+destinataire (chiffré), référence et date de l'engagement signé dans
+`research_export_transmissions`. Seules des colonnes en clair sont lues (rien n'est déchiffré).
+Règles d'anonymisation : section « Règles » de la note de conception. Le code TOTP change toutes les
+30 s : lancer la commande par SSH (offre Pro), pas par une tâche planifiée.
+
 ## Tables de données (migrations 0003 à 0007)
 
 `migrations/0003_donnees.sql` (38 tables) est **générée** depuis le schéma Room exporté
@@ -1312,7 +1353,8 @@ ajoute `catalog_reserved_ids`, `catalog_versions.source_sha256` et la colonne g�
 `catalog_share_grants` et un index de `catalog_shares` ; `0007_index_citations.sql` (à la main)
 indexe les citations comptées par la règle des versions (`NUTRIENT_VALUES.nutrientLabel`, préfixe de
 `CONSULTATIONS.referenceGeneraleId`) ; `0008_examens.sql` (à la main) ajoute la notation d'examen en ligne
-(voir plus haut). La
+(voir plus haut) ; `0010_recherche.sql` (à la main) remplace la colonne `ANIMALS.research_opt_out`
+par la table `research_opt_outs` (recherche sur données anonymisées). La
 vérification `--check` ne porte que sur 0003. Décisions et détail :
 [docs/schema-donnees.md](docs/schema-donnees.md).
 

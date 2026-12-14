@@ -1,0 +1,282 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{booktabs,longtable,array,xcolor,hyperref,enumitem}
+\usepackage[htt]{hyphenat}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\code}[1]{\texttt{#1}}
+\setlist{nosep,leftmargin=*}
+
+\title{VetNutriMP --- Recherche sur données anonymisées}
+\author{Note de conception, jalon 7}
+\date{14 décembre 2026}
+
+\begin{document}
+\maketitle
+
+\section{Objet}
+L'éditeur peut réutiliser, pour des travaux de recherche en nutrition vétérinaire, des données
+\emph{anonymisées} issues des espaces qui l'acceptent (étude d'hébergement,
+section \og Recherche sur données anonymisées\fg{} ; projet de politique de confidentialité,
+article~6). Ce jalon met en place :
+\begin{itemize}
+  \item l'\textbf{accord de l'espace}, séparé et facultatif, révocable, avec son historique ;
+  \item l'\textbf{opposition d'un client} pour son animal (\og Exclure de la recherche\fg{} sur la
+        fiche) ;
+  \item l'\textbf{information} à lire avant l'accord et la \textbf{mention} à remettre aux clients
+        (français, anglais, chinois) ;
+  \item l'\textbf{extraction} par un administrateur (commande \code{bin/research-export.php}),
+        ses règles d'anonymisation testées une par une, son rapport et son journal ;
+  \item le \textbf{journal des transmissions} d'un jeu de données à un chercheur, après signature
+        d'un engagement d'utilisation (modèle en annexe~\ref{sec:engagement}).
+\end{itemize}
+Rien n'est publié automatiquement : un jeu de données ne sort que par un administrateur.
+
+\section{Accord de l'espace}
+\begin{itemize}
+  \item Table \code{research\_consents} (migration 0003) : espace, accord oui/non, version de la
+        règle, auteur, date. Chaque décision est une \textbf{nouvelle ligne} ; rien n'est effacé
+        (preuve de l'accord et de son retrait). L'accord en vigueur est la dernière ligne de
+        l'espace.
+  \item L'accord ne vaut que pour la version de la règle qu'il cite
+        (\code{ResearchConsents::POLICY\_VERSION}, actuellement \code{2026-12}). Une nouvelle
+        version de l'article~6 rend les accords antérieurs caducs (\code{outdated} : affiché
+        \og à renouveler\fg{}) ; l'extraction n'en tient pas compte.
+  \item Décision : responsable de l'espace (le titulaire pour un espace personnel) ; les autres
+        rôles lisent l'état et l'historique. Une \textbf{école} n'est jamais extraite (copies
+        d'examen) : aucun accord n'y est possible (403 \code{research\_school\_excluded}), et une
+        ligne écrite à la main n'en fait pas un espace extrait.
+  \item Donner l'accord exige la version de la règle affichée (\code{policyVersion}) : un texte
+        qui a changé entre-temps donne 409 \code{policy\_outdated}. Dans l'application, la case
+        \og J'ai lu\ldots{}\fg{} n'est jamais cochée d'avance et le bouton reste inactif tant
+        qu'elle ne l'est pas.
+  \item Le retrait vaut pour les extractions suivantes ; un jeu déjà produit ne peut plus être
+        rattaché à l'espace ni retiré (c'est le sens de l'anonymisation).
+\end{itemize}
+
+\section{Opposition par animal : une table serveur}
+L'étude proposait une colonne \code{research\_opt\_out} sur \code{ANIMALS}. La migration 0003
+l'avait créée côté serveur, mais aucune route ne l'écrivait et le schéma Room ne l'a jamais eue.
+La migration \code{0010\_recherche.sql} la remplace par une table \code{research\_opt\_outs}
+(espace, identifiant de l'animal, auteur, date), gérée par l'API, puis supprime la colonne
+(une opposition déjà notée y serait recopiée). Raisons du choix :
+\begin{itemize}
+  \item \textbf{Schéma Room et synchronisation inchangés} : une colonne Room aurait demandé une
+        migration Room, un nouveau schéma exporté, un changement du format des lignes échangées
+        (\code{SYNC\_ROOM\_SCHEMA\_VERSION}, aujourd'hui 43) et du serveur, pour une information
+        qui n'a de sens qu'avec un compte.
+  \item \textbf{Pas d'écrasement} : l'opposition ne voyage pas avec la ligne de l'animal ; un
+        appareil qui renvoie une ancienne version de la fiche ne peut pas la lever par mégarde,
+        et elle survit à une suppression puis restauration de la fiche.
+  \item \textbf{Traçabilité} : auteur et date de l'opposition.
+  \item \textbf{Avant le premier envoi} : pas de clé étrangère vers \code{ANIMALS}, l'opposition
+        peut être notée pour un animal qu'une application installée n'a pas encore envoyé.
+\end{itemize}
+Lever l'opposition retire la ligne. Droits : tout membre lit ; responsable, vétérinaire et
+assistant (rôles qui écrivent) posent ou lèvent l'opposition ; le rôle lecture ne le peut pas.
+
+\section{API}
+\begin{longtable}{>{\raggedright}p{6.6cm}p{8.6cm}}
+\toprule
+Route & Rôle \\
+\midrule
+\code{GET /workspaces/\{id\}/research/consent} & accord en vigueur, version actuelle de la règle,
+droit de décider, historique (tout membre) \\
+\code{PUT /workspaces/\{id\}/research/consent} \code{\{granted, policyVersion\}} & donne ou retire
+l'accord (responsable ; jamais une école) \\
+\code{GET /workspaces/\{id\}/research/opt-outs} & animaux exclus de l'espace \\
+\code{GET|PUT|DELETE \ldots/research/opt-outs/\{animalId\}} & opposition d'un animal (lecture : tout
+membre ; écriture : responsable, vétérinaire, assistant) \\
+\code{GET /admin/research/exports} & journal des extractions et transmissions (administrateur,
+session validée par la double authentification), sans destinataire ni fichier \\
+\bottomrule
+\end{longtable}
+\textbf{Aucune route} ne lance une extraction ni ne sert un jeu de données (vérifié par
+\code{RechercheTest::testAucuneRouteNeLanceNiNeSertUneExtraction}).
+
+\section{Client}
+Interface \code{Recherche/ServiceRecherche} (\code{ClientRecherche}, par \code{AppelApi}),
+obtenue par \code{SynchronisationService.recherche()} : version web, espace ouvert ; application
+installée, espace associé (null sans session ou sans espace). ViewModels
+\code{AccordRechercheViewModel} et \code{ExclusionRechercheViewModel}
+(\code{ViewModel/RechercheViewModel.kt}) ; vues \code{View/RechercheComponents.kt} :
+\begin{itemize}
+  \item Paramètres > Compte et synchronisation (application) ou Compte (web) : section
+        \og Recherche sur données anonymisées\fg{} avec le texte d'information, l'état de
+        l'accord, la case et le bouton (responsable) ou la mention \og seul le responsable\ldots{}\fg{},
+        l'historique, et la mention à remettre aux clients (texte sélectionnable). Sans compte :
+        l'explication seulement.
+  \item Fiche de l'animal, Identification : case \og Exclure de la recherche\fg{}. Masquée pour une
+        copie ouverte en lecture seule ; remplacée par une phrase pour un troupeau (jamais
+        extrait) ; expliquée dans une application sans compte associé.
+\end{itemize}
+
+\section{Extraction}
+\subsection{Qui, comment}
+\code{php bin/research-export.php} (ligne de commande seulement : 404 par le web). Le compte est
+désigné par \code{--admin} (adresse ou identifiant) et \textbf{contrôlé en base} : actif, rôle
+administrateur, double authentification activée ; un code TOTP valide (ou un code de secours) est
+exigé à chaque lancement (\code{--totp}, variable \code{VETNUTRI\_TOTP} ou saisie au clavier), avec
+l'anti-rejeu de la connexion. Un code faux est inscrit au journal d'administration
+(\code{research\_auth\_failed}). Les droits sont relus au moment d'écrire (rôle retiré entre-temps :
+refus). Code de sortie 3 en cas de refus.
+
+\begin{verbatim}
+php bin/research-export.php --admin admin@exemple.fr \
+    --purpose "Rationnement des chiens adultes en surpoids" \
+    --species DOG,CAT [--year-from 2024] [--year-to 2026] \
+    [--min-consultations 2] [--k 5]
+php bin/research-export.php --admin admin@exemple.fr --transmission <exportId> \
+    --recipient "Dr X, laboratoire Y" --commitment-ref "ENG-2027-001" \
+    --commitment-date 2027-01-15
+php bin/research-export.php --admin admin@exemple.fr --list
+\end{verbatim}
+
+\textbf{Finalité} (20 à 2000 caractères) et \textbf{critères} (au moins une espèce) sont
+obligatoires ; \(k\) vaut 5 par défaut, jamais moins (refus).
+
+\subsection{Sorties}
+Dossier \code{research.export\_dir} de la configuration (\code{var/research} par défaut), refusé
+s'il est dans la racine web \code{public/}. Fichiers en mode 0600 :
+\begin{itemize}
+  \item \code{research-<id>.json} : jeu de données (format \code{vetnutri-research-dataset}
+        version 1 : finalité, critères, \(k\), unités, animaux) ;
+  \item \code{research-<id>-rapport.json} : rapport (nombre d'animaux et de consultations, espaces
+        avec accord, races regroupées, exclusions par motif, \(k\), empreinte SHA-256 du jeu).
+\end{itemize}
+Journal \code{research\_exports} : date, administrateur, finalité, critères, \(k\), version de la
+règle, nombres d'animaux et d'exclusions, rapport, empreinte SHA-256 et nom du fichier ; entrée
+\code{research\_export} au journal d'administration. Le journal ne contient aucun identifiant
+d'animal ni d'espace extrait.
+
+\subsection{Données lues}
+Seules les colonnes \textbf{en clair} utiles sont sélectionnées : aucune colonne chiffrée (nom de
+l'animal, propriétaire, résumé, comptes rendus, observations, prescriptions, description des
+rations, numéros d'étudiant) n'est lue, donc rien n'est déchiffré ni écrit en clair. Seul le
+destinataire d'une transmission est chiffré (clé système) et déchiffré en mémoire pour
+\code{--list}.
+
+\section{Règles d'anonymisation}\label{sec:regles}
+Moteur pur \code{Research/Anonymizer} ; chaque règle a son test
+(\code{tests/Unit/AnonymizerTest.php}), l'ensemble est vérifié de bout en bout sur une base de test
+(\code{tests/Integration/RechercheTest.php}).
+\begin{enumerate}
+  \item \textbf{Identifiants directs supprimés} : nom du client et de l'animal, coordonnées,
+        vétérinaire (auteurs des lignes), clinique et espace, numéros d'étudiant, identifiants
+        techniques (\code{uuid}, puce \code{id}, \code{jsonbinId}). Le jeu ne contient que les
+        champs listés au point~\ref{it:restent}.
+  \item \textbf{Textes libres supprimés} : observations, compte rendu, résumé, prescriptions,
+        motif de consultation, mots-clés, nom, nom libre et description des rations.
+  \item \textbf{Nouveaux identifiants} aléatoires (64 bits) pour chaque animal, consultation et
+        ration, propres à l'extraction : un animal ne se relie ni à la base ni d'une extraction à
+        l'autre. Les animaux sont triés par ces identifiants (ordre sans rapport avec la base).
+  \item \textbf{Âge et dates} : la date de naissance est remplacée par l'âge en mois révolus à
+        chaque consultation pour le chien et le chat, par une classe d'âge (moins de 1 an, 1 à 6
+        ans, 7 à 11 ans, 12 ans et plus) pour les autres espèces ; chaque consultation et chaque
+        pesée est datée en \textbf{jours depuis la première consultation} de l'animal dans le jeu,
+        plus l'année de la consultation. Aucune date complète ne sort.
+  \item \textbf{\(k\)-anonymat} (\(k \geq 5\), paramétrable vers le haut) sur la combinaison
+        espèce, race, sexe, classe d'âge à la première consultation. La race saisie (texte libre)
+        est normalisée (minuscules, sans accents ni ponctuation ; un texte de plus de 60 caractères
+        est traité comme non précisé). Un animal dont la combinaison compte moins de \(k\) animaux
+        voit sa race \textbf{regroupée en classe} (\og non précisée\fg{}, \og croisée ou
+        commune\fg{}, \og autre race\fg{}) ; s'il reste dans un groupe de moins de \(k\), il est
+        \textbf{exclu}. Une race gardée est donc portée par au moins \(k\) animaux, ce qui écarte
+        aussi un texte de race idiosyncrasique.
+  \item \textbf{Exclusions}, comptées par motif dans le rapport : espace école, espace sans accord
+        en vigueur, animal supprimé, opposition du client, troupeau (ses effectifs et groupes
+        identifieraient l'élevage), copie d'examen (\code{exam}), hors critères (espèce, période,
+        nombre de consultations), sans consultation datée, \(k\)-anonymat. Les lignes supprimées
+        (consultations, pesées, rations, aliments) sont ignorées.
+  \item \label{it:restent}\textbf{Ce qui reste} : espèce, race ou classe, sexe et statut
+        reproducteur, année de la première consultation, classe d'âge ; par consultation : délai,
+        année, âge, type de consultation, poids, poids idéal, NEC, état musculaire, masse grasse,
+        eau, coefficient d'ajustement, valeurs de K, paramètres physiologiques (portée, poids
+        adulte, coefficients de gestation et de lactation), référentiels, rations ; pesées
+        (délai, poids).
+  \item \textbf{Référentiels} : fiche de la base partagée par son identifiant de catalogue et sa
+        version (lisible par le chercheur dans la base publiée) ; fiche personnelle par un
+        \textbf{libellé générique} (espèce, stade physiologique, maladie oui/non), sans son nom ni
+        sa description, textes libres qui peuvent nommer le cabinet ou un patient.
+  \item \textbf{Rations} : aliments et quantités ; aliment de la base partagée par son
+        identifiant de catalogue et sa version, aliment personnel par son groupe et son type
+        seulement (nom, marque, composition : textes qui peuvent identifier le cabinet).
+  \item \textbf{Apports et conformité} : le serveur ne calcule pas les apports (équations et
+        analyse dans l'application). Le jeu donne donc les rations, et les apports se recalculent
+        à partir des fiches de la base partagée citées ; la conformité n'est pas fournie. Un
+        calcul côté serveur pourra s'ajouter sans changer les règles ci-dessus.
+\end{enumerate}
+
+\section{Transmission}
+\code{--transmission} vérifie que le fichier existe et qu'il est \textbf{intact} (même empreinte
+qu'à l'extraction), puis note dans \code{research\_export\_transmissions} : jeu de données,
+destinataire (chiffré), référence et date de l'engagement signé, administrateur, date. Le journal
+porte ce nom depuis la migration 0003 (l'étude parlait de \code{research\_transmissions}). Le
+fichier se transmet chiffré (archive protégée par une phrase de passe communiquée par un autre
+canal, ou clé publique du destinataire), jamais par un lien public.
+
+\section{Protection des données}
+\begin{itemize}
+  \item Des données réellement anonymisées ne sont plus des données personnelles ; l'opération
+        d'anonymisation reste un traitement, à inscrire au registre de l'éditeur (responsable de
+        traitement pour cette finalité, sur la base de l'accord des espaces).
+  \item \textbf{AIPD recommandée} avant la première extraction : description du traitement,
+        nécessité et proportionnalité (finalité, critères minimaux), risques de réidentification
+        (recoupement avec des données publiques, races rares, petits effectifs, poids extrêmes),
+        mesures (règles ci-dessus, \(k\) relevé pour une petite population, revue du rapport avant
+        transmission), avis du DPO.
+  \item Avant chaque transmission, l'administrateur relit le rapport : nombre d'animaux suffisant,
+        part des races regroupées, motifs d'exclusion attendus.
+  \item Conservation : les jeux de données restent dans \code{research.export\_dir} le temps de
+        la transmission ; les supprimer ensuite (le journal garde l'empreinte). Sauvegardes du
+        dossier : exclues, ou chiffrées.
+  \item Tests : \code{AnonymizerTest} (règles), \code{RechercheTest} (accord, opposition,
+        exclusions, fichier, journal, administrateur avec double authentification, aucune route
+        d'extraction ni de téléchargement, transmissions), \code{Recherche/RechercheTest} côté
+        application.
+\end{itemize}
+
+\appendix
+\section{Modèle d'engagement d'utilisation du jeu de données}\label{sec:engagement}
+\textit{Modèle à faire relire par un juriste ou le DPO avant usage. Les éléments entre crochets sont
+à compléter.}
+
+\paragraph{Parties.} [Raison sociale de l'éditeur], éditeur de VetNutriMP (\og l'éditeur\fg{}),
+et [nom, fonction, organisme, adresse] (\og le destinataire\fg{}).
+
+\paragraph{1. Objet.} L'éditeur transmet au destinataire le jeu de données anonymisé
+[identifiant de l'extraction], empreinte SHA-256 [empreinte], extrait le [date] pour la finalité
+suivante : [finalité, identique à celle du journal d'extraction].
+
+\paragraph{2. Finalité.} Le destinataire n'utilise le jeu de données que pour cette finalité.
+Toute autre utilisation demande un nouvel accord écrit de l'éditeur.
+
+\paragraph{3. Interdiction de réidentification.} Le destinataire s'interdit toute tentative de
+réidentifier un animal, un propriétaire, un vétérinaire, une clinique ou un espace, notamment par
+recoupement avec d'autres sources de données, et de rechercher un lien entre ce jeu et un autre
+jeu transmis par l'éditeur. S'il découvre qu'une réidentification est possible, il en informe
+l'éditeur sans délai et suspend l'utilisation.
+
+\paragraph{4. Non-retransmission.} Le jeu de données n'est ni publié, ni transmis, ni rendu
+accessible à un tiers, y compris au sein de l'organisme du destinataire en dehors des personnes
+nommément désignées ici : [liste].
+
+\paragraph{5. Sécurité.} Le jeu est conservé chiffré, sur des postes ou serveurs dont l'accès est
+restreint aux personnes désignées ; il n'est pas déposé sur un service en ligne public.
+
+\paragraph{6. Durée de conservation.} Le jeu est détruit au plus tard le [date] ou à la fin de
+l'étude si elle survient avant ; le destinataire en atteste par écrit.
+
+\paragraph{7. Publications.} Les résultats ne sont publiés que sous forme agrégée, sans effectif
+de moins de [5] animaux par cellule ; ils citent VetNutriMP comme source des données.
+
+\paragraph{8. Contrôle.} Le destinataire répond à toute demande de l'éditeur sur l'usage fait du
+jeu de données. Un manquement met fin à l'autorisation d'utilisation et oblige à la destruction
+immédiate du jeu.
+
+\paragraph{Signatures.} Fait à [lieu], le [date], en deux exemplaires. Référence de l'engagement :
+[référence, reprise dans le journal des transmissions par \code{--commitment-ref}].
+
+\end{document}

@@ -92,6 +92,15 @@ final class HttpClient
      * @param array<string, mixed>|null $json
      * @param array<string, string> $headers
      */
+    public function put(string $chemin, ?array $json = null, array $headers = []): TestResponse
+    {
+        return $this->request('PUT', $chemin, $json, $headers);
+    }
+
+    /**
+     * @param array<string, mixed>|null $json
+     * @param array<string, string> $headers
+     */
     public function patch(string $chemin, ?array $json = null, array $headers = []): TestResponse
     {
         return $this->request('PATCH', $chemin, $json, $headers);

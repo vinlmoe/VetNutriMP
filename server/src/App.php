@@ -37,6 +37,9 @@ use VetNutri\Mail\Mailer;
 use VetNutri\Mail\MemoryMailer;
 use VetNutri\Mail\PhpMailer;
 use VetNutri\Maintenance\Purger;
+use VetNutri\Research\ResearchConsents;
+use VetNutri\Research\ResearchExporter;
+use VetNutri\Research\ResearchOptOuts;
 use VetNutri\Support\Clock;
 use VetNutri\Support\SystemClock;
 use VetNutri\Sync\RowCodec;
@@ -385,6 +388,38 @@ final class App
             $this->schoolStudents(),
             $this->clock(),
         ));
+    }
+
+    /** Accord des espaces pour la recherche sur données anonymisées. */
+    public function researchConsents(): ResearchConsents
+    {
+        return $this->service('researchConsents', fn (): ResearchConsents => new ResearchConsents($this->db(), $this->clock()));
+    }
+
+    /** Oppositions des clients (« Exclure de la recherche » sur la fiche d'un animal). */
+    public function researchOptOuts(): ResearchOptOuts
+    {
+        return $this->service('researchOptOuts', fn (): ResearchOptOuts => new ResearchOptOuts($this->db(), $this->clock()));
+    }
+
+    /** Extraction anonymisée et transmissions (bin/research-export.php ; dossier : config research.export_dir). */
+    public function researchExporter(): ResearchExporter
+    {
+        return $this->service('researchExporter', function (): ResearchExporter {
+            $dossier = $this->config->get('research.export_dir');
+            return new ResearchExporter(
+                $this->db(),
+                $this->users(),
+                $this->twoFactor(),
+                $this->researchConsents(),
+                $this->researchOptOuts(),
+                $this->cipher(),
+                $this->adminLog(),
+                $this->clock(),
+                is_string($dossier) && $dossier !== '' ? rtrim($dossier, '/') : self::rootDir() . '/var/research',
+                self::rootDir() . '/public',
+            );
+        });
     }
 
     public function adminBootstrap(): AdminBootstrap

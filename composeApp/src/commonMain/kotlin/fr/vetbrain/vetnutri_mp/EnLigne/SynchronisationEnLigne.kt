@@ -197,4 +197,8 @@ class SynchronisationEnLigne(
     /** Examens en ligne : la session de la page. */
     override suspend fun examens(): fr.vetbrain.vetnutri_mp.Examens.ServiceExamens =
             fr.vetbrain.vetnutri_mp.Examens.ClientExamens(api)
+
+    /** Recherche : l'espace ouvert dans la page. */
+    override suspend fun recherche(): fr.vetbrain.vetnutri_mp.Recherche.ServiceRecherche =
+            fr.vetbrain.vetnutri_mp.Recherche.ClientRecherche(api, espace.id)
 }

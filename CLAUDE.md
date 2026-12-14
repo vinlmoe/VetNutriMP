@@ -194,6 +194,22 @@ la remise notée, `attempt` ; publication après la clôture seulement, 409 `exa
 Moteur pur : `Data/CopieExamenEnLigne.kt`. Tests :
 `Examens/ExamensEnLigneTest` (faux serveur `FauxServeurExamens`), `server/tests/Integration/ExamensTest.php`.
 
+### Recherche sur données anonymisées
+Conception : `docs/RECHERCHE_DONNEES_ANONYMISEES.tex` ; serveur : `server/src/Research/`, `Routes/research.php`,
+`bin/research-export.php`, migration 0010 (table `research_opt_outs` à la place de la colonne
+`ANIMALS.research_opt_out` : aucune colonne Room, format de synchronisation inchangé). Client :
+`Recherche/ServiceRecherche` (`ClientRecherche` sur `AppelApi`, lié à un espace ; fourni par
+`SynchronisationService.recherche()` : espace ouvert en web, espace associé dans une application, null sans
+session ni espace). `ViewModel/RechercheViewModel.kt` (`AccordRechercheViewModel` : l'accord ne part qu'après
+la case cochée, jamais cochée d'avance, avec la version de la règle affichée ; `ExclusionRechercheViewModel`).
+Vues `View/RechercheComponents.kt` : `SectionRechercheAnonymisee` (Paramètres > Compte et synchronisation,
+colonne de droite ; Compte en web : information, accord, historique, mention à remettre aux clients) et
+`CaseExclusionRecherche` (Identification de la fiche animal ; masquée en lecture seule, phrase pour un
+troupeau, explication sans compte). Accord : responsable seulement (titulaire d'un espace personnel), jamais
+une école. Extraction : administrateur avec code TOTP à chaque lancement, en ligne de commande seulement ;
+règles dans `Research/Anonymizer` (une par test, `AnonymizerTest`). Tests : `Recherche/RechercheTest`
+(desktopTest), `server/tests/Integration/RechercheTest.php`.
+
 ### Mode troupeau
 Un animal peut être un **troupeau** : à la création (ou modification), choix « Individu / Troupeau » ;
 un troupeau n'a ni espèce, ni race, ni sexe propres : il a des groupes d'individus
