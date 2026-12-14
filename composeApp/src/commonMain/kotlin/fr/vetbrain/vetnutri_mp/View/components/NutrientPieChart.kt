@@ -119,14 +119,11 @@ fun NutrientPieChart(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                    PieChart(
-                     values = nutrientData.map { it.value.toFloat() },
-                     slice = { index ->
-                         val data = nutrientData[index]
-                         DefaultSlice(Color(data.colorValue.toULong()))
-                     },
-                     modifier = Modifier.size(200.dp)
-                 )
+                    fr.vetbrain.vetnutri_mp.Components.Camembert(
+                         valeurs = nutrientData.map { it.value.toFloat() },
+                         couleurs = nutrientData.map { Color(it.colorValue.toULong()) },
+                         modifier = Modifier.size(200.dp)
+                     )
             }
 
             // Légende des couleurs

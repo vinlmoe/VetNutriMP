@@ -58,7 +58,9 @@ fun main() {
                 chargerInstantane = { InstantaneNavigateur.charger() }
         )
         conteneur.nettoyagePage = ::retirerCadreImpression
-        ComposeViewport(viewportContainerId = "vetnutri") { AppWeb(conteneur) }
+        ComposeViewport(viewportContainerId = "vetnutri") {
+            if (fr.vetbrain.vetnutri_mp.Essai.galerieDemandee()) fr.vetbrain.vetnutri_mp.Essai.GalerieGraphique() else AppWeb(conteneur)
+        }
         masquerAttente()
     }
 }

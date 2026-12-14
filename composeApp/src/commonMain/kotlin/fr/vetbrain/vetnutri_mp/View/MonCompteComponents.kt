@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -310,6 +311,15 @@ private fun DialogueActivationTotp(ecran: fr.vetbrain.vetnutri_mp.ViewModel.Ecra
                             }
                         }
                         preparation != null -> {
+                            if (preparation.uri.isNotBlank()) {
+                                Text(translate("compte.securite.qr"), style = MaterialTheme.typography.body2)
+                                fr.vetbrain.vetnutri_mp.Components.CodeQrView(
+                                        texte = preparation.uri,
+                                        description = translate("compte.securite.qr.description"),
+                                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                                                .size(androidx.compose.ui.unit.Dp(220f))
+                                )
+                            }
                             Text(translate("compte.securite.secret"), style = MaterialTheme.typography.body2)
                             androidx.compose.foundation.text.selection.SelectionContainer {
                                 Text(

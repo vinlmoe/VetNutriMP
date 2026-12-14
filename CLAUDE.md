@@ -468,6 +468,18 @@ compilé en wasmJs : `compileTestKotlinWasmJs`).
   `EnLigne/EnLigneConcurrenceTest`, `SyncTest::testAssistantEtListesDePrescriptionVides`,
   `SyncTest::testEnvoiToutOuRienAnnuleLeLotEnConflit`.
 
+### Version web : dessin et planche d'essai
+- Camemberts : `Components/Camembert` (`DessinsSimples.kt`, `drawArc`). Ne pas utiliser le `PieChart` de
+  KoalaPlot : il ne dessine rien en wasmJs (Chromium comme Safari), sans erreur.
+- QR code : `Utils/CodeQr` (calcul pur, octets, niveau M, versions 1 à 10 : 213 octets) et
+  `Components/CodeQrView` ; sert à l'adresse `otpauth://` de `DialogueActivationTotp`, la clé restant
+  affichée pour la saisie manuelle. Vérifié module par module contre qrcode-kotlin (`CodeQrTest`).
+  `generateQrCodeBitmap` (partage jsonbin) reste sans implémentation en web.
+- `https://…/?galerie` (`wasmJsMain/Essai/GalerieGraphique.kt`) : planche de dessin sans session ni
+  serveur, pour comparer le rendu entre navigateurs ; y ajouter tout dessin suspect.
+- Safari 27.2 : les appels de Skiko sont réécrits hors position terminale à la construction
+  (`composeApp/webpack/skiko-sans-appel-terminal.cjs`), sinon la page reste blanche.
+
 ### Sécurité (audit du 14 décembre 2026)
 Rapport et suivi des corrections : `docs/AUDIT_SECURITE_WEB_2026-12-14.tex`.
 - **CSV** : toute cellule de texte d'un export passe par `Utils/Csv` (`Csv.champ`, `Csv.neutraliser`) : un texte

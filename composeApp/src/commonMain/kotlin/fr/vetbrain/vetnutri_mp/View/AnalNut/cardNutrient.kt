@@ -40,8 +40,6 @@ import fr.vetbrain.vetnutri_mp.Data.grouperNutrimentsParCategorie
 import fr.vetbrain.vetnutri_mp.Data.estNutrimentAnalysisRatio
 import fr.vetbrain.vetnutri_mp.Data.obtenirTitreCategorie
 import kotlinx.coroutines.withContext
-import io.github.koalaplot.core.pie.PieChart
-import io.github.koalaplot.core.pie.DefaultSlice
 import io.github.koalaplot.core.util.ExperimentalKoalaPlotApi
 import fr.vetbrain.vetnutri_mp.Data.NutrientPieData
 import androidx.compose.foundation.background
@@ -1025,14 +1023,11 @@ private fun PieChartCard(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                 PieChart(
-                     values = data.map { it.value.toFloat() },
-                     slice = { index ->
-                         val sliceData = data[index]
-                         DefaultSlice(Color(sliceData.colorValue.toULong()))
-                     },
-                     modifier = Modifier.size(140.dp)
-                 )
+                 fr.vetbrain.vetnutri_mp.Components.Camembert(
+                         valeurs = data.map { it.value.toFloat() },
+                         couleurs = data.map { Color(it.colorValue.toULong()) },
+                         modifier = Modifier.size(140.dp)
+                     )
             }
 
             Column(
