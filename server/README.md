@@ -74,7 +74,9 @@ server/
   `internal_error` sans aucun détail hors mode debug).
 - Identifiants UUID v4 (`CHAR(36)`), dates ISO 8601 UTC (`2026-12-13T12:00:00Z`).
 - Session : cookie `__Host-vn_session` (HttpOnly, Secure, SameSite=Strict, Path=/),
-  30 min d'inactivité, 12 h au plus.
+  30 min d'inactivité, 12 h au plus. Application installée (`remember: true` à la connexion, sans
+  en-tête `Origin`) : session durable, 30 jours sans usage et 90 au plus (migration 0016) ; son second
+  facteur ne vaut que 12 h.
 - Toute requête autre que GET exige l'en-tête `X-CSRF-Token` égal au jeton de la
   session, sauf les routes publiques déclarées `'csrf' => false` (register, login,
   verify-email, password/forgot, password/reset).

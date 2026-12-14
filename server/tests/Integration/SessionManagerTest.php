@@ -119,4 +119,53 @@ final class SessionManagerTest extends IntegrationTestCase
         self::assertSame(1, $sessions->purgeExpired());
         self::assertNotNull($sessions->resume($jeton));
     }
+
+    public function testSessionDurableDUneApplicationInstallee(): void
+    {
+        $user = $this->createUser();
+        $sessions = $this->app->sessions();
+        [$session, $jeton] = $sessions->start($user->id, true, null, true);
+        self::assertTrue($session->persistent);
+        self::assertStringContainsString('Max-Age=7776000', $sessions->cookieHeader($jeton, true));
+
+        // 29 jours sans usage : toujours ouverte ; la purge planifiée la garde.
+        $this->clock->advance(29 * 86400);
+        self::assertSame(0, $sessions->purgeExpired());
+        $reprise = $sessions->resume($jeton);
+        self::assertNotNull($reprise);
+        self::assertTrue($reprise->persistent);
+        // La double authentification ne vaut que la durée d'une session ordinaire (12 h).
+        self::assertFalse($reprise->totpVerified, 'second facteur périmé après 12 h');
+
+        // 30 jours sans usage : fermée.
+        $this->clock->advance(30 * 86400);
+        self::assertNull($sessions->resume($jeton));
+
+        // 90 jours au plus, même utilisée chaque semaine.
+        [, $jeton] = $sessions->start($user->id, false, null, true);
+        for ($i = 0; $i < 12; $i++) {
+            $this->clock->advance(7 * 86400);
+            self::assertNotNull($sessions->resume($jeton), 'semaine ' . ($i + 1));
+        }
+        $this->clock->advance(7 * 86400);
+        self::assertNull($sessions->resume($jeton), '91 jours après la création');
+    }
+
+    public function testDoubleAuthentificationDUneSessionDurableValableDouzeHeures(): void
+    {
+        $user = $this->createUser();
+        $sessions = $this->app->sessions();
+        [, $jeton] = $sessions->start($user->id, true, null, true);
+        $this->clock->advance(11 * 3600);
+        self::assertTrue($sessions->resume($jeton)?->totpVerified);
+        $this->clock->advance(3600);
+        self::assertFalse($sessions->resume($jeton)?->totpVerified);
+
+        // Session ordinaire : inchangée, purgée après 30 min sans usage.
+        [, $ordinaire] = $sessions->start($user->id);
+        $this->clock->advance(31 * 60);
+        self::assertSame(1, $sessions->purgeExpired());
+        self::assertNull($sessions->resume($ordinaire));
+        self::assertNotNull($sessions->resume($jeton));
+    }
 }

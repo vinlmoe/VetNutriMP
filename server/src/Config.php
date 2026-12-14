@@ -25,7 +25,13 @@ final class Config
             'blind_index_version' => 1,
         ],
         'mail' => ['transport' => 'mail', 'from' => 'no-reply@localhost', 'from_name' => 'VetNutri'],
-        'session' => ['idle_timeout' => 1800, 'absolute_timeout' => 43200],
+        'session' => [
+            'idle_timeout' => 1800,
+            'absolute_timeout' => 43200,
+            // Applications installées qui restent connectées (« remember » à la connexion)
+            'persistent_idle_timeout' => 2592000,
+            'persistent_absolute_timeout' => 7776000,
+        ],
         'security' => [
             'trusted_proxy_header' => null,
             'trusted_proxies' => [],

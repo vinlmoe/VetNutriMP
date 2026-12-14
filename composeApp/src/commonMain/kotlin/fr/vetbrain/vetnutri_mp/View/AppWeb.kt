@@ -1,5 +1,9 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Components.ConnexionNavigateur
+import fr.vetbrain.vetnutri_mp.Components.EtatFormulaireConnexion
+import fr.vetbrain.vetnutri_mp.Compte.PagesLegales
+import fr.vetbrain.vetnutri_mp.Localization.LocalizationManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -64,8 +68,8 @@ import vetnutrimp.composeapp.generated.resources.logo_vetnutri
 /**
  * Racine de la version web (pendant d'`App` des applications installées) : connexion, choix de
  * l'espace, puis l'application commune ([AppPrincipale]) sur les données de l'espace en ligne
- * (`ConteneurWeb.application`). Un bandeau rappelle l'espace ouvert (actualiser, changer
- * d'espace, se déconnecter, aussi dans Paramètres > Compte).
+ * (`ConteneurWeb.application`). Espace, actualisation et déconnexion : bouton de compte de la
+ * liste des animaux et Paramètres > Compte (aucun bandeau).
  */
 @Composable
 fun AppWeb(conteneur: ConteneurWeb) {
@@ -75,6 +79,9 @@ fun AppWeb(conteneur: ConteneurWeb) {
         }
         LaunchedEffect(session) { session.demarrer() }
         val etat by session.etat.collectAsState()
+        // Connexion acceptée : le navigateur peut proposer de retenir l'identifiant.
+        val connecte = etat is EtatSessionWeb.ChoixEspace || etat is EtatSessionWeb.EspaceOuvert
+        LaunchedEffect(connecte) { if (connecte) ConnexionNavigateur.formulaire?.connexionReussie() }
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colors.background) {
             when (val e = etat) {
                 EtatSessionWeb.Demarrage -> AttenteWeb(translate("web.chargement"))
@@ -136,6 +143,33 @@ private fun ConnexionWebView(
     var email by remember { mutableStateOf("") }
     var motDePasse by remember { mutableStateOf("") }
     var code by remember(etat.totpDemande) { mutableStateOf("") }
+    // Dans un navigateur : formulaire en vrais champs de la page, que le gestionnaire de mots de
+    // passe sait retenir et remplir (les champs dessinés dans le canevas lui sont invisibles).
+    val formulaire = ConnexionNavigateur.formulaire
+    if (formulaire != null) {
+        val langue = LocalizationManager.currentLocale
+        val vue = EtatFormulaireConnexion(
+                titre = translate("web.connexion.titre"),
+                intro = translate("web.connexion.intro"),
+                info = etat.info,
+                libelleEmail = translate("sync.connexion.email"),
+                libelleMotDePasse = translate("web.connexion.motDePasse"),
+                introTotp = translate("web.connexion.totpIntro"),
+                libelleTotp = translate("web.connexion.totp"),
+                totpDemande = etat.totpDemande,
+                erreur = etat.erreur,
+                enCours = etat.enCours,
+                libelleConnexion = translate(if (etat.enCours) "web.connexion.enCours" else "web.connexion.seConnecter"),
+                libelleInscription = translate("web.inscription.lien"),
+                libelleConditions = translate("legal.cgu"),
+                adresseConditions = PagesLegales.conditions(site, langue),
+                libelleConfidentialite = translate("legal.confidentialite"),
+                adresseConfidentialite = PagesLegales.confidentialite(site, langue)
+        )
+        androidx.compose.runtime.SideEffect { formulaire.afficher(vue, onConnecter, onInscription) }
+        androidx.compose.runtime.DisposableEffect(formulaire) { onDispose { formulaire.masquer() } }
+        return
+    }
     CarteCentreeWeb {
         LogoWeb()
         Text("VetNutri", style = MaterialTheme.typography.h5, color = VetNutriColors.Primary)

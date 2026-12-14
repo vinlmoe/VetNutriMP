@@ -20,6 +20,8 @@ final class Session
         public readonly DateTimeImmutable $createdAt,
         public readonly DateTimeImmutable $lastSeenAt,
         public readonly DateTimeImmutable $expiresAt,
+        /** Session durable d'une application installée (voir SessionManager). */
+        public readonly bool $persistent = false,
     ) {
     }
 }

@@ -80,6 +80,9 @@ class SyncApiClient(
             put("email", email.trim())
             put("password", motDePasse)
             if (!codeTotp.isNullOrBlank()) put("totp", codeTotp.trim())
+            // Application installée : session durable (30 jours sans usage, 90 au plus), pour ne
+            // pas redemander le mot de passe à chaque lancement ; « Se déconnecter » la ferme.
+            put("remember", true)
         }
         // Appareil déjà connu de ce serveur : le titulaire entre encore quand son compte subit
         // des essais de mot de passe venus d'ailleurs.

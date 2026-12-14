@@ -160,6 +160,8 @@ final class App
             $this->clock(),
             $this->config->int('session.idle_timeout', 1800),
             $this->config->int('session.absolute_timeout', 43200),
+            $this->config->int('session.persistent_idle_timeout', 2592000),
+            $this->config->int('session.persistent_absolute_timeout', 7776000),
         ));
     }
 

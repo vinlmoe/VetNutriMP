@@ -225,7 +225,12 @@ fun FoodEditView(
                         dataB = dataBState.value.takeIf { it.isNotBlank() },
                         typeAliment = selectedFoodType.value,
                         group = selectedFoodGroup.value,
-                        especes = selectedEspecesState.value.map { it.id }.toMutableList(),
+                        // Révision : une espèce gardée reste écrite comme dans la fiche ouverte (« CHAT »
+                        // et non son identifiant), sinon elle ressort comme un retrait suivi d'un ajout
+                        especes = selectedEspecesState.value.map { espece ->
+                                if (pourRevision) aliment.especes.firstOrNull { Espece.getFromString(it) == espece } ?: espece.id
+                                else espece.id
+                        }.toMutableList(),
                         indicat = selectedIndications.value,
                         valMap = processedNutrientValues.toMutableMap(),
                         // Préserver la référence à la ration pour éviter les problèmes de clé étrangère

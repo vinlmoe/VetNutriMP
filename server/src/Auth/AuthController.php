@@ -160,7 +160,9 @@ final class AuthController
     // --- Connexion ---------------------------------------------------------
 
     /**
-     * POST /auth/login {email, password, totp?}
+     * POST /auth/login {email, password, totp?, remember?}
+     *
+     * « remember » vrai (applications installées) : session durable, voir SessionManager.
      *
      * 401 invalid_credentials (adresse inconnue ou mot de passe faux, même
      * réponse), 401 totp_required (code absent), 401 invalid_totp, 403 pour un
@@ -237,12 +239,15 @@ final class AuthController
         $limiteur->recordLoginSuccess($email, $ip, $user->id);
         $app->users()->recordLogin($user, $motDePasse);
         // Régénération : l'éventuelle session précédente de ce navigateur est détruite.
-        [$session, $jeton] = $app->sessions()->start($user->id, $totpVerifie, $req->cookie(SessionManager::COOKIE_NAME));
+        // Session durable : applications installées seulement. Un navigateur envoie toujours
+        // l'en-tête Origin avec une requête POST : une page web garde une session ordinaire.
+        $durable = ($req->json()['remember'] ?? false) === true && $req->header('Origin') === null;
+        [$session, $jeton] = $app->sessions()->start($user->id, $totpVerifie, $req->cookie(SessionManager::COOKIE_NAME), $durable);
         $user = $app->users()->requireById($user->id);
 
         $appareils = $app->knownDevices();
         return Response::json(self::profil($app, $user, $session))
-            ->withCookie($app->sessions()->cookieHeader($jeton))
+            ->withCookie($app->sessions()->cookieHeader($jeton, $durable))
             ->withCookie($appareils->cookieHeader($appareils->remember($user->id, $jetonAppareil)));
     }
 

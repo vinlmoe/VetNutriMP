@@ -87,6 +87,10 @@ fun main() {
                 chargerInstantane = { InstantaneNavigateur.charger() }
         )
         conteneur.nettoyagePage = ::retirerCadreImpression
+        // Connexion en vrais champs de la page (gestionnaire de mots de passe du navigateur)
+        if (!fr.vetbrain.vetnutri_mp.Essai.galerieDemandee()) {
+            fr.vetbrain.vetnutri_mp.Components.ConnexionNavigateur.formulaire = fr.vetbrain.vetnutri_mp.Utils.formulaireConnexionDeLaPage()
+        }
         ComposeViewport(viewportContainerId = "vetnutri") {
             // La police de secours s'enregistre avant le premier texte (sinon il faudrait le redessiner).
             val polices = androidx.compose.ui.platform.LocalFontFamilyResolver.current

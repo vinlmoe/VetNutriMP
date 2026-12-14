@@ -359,6 +359,18 @@ administrateur se nomme toujours par `server/bin/make-admin.php`. Tests : `Admin
   bandeau de l'espace. Sans adresse enregistrée, `SyncManager.connecter` retient `PagesLegales.SITE_PAR_DEFAUT`
   (vetnutri.fr), aussi proposée dans Paramètres.
 
+### Connexion retenue (trousseau du navigateur, applications installées)
+- **Web** : pendant la connexion, le formulaire `#connexion` de `wasmJsMain/resources/index.html` (vrais champs
+  `username` / `current-password` / `one-time-code`) recouvre le canevas : les champs dessinés par Compose sont
+  invisibles pour le gestionnaire de mots de passe du navigateur. `Components/FormulaireConnexionNavigateur`
+  (`ConnexionNavigateur.formulaire`, posé par `main`, null hors navigateur : champs Compose) ; implémentation
+  `wasmJsMain/Utils/FormulaireConnexion.kt` (`navigator.credentials.store` en plus quand il existe).
+  `ConnexionWebView` lui passe les textes et l'état ; l'inscription reste en Compose.
+- **Applications installées** : `SyncApiClient.connecter` envoie `remember: true` → session durable du serveur
+  (migration 0016, `sessions.persistent` ; `SessionManager` : 30 jours sans usage, 90 au plus ; second facteur
+  valable 12 h seulement, après quoi l'administration redemande une connexion ; refusée à toute requête qui porte
+  l'en-tête `Origin`, donc à une page web). Tests : `SessionManagerTest`, `AuthConnexionTest`.
+
 ### Profil, type de compte et auteur des consultations
 - **Profil** (`/account/profile`, migration 0014) : nom, numéro d'ordre et école (`users.school_enc`) se modifient
   librement ; un autre type de compte (profession) devient une demande (`profession_request…`) qu'un

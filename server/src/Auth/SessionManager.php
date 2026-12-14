@@ -15,7 +15,10 @@ use VetNutri\Support\Tokens;
  * Le cookie « __Host-vn_session » (HttpOnly, Secure, SameSite=Strict, Path=/)
  * porte un jeton aléatoire de 32 octets ; la table ne garde que son empreinte
  * SHA-256. Expiration après 30 min d'inactivité et 12 h au plus après la
- * création. Chaque session a son jeton CSRF (en-tête X-CSRF-Token des requêtes
+ * création. Session durable (application installée qui demande à rester
+ * connectée) : 30 jours d'inactivité, 90 jours au plus ; sa validation par
+ * double authentification ne vaut que la durée d'une session ordinaire, après
+ * quoi les routes d'administration redemandent une connexion. Chaque session a son jeton CSRF (en-tête X-CSRF-Token des requêtes
  * d'écriture) et un drapeau totp_verified (double authentification faite).
  *
  * Connexion : start() avec l'ancien jeton éventuel, qui est détruit
@@ -30,6 +33,8 @@ final class SessionManager
         private readonly Clock $clock,
         private readonly int $inactiviteMax = 1800,
         private readonly int $dureeMax = 43200,
+        private readonly int $inactiviteMaxDurable = 2592000,
+        private readonly int $dureeMaxDurable = 7776000,
     ) {
     }
 
@@ -37,9 +42,10 @@ final class SessionManager
      * Ouvre une session pour un utilisateur.
      *
      * @param string|null $ancienJeton jeton du cookie présent avant la connexion (détruit)
+     * @param bool $durable session durable d'une application installée
      * @return array{0: Session, 1: string} la session et le jeton brut à poser en cookie
      */
-    public function start(string $userId, bool $totpVerified = false, ?string $ancienJeton = null): array
+    public function start(string $userId, bool $totpVerified = false, ?string $ancienJeton = null, bool $durable = false): array
     {
         if ($ancienJeton !== null && $ancienJeton !== '') {
             $this->destroy($ancienJeton);
@@ -53,13 +59,15 @@ final class SessionManager
             $totpVerified,
             $maintenant,
             $maintenant,
-            $maintenant->modify('+' . $this->dureeMax . ' seconds'),
+            $maintenant->modify('+' . ($durable ? $this->dureeMaxDurable : $this->dureeMax) . ' seconds'),
+            $durable,
         );
         $this->db->insert('sessions', [
             'id' => $session->id,
             'user_id' => $userId,
             'csrf_token' => $session->csrfToken,
             'totp_verified' => $totpVerified ? 1 : 0,
+            'persistent' => $durable ? 1 : 0,
             'created_at' => Dates::toDb($maintenant),
             'last_seen_at' => Dates::toDb($maintenant),
             'expires_at' => Dates::toDb($session->expiresAt),
@@ -92,11 +100,25 @@ final class SessionManager
             $session->id,
             $session->userId,
             $session->csrfToken,
-            $session->totpVerified,
+            $this->totpEncoreValable($session, $maintenant),
             $session->createdAt,
             $maintenant,
             $session->expiresAt,
+            $session->persistent,
         );
+    }
+
+    /**
+     * La double authentification d'une session durable ne vaut que la durée d'une session
+     * ordinaire : passé ce délai, la session sert encore (synchronisation) mais plus aux
+     * routes qui exigent le second facteur.
+     */
+    private function totpEncoreValable(Session $session, \DateTimeImmutable $maintenant): bool
+    {
+        if (!$session->totpVerified || !$session->persistent) {
+            return $session->totpVerified;
+        }
+        return $maintenant->getTimestamp() - $session->createdAt->getTimestamp() < $this->dureeMax;
     }
 
     /** Vérifie le jeton CSRF envoyé (comparaison à temps constant). */
@@ -117,6 +139,7 @@ final class SessionManager
             $session->createdAt,
             $session->lastSeenAt,
             $session->expiresAt,
+            $session->persistent,
         );
     }
 
@@ -150,19 +173,25 @@ final class SessionManager
     {
         $maintenant = $this->clock->now();
         return $this->db->execute(
-            'DELETE FROM sessions WHERE expires_at <= ? OR last_seen_at <= ?',
-            [Dates::toDb($maintenant), Dates::toDb($maintenant->modify('-' . $this->inactiviteMax . ' seconds'))]
+            'DELETE FROM sessions WHERE expires_at <= ?
+                OR (persistent = 0 AND last_seen_at <= ?) OR (persistent = 1 AND last_seen_at <= ?)',
+            [
+                Dates::toDb($maintenant),
+                Dates::toDb($maintenant->modify('-' . $this->inactiviteMax . ' seconds')),
+                Dates::toDb($maintenant->modify('-' . $this->inactiviteMaxDurable . ' seconds')),
+            ]
         );
     }
 
     /** Valeur d'en-tête Set-Cookie qui pose le jeton de session. */
-    public function cookieHeader(string $jeton): string
+    public function cookieHeader(string $jeton, bool $durable = false): string
     {
+        $duree = $durable ? $this->dureeMaxDurable : $this->dureeMax;
         return sprintf(
             '%s=%s; Path=/; Max-Age=%d; Secure; HttpOnly; SameSite=Strict',
             self::COOKIE_NAME,
             $jeton,
-            $this->dureeMax
+            $duree
         );
     }
 
@@ -175,7 +204,8 @@ final class SessionManager
     private function estExpiree(Session $session, \DateTimeImmutable $maintenant): bool
     {
         return $maintenant >= $session->expiresAt
-            || $maintenant->getTimestamp() - $session->lastSeenAt->getTimestamp() >= $this->inactiviteMax;
+            || $maintenant->getTimestamp() - $session->lastSeenAt->getTimestamp()
+                >= ($session->persistent ? $this->inactiviteMaxDurable : $this->inactiviteMax);
     }
 
     /** @param array<string, mixed> $ligne */
@@ -189,6 +219,7 @@ final class SessionManager
             Dates::fromDb((string) $ligne['created_at']),
             Dates::fromDb((string) $ligne['last_seen_at']),
             Dates::fromDb((string) $ligne['expires_at']),
+            (bool) ($ligne['persistent'] ?? false),
         );
     }
 }

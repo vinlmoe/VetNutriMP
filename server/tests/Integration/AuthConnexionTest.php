@@ -608,4 +608,24 @@ final class AuthConnexionTest extends IntegrationTestCase
         self::assertSame(401, $anonyme->post('/auth/totp/setup')->status());
         self::assertSame(405, $anonyme->get('/auth/login')->status());
     }
+
+    public function testApplicationInstalleeResteConnectee(): void
+    {
+        $this->createUser();
+        // Application installée (pas d'en-tête Origin) : session durable.
+        $application = $this->client();
+        self::assertSame(200, $this->connexion($application, autres: ['remember' => true])->status());
+        // Page web : « remember » est ignoré, la session reste ordinaire.
+        $page = $this->client();
+        self::assertSame(200, $page->post(
+            '/auth/login',
+            ['email' => 'veto@example.org', 'password' => self::PASSWORD, 'remember' => true],
+            ['Origin' => 'https://vetnutri.example']
+        )->status());
+        self::assertSame(1, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM sessions WHERE persistent = 1'));
+
+        $this->clock->advance(3 * 86400);
+        self::assertSame(200, $application->get('/auth/me')->status(), 'application : encore connectée après 3 jours');
+        self::assertSame(401, $page->get('/auth/me')->status(), 'page web : session expirée');
+    }
 }
