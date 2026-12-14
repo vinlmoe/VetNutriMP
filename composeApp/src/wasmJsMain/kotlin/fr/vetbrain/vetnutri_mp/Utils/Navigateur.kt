@@ -10,7 +10,20 @@ fun langueDuNavigateur(): String = js("(navigator.language || 'fr')")
 
 internal fun dateActuelleMs(): Double = js("Date.now()")
 
-internal fun ouvrirAdresse(url: String): Unit = js("{ window.open(url, '_blank', 'noopener'); }")
+/**
+ * Ouvre une adresse dans un nouvel onglet. Seules les adresses `https:` (et `http:`, `mailto:`)
+ * passent : une adresse `javascript:` ou `data:` s'exécuterait dans la page de l'application.
+ */
+internal fun ouvrirAdresse(url: String) {
+    if (adresseOuvrable(url)) ouvrirOngletJs(url.trim())
+}
+
+internal fun adresseOuvrable(url: String): Boolean {
+    val adresse = url.trim().lowercase()
+    return adresse.startsWith("https://") || adresse.startsWith("http://") || adresse.startsWith("mailto:")
+}
+
+private fun ouvrirOngletJs(url: String): Unit = js("{ window.open(url, '_blank', 'noopener,noreferrer'); }")
 
 internal fun copierDansPressePapiers(texte: String): Unit =
         js("{ if (navigator.clipboard) { navigator.clipboard.writeText(texte); } }")

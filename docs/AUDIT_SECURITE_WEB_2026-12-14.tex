@@ -455,6 +455,47 @@ PHP ; \code{display\_errors} coupé dans le contrôleur frontal. \\
 pages) ont leurs tests (\code{CsvTest}, \code{AssainisseurHtmlTest}). La compilation iOS de
 l'aperçu (\path{HtmlPreviewDialog.ios.kt}) n'est vérifiée que par l'intégration continue.
 
+\section{Second passage : failles les plus courantes}\label{sec:second-passage}
+
+Relecture ciblée sur les classes de failles les plus fréquentes, après les corrections.
+
+\begin{longtable}{@{}p{4.2cm} p{11.2cm}@{}}
+\toprule
+Classe & Résultat \\
+\midrule
+\endhead
+Injection SQL & Rien trouvé. Toutes les valeurs passent par des paramètres liés ; les seuls
+identifiants interpolés (tables, colonnes) viennent du schéma (\code{RoomTables}, \code{DataSchema})
+ou de constantes, jamais de la requête. \\
+Exécution de commande, inclusion, désérialisation & Rien trouvé : ni \code{eval}, ni
+\code{unserialize}, ni commande système ; les fichiers lus ont un chemin construit par le serveur. \\
+CSRF, origine & Rien trouvé : jeton exigé sur toute écriture authentifiée, corps JSON obligatoire,
+\code{Sec-Fetch-Site: cross-site} refusé, aucun en-tête CORS. \\
+Session & Un point corrigé : les appareils connus (ajoutés avec la correction de
+\ref{m:verrouillage}) n'étaient pas oubliés à la réinitialisation du mot de passe. Ils le sont
+maintenant, avec les sessions. \\
+XSS (comptes rendus) & Les valeurs saisies sont échappées dans les deux constructeurs de compte
+rendu. Un point corrigé dans l'assainisseur : un style pouvait encore charger une image distante
+sans \code{url(} (\code{image-set("https://…")}) --- pas d'exécution de script, mais un appel
+réseau vers un tiers à l'ouverture du compte rendu. Ces fonctions et toute adresse \code{http} sont
+refusées dans un style. \\
+Ouverture d'adresses & Durcissement : la version web n'ouvre que des adresses \code{https},
+\code{http} ou \code{mailto} (une adresse \code{javascript:} s'exécuterait dans la page) ; le
+bureau fait de même et ne recompose plus de ligne de commande. Les adresses ouvertes aujourd'hui
+sont des constantes : pas de faille exploitable, mais la garde vaut pour les suivantes. \\
+Contrôle d'accès & Non refait ligne à ligne : couvert par le premier passage et par les tests
+d'accès du serveur. \\
+Divulgation d'erreurs & Rien trouvé : erreur 500 sans détail, \code{debug} ignoré en production. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Hors version web.} \code{android:allowBackup="true"} dans le manifeste Android : la
+base locale (fiches des clients) peut partir dans la sauvegarde du compte Google de l'appareil.
+À décider (désactiver, ou exclure la base par des règles de sauvegarde).
+
+\paragraph{Non couvert.} Versions des dépendances (pas d'accès aux bases d'avis de sécurité depuis
+l'environnement de l'audit) et test d'intrusion sur une installation réelle.
+
 \section{Ordre de traitement proposé}
 
 \begin{enumerate}

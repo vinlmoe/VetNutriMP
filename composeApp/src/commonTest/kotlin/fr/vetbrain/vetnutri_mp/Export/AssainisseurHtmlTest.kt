@@ -61,6 +61,9 @@ class AssainisseurHtmlTest {
         assertEquals("<img src=\"data:image/png;base64,iVBORw0KGgo=\">", assainir("<img src='data:image/png;base64,iVBORw0KGgo='>"))
         assertEquals("<img>", assainir("<img src='data:text/html;base64,PHNjcmlwdD4='>"))
         assertEquals("<img>", assainir("<img src='data:image/svg+xml;base64,PHN2Zz4='>"))
+        // Une image distante se charge aussi sans url( : image-set("…").
+        assertEquals("<div>x</div>", assainir("<div style='background-image:image-set(\"https://exemple.test/p.png\" 1x)'>x</div>"))
+        assertEquals("<div>x</div>", assainir("<div style='background:IMAGE-SET( \"//exemple.test/p.png\" 1x)'>x</div>"))
         assertEquals("<div>x</div>", assainir("<div style=\"background:url(https://exemple.test/p.gif)\">x</div>"))
         assertEquals("<div>x</div>", assainir("<div style=\"background:u\\rl(//exemple.test)\">x</div>"))
         assertEquals("<div>x</div>", assainir("<div style=\"width: expression(alert(1))\">x</div>"))

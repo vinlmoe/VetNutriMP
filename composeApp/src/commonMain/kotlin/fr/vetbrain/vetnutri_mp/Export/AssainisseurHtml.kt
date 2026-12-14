@@ -10,7 +10,8 @@ package fr.vetbrain.vetnutri_mp.Export
  * graphiques SVG produits par l'application. Tout le reste est retiré :
  *  - `script`, `style`, `iframe`, `object`… avec leur contenu ;
  *  - les attributs d'événement (`onclick`…), `href`, et tout `src` qui n'est pas une image `data:` ;
- *  - dans `style`, `fill` et `stroke`, toute valeur qui charge une ressource (`url(`, `@import`…).
+ *  - dans `style`, `fill` et `stroke`, toute valeur qui charge une ressource (`url(`, `image-set(`,
+ *    `@import`, adresse `http`…).
  * Le résultat ne contient donc ni script ni adresse externe.
  */
 object AssainisseurHtml {
@@ -40,7 +41,10 @@ object AssainisseurHtml {
 
     private const val XMLNS_SVG = "http://www.w3.org/2000/svg"
     private val imageEmbarquee = Regex("^data:image/(png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=\\s]*$")
-    private val motsInterditsDansUnStyle = listOf("url(", "expression", "@import", "javascript:", "behavior", "-moz-binding", "<", ">")
+    private val motsInterditsDansUnStyle = listOf(
+            "url(", "image-set(", "image(", "cross-fade(", "element(", "src(", "expression", "@import",
+            "javascript:", "behavior", "-moz-binding", "http:", "https:", "//", "<", ">"
+    )
 
     fun assainir(html: String): String {
         val sortie = StringBuilder(html.length)

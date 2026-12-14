@@ -430,6 +430,8 @@ final class AuthInscriptionTest extends IntegrationTestCase
         $user = $this->createUser('veto@example.org');
         $autreAppareil = $this->client()->actingAs($user);
         self::assertSame(200, $autreAppareil->get('/auth/me')->status());
+        self::assertSame(200, $this->connexion($this->client(), 'veto@example.org', self::PASSWORD)->status());
+        self::assertSame(1, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM known_devices WHERE user_id = ?', [$user->id]));
 
         $this->client()->post('/auth/password/forgot', ['email' => 'veto@example.org']);
         $jeton = $this->jetonDuCourriel('veto@example.org');
@@ -443,6 +445,7 @@ final class AuthInscriptionTest extends IntegrationTestCase
         self::assertSame(200, $r->status());
         self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM sessions WHERE user_id = ?', [$user->id]));
         self::assertSame(401, $autreAppareil->get('/auth/me')->status(), 'session de l\'autre appareil fermée');
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM known_devices WHERE user_id = ?', [$user->id]), 'appareils connus oubliés');
         self::assertStringContainsString('vient d\'être modifié', (string) $this->mailer->last()?->body);
 
         // Usage unique.
