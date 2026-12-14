@@ -39,6 +39,8 @@ final class Config
         'maintenance' => ['migrate_token_sha256' => null],
         'catalog' => ['snapshot_dir' => null, 'import_file' => null, 'history_versions' => 10],
         'sync' => ['max_row_bytes' => 8388608],
+        // Cabinet ou école : demande validée par un administrateur (faux : création directe).
+        'workspaces' => ['require_validation' => true],
         'http' => ['max_body_bytes' => 16777216],
     ];
 

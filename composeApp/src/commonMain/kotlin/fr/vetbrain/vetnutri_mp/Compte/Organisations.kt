@@ -1,0 +1,55 @@
+package fr.vetbrain.vetnutri_mp.Compte
+
+import kotlinx.serialization.Serializable
+
+/**
+ * Création d'une organisation (clinique ou établissement d'enseignement) : un compte dépose une
+ * demande, un administrateur du site l'accepte (l'espace est créé, le demandeur en devient
+ * responsable) ou la refuse avec un motif. Serveur : `Workspace/WorkspaceRequests.php`.
+ */
+object TypeOrganisation {
+    const val CLINIQUE = "cabinet"
+    const val ENSEIGNEMENT = "ecole"
+    val TOUS = listOf(CLINIQUE, ENSEIGNEMENT)
+}
+
+object StatutDemande {
+    const val EN_ATTENTE = "pending"
+    const val ACCEPTEE = "accepted"
+    const val REFUSEE = "refused"
+    const val RETIREE = "cancelled"
+    val FILTRES = listOf(EN_ATTENTE, ACCEPTEE, REFUSEE, RETIREE)
+}
+
+/** Compte qui a déposé une demande (renseigné pour l'administration seulement). */
+@Serializable
+data class Demandeur(
+        val id: String = "",
+        val email: String = "",
+        val displayName: String? = null,
+        val profession: String? = null
+)
+
+@Serializable
+data class DemandeOrganisation(
+        val id: String,
+        val userId: String = "",
+        /** [TypeOrganisation]. */
+        val type: String = "",
+        val name: String = "",
+        val message: String? = null,
+        /** [StatutDemande]. */
+        val status: String = "",
+        /** Motif du refus. */
+        val reason: String? = null,
+        /** Espace créé à l'acceptation. */
+        val workspaceId: String? = null,
+        val createdAt: String? = null,
+        val decidedAt: String? = null,
+        val requester: Demandeur? = null
+) {
+    val enAttente: Boolean get() = status == StatutDemande.EN_ATTENTE
+}
+
+/** Code d'erreur du serveur quand la création directe d'un cabinet ou d'une école est refusée. */
+const val ERREUR_VALIDATION_ORGANISATION = "workspace_validation_required"

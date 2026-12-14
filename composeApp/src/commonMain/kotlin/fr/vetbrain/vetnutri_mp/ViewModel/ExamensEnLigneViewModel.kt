@@ -186,7 +186,15 @@ class ExamensEnLigneViewModel(
 
     fun creerEcole(nom: String): Job = action { s ->
         if (nom.isBlank()) return@action
-        val ecole = s.creerEcole(nom)
+        val ecole = try {
+            s.creerEcole(nom)
+        } catch (e: fr.vetbrain.vetnutri_mp.Sync.ApiException) {
+            if (e.code != fr.vetbrain.vetnutri_mp.Compte.ERREUR_VALIDATION_ORGANISATION) throw e
+            // Création réservée aux administrateurs : la demande part à leur validation.
+            s.demanderEcole(nom)
+            _ecran.update { it.copy(message = translate("organisation.demandeEnvoyee", nom.trim())) }
+            return@action
+        }
         val ecoles = s.ecolesEnseignant()
         _ecran.update { it.copy(ecolesEnseignant = ecoles, ecoleId = ecole.id, examens = emptyList(), etudiants = emptyList(),
                 examenOuvert = null, copies = emptyList(), cleEtudiants = null, message = translate("examens.ecoleCreee", ecole.name)) }

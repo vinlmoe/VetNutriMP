@@ -6,7 +6,13 @@ declare(strict_types=1);
  * Espaces de travail et membres (compte actif exigé).
  *
  *   GET    /workspaces                          espaces dont on est membre (avec son rôle)
- *   POST   /workspaces {type,name,coordonnees?} crée un cabinet ou une école (créateur responsable)
+ *   POST   /workspaces {type,name,coordonnees?} crée un cabinet ou une école (créateur responsable) ;
+ *                                               réservé aux administrateurs du site quand
+ *                                               workspaces.require_validation est vrai (défaut) :
+ *                                               403 workspace_validation_required sinon
+ *   GET    /workspace-requests                  mes demandes de création d'une organisation
+ *   POST   /workspace-requests {type,name,message?}  dépose une demande → 201 (en attente)
+ *   DELETE /workspace-requests/{id}             retire une demande en attente → 204
  *   GET    /workspaces/{id}                     un espace (tout membre)
  *   PATCH  /workspaces/{id} {name?,coordonnees?} nom, coordonnées (responsable)
  *   GET    /workspaces/{id}/members             membres (tout membre)
@@ -51,8 +57,33 @@ return static function (Router $r): void {
     $r->post('/workspaces', static function (Request $req, App $app) use ($coordonnees): Response {
         $type = (string) $req->enum('type', WorkspaceType::SHARED);
         $nom = (string) $req->string('name', true, 200);
-        $espace = $app->workspaces()->create($req->requireUser()->id, $type, $nom, $coordonnees($req));
+        $corps = $coordonnees($req);
+        $user = $req->requireUser();
+        // Une organisation passe par une demande validée par un administrateur.
+        if ($app->config()->bool('workspaces.require_validation', true) && !$user->isAdmin()) {
+            throw ApiException::forbidden(
+                'workspace_validation_required',
+                'La création d\'un cabinet ou d\'une école passe par une demande validée par un administrateur.'
+            );
+        }
+        $espace = $app->workspaces()->create($user->id, $type, $nom, $corps);
         return Response::json($espace, 201);
+    });
+
+    $r->get('/workspace-requests', static function (Request $req, App $app): array {
+        return ['requests' => $app->workspaceRequests()->listForUser($req->requireUser()->id)];
+    });
+
+    $r->post('/workspace-requests', static function (Request $req, App $app): Response {
+        $type = (string) $req->enum('type', WorkspaceType::SHARED);
+        $nom = (string) $req->string('name', true, 200);
+        $message = $req->string('message', false, 2000);
+        return Response::json($app->workspaceRequests()->create($req->requireUser()->id, $type, $nom, $message), 201);
+    });
+
+    $r->delete('/workspace-requests/{id}', static function (Request $req, App $app): null {
+        $app->workspaceRequests()->cancel($req->requireUser()->id, $req->param('id'));
+        return null;
     });
 
     $r->get('/workspaces/{id}', static function (Request $req, App $app): array {

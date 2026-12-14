@@ -72,7 +72,9 @@ data class OptionsApplication(
     val enLigne: Boolean = false,
     val verifierIntegrite: (suspend () -> Boolean)? = null,
     val compteEnLigne: (@Composable () -> Unit)? = null,
-    val changements: kotlinx.coroutines.flow.StateFlow<Long>? = null
+    val changements: kotlinx.coroutines.flow.StateFlow<Long>? = null,
+    /** Version web : compte, espace et déconnexion du bouton de compte de la page principale. */
+    val actionsCompte: fr.vetbrain.vetnutri_mp.Components.ActionsCompteEnLigne? = null
 )
 
 /** Version web : les écrans masquent ce qui n'a pas de sens en ligne (fichiers locaux, base embarquée). */
@@ -80,6 +82,9 @@ val LocalModeEnLigne = staticCompositionLocalOf { false }
 
 /** Section « Compte » de Paramètres de la version web (null dans les applications installées). */
 val LocalCompteEnLigne = staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
+
+/** Version web : actions du bouton de compte de la page principale (null dans les applications installées). */
+val LocalActionsCompteEnLigne = staticCompositionLocalOf<fr.vetbrain.vetnutri_mp.Components.ActionsCompteEnLigne?> { null }
 
 /**
  * Application commune (navigation, ViewModels, écrans) sur un [AppContainer] : base Room dans les
@@ -375,7 +380,8 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
     CompositionLocalProvider(
         fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation provides synchronisation,
         LocalModeEnLigne provides options.enLigne,
-        LocalCompteEnLigne provides options.compteEnLigne
+        LocalCompteEnLigne provides options.compteEnLigne,
+        LocalActionsCompteEnLigne provides options.actionsCompte
     ) {
     VetNutriTheme {
         Box(modifier = Modifier.fillMaxSize().imePadding()) {

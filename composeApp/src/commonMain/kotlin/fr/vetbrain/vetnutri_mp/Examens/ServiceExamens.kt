@@ -42,6 +42,9 @@ interface ServiceExamens {
     suspend fun ecolesEnseignant(): List<EspaceApi>
     /** Crée une école (le compte en devient responsable). */
     suspend fun creerEcole(nom: String): EspaceApi
+
+    /** Dépose une demande de création d'école, validée par un administrateur du site. */
+    suspend fun demanderEcole(nom: String)
     suspend fun examens(ecoleId: String): List<ExamenEnLigne>
     suspend fun creerExamen(ecoleId: String, saisie: SaisieExamen): ExamenEnLigne
     suspend fun modifierExamen(ecoleId: String, examenId: String, saisie: SaisieExamen): ExamenEnLigne
@@ -97,6 +100,10 @@ class ClientExamens(private val api: AppelApi) : ServiceExamens {
     override suspend fun creerEcole(nom: String): EspaceApi =
             lire("POST", "/workspaces", EspaceApi.serializer(),
                     encoder(CorpsEcole.serializer(), CorpsEcole(TYPE_ECOLE, nom.trim())))
+
+    override suspend fun demanderEcole(nom: String) {
+        api.appelJson("POST", "/workspace-requests", encoder(CorpsEcole.serializer(), CorpsEcole(TYPE_ECOLE, nom.trim())))
+    }
 
     override suspend fun examens(ecoleId: String): List<ExamenEnLigne> =
             lire("GET", "/workspaces/${s(ecoleId)}/exams", ReponseExamens.serializer()).exams

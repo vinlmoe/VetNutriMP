@@ -48,7 +48,11 @@ data class EcranMonCompte(
         /** Codes de secours, montrés une seule fois après l'activation. */
         val codesSecours: List<String> = emptyList(),
         /** Version du texte des conditions livré avec l'application. */
-        val versionTexte: String = VERSION_CONDITIONS
+        val versionTexte: String = VERSION_CONDITIONS,
+        /** Mes demandes de création d'une organisation (clinique, enseignement). */
+        val demandes: List<fr.vetbrain.vetnutri_mp.Compte.DemandeOrganisation> = emptyList(),
+        /** Formulaire de demande ouvert. */
+        val formulaireOrganisation: Boolean = false
 ) {
     /** Faux quand le serveur publie une version des conditions plus récente que ce texte. */
     val texteAJour: Boolean get() = conditions == null || conditions.currentVersion.isEmpty() || conditions.currentVersion == versionTexte
@@ -104,6 +108,38 @@ class MonCompteViewModel(
         _ecran.update { it.copy(conditions = conditions, caseConditions = false) }
         val securite = s.securite()
         _ecran.update { it.copy(securite = securite) }
+        lireDemandes(s)
+    }
+
+    // --- Organisations ----------------------------------------------------------------------
+
+    private suspend fun lireDemandes(s: ServiceCompte) {
+        val demandes = try {
+            s.demandesOrganisation()
+        } catch (e: fr.vetbrain.vetnutri_mp.Sync.ApiException) {
+            // Serveur d'une version antérieure, sans les demandes d'organisation.
+            if (e.status != 404) throw e
+            emptyList()
+        }
+        _ecran.update { it.copy(demandes = demandes) }
+    }
+
+    fun ouvrirFormulaireOrganisation() = _ecran.update { it.copy(formulaireOrganisation = true, erreur = null) }
+
+    fun fermerFormulaireOrganisation() = _ecran.update { it.copy(formulaireOrganisation = false) }
+
+    /** Dépose une demande de clinique ou d'établissement d'enseignement, validée par un administrateur. */
+    fun demanderOrganisation(type: String, nom: String, message: String): Job = action { s ->
+        if (nom.isBlank()) return@action
+        s.demanderOrganisation(type, nom, message)
+        _ecran.update { it.copy(formulaireOrganisation = false) }
+        lireDemandes(s)
+        _ecran.update { it.copy(message = translate("organisation.demandeEnvoyee", nom.trim())) }
+    }
+
+    fun retirerDemandeOrganisation(demandeId: String): Job = action { s ->
+        s.retirerDemandeOrganisation(demandeId)
+        lireDemandes(s)
     }
 
     // --- Double authentification ------------------------------------------------------------

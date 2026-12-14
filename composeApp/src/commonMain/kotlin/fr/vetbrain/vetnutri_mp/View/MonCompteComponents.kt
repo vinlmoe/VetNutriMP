@@ -178,6 +178,38 @@ private fun ContenuMonCompte(synchronisation: SynchronisationService, site: Stri
     }
     LiensLegaux(site)
 
+    // Organisations : demande de création d'une clinique ou d'un établissement d'enseignement
+    Text(translate("organisation.titre"), style = MaterialTheme.typography.subtitle2, fontWeight = FontWeight.Bold)
+    Text(translate("organisation.aide"), style = MaterialTheme.typography.body2)
+    ecran.demandes.forEach { demande ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                        "${demande.name} · ${translate("organisation.type.${demande.type}")}",
+                        style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium
+                )
+                Text(
+                        listOfNotNull(
+                                translate("organisation.statut.${demande.status}"),
+                                dateHeureIsoLisible(demande.createdAt),
+                                demande.reason?.takeIf { it.isNotBlank() }?.let { translate("organisation.motif", it) }
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.caption,
+                        color = if (demande.status == fr.vetbrain.vetnutri_mp.Compte.StatutDemande.REFUSEE) VetNutriColors.Error else Color.Unspecified
+                )
+            }
+            if (demande.enAttente) {
+                TextButton(onClick = { viewModel.retirerDemandeOrganisation(demande.id) }, enabled = !ecran.chargement) {
+                    Text(translate("organisation.retirer"))
+                }
+            }
+        }
+    }
+    OutlinedButton(onClick = viewModel::ouvrirFormulaireOrganisation, enabled = !ecran.chargement) {
+        Text(translate("organisation.demander"))
+    }
+    if (ecran.formulaireOrganisation) DialogueDemandeOrganisation(ecran, viewModel)
+
     // Double authentification et administration du site
     ecran.securite?.let { securite ->
         Text(translate("compte.securite.titre"), style = MaterialTheme.typography.subtitle2, fontWeight = FontWeight.Bold)
@@ -282,6 +314,52 @@ private fun ContenuMonCompte(synchronisation: SynchronisationService, site: Stri
                 dismissButton = { TextButton(onClick = viewModel::annulerSuppression) { Text(translate("general.cancel")) } }
         )
     }
+}
+
+/** Demande de création d'une organisation : type, nom, message pour l'administrateur. */
+@Composable
+private fun DialogueDemandeOrganisation(ecran: fr.vetbrain.vetnutri_mp.ViewModel.EcranMonCompte, viewModel: MonCompteViewModel) {
+    var type by remember { mutableStateOf(fr.vetbrain.vetnutri_mp.Compte.TypeOrganisation.CLINIQUE) }
+    var nom by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    AlertDialog(
+            onDismissRequest = viewModel::fermerFormulaireOrganisation,
+            title = { Text(translate("organisation.demander")) },
+            text = {
+                Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
+                ) {
+                    Text(translate("organisation.formulaire.aide"), style = MaterialTheme.typography.body2)
+                    fr.vetbrain.vetnutri_mp.Compte.TypeOrganisation.TOUS.forEach { valeur ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material.RadioButton(
+                                    selected = type == valeur, onClick = { type = valeur },
+                                    colors = androidx.compose.material.RadioButtonDefaults.colors(selectedColor = VetNutriColors.Primary)
+                            )
+                            Text(translate("organisation.type.$valeur"), style = MaterialTheme.typography.body2)
+                        }
+                    }
+                    OutlinedTextField(
+                            value = nom, onValueChange = { nom = it.take(200) }, singleLine = true,
+                            label = { Text(translate("organisation.nom")) }, modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                            value = message, onValueChange = { message = it.take(2000) }, minLines = 3,
+                            label = { Text(translate("organisation.message")) }, modifier = Modifier.fillMaxWidth()
+                    )
+                    ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
+                }
+            },
+            confirmButton = {
+                Button(
+                        onClick = { viewModel.demanderOrganisation(type, nom, message) },
+                        enabled = nom.isNotBlank() && !ecran.chargement,
+                        colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
+                ) { Text(translate("organisation.envoyer")) }
+            },
+            dismissButton = { TextButton(onClick = viewModel::fermerFormulaireOrganisation) { Text(translate("general.cancel")) } }
+    )
 }
 
 /**

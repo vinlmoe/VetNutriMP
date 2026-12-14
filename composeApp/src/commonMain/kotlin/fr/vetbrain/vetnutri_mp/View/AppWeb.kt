@@ -318,19 +318,19 @@ private fun EspaceWebView(conteneur: ConteneurWeb, etat: EtatSessionWeb.EspaceOu
                     onCompteSupprime = session::compteSupprime
             )
         }
-        val options = remember {
-            OptionsApplication(enLigne = true, compteEnLigne = compte, changements = conteneur.magasin.version)
+        // Espace, actualisation et déconnexion : bouton de compte de la page principale
+        // (discret), et section « Compte » de Paramètres.
+        val actions = fr.vetbrain.vetnutri_mp.Components.ActionsCompteEnLigne(
+                compte = etat.profil.user.displayName ?: etat.profil.user.email,
+                espace = "${etat.espace.name} · ${libelleEspace(etat.espace)}",
+                onActualiser = { session.actualiser() },
+                onChangerEspace = if (etat.profil.workspaces.size > 1) session::changerEspace else null,
+                onDeconnecter = session::deconnecter
+        )
+        val options = remember(actions.compte, actions.espace, etat.profil.workspaces.size) {
+            OptionsApplication(enLigne = true, compteEnLigne = compte, changements = conteneur.magasin.version, actionsCompte = actions)
         }
-        Column(Modifier.fillMaxSize()) {
-            BandeauEspaceWeb(
-                    etat = etat,
-                    onActualiser = { session.actualiser() },
-                    onChangerEspace = if (etat.profil.workspaces.size > 1) session::changerEspace else null,
-                    onDeconnecter = session::deconnecter
-            )
-            Divider()
-            Box(Modifier.fillMaxWidth().weight(1f)) { AppPrincipale(application, options) }
-        }
+        Box(Modifier.fillMaxSize()) { AppPrincipale(application, options) }
         // Conditions d'utilisation pas encore acceptées dans leur version publiée.
         val rappel by session.rappelConditions.collectAsState()
         if (rappel) RappelConditionsWeb(conteneur.api.origine, session::accepterConditions, session::reporterConditions)
@@ -398,24 +398,3 @@ private fun CompteWebSection(
     }
 }
 
-@Composable
-private fun BandeauEspaceWeb(
-        etat: EtatSessionWeb.EspaceOuvert,
-        onActualiser: () -> Unit,
-        onChangerEspace: (() -> Unit)?,
-        onDeconnecter: () -> Unit
-) {
-    Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = AppSizes.paddingMedium, vertical = AppSizes.paddingSmall),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("VetNutri · ${etat.espace.name}", style = MaterialTheme.typography.subtitle1, color = VetNutriColors.Primary)
-            Text("${etat.profil.user.displayName ?: etat.profil.user.email} · ${libelleEspace(etat.espace)}", style = MaterialTheme.typography.caption)
-        }
-        TextButton(onClick = onActualiser) { Text(translate("web.actualiser")) }
-        onChangerEspace?.let { TextButton(onClick = it) { Text(translate("web.espace.changer")) } }
-        TextButton(onClick = onDeconnecter) { Text(translate("sync.connexion.deconnecter")) }
-    }
-}

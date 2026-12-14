@@ -64,6 +64,12 @@ internal fun AppNavHost(
                                     tint = VetNutriColors.Primary
                                 )
                             }
+                            // Compte : connexion et déconnexion discrètes (réglages complets dans Paramètres)
+                            fr.vetbrain.vetnutri_mp.Components.BoutonCompte(
+                                synchronisation = synchronisation,
+                                enLigne = fr.vetbrain.vetnutri_mp.LocalActionsCompteEnLigne.current,
+                                onOuvrirParametres = { nav.navigate(Screen.Settings) }
+                            )
                             IconButtonWithTooltip(
                                 imageVector = AppIcons.GridOn,
                                 contentDescription = translate("multiration.titre"),

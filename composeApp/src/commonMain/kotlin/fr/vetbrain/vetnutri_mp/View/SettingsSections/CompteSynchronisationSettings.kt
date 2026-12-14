@@ -152,7 +152,9 @@ private fun Reglages(etat: EtatSynchronisation, ecran: EcranSync, viewModel: Syn
 
     // Serveur
     CarteSync(translate("sync.serveur.titre")) {
-        var adresse by remember(etat.adresseServeur) { mutableStateOf(etat.adresseServeur.orEmpty()) }
+        var adresse by remember(etat.adresseServeur) {
+            mutableStateOf(etat.adresseServeur ?: fr.vetbrain.vetnutri_mp.Compte.PagesLegales.SITE_PAR_DEFAUT)
+        }
         OutlinedTextField(
                 value = adresse,
                 onValueChange = { adresse = it },
@@ -221,12 +223,9 @@ private fun Reglages(etat: EtatSynchronisation, ecran: EcranSync, viewModel: Syn
             }
             Button(
                     onClick = { viewModel.connecter(email, motDePasse, code) },
-                    enabled = etat.adresseServeur != null && !ecran.actionEnCours,
+                    enabled = !ecran.actionEnCours,
                     colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
             ) { Text(translate("sync.connexion.seConnecter")) }
-            if (etat.adresseServeur == null) {
-                Text(translate("sync.connexion.serveurAbord"), style = MaterialTheme.typography.caption)
-            }
         }
     }
 

@@ -331,6 +331,25 @@ par `LocalOuvrirAdministrationSite` (fourni par `AppNavHost` autour de Paramètr
 secret), `confirmerTotp` (code → codes de secours, montrés une seule fois ; `DialogueActivationTotp`). Le premier
 administrateur se nomme toujours par `server/bin/make-admin.php`. Tests : `Administration/AdministrationTest`.
 
+### Organisations, recherche de l'administration et bouton de compte
+- **Organisations** (clinique = `cabinet`, enseignement = `ecole`) : leur création passe par une demande validée
+  par un administrateur. Serveur : table `workspace_requests` (migration 0013), `Workspace/WorkspaceRequests`,
+  routes `/workspace-requests` (déposer, lister, retirer) et `/admin/workspace-requests` (lister par état,
+  `accept`, `refuse` avec motif ; courriel au demandeur) ; `POST /workspaces` répond 403
+  `workspace_validation_required` hors administrateur tant que `workspaces.require_validation` est vrai (défaut ;
+  faux dans la configuration des tests). Client : `Compte/Organisations.kt`, `ServiceCompte.demanderOrganisation`,
+  section « Organisations » de « Mon compte » (`DialogueDemandeOrganisation`), onglet « Organisations » de
+  l'administration ; `ExamensEnLigneViewModel.creerEcole` dépose une demande quand la création directe est refusée.
+  Un serveur sans ces routes (404) donne une liste vide. Tests : `AdministrationTest`,
+  `server/tests/Integration/WorkspaceRequestsTest.php`.
+- **Recherche** : `ChampRechercheAdmin` filtre la liste chargée de chaque onglet de l'administration par
+  `Recherche.correspond` (aucun appel au serveur).
+- **Bouton de compte** (`Components/BoutonCompte`, barre du haut de la liste des animaux) : icône discrète qui
+  ouvre la connexion (applications : `SyncViewModel`) ou, connecté, espace, synchronisation et déconnexion ; en
+  web, `ActionsCompteEnLigne` (`OptionsApplication.actionsCompte`, `LocalActionsCompteEnLigne`) remplace l'ancien
+  bandeau de l'espace. Sans adresse enregistrée, `SyncManager.connecter` retient `PagesLegales.SITE_PAR_DEFAUT`
+  (vetnutri.fr), aussi proposée dans Paramètres.
+
 ### Robustesse de la synchronisation
 - Réception : chaque ligne reçue s'applique dans un point de reprise (`EcritureLocale.essayer`, SAVEPOINT) ;
   si elle échoue (parent pas encore reçu…), elle est gardée dans `SYNC_INBOX` et réessayée après chaque

@@ -27,7 +27,9 @@ import androidx.compose.material.Tab
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -49,12 +51,15 @@ import fr.vetbrain.vetnutri_mp.Administration.LigneComparee
 import fr.vetbrain.vetnutri_mp.Administration.PropositionAdmin
 import fr.vetbrain.vetnutri_mp.Administration.StatutCompte
 import fr.vetbrain.vetnutri_mp.Administration.StatutProposition
+import fr.vetbrain.vetnutri_mp.Compte.DemandeOrganisation
+import fr.vetbrain.vetnutri_mp.Compte.StatutDemande
 import fr.vetbrain.vetnutri_mp.Components.AdaptiveTabRow
 import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
 import fr.vetbrain.vetnutri_mp.Components.TopBarSimple
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Theme.AppSizes
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
+import fr.vetbrain.vetnutri_mp.Utils.Recherche
 import fr.vetbrain.vetnutri_mp.Utils.dateHeureIsoLisible
 import fr.vetbrain.vetnutri_mp.View.SettingsSections.libelleRole
 import fr.vetbrain.vetnutri_mp.View.SettingsSections.libelleTable
@@ -97,17 +102,19 @@ fun AdministrationSiteView(viewModel: AdministrationSiteViewModel, onNavigateBac
     var onglet by remember { mutableStateOf(0) }
     LaunchedEffect(viewModel) { viewModel.charger() }
     LaunchedEffect(onglet) {
-        if (onglet == 2 && ecran.journal.isEmpty()) viewModel.chargerJournal()
-        if (onglet == 3 && ecran.invitations.isEmpty()) viewModel.chargerInvitations()
+        if (onglet == ONGLET_JOURNAL && ecran.journal.isEmpty()) viewModel.chargerJournal()
+        if (onglet == ONGLET_CLES && ecran.invitations.isEmpty()) viewModel.chargerInvitations()
     }
+    // Recherche de l'onglet affiché (texte gardé d'un onglet à l'autre).
+    var recherche by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize()) {
         TopBarSimple(title = translate("admin.titre"), onNavigateBack = onNavigateBack) {
             if (ecran.chargement) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = VetNutriColors.Primary)
             IconButton(onClick = {
                 viewModel.charger()
-                if (onglet == 2) viewModel.chargerJournal()
-                if (onglet == 3) viewModel.chargerInvitations()
+                if (onglet == ONGLET_JOURNAL) viewModel.chargerJournal()
+                if (onglet == ONGLET_CLES) viewModel.chargerInvitations()
             }) {
                 Icon(Icons.Default.Refresh, contentDescription = translate("examens.actualiser"), tint = VetNutriColors.Primary)
             }
@@ -119,8 +126,11 @@ fun AdministrationSiteView(viewModel: AdministrationSiteViewModel, onNavigateBac
             )
             return@Column
         }
-        AdaptiveTabRow(selectedTabIndex = onglet, tabCount = 4) {
-            listOf("admin.onglet.comptes", "admin.onglet.catalogue", "admin.onglet.journal", "admin.onglet.cles").forEachIndexed { i, cle ->
+        AdaptiveTabRow(selectedTabIndex = onglet, tabCount = 5) {
+            listOf(
+                    "admin.onglet.comptes", "admin.onglet.organisations", "admin.onglet.catalogue",
+                    "admin.onglet.journal", "admin.onglet.cles"
+            ).forEachIndexed { i, cle ->
                 Tab(selected = onglet == i, onClick = { onglet = i }, text = { Text(translate(cle)) })
             }
         }
@@ -129,16 +139,45 @@ fun AdministrationSiteView(viewModel: AdministrationSiteViewModel, onNavigateBac
                 verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             MessagesAdmin(ecran) { viewModel.effacerMessage() }
+            ChampRechercheAdmin(recherche) { recherche = it }
             when (onglet) {
-                0 -> OngletComptes(viewModel, ecran)
-                1 -> OngletCatalogue(viewModel, ecran)
-                2 -> OngletJournal(viewModel, ecran)
-                else -> OngletCles(ecran)
+                0 -> OngletComptes(viewModel, ecran, recherche)
+                1 -> OngletOrganisations(viewModel, ecran, recherche)
+                2 -> OngletCatalogue(viewModel, ecran, recherche)
+                ONGLET_JOURNAL -> OngletJournal(viewModel, ecran, recherche)
+                else -> OngletCles(ecran, recherche)
             }
         }
     }
 
     ecran.comparaison?.let { DialogueProposition(it, ecran, viewModel) }
+}
+
+private const val ONGLET_JOURNAL = 3
+private const val ONGLET_CLES = 4
+
+/** Recherche dans la liste de l'onglet : chaque mot doit figurer dans un champ (voir [Recherche]). */
+@Composable
+private fun ChampRechercheAdmin(valeur: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+            value = valeur, onValueChange = { onChange(it.take(200)) }, singleLine = true,
+            label = { Text(translate("admin.recherche")) },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = {
+                if (valeur.isNotEmpty()) {
+                    IconButton(onClick = { onChange("") }) { Icon(Icons.Default.Clear, contentDescription = translate("admin.recherche.effacer")) }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+    )
+}
+
+/** Résultat de la recherche : « n sur total », seulement quand la recherche retire des lignes. */
+@Composable
+private fun CompteRecherche(trouves: Int, total: Int) {
+    if (trouves < total) {
+        Text(translate("admin.recherche.resultat", trouves.toString(), total.toString()), style = MaterialTheme.typography.caption, color = discretAdmin())
+    }
 }
 
 @Composable
@@ -190,7 +229,7 @@ private fun FiltreStatut(statuts: List<String>, courant: String, prefixe: String
 private enum class ActionCompte { NOMMER, RETIRER, DESACTIVER, REINITIALISER_TOTP }
 
 @Composable
-private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAdministration) {
+private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAdministration, recherche: String) {
     var aRefuser by remember { mutableStateOf<CompteAdmin?>(null) }
     var aConfirmer by remember { mutableStateOf<Pair<CompteAdmin, ActionCompte>?>(null) }
 
@@ -198,7 +237,11 @@ private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAd
     if (ecran.comptes.isEmpty() && !ecran.chargement) {
         Text(translate("admin.comptes.aucun"), color = discretAdmin())
     }
-    ecran.comptes.forEach { compte ->
+    val comptes = ecran.comptes.filter {
+        Recherche.correspond(recherche, it.displayName, it.email, it.profession, it.ordinalNumber, it.id)
+    }
+    CompteRecherche(comptes.size, ecran.comptes.size)
+    comptes.forEach { compte ->
         CarteAdmin(compte.displayName?.takeIf { it.isNotBlank() } ?: compte.email) {
             Text(
                     listOfNotNull(
@@ -325,10 +368,112 @@ private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAd
     }
 }
 
+// --- Organisations --------------------------------------------------------------------------
+
+/** Demandes de création d'une clinique ou d'un établissement d'enseignement : accepter ou refuser. */
+@Composable
+private fun OngletOrganisations(viewModel: AdministrationSiteViewModel, ecran: EcranAdministration, recherche: String) {
+    var aRefuser by remember { mutableStateOf<DemandeOrganisation?>(null) }
+    var aAccepter by remember { mutableStateOf<DemandeOrganisation?>(null) }
+
+    Text(translate("admin.organisations.aide"), style = MaterialTheme.typography.caption, color = discretAdmin())
+    FiltreStatut(StatutDemande.FILTRES, ecran.statutDemandes, "organisation.statut") { viewModel.choisirStatutDemandes(it) }
+    if (ecran.demandes.isEmpty() && !ecran.chargement) {
+        Text(translate("admin.organisations.aucune"), color = discretAdmin())
+    }
+    val demandes = ecran.demandes.filter {
+        Recherche.correspond(
+                recherche, it.name, it.message, libelle("organisation.type", it.type),
+                it.requester?.displayName, it.requester?.email, it.requester?.profession, it.id
+        )
+    }
+    CompteRecherche(demandes.size, ecran.demandes.size)
+    demandes.forEach { demande ->
+        CarteAdmin("${demande.name} · ${libelle("organisation.type", demande.type)}") {
+            val demandeur = demande.requester
+            Text(
+                    listOfNotNull(
+                            demandeur?.displayName?.takeIf { it.isNotBlank() },
+                            demandeur?.email?.takeIf { it.isNotBlank() },
+                            demandeur?.profession?.takeIf { it.isNotBlank() }
+                    ).joinToString(" · ").ifEmpty { demande.userId },
+                    style = MaterialTheme.typography.body2
+            )
+            demande.message?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.body2) }
+            Text(
+                    listOfNotNull(
+                            translate("admin.organisations.deposee", dateHeureIsoLisible(demande.createdAt)),
+                            demande.decidedAt?.let { translate("admin.organisations.decidee", dateHeureIsoLisible(it)) },
+                            demande.reason?.takeIf { it.isNotBlank() }?.let { translate("organisation.motif", it) }
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.caption, color = discretAdmin()
+            )
+            if (demande.enAttente) {
+                Row(horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+                    Button(
+                            onClick = { aAccepter = demande }, enabled = !ecran.chargement,
+                            colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
+                    ) { Text(translate("admin.organisations.accepter")) }
+                    OutlinedButton(
+                            onClick = { aRefuser = demande }, enabled = !ecran.chargement,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = VetNutriColors.Error)
+                    ) { Text(translate("admin.comptes.refuser")) }
+                }
+            }
+        }
+    }
+
+    aAccepter?.let { demande ->
+        ConfirmDialog(
+                title = translate("admin.organisations.accepter"),
+                message = translate(
+                        "admin.organisations.confirmer", demande.name, libelle("organisation.type", demande.type),
+                        demande.requester?.email ?: demande.userId
+                ),
+                onConfirm = {
+                    viewModel.accepterOrganisation(demande)
+                    aAccepter = null
+                },
+                onDismiss = { aAccepter = null },
+                confirmText = translate("admin.organisations.accepter"),
+                dismissText = translate("general.cancel")
+        )
+    }
+
+    aRefuser?.let { demande ->
+        var motif by remember(demande.id) { mutableStateOf("") }
+        AlertDialog(
+                onDismissRequest = { aRefuser = null },
+                title = { Text(translate("admin.organisations.refus.titre", demande.name)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+                        Text(translate("admin.comptes.refus.aide"), style = MaterialTheme.typography.body2)
+                        OutlinedTextField(
+                                value = motif, onValueChange = { motif = it.take(2000) },
+                                label = { Text(translate("admin.comptes.refus.motif")) },
+                                modifier = Modifier.fillMaxWidth(), minLines = 3
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                            onClick = {
+                                viewModel.refuserOrganisation(demande, motif)
+                                aRefuser = null
+                            },
+                            enabled = motif.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Error, contentColor = Color.White)
+                    ) { Text(translate("admin.comptes.refuser")) }
+                },
+                dismissButton = { TextButton(onClick = { aRefuser = null }) { Text(translate("general.cancel")) } }
+        )
+    }
+}
+
 // --- Base partagée --------------------------------------------------------------------------
 
 @Composable
-private fun OngletCatalogue(viewModel: AdministrationSiteViewModel, ecran: EcranAdministration) {
+private fun OngletCatalogue(viewModel: AdministrationSiteViewModel, ecran: EcranAdministration, recherche: String) {
     var aPublier by remember { mutableStateOf(false) }
     var notes by remember { mutableStateOf("") }
 
@@ -336,7 +481,9 @@ private fun OngletCatalogue(viewModel: AdministrationSiteViewModel, ecran: Ecran
         if (ecran.changements.isEmpty()) {
             Text(translate("admin.publication.aucun"), color = discretAdmin(), style = MaterialTheme.typography.body2)
         }
-        ecran.changements.forEach { changement ->
+        ecran.changements.filter {
+            Recherche.correspond(recherche, it.label, it.targetId, it.newId)
+        }.forEach { changement ->
             LigneChangement(changement, !ecran.chargement) { viewModel.annulerChangement(changement) }
         }
         if (ecran.changements.isNotEmpty()) {
@@ -360,7 +507,11 @@ private fun OngletCatalogue(viewModel: AdministrationSiteViewModel, ecran: Ecran
         if (ecran.propositions.isEmpty() && !ecran.chargement) {
             Text(translate("admin.propositions.aucune"), color = discretAdmin(), style = MaterialTheme.typography.body2)
         }
-        ecran.propositions.forEach { proposition ->
+        val propositions = ecran.propositions.filter {
+            Recherche.correspond(recherche, it.label, it.justification, it.source, it.targetTable, libelleTable(it.targetTable), it.targetId)
+        }
+        CompteRecherche(propositions.size, ecran.propositions.size)
+        propositions.forEach { proposition ->
             Divider()
             LigneProposition(proposition, !ecran.chargement) { viewModel.ouvrirProposition(proposition) }
         }
@@ -554,12 +705,19 @@ private fun LigneComparaison(ligne: LigneComparee) {
 // --- Journal et clés d'invitation -----------------------------------------------------------
 
 @Composable
-private fun OngletJournal(viewModel: AdministrationSiteViewModel, ecran: EcranAdministration) {
+private fun OngletJournal(viewModel: AdministrationSiteViewModel, ecran: EcranAdministration, recherche: String) {
     CarteAdmin(translate("admin.onglet.journal"), translate("admin.journal.aide")) {
         if (ecran.journal.isEmpty() && !ecran.chargement) {
             Text(translate("admin.journal.aucun"), color = discretAdmin(), style = MaterialTheme.typography.body2)
         }
-        ecran.journal.forEach { LigneJournal(it) }
+        val entrees = ecran.journal.filter {
+            Recherche.correspond(
+                    recherche, it.action, libelle("admin.journal.action", it.action), it.adminId, it.targetType, it.targetId,
+                    it.details?.toString(), dateHeureIsoLisible(it.createdAt)
+            )
+        }
+        CompteRecherche(entrees.size, ecran.journal.size)
+        entrees.forEach { LigneJournal(it) }
         if (ecran.journalASuivre) {
             OutlinedButton(onClick = { viewModel.journalSuivant() }, enabled = !ecran.chargement) { Text(translate("admin.journal.suite")) }
         }
@@ -586,12 +744,16 @@ private fun LigneJournal(entree: EntreeJournal) {
 }
 
 @Composable
-private fun OngletCles(ecran: EcranAdministration) {
+private fun OngletCles(ecran: EcranAdministration, recherche: String) {
     CarteAdmin(translate("admin.onglet.cles"), translate("admin.cles.aide")) {
         if (ecran.invitations.isEmpty() && !ecran.chargement) {
             Text(translate("admin.cles.aucune"), color = discretAdmin(), style = MaterialTheme.typography.body2)
         }
-        ecran.invitations.forEach { LigneCle(it) }
+        val cles = ecran.invitations.filter {
+            Recherche.correspond(recherche, it.workspace?.name, it.workspace?.type, it.workspaceId, it.role, libelleRole(it.role), it.id)
+        }
+        CompteRecherche(cles.size, ecran.invitations.size)
+        cles.forEach { LigneCle(it) }
     }
 }
 

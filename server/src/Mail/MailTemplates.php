@@ -178,6 +178,26 @@ final class MailTemplates
         ) . self::SIGNATURE);
     }
 
+    public function workspaceRequestAccepted(string $to, ?string $nom, string $organisation): Message
+    {
+        return new Message($to, 'Votre organisation est créée — VetNutri', sprintf(
+            "%s\n\nVotre demande de création de l'organisation « %s » a été acceptée. Vous en êtes responsable : elle apparaît dans la liste de vos espaces à la prochaine connexion.\n\n%s",
+            self::salutation($nom),
+            $organisation,
+            $this->baseUrl . '/connexion'
+        ) . self::SIGNATURE);
+    }
+
+    public function workspaceRequestRefused(string $to, ?string $nom, string $organisation, string $motif): Message
+    {
+        return new Message($to, 'Votre demande d\'organisation n\'a pas été acceptée — VetNutri', sprintf(
+            "%s\n\nVotre demande de création de l'organisation « %s » n'a pas été acceptée.\n\nMotif : %s",
+            self::salutation($nom),
+            $organisation,
+            $motif
+        ) . self::SIGNATURE);
+    }
+
     private static function salutation(?string $nom): string
     {
         return $nom === null || $nom === '' ? 'Bonjour,' : 'Bonjour ' . $nom . ',';

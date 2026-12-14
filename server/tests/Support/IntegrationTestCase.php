@@ -162,6 +162,9 @@ abstract class IntegrationTestCase extends TestCase
                 'password' => self::env('VETNUTRI_TEST_PASSWORD', 'vetnutri'),
             ],
             'mail' => ['transport' => 'memory', 'from' => 'no-reply@vetnutri.test'],
+            // Création directe d'un cabinet ou d'une école : les tests des espaces n'ont pas à passer
+            // par une demande (WorkspaceRequestsTest crée une application avec la validation).
+            'workspaces' => ['require_validation' => false],
             'security' => [
                 // Argon2id au coût minimal : les tests hachent beaucoup.
                 'password_options' => defined('PASSWORD_ARGON2ID')

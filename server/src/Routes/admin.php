@@ -15,6 +15,9 @@ declare(strict_types=1);
  *                                               d'un compte non administrateur
  *   GET  /admin/log                             journal des actions d'administration
  *   GET  /admin/invitations                     toutes les clés d'invitation et leurs utilisations
+ *   GET  /admin/workspace-requests?status=pending   demandes de création d'une organisation
+ *   POST /admin/workspace-requests/{id}/accept      accepte : crée le cabinet ou l'école
+ *   POST /admin/workspace-requests/{id}/refuse {reason}  refuse avec un motif
  *
  * Chaque modification est inscrite dans admin_log, dans la même transaction
  * que l'action : pas d'action sans trace. Le journal ne contient que des
@@ -31,6 +34,7 @@ use VetNutri\Mail\Message;
 use VetNutri\Support\Log;
 use VetNutri\Support\Uuid;
 use VetNutri\User\User;
+use VetNutri\Workspace\WorkspaceRequests;
 
 return static function (Router $r): void {
     $admin = ['auth' => Router::AUTH_ADMIN];
@@ -226,5 +230,44 @@ return static function (Router $r): void {
             ];
         }
         return ['invitations' => $cles];
+    }, $admin);
+
+    $r->get('/admin/workspace-requests', static function (Request $req, App $app) use ($entierRequete): array {
+        $statut = $req->query('status') ?? WorkspaceRequests::PENDING;
+        return [
+            'status' => $statut,
+            'requests' => $app->workspaceRequests()->listByStatus(
+                $statut,
+                $entierRequete($req, 'limit', 100, 1, 500),
+                $entierRequete($req, 'offset', 0, 0, PHP_INT_MAX),
+            ),
+        ];
+    }, $admin);
+
+    $r->post('/admin/workspace-requests/{id}/accept', static function (Request $req, App $app) use ($envoyer): array {
+        $demande = $app->workspaceRequests()->accept($req->requireUser()->id, $req->param('id'));
+        $demandeur = $app->users()->findById((string) $demande['userId']);
+        if ($demandeur !== null) {
+            $envoyer(
+                $app,
+                $app->mailTemplates()->workspaceRequestAccepted($demandeur->email, $demandeur->displayName, (string) $demande['name']),
+                'organisation acceptée'
+            );
+        }
+        return ['request' => $demande];
+    }, $admin);
+
+    $r->post('/admin/workspace-requests/{id}/refuse', static function (Request $req, App $app) use ($envoyer): array {
+        $motif = (string) $req->string('reason', true, 2000);
+        $demande = $app->workspaceRequests()->refuse($req->requireUser()->id, $req->param('id'), $motif);
+        $demandeur = $app->users()->findById((string) $demande['userId']);
+        if ($demandeur !== null) {
+            $envoyer(
+                $app,
+                $app->mailTemplates()->workspaceRequestRefused($demandeur->email, $demandeur->displayName, (string) $demande['name'], $motif),
+                'organisation refusée'
+            );
+        }
+        return ['request' => $demande];
     }, $admin);
 };

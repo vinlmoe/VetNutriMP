@@ -44,6 +44,15 @@ class AdministrationTest {
         var statutProposition = "pending"
         var changements = 0
         var versionCatalogue = 7
+        /** Demandes d'organisation : identifiant → statut. */
+        val demandes = mutableMapOf("d-1" to "pending")
+        var motifRefus: String? = null
+
+        private fun demande(id: String) =
+                """{"id": "$id", "userId": "u-3", "type": "ecole", "name": "École de Lyon", "message": "Service de nutrition",
+                    "status": "${demandes[id]}", "reason": ${motifRefus?.let { "\"$it\"" } ?: "null"},
+                    "workspaceId": ${if (demandes[id] == "accepted") "\"w-9\"" else "null"}, "createdAt": "2026-12-04T10:00:00Z",
+                    "requester": {"id": "u-3", "email": "u-3@test.invalid", "displayName": "Dr u-3", "profession": "enseignant"}}"""
 
         private fun compte(id: String) =
                 """{"id": "$id", "email": "$id@test.invalid", "displayName": "Dr $id", "status": "${statuts[id]}",
@@ -74,6 +83,29 @@ class AdministrationTest {
                     totpActif = true
                     sessionValidee = true
                     """{"enabled": true, "recoveryCodes": ["AAAA-BBBB", "CCCC-DDDD"]}"""
+                }
+                route == "/admin/workspace-requests" -> {
+                    val statut = parametres.substringAfter("status=").substringBefore('&')
+                    """{"status": "$statut", "requests": [${demandes.filterValues { it == statut }.keys.joinToString(",") { demande(it) }}]}"""
+                }
+                route.startsWith("/admin/workspace-requests/") -> {
+                    val id = route.split('/')[3]
+                    if (demandes[id] != "pending") throw ApiException(409, "workspace_request_decided", "Cette demande n'est plus en attente.")
+                    if (route.endsWith("/accept")) demandes[id] = "accepted" else {
+                        demandes[id] = "refused"
+                        motifRefus = o!!["reason"]!!.jsonPrimitive.content
+                    }
+                    """{"request": ${demande(id)}}"""
+                }
+                route == "/workspace-requests" && methode == "GET" ->
+                    """{"requests": [${demandes.keys.joinToString(",") { demande(it) }}]}"""
+                route == "/workspace-requests" -> {
+                    demandes["d-2"] = "pending"
+                    demande("d-2")
+                }
+                route.startsWith("/workspace-requests/") -> {
+                    demandes[route.substringAfterLast('/')] = "cancelled"
+                    ""
                 }
                 route == "/admin/accounts" -> {
                     val statut = parametres.substringAfter("status=").substringBefore('&')
@@ -171,6 +203,72 @@ class AdministrationTest {
         assertEquals("refused", api.statuts["u-2"])
         assertTrue(api.appels.last { it.second.endsWith("/refuse") }.third!!.contains("Profession non vérifiable"))
         assertTrue(vm.ecran.value.comptes.isEmpty())
+    }
+
+    @Test
+    fun uneDemandeDOrganisationSAccepteOuSeRefuseAvecUnMotif() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        val demande = vm.ecran.value.demandes.single()
+        assertEquals("École de Lyon", demande.name)
+        assertEquals("u-3@test.invalid", demande.requester?.email)
+        assertTrue(demande.enAttente)
+
+        // Sans motif, le refus ne part pas
+        val avant = api.appels.size
+        vm.refuserOrganisation(demande, " ").join()
+        assertEquals("pending", api.demandes["d-1"])
+        assertTrue(api.appels.drop(avant).none { it.second.endsWith("/refuse") })
+
+        vm.accepterOrganisation(demande).join()
+        assertEquals("accepted", api.demandes["d-1"])
+        assertTrue(vm.ecran.value.demandes.isEmpty(), "la file des demandes en attente est relue")
+        assertNotNull(vm.ecran.value.message)
+
+        vm.choisirStatutDemandes(fr.vetbrain.vetnutri_mp.Compte.StatutDemande.ACCEPTEE).join()
+        assertEquals("w-9", vm.ecran.value.demandes.single().workspaceId)
+
+        // Une demande déjà décidée : l'erreur du serveur est montrée, l'écran reste ouvert
+        vm.refuserOrganisation(demande, "Trop tard").join()
+        assertNotNull(vm.ecran.value.erreur)
+        assertFalse(vm.ecran.value.accesRefuse)
+    }
+
+    @Test
+    fun unServeurSansDemandesDOrganisationNeBloquePasLEcran() = runBlocking {
+        val ancien = object : AppelApi {
+            override suspend fun appelJson(methode: String, chemin: String, corps: String?): String =
+                    if (chemin.contains("workspace-requests")) throw ApiException(404, "not_found", "Route inconnue") else api.appelJson(methode, chemin, corps)
+        }
+        val vm = AdministrationSiteViewModel({ ClientAdministration(ancien) }, Dispatchers.Unconfined)
+        vm.charger().join()
+        assertNull(vm.ecran.value.erreur)
+        assertTrue(vm.ecran.value.demandes.isEmpty())
+        assertEquals(listOf("u-1", "u-2"), vm.ecran.value.comptes.map { it.id })
+        assertEquals(1, vm.ecran.value.propositions.size)
+    }
+
+    @Test
+    fun monCompteDeposeEtRetireUneDemandeDOrganisation() = runBlocking {
+        val vm = fr.vetbrain.vetnutri_mp.ViewModel.MonCompteViewModel(
+                { fr.vetbrain.vetnutri_mp.Compte.ClientCompte(api) }, { _, _ -> true }, Dispatchers.Unconfined
+        )
+        vm.charger().join()
+        assertEquals(listOf("d-1"), vm.ecran.value.demandes.map { it.id })
+
+        vm.ouvrirFormulaireOrganisation()
+        vm.demanderOrganisation(fr.vetbrain.vetnutri_mp.Compte.TypeOrganisation.CLINIQUE, "  ", "").join()
+        assertTrue(vm.ecran.value.formulaireOrganisation, "sans nom, rien ne part")
+        vm.demanderOrganisation(fr.vetbrain.vetnutri_mp.Compte.TypeOrganisation.CLINIQUE, " Clinique des Lilas ", "").join()
+        val envoi = api.appels.last { it.first == "POST" && it.second == "/workspace-requests" }.third!!
+        assertTrue(envoi.contains("\"cabinet\"") && envoi.contains("\"Clinique des Lilas\""), envoi)
+        assertFalse(vm.ecran.value.formulaireOrganisation)
+        assertEquals(listOf("d-1", "d-2"), vm.ecran.value.demandes.map { it.id })
+        assertNotNull(vm.ecran.value.message)
+
+        vm.retirerDemandeOrganisation("d-2").join()
+        assertEquals("cancelled", api.demandes["d-2"])
+        assertEquals("cancelled", vm.ecran.value.demandes.first { it.id == "d-2" }.status)
     }
 
     @Test

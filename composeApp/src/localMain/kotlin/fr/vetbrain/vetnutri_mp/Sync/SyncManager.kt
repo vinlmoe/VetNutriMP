@@ -107,8 +107,15 @@ class SyncManager(
         return null
     }
 
-    /** Connexion (adresse du serveur déjà définie). [codeTotp] : si [ResultatConnexion.CodeRequis]. */
+    /**
+     * Connexion. Sans adresse de serveur enregistrée, celle du site ([PagesLegales.SITE_PAR_DEFAUT])
+     * est retenue : se connecter ne demande que l'adresse électronique et le mot de passe.
+     * [codeTotp] : si [ResultatConnexion.CodeRequis].
+     */
     override suspend fun connecter(email: String, motDePasse: String, codeTotp: String?): ResultatConnexion {
+        if (api == null && store.lireEtat().serverUrl == null) {
+            definirServeur(fr.vetbrain.vetnutri_mp.Compte.PagesLegales.SITE_PAR_DEFAUT)?.let { return ResultatConnexion.Erreur(it) }
+        }
         val client = api ?: store.lireEtat().serverUrl?.let { client(it) }
                 ?: return ResultatConnexion.Erreur("Indiquez d'abord l'adresse du serveur.")
         return try {

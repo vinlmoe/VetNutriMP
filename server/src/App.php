@@ -50,6 +50,7 @@ use VetNutri\User\UserRepository;
 use VetNutri\Workspace\Access;
 use VetNutri\Workspace\InvitationService;
 use VetNutri\Workspace\Revisions;
+use VetNutri\Workspace\WorkspaceRequests;
 use VetNutri\Workspace\WorkspaceService;
 
 /**
@@ -449,6 +450,19 @@ final class App
     public function adminBootstrap(): AdminBootstrap
     {
         return $this->service('adminBootstrap', fn (): AdminBootstrap => new AdminBootstrap($this->db(), $this->users(), $this->adminLog()));
+    }
+
+    /** Demandes de création d'un cabinet ou d'une école, décidées par un administrateur. */
+    public function workspaceRequests(): WorkspaceRequests
+    {
+        return $this->service('workspaceRequests', fn (): WorkspaceRequests => new WorkspaceRequests(
+            $this->db(),
+            $this->cipher(),
+            $this->workspaces(),
+            $this->users(),
+            $this->adminLog(),
+            $this->clock(),
+        ));
     }
 
     public function adminLog(): AdminLog

@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Administration
 
+import fr.vetbrain.vetnutri_mp.Compte.DemandeOrganisation
 import fr.vetbrain.vetnutri_mp.Examens.AppelApi
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -62,6 +63,15 @@ interface ServiceAdministration {
 
     /** Publie tous les changements en attente en une nouvelle version de la base partagée. */
     suspend fun publier(notes: String): Publication
+
+    /** Demandes de création d'une organisation d'un statut ([StatutDemande]), les plus anciennes d'abord. */
+    suspend fun demandesOrganisation(statut: String): List<DemandeOrganisation>
+
+    /** Accepte la demande : le cabinet ou l'école est créé, le demandeur en devient responsable. */
+    suspend fun accepterOrganisation(demandeId: String): DemandeOrganisation
+
+    /** Refuse la demande ; [motif] est envoyé au demandeur (jamais journalisé). */
+    suspend fun refuserOrganisation(demandeId: String, motif: String): DemandeOrganisation
 }
 
 object StatutCompte {
@@ -289,6 +299,22 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
 
     override suspend fun publier(notes: String): Publication =
             lire("POST", "/admin/catalog/publish", Publication.serializer(), corps(CorpsNotes.serializer(), CorpsNotes(notes.trim())))
+
+    override suspend fun demandesOrganisation(statut: String): List<DemandeOrganisation> =
+            lire("GET", "/admin/workspace-requests?status=${statut.encodeURLParameter()}&limit=500", ReponseDemandes.serializer()).requests
+
+    override suspend fun accepterOrganisation(demandeId: String): DemandeOrganisation =
+            lire("POST", "/admin/workspace-requests/${id(demandeId)}/accept", ReponseDemande.serializer(), "{}").request
+
+    override suspend fun refuserOrganisation(demandeId: String, motif: String): DemandeOrganisation =
+            lire("POST", "/admin/workspace-requests/${id(demandeId)}/refuse", ReponseDemande.serializer(),
+                    corps(CorpsMotif.serializer(), CorpsMotif(motif.trim()))).request
+
+    @Serializable
+    private data class ReponseDemandes(val requests: List<DemandeOrganisation> = emptyList())
+
+    @Serializable
+    private data class ReponseDemande(val request: DemandeOrganisation)
 
     @Serializable
     private data class ReponseComptes(val accounts: List<CompteAdmin> = emptyList())

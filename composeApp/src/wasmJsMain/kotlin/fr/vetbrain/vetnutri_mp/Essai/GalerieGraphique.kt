@@ -85,6 +85,7 @@ internal fun GalerieGraphique() {
                     HistogrammeGenerique(listOf("A", "B", "C", "D"), listOf(12f, 30f, 22f, 8f), "Essai", "u")
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("7. Exposants : kg⁰·⁷⁵ · m² · 10⁻³ · x⁴⁵⁶⁸⁹⁺ · H₂O · 中文 · µg · ≥ ≤ ± × → α β")
                     Text("6. Material")
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         CircularProgressIndicator(progress = 0.7f)

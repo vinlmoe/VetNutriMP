@@ -117,6 +117,15 @@ server/
 - **Courriels** : `POST /auth/forgot-password` envoie son courriel après la réponse (même
   durée que l'adresse ait un compte ou non). Invitations d'un groupe par adresse : 20 par
   compte et par heure (429), 3 par adresse invitée et par jour (même réponse 202, sans envoi).
+- **Création d'une organisation** (cabinet, école) : tant que `workspaces.require_validation` est vrai
+  (défaut), `POST /workspaces` répond 403 `workspace_validation_required` hors administrateur ; le compte
+  dépose une demande (`POST /workspace-requests` `{type, name, message?}`, `GET /workspace-requests`,
+  `DELETE /workspace-requests/{id}` ; 5 en attente au plus, 409 `too_many_workspace_requests`) qu'un
+  administrateur décide (`GET /admin/workspace-requests?status=pending`,
+  `POST /admin/workspace-requests/{id}/accept` crée l'espace avec le demandeur pour responsable,
+  `…/refuse` `{reason}` ; 409 `workspace_request_decided` ; courriel au demandeur, décision au journal sans
+  le motif). Table `workspace_requests` (migration 0013, nom, message et motif chiffrés par la clé du site).
+  Tests : `WorkspaceRequestsTest`.
 - **Plafonds par compte** (409) : 20 espaces créés (`too_many_workspaces`), 20 groupes
   (`too_many_groups`), 50 propositions en cours (`too_many_proposals`), 200 oppositions à la
   recherche sans fiche synchronisée (`too_many_pending_opt_outs`) ; 200 fiches citées par

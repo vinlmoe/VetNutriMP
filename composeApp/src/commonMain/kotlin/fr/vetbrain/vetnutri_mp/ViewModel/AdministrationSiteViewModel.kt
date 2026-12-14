@@ -10,6 +10,8 @@ import fr.vetbrain.vetnutri_mp.Administration.PropositionAdmin
 import fr.vetbrain.vetnutri_mp.Administration.ServiceAdministration
 import fr.vetbrain.vetnutri_mp.Administration.StatutCompte
 import fr.vetbrain.vetnutri_mp.Administration.StatutProposition
+import fr.vetbrain.vetnutri_mp.Compte.DemandeOrganisation
+import fr.vetbrain.vetnutri_mp.Compte.StatutDemande
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Sync.ApiException
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
@@ -38,6 +40,9 @@ data class EcranAdministration(
         // Comptes
         val statutComptes: String = StatutCompte.EN_ATTENTE,
         val comptes: List<CompteAdmin> = emptyList(),
+        // Organisations (cliniques, enseignement)
+        val statutDemandes: String = StatutDemande.EN_ATTENTE,
+        val demandes: List<DemandeOrganisation> = emptyList(),
         // Base partagée
         val statutPropositions: String = StatutProposition.EN_ATTENTE,
         val propositions: List<PropositionAdmin> = emptyList(),
@@ -107,8 +112,20 @@ class AdministrationSiteViewModel(
     fun charger(): Job = action { s ->
         _ecran.update { it.copy(accesRefuse = false) }
         lireComptes(s)
+        lireDemandes(s)
         lirePropositions(s)
         lireChangements(s)
+    }
+
+    private suspend fun lireDemandes(s: ServiceAdministration) {
+        val demandes = try {
+            s.demandesOrganisation(_ecran.value.statutDemandes)
+        } catch (e: ApiException) {
+            // Serveur d'une version antérieure, sans les demandes d'organisation.
+            if (e.status != 404) throw e
+            emptyList()
+        }
+        _ecran.update { it.copy(demandes = demandes) }
     }
 
     private suspend fun lireComptes(s: ServiceAdministration) {
@@ -167,6 +184,26 @@ class AdministrationSiteViewModel(
     }
 
     private fun nom(compte: CompteAdmin): String = compte.displayName?.takeIf { it.isNotBlank() } ?: compte.email
+
+    // --- Organisations ------------------------------------------------------------------------
+
+    fun choisirStatutDemandes(statut: String): Job {
+        _ecran.update { it.copy(statutDemandes = statut, demandes = emptyList()) }
+        return action { lireDemandes(it) }
+    }
+
+    fun accepterOrganisation(demande: DemandeOrganisation): Job = action { s ->
+        s.accepterOrganisation(demande.id)
+        lireDemandes(s)
+        _ecran.update { it.copy(message = translate("admin.organisations.acceptee", demande.name)) }
+    }
+
+    fun refuserOrganisation(demande: DemandeOrganisation, motif: String): Job = action { s ->
+        if (motif.isBlank()) return@action
+        s.refuserOrganisation(demande.id, motif)
+        lireDemandes(s)
+        _ecran.update { it.copy(message = translate("admin.organisations.refusee", demande.name)) }
+    }
 
     // --- Base partagée ------------------------------------------------------------------------
 

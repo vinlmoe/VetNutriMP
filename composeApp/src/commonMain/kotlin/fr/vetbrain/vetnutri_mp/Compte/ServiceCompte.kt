@@ -3,6 +3,7 @@ package fr.vetbrain.vetnutri_mp.Compte
 import fr.vetbrain.vetnutri_mp.Examens.AppelApi
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
+import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -51,6 +52,15 @@ interface ServiceCompte {
      * secours, montrés une seule fois. Les autres sessions du compte sont fermées.
      */
     suspend fun confirmerTotp(code: String): List<String>
+
+    /** Mes demandes de création d'une organisation, les plus récentes d'abord. */
+    suspend fun demandesOrganisation(): List<DemandeOrganisation>
+
+    /** Dépose une demande ([TypeOrganisation]) : un administrateur du site la valide ou la refuse. */
+    suspend fun demanderOrganisation(type: String, nom: String, message: String?): DemandeOrganisation
+
+    /** Retire une demande encore en attente. */
+    suspend fun retirerDemandeOrganisation(demandeId: String)
 }
 
 /** Rôle de site et double authentification du compte connecté (`/auth/me`). */
@@ -162,6 +172,23 @@ class ClientCompte(private val api: AppelApi) : ServiceCompte {
     override suspend fun confirmerTotp(code: String): List<String> =
             lire("POST", "/auth/totp/confirm", ReponseTotp.serializer(),
                     json.encodeToString(CorpsCode.serializer(), CorpsCode(code.filterNot { it.isWhitespace() }))).recoveryCodes
+
+    override suspend fun demandesOrganisation(): List<DemandeOrganisation> =
+            lire("GET", "/workspace-requests", ReponseDemandes.serializer()).requests
+
+    override suspend fun demanderOrganisation(type: String, nom: String, message: String?): DemandeOrganisation =
+            lire("POST", "/workspace-requests", DemandeOrganisation.serializer(),
+                    json.encodeToString(CorpsDemande.serializer(), CorpsDemande(type, nom.trim(), message?.trim()?.takeIf { it.isNotEmpty() })))
+
+    override suspend fun retirerDemandeOrganisation(demandeId: String) {
+        api.appelJson("DELETE", "/workspace-requests/${demandeId.encodeURLPathPart()}", null)
+    }
+
+    @Serializable
+    private data class ReponseDemandes(val requests: List<DemandeOrganisation> = emptyList())
+
+    @Serializable
+    private data class CorpsDemande(val type: String, val name: String, val message: String? = null)
 
     @Serializable
     private data class ProfilSecurite(val role: String? = null, val user: CompteSecurite? = null, val session: SessionSecurite? = null)
