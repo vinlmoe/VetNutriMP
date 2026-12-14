@@ -53,6 +53,16 @@ interface ServiceCompte {
      */
     suspend fun confirmerTotp(code: String): List<String>
 
+    /** Données personnelles du compte. */
+    suspend fun profil(): ProfilCompte
+
+    /**
+     * Modifie le profil (null : inchangé ; chaîne vide : efface le numéro d'ordre ou l'école).
+     * Un autre [profession] que le type actuel devient une demande décidée par un
+     * administrateur ; le type actuel retire la demande en attente.
+     */
+    suspend fun modifierProfil(nom: String?, numeroOrdre: String?, ecole: String?, profession: String?): ProfilCompte
+
     /** Mes demandes de création d'une organisation, les plus récentes d'abord. */
     suspend fun demandesOrganisation(): List<DemandeOrganisation>
 
@@ -173,6 +183,23 @@ class ClientCompte(private val api: AppelApi) : ServiceCompte {
             lire("POST", "/auth/totp/confirm", ReponseTotp.serializer(),
                     json.encodeToString(CorpsCode.serializer(), CorpsCode(code.filterNot { it.isWhitespace() }))).recoveryCodes
 
+    override suspend fun profil(): ProfilCompte = lire("GET", "/account/profile", ReponseProfil.serializer()).user
+
+    override suspend fun modifierProfil(nom: String?, numeroOrdre: String?, ecole: String?, profession: String?): ProfilCompte =
+            lire("POST", "/account/profile", ReponseProfil.serializer(),
+                    json.encodeToString(CorpsProfil.serializer(), CorpsProfil(nom, numeroOrdre, ecole, profession))).user
+
+    @Serializable
+    private data class ReponseProfil(val user: ProfilCompte = ProfilCompte())
+
+    @Serializable
+    private data class CorpsProfil(
+            val displayName: String? = null,
+            val ordinalNumber: String? = null,
+            val school: String? = null,
+            val profession: String? = null
+    )
+
     override suspend fun demandesOrganisation(): List<DemandeOrganisation> =
             lire("GET", "/workspace-requests", ReponseDemandes.serializer()).requests
 
@@ -238,6 +265,9 @@ object PagesLegales {
 
     fun confidentialite(site: String?, langue: String): String =
             racine(site) + if (langue == "fr") "/confidentialite.html" else "/privacy.html"
+
+    /** Adresse du site : celle du serveur configuré, sinon [SITE_PAR_DEFAUT]. */
+    fun site(site: String?): String = racine(site)
 
     private fun racine(site: String?): String =
             site?.trim()?.trimEnd('/')?.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: SITE_PAR_DEFAUT

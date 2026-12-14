@@ -126,6 +126,13 @@ server/
   `…/refuse` `{reason}` ; 409 `workspace_request_decided` ; courriel au demandeur, décision au journal sans
   le motif). Table `workspace_requests` (migration 0013, nom, message et motif chiffrés par la clé du site).
   Tests : `WorkspaceRequestsTest`.
+- **Profil** : `GET /account/profile`, `POST /account/profile` `{displayName?, ordinalNumber?, school?,
+  profession?}` (chaîne vide : efface le numéro d'ordre ou l'école ; un enseignant garde une école). Un autre
+  type de compte est une demande, décidée par `POST /admin/accounts/{id}/profession` `{accept}` (liste :
+  `GET /admin/profession-requests` ; 409 `no_profession_request`). Inscription d'un enseignant : `school`
+  obligatoire. Migration 0014. Tests : `ProfilTest`.
+- **Auteur des consultations** : `GET /workspaces/{id}/consultations/authors?animalId=…` (tout membre) :
+  `createdBy`, `updatedBy` (`userId`, `displayName`), dates.
 - **Plafonds par compte** (409) : 20 espaces créés (`too_many_workspaces`), 20 groupes
   (`too_many_groups`), 50 propositions en cours (`too_many_proposals`), 200 oppositions à la
   recherche sans fiche synchronisée (`too_many_pending_opt_outs`) ; 200 fiches citées par
@@ -1401,6 +1408,28 @@ reste celle de la remise réellement notée (`attempt` envoyé par le client, ce
 envoyée après une nouvelle remise, elle est marquée `outdated` (chez l'étudiant et l'enseignant, et
 comptée dans la réponse du `PUT`). La publication attend la clôture : aucun étudiant ne lit sa note ni
 le barème pendant qu'il peut encore rendre une copie.
+
+## Cas envoyés pour avis ou correction
+
+Hors examen aussi : un compte actif envoie une copie **figée** d'une consultation (export JSON, 4 Mo au
+plus), chiffrée par la clé du site. Migration `0015_cas_envoyes.sql`, service `src/Cases/SharedCases.php`.
+
+| Route | Rôle |
+|-------|------|
+| `GET /api/v1/cases` | `{sent, received}` |
+| `POST /api/v1/cases` `{title, content, message?, anonymized?, expiresInDays?}` | 201 `{case, token}` ; le jeton du lien n'est donné qu'ici (empreinte SHA-256 en base) |
+| `POST /api/v1/cases/open` `{token}` | ouvre par le lien (`…#cas=<jeton>`) ou le jeton ; note l'accès du compte |
+| `GET /api/v1/cases/{id}` | cas et contenu (auteur, ou compte qui l'a ouvert tant que le lien vaut) |
+| `POST /api/v1/cases/{id}/revoke` | l'auteur retire le lien |
+| `DELETE /api/v1/cases/{id}` | l'auteur supprime le cas ; un destinataire le retire de sa liste |
+| `GET`, `POST /api/v1/cases/{id}/comments` | commentaires accrochés (`anchorType` : `case`, `consultation`, `ration`, `ration_line`, `nutrient` ; `kind` : `remark`, `error`, `to_fix`, `ok` ; `parentId` : réponse) |
+| `POST …/comments/{commentId}/resolve` `{resolved}` | traité ou non (tout participant) |
+| `DELETE …/comments/{commentId}` | son propre commentaire |
+
+Un compte sans accès reçoit 404 (`shared_case_not_found`), comme pour un cas inexistant. Plafonds : 100 cas
+par compte, 500 commentaires par cas, 30 envois et 60 ouvertures par heure. La suppression du compte de
+l'auteur emporte ses cas ; ses commentaires ailleurs restent, sans nom. Tests :
+`tests/Integration/SharedCasesTest.php`.
 
 ## Recherche sur données anonymisées
 

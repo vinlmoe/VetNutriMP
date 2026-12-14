@@ -339,17 +339,23 @@ class SyncManager(
         }
     }
 
+    override suspend fun lireFiche(table: String, id: String): Map<String, List<JsonObject>>? {
+        if (TablesSynchronisees.table(table)?.versionnee != true) return null
+        return CatalogueSync.lireFamille(store, table, id)
+    }
+
     override suspend fun proposer(
             table: String,
             id: String,
             revision: Boolean,
             justification: String,
-            source: String?
+            source: String?,
+            lignes: Map<String, List<JsonObject>>?
     ): ResultatActionSync {
         if (justification.isBlank()) return ResultatActionSync(false, "La justification est obligatoire.")
         val (client, espace) = clientEtEspace() ?: return ResultatActionSync(false, MESSAGE_CONNEXION)
         val corps = if (revision) {
-            val famille = CatalogueSync.lireFamille(store, table, id)
+            val famille = lignes ?: CatalogueSync.lireFamille(store, table, id)
                     ?: return ResultatActionSync(false, "Fiche introuvable sur cet appareil.")
             buildJsonObject {
                 put("kind", "revision"); put("targetTable", table); put("targetId", id)
@@ -401,6 +407,18 @@ class SyncManager(
         val espace = etatLocal.workspaceId ?: return null
         val client = api ?: etatLocal.serverUrl?.let { client(it) } ?: return null
         return if (client.aUneSession()) fr.vetbrain.vetnutri_mp.Recherche.ClientRecherche(client, espace) else null
+    }
+
+    override suspend fun auteurs(): fr.vetbrain.vetnutri_mp.Compte.ServiceAuteurs? {
+        val etatLocal = store.lireEtat()
+        val espace = etatLocal.workspaceId ?: return null
+        val client = api ?: etatLocal.serverUrl?.let { client(it) } ?: return null
+        return if (client.aUneSession()) fr.vetbrain.vetnutri_mp.Compte.ClientAuteurs(client, espace) else null
+    }
+
+    override suspend fun cas(): fr.vetbrain.vetnutri_mp.Cas.ServiceCas? {
+        val client = api ?: store.lireEtat().serverUrl?.let { client(it) } ?: return null
+        return if (client.aUneSession()) fr.vetbrain.vetnutri_mp.Cas.ClientCas(client) else null
     }
 
     override suspend fun compte(): fr.vetbrain.vetnutri_mp.Compte.ServiceCompte? {

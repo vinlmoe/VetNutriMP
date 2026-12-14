@@ -51,6 +51,9 @@ data class EcranMonCompte(
         val versionTexte: String = VERSION_CONDITIONS,
         /** Mes demandes de création d'une organisation (clinique, enseignement). */
         val demandes: List<fr.vetbrain.vetnutri_mp.Compte.DemandeOrganisation> = emptyList(),
+        /** Données personnelles (null : pas encore lues, ou serveur sans profil modifiable). */
+        val profil: fr.vetbrain.vetnutri_mp.Compte.ProfilCompte? = null,
+        val formulaireProfil: Boolean = false,
         /** Formulaire de demande ouvert. */
         val formulaireOrganisation: Boolean = false
 ) {
@@ -109,6 +112,45 @@ class MonCompteViewModel(
         val securite = s.securite()
         _ecran.update { it.copy(securite = securite) }
         lireDemandes(s)
+        lireProfil(s)
+    }
+
+    // --- Données personnelles ----------------------------------------------------------------
+
+    private suspend fun lireProfil(s: ServiceCompte) {
+        val profil = try {
+            s.profil()
+        } catch (e: fr.vetbrain.vetnutri_mp.Sync.ApiException) {
+            // Serveur d'une version antérieure, sans profil modifiable.
+            if (e.status != 404) throw e
+            null
+        }
+        _ecran.update { it.copy(profil = profil) }
+    }
+
+    fun ouvrirFormulaireProfil() = _ecran.update { it.copy(formulaireProfil = true, erreur = null) }
+
+    fun fermerFormulaireProfil() = _ecran.update { it.copy(formulaireProfil = false) }
+
+    /**
+     * Enregistre nom, numéro d'ordre et école ; un autre type de compte que l'actuel part en
+     * demande à un administrateur (le type actuel retire la demande en attente).
+     */
+    fun enregistrerProfil(nom: String, numeroOrdre: String, ecole: String, profession: String): Job = action { s ->
+        val actuel = _ecran.value.profil ?: return@action
+        if (nom.isBlank()) return@action
+        if (profession == fr.vetbrain.vetnutri_mp.Compte.TypeCompte.ENSEIGNANT && ecole.isBlank()) {
+            _ecran.update { it.copy(erreur = translate("profil.ecole.requise")) }
+            return@action
+        }
+        val typeChange = profession != actuel.profession || actuel.professionRequest != null
+        val profil = s.modifierProfil(nom.trim(), numeroOrdre.trim(), ecole.trim(), profession.takeIf { typeChange })
+        _ecran.update {
+            it.copy(
+                    profil = profil, formulaireProfil = false,
+                    message = translate(if (profil.professionRequest != null) "profil.typeDemande" else "profil.enregistre")
+            )
+        }
     }
 
     // --- Organisations ----------------------------------------------------------------------

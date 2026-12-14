@@ -350,6 +350,41 @@ administrateur se nomme toujours par `server/bin/make-admin.php`. Tests : `Admin
   bandeau de l'espace. Sans adresse enregistrée, `SyncManager.connecter` retient `PagesLegales.SITE_PAR_DEFAUT`
   (vetnutri.fr), aussi proposée dans Paramètres.
 
+### Profil, type de compte et auteur des consultations
+- **Profil** (`/account/profile`, migration 0014) : nom, numéro d'ordre et école (`users.school_enc`) se modifient
+  librement ; un autre type de compte (profession) devient une demande (`profession_request…`) qu'un
+  administrateur décide (`/admin/profession-requests`, `POST /admin/accounts/{id}/profession {accept}`, courriel,
+  journal `profession_accept` / `profession_refuse`). Un enseignant déclare son école : obligatoire à
+  l'inscription (`school`, 422 sinon) et pour demander ce type ; il ne peut pas l'effacer. L'adresse de connexion
+  ne se modifie pas. Client : `ProfilCompte`, `ServiceCompte.profil` / `modifierProfil`, `DialogueProfil` dans
+  « Mon compte », cartes en tête de l'onglet Comptes de l'administration. Tests : `AdministrationTest`,
+  `server/tests/Integration/ProfilTest.php`.
+- **Auteur d'une consultation** : le serveur pose `created_by` / `updated_by` à chaque écriture synchronisée ;
+  `GET /workspaces/{id}/consultations/authors?animalId=…` (tout membre) les rend avec le nom du compte.
+  Client : `Compte/AuteursConsultations.kt` (`SynchronisationService.auteurs()`, null sans session ni espace),
+  `AuteursConsultationsViewModel`, ligne « Créée par … · modifiée par … » de `ConsultationCard`. Une
+  consultation faite hors ligne porte le compte qui l'a envoyée.
+- **Police de la version web** : `wasmJsMain/resources/polices/Roboto-Regular.ttf` (Apache 2.0), lue par `main`
+  et enregistrée comme police de secours avant le premier texte : la police intégrée au moteur n'a ni exposants
+  ni indices (kg⁰·⁷⁵, H₂O), et Compose ne sait pas les télécharger. Ligne 7 de `?galerie`.
+
+### Cas envoyés pour avis ou correction (hors examen aussi)
+Copie **figée** d'une consultation et de ses rations, envoyée à un confrère ou à un enseignant ; la fiche de
+l'auteur n'est jamais modifiée (pas d'édition par lien : le destinataire duplique). Serveur : migration 0015
+(`shared_cases`, `shared_case_access`, `shared_case_comments` ; titre, contenu et commentaires chiffrés par la
+clé du site ; aucune table Room), `Cases/SharedCases`, `Routes/cases.php` (`/cases`, `/cases/open`,
+`/cases/{id}`, `…/revoke`, `…/comments`, `…/resolve`). Le lien porte un jeton aléatoire montré une seule fois
+(seule son empreinte est gardée) et s'ouvre avec un compte actif ; l'ouverture est notée, ce qui donne les « cas
+reçus ». Un tiers reçoit 404 comme pour un cas inexistant. Client : `Cas/ServiceCas.kt` (`ClientCas` sur
+`AppelApi`, fourni par `SynchronisationService.cas()`, null sans session), moteur pur `Data/CasEnvoye.kt`
+(`preparerCasAEnvoyer` : export réduit à la consultation, anonymisé par défaut, sans rattachement d'examen ;
+`resumeCas` : lecture sans import ; `preparerCasRecu` : mêmes garanties que `preparerCopieRemise`, préfixe
+`copie-<cas>-1-`), `CasViewModel`, `View/CasView.kt` (`Screen.CasEnvoyes`, icône de la liste des animaux,
+compte connecté ; `DialogueEnvoyerCas` dans le menu de la fiche animal). Commentaires accrochés au cas, à la
+consultation, à une ration ou à une ligne (`AncreCas`, nature `NatureCommentaire`, réponses, « traité »).
+« Dupliquer dans ma base » : `ExamGradingViewModel.importerCasRecu`. Tests : `Cas/CasTest`,
+`server/tests/Integration/SharedCasesTest.php`.
+
 ### Robustesse de la synchronisation
 - Réception : chaque ligne reçue s'applique dans un point de reprise (`EcritureLocale.essayer`, SAVEPOINT) ;
   si elle échoue (parent pas encore reçu…), elle est gardée dans `SYNC_INBOX` et réessayée après chaque

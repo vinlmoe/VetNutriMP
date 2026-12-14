@@ -71,10 +71,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 @Composable
-private fun discretAdmin(): Color = MaterialTheme.colors.onSurface.copy(alpha = 0.62f)
+internal fun discretAdmin(): Color = MaterialTheme.colors.onSurface.copy(alpha = 0.62f)
 
 /** Libellé traduit `prefixe.valeur`, ou la valeur brute si le serveur en envoie une inconnue. */
-private fun libelle(prefixe: String, valeur: String): String =
+internal fun libelle(prefixe: String, valeur: String): String =
         translate("$prefixe.$valeur").let { if (it == "$prefixe.$valeur") valeur else it }
 
 /** Valeur d'une colonne de fiche, lisible (texte sans guillemets, « — » pour une valeur absente). */
@@ -107,6 +107,12 @@ fun AdministrationSiteView(viewModel: AdministrationSiteViewModel, onNavigateBac
     }
     // Recherche de l'onglet affiché (texte gardé d'un onglet à l'autre).
     var recherche by remember { mutableStateOf("") }
+
+    // Proposition ouverte : sa revue occupe tout l'écran, le retour ramène à la liste.
+    ecran.comparaison?.let {
+        RevuePropositionView(it, ecran, viewModel)
+        return
+    }
 
     Column(Modifier.fillMaxSize()) {
         TopBarSimple(title = translate("admin.titre"), onNavigateBack = onNavigateBack) {
@@ -150,7 +156,6 @@ fun AdministrationSiteView(viewModel: AdministrationSiteViewModel, onNavigateBac
         }
     }
 
-    ecran.comparaison?.let { DialogueProposition(it, ecran, viewModel) }
 }
 
 private const val ONGLET_JOURNAL = 3
@@ -181,7 +186,7 @@ private fun CompteRecherche(trouves: Int, total: Int) {
 }
 
 @Composable
-private fun MessagesAdmin(ecran: EcranAdministration, onFermer: () -> Unit) {
+internal fun MessagesAdmin(ecran: EcranAdministration, onFermer: () -> Unit) {
     val texte = ecran.erreur ?: ecran.message ?: return
     val couleur = if (ecran.erreur != null) VetNutriColors.Error else VetNutriColors.Primary
     Card(Modifier.fillMaxWidth(), elevation = 0.dp, border = BorderStroke(1.dp, couleur)) {
@@ -193,7 +198,7 @@ private fun MessagesAdmin(ecran: EcranAdministration, onFermer: () -> Unit) {
 }
 
 @Composable
-private fun CarteAdmin(titre: String, aide: String? = null, contenu: @Composable ColumnScope.() -> Unit) {
+internal fun CarteAdmin(titre: String, aide: String? = null, contenu: @Composable ColumnScope.() -> Unit) {
     Card(Modifier.fillMaxWidth(), elevation = 0.dp, border = BorderStroke(1.dp, VetNutriColors.Primary.copy(alpha = 0.25f))) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(titre, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.subtitle1, color = VetNutriColors.PrimaryVariant)
@@ -233,12 +238,46 @@ private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAd
     var aRefuser by remember { mutableStateOf<CompteAdmin?>(null) }
     var aConfirmer by remember { mutableStateOf<Pair<CompteAdmin, ActionCompte>?>(null) }
 
+    // Changements de type de compte demandés par leur titulaire
+    ecran.demandesType.filter {
+        Recherche.correspond(recherche, it.displayName, it.email, it.profession, it.professionRequest?.profession, it.professionRequest?.school, it.school)
+    }.forEach { compte ->
+        val demande = compte.professionRequest ?: return@forEach
+        CarteAdmin(translate("admin.type.titre", compte.displayName?.takeIf { it.isNotBlank() } ?: compte.email)) {
+            Text(
+                    translate(
+                            "admin.type.changement",
+                            libelle("web.inscription.profession", compte.profession.orEmpty()),
+                            libelle("web.inscription.profession", demande.profession)
+                    ),
+                    style = MaterialTheme.typography.body2
+            )
+            Text(
+                    listOfNotNull(
+                            compte.email,
+                            (demande.school ?: compte.school)?.takeIf { it.isNotBlank() }?.let { translate("profil.ecole.valeur", it) },
+                            demande.requestedAt?.let { translate("admin.organisations.deposee", dateHeureIsoLisible(it)) }
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.caption, color = discretAdmin()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+                Button(
+                        onClick = { viewModel.deciderTypeCompte(compte, true) }, enabled = !ecran.chargement,
+                        colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
+                ) { Text(translate("admin.type.accepter")) }
+                OutlinedButton(
+                        onClick = { viewModel.deciderTypeCompte(compte, false) }, enabled = !ecran.chargement,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = VetNutriColors.Error)
+                ) { Text(translate("admin.comptes.refuser")) }
+            }
+        }
+    }
     FiltreStatut(StatutCompte.TOUS, ecran.statutComptes, "admin.comptes.statut") { viewModel.choisirStatutComptes(it) }
     if (ecran.comptes.isEmpty() && !ecran.chargement) {
         Text(translate("admin.comptes.aucun"), color = discretAdmin())
     }
     val comptes = ecran.comptes.filter {
-        Recherche.correspond(recherche, it.displayName, it.email, it.profession, it.ordinalNumber, it.id)
+        Recherche.correspond(recherche, it.displayName, it.email, it.profession, it.ordinalNumber, it.school, it.id)
     }
     CompteRecherche(comptes.size, ecran.comptes.size)
     comptes.forEach { compte ->
@@ -246,8 +285,9 @@ private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAd
             Text(
                     listOfNotNull(
                             compte.email,
-                            compte.profession?.takeIf { it.isNotBlank() },
-                            compte.ordinalNumber?.takeIf { it.isNotBlank() }
+                            compte.profession?.takeIf { it.isNotBlank() }?.let { libelle("web.inscription.profession", it) },
+                            compte.ordinalNumber?.takeIf { it.isNotBlank() },
+                            compte.school?.takeIf { it.isNotBlank() }?.let { translate("profil.ecole.valeur", it) }
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.body2
             )
@@ -581,100 +621,18 @@ private fun LigneProposition(proposition: PropositionAdmin, libre: Boolean, onOu
     }
 }
 
-/** Proposition ouverte : justification, comparaison avec la fiche partagée, décision. */
-@Composable
-private fun DialogueProposition(comparaison: ComparaisonProposition, ecran: EcranAdministration, viewModel: AdministrationSiteViewModel) {
-    val proposition = comparaison.proposal
-    var reponse by remember(proposition.id, proposition.rowVersion) { mutableStateOf("") }
-    val ouverte = StatutProposition.ouverte(proposition.status)
-    AlertDialog(
-            onDismissRequest = viewModel::fermerProposition,
-            title = { Text(proposition.label ?: translate("admin.propositions.titre")) },
-            text = {
-                Column(
-                        Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
-                ) {
-                    Text(
-                            listOf(
-                                    libelle("admin.propositions.type", proposition.kind),
-                                    libelleTable(proposition.targetTable),
-                                    libelle("admin.propositions.statut", proposition.status)
-                            ).joinToString(" · "),
-                            style = MaterialTheme.typography.caption, color = discretAdmin()
-                    )
-                    ChampLu("admin.propositions.justification", proposition.justification)
-                    ChampLu("admin.propositions.source", proposition.source)
-                    ChampLu("admin.propositions.reponse", proposition.response)
-                    Divider()
-                    val r = comparaison.summary
-                    Text(
-                            if (comparaison.base == null) translate("admin.propositions.nouvelle", r.added.toString())
-                            else translate(
-                                    "admin.propositions.resume",
-                                    r.added.toString(), r.changed.toString(), r.removed.toString(), r.unchanged.toString()
-                            ),
-                            fontWeight = FontWeight.Bold, style = MaterialTheme.typography.body2
-                    )
-                    comparaison.tables.forEach { table ->
-                        Text(libelleTable(table.table), fontWeight = FontWeight.Medium, style = MaterialTheme.typography.body2)
-                        table.rows.take(LIGNES_COMPAREES_MAX).forEach { LigneComparaison(it) }
-                        if (table.rows.size > LIGNES_COMPAREES_MAX) {
-                            Text(
-                                    translate("admin.propositions.lignesMasquees", (table.rows.size - LIGNES_COMPAREES_MAX).toString()),
-                                    style = MaterialTheme.typography.caption, color = discretAdmin()
-                            )
-                        }
-                    }
-                    if (ouverte) {
-                        Divider()
-                        OutlinedTextField(
-                                value = reponse, onValueChange = { reponse = it.take(2000) },
-                                label = { Text(translate("admin.propositions.reponse.champ")) },
-                                modifier = Modifier.fillMaxWidth(), minLines = 2
-                        )
-                        Text(translate("admin.propositions.reponse.aide"), style = MaterialTheme.typography.caption, color = discretAdmin())
-                    }
-                    ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
-                }
-            },
-            buttons = {
-                Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(AppSizes.paddingSmall),
-                        horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall, Alignment.End)
-                ) {
-                    TextButton(onClick = viewModel::fermerProposition) { Text(translate("examens.fermer")) }
-                    if (ouverte) {
-                        val libre = !ecran.chargement
-                        OutlinedButton(onClick = { viewModel.demanderComplement(reponse) }, enabled = libre && reponse.isNotBlank()) {
-                            Text(translate("admin.propositions.complement"))
-                        }
-                        OutlinedButton(
-                                onClick = { viewModel.refuserProposition(reponse) }, enabled = libre && reponse.isNotBlank(),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = VetNutriColors.Error)
-                        ) { Text(translate("admin.propositions.refuser")) }
-                        Button(
-                                onClick = { viewModel.accepter(reponse) }, enabled = libre,
-                                colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
-                        ) { Text(translate("admin.propositions.accepter")) }
-                    }
-                }
-            }
-    )
-}
-
 /** Lignes montrées par table dans une comparaison (une fiche d'aliment en a des centaines). */
-private const val LIGNES_COMPAREES_MAX = 60
+internal const val LIGNES_COMPAREES_MAX = 60
 
 @Composable
-private fun ChampLu(cle: String, valeur: String?) {
+internal fun ChampLu(cle: String, valeur: String?) {
     if (valeur.isNullOrBlank()) return
     Text(translate(cle), style = MaterialTheme.typography.caption, color = discretAdmin())
     Text(valeur, style = MaterialTheme.typography.body2)
 }
 
 @Composable
-private fun LigneComparaison(ligne: LigneComparee) {
+internal fun LigneComparaison(ligne: LigneComparee) {
     val couleur = when (ligne.status) {
         "added" -> VetNutriColors.Primary
         "removed" -> VetNutriColors.Error

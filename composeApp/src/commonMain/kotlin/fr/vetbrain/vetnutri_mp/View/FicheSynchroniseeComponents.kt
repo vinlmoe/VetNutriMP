@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,12 +40,14 @@ import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Components.FlowRow
 import fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation
 import fr.vetbrain.vetnutri_mp.Data.AlimentRation
+import fr.vetbrain.vetnutri_mp.Data.LignesFiche
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Sync.PorteeFiche
 import fr.vetbrain.vetnutri_mp.Theme.AppSizes
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.ViewModel.FicheSyncViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.GardeSuppressionCatalogueViewModel
+import fr.vetbrain.vetnutri_mp.ViewModel.RevisionPreparee
 import fr.vetbrain.vetnutri_mp.ViewModel.VersionsRationViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel
 
@@ -82,17 +87,28 @@ fun ficheEnLectureSeule(fiche: FicheSyncViewModel?): Boolean {
  * Bandeau d'une fiche du catalogue quand l'appareil est associé à un espace : portée (base
  * partagée, groupe, espace), version, remplacement, et actions « Dupliquer dans ma base »,
  * « Demander une révision » ou « Proposer pour la base partagée ».
+ *
+ * [revisionSaisie] : pour un écran dont les champs restent modifiables sur une fiche partagée
+ * (aliment), les lignes de la fiche ouverte et de la fiche saisie ; la demande de révision
+ * porte alors les corrections saisies, résumées avant l'envoi. Null rendu : saisie invalide
+ * (l'écran l'a signalé), la demande ne s'ouvre pas.
  */
 @Composable
-fun BandeauFicheSynchronisee(fiche: FicheSyncViewModel?, modifier: Modifier = Modifier) {
+fun BandeauFicheSynchronisee(
+        fiche: FicheSyncViewModel?,
+        modifier: Modifier = Modifier,
+        revisionSaisie: (() -> Pair<LignesFiche, LignesFiche>?)? = null
+) {
     fiche ?: return
     val statut by fiche.statut.collectAsState()
     val enCours by fiche.enCours.collectAsState()
     val message by fiche.message.collectAsState()
     val session by fiche.sessionOuverte.collectAsState()
+    val revision by fiche.revision.collectAsState()
     val s = statut ?: return
     if (s.portee == PorteeFiche.LOCALE && !s.depreciee && message == null) return
     var proposer by remember { mutableStateOf(false) }
+    val revisionAvecSaisie = revisionSaisie != null && s.portee == PorteeFiche.PARTAGEE && !s.depreciee
 
     Card(
             modifier = modifier.fillMaxWidth().padding(horizontal = AppSizes.paddingMedium, vertical = 4.dp),
@@ -120,6 +136,7 @@ fun BandeauFicheSynchronisee(fiche: FicheSyncViewModel?, modifier: Modifier = Mo
                 )
             }
             if (s.lectureSeule) Text(translate("sync.fiche.lectureSeule"), style = MaterialTheme.typography.caption)
+            if (revisionAvecSaisie) Text(translate("sync.fiche.revisionSaisie"), style = MaterialTheme.typography.caption)
             if (s.portee == PorteeFiche.ANCIEN_ESPACE) Text(translate("sync.fiche.ancienEspace"), style = MaterialTheme.typography.caption)
             if (s.depreciee) {
                 Text(
@@ -143,7 +160,18 @@ fun BandeauFicheSynchronisee(fiche: FicheSyncViewModel?, modifier: Modifier = Mo
                         }
                     }
                     if (s.portee == PorteeFiche.PARTAGEE && !s.depreciee) {
-                        OutlinedButton(onClick = { proposer = true }, enabled = session && !enCours) {
+                        OutlinedButton(onClick = {
+                            if (revisionSaisie == null) {
+                                fiche.oublierRevision()
+                                proposer = true
+                            } else {
+                                revisionSaisie()?.let { (ouverte, saisie) ->
+                                    fiche.oublierRevision()
+                                    fiche.preparerRevision(ouverte, saisie)
+                                    proposer = true
+                                }
+                            }
+                        }, enabled = session && !enCours) {
                             Text(translate("sync.fiche.demanderRevision"))
                         }
                     }
@@ -161,6 +189,9 @@ fun BandeauFicheSynchronisee(fiche: FicheSyncViewModel?, modifier: Modifier = Mo
     if (proposer) {
         DialogueProposition(
                 revision = s.portee == PorteeFiche.PARTAGEE,
+                table = fiche.table,
+                saisieAttendue = revisionAvecSaisie,
+                revisionPreparee = revision,
                 onEnvoyer = { justification, source ->
                     proposer = false
                     fiche.proposer(justification, source)
@@ -170,9 +201,20 @@ fun BandeauFicheSynchronisee(fiche: FicheSyncViewModel?, modifier: Modifier = Mo
     }
 }
 
-/** Formulaire d'une proposition : justification obligatoire, source facultative. */
+/**
+ * Formulaire d'une proposition : justification obligatoire, source facultative. Demande de
+ * révision d'un écran modifiable ([saisieAttendue]) : résumé des corrections saisies
+ * ([revisionPreparee], null tant qu'il se calcule), qui partiront avec la demande.
+ */
 @Composable
-private fun DialogueProposition(revision: Boolean, onEnvoyer: (String, String?) -> Unit, onAnnuler: () -> Unit) {
+private fun DialogueProposition(
+        revision: Boolean,
+        table: String,
+        saisieAttendue: Boolean,
+        revisionPreparee: RevisionPreparee?,
+        onEnvoyer: (String, String?) -> Unit,
+        onAnnuler: () -> Unit
+) {
     var justification by remember { mutableStateOf("") }
     var source by remember { mutableStateOf("") }
     AlertDialog(
@@ -189,6 +231,27 @@ private fun DialogueProposition(revision: Boolean, onEnvoyer: (String, String?) 
                             translate(if (revision) "sync.proposition.aideRevision" else "sync.proposition.aideCreation"),
                             style = MaterialTheme.typography.body2
                     )
+                    if (saisieAttendue) {
+                        val changements = revisionPreparee?.changements
+                        Text(
+                                when {
+                                    changements == null -> translate("sync.proposition.resume.calcul")
+                                    changements.isEmpty() -> translate("sync.proposition.resume.aucune")
+                                    revisionPreparee?.lignes == null -> translate("sync.proposition.resume.illisible")
+                                    else -> translate("sync.proposition.resume.titre", changements.size.toString())
+                                },
+                                style = MaterialTheme.typography.body2,
+                                fontWeight = FontWeight.Medium
+                        )
+                        val lignes = revisionPreparee?.lignes
+                        if (!changements.isNullOrEmpty() && lignes != null) {
+                            ResumeChangements(
+                                    table,
+                                    avecLignes(table, changements, lignes),
+                                    Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState())
+                            )
+                        }
+                    }
                     OutlinedTextField(
                             value = justification,
                             onValueChange = { justification = it.take(5000) },
@@ -208,7 +271,7 @@ private fun DialogueProposition(revision: Boolean, onEnvoyer: (String, String?) 
             confirmButton = {
                 Button(
                         onClick = { onEnvoyer(justification, source.ifBlank { null }) },
-                        enabled = justification.isNotBlank(),
+                        enabled = justification.isNotBlank() && (!saisieAttendue || revisionPreparee != null),
                         colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White),
                         modifier = Modifier.padding(horizontal = 8.dp)
                 ) { Text(translate("sync.proposition.envoyer")) }

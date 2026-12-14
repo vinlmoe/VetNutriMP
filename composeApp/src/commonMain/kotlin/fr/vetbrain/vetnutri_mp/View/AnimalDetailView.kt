@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.*
 import androidx.compose.material.DrawerState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.RateReview
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
@@ -314,6 +315,7 @@ private fun AnimalDetailLayout(
         var showAnonymizationDialog by remember { mutableStateOf(false) }
         // Examens en ligne : « Rendre ma copie » (compte connecté seulement)
         var showRendreCopie by remember { mutableStateOf(false) }
+        var showEnvoyerCas by remember { mutableStateOf(false) }
         val synchronisationExamens = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
         val sessionExamens = synchronisationExamens?.etat?.collectAsState()?.value?.sessionOuverte == true
         val lectureSeuleExamens by viewModel.lectureSeule.collectAsState()
@@ -606,6 +608,16 @@ private fun AnimalDetailLayout(
                                 }
                         }
 
+                        // Envoyer une copie figée de la consultation pour avis ou correction (hors examen aussi)
+                        if (sessionExamens && !lectureSeuleExamens) {
+                                Spacer(modifier = Modifier.height(AppSizes.paddingSmall))
+                                OutlinedButton(onClick = { showEnvoyerCas = true }, modifier = Modifier.fillMaxWidth()) {
+                                        Icon(imageVector = Icons.Default.RateReview, contentDescription = null)
+                                        Spacer(modifier = Modifier.width(AppSizes.paddingSmall))
+                                        Text(text = translate("cas.envoyer"))
+                                }
+                        }
+
                         // Bouton retour
                         Spacer(modifier = Modifier.height(AppSizes.paddingSmall))
                         Button(
@@ -648,6 +660,24 @@ private fun AnimalDetailLayout(
         // Contenu de la section courante, dialogues et messages
         val contenu: @Composable BoxScope.() -> Unit = {
                 SnackbarHost(hostState = snackbarHostState)
+
+                if (showEnvoyerCas && synchronisationExamens != null) {
+                        val casViewModel = fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel(synchronisationExamens, animalDetails.uuid, "cas") {
+                                fr.vetbrain.vetnutri_mp.ViewModel.CasViewModel(
+                                        { synchronisationExamens.cas() },
+                                        { fr.vetbrain.vetnutri_mp.Compte.PagesLegales.site(synchronisationExamens.etat.value.adresseServeur) }
+                                )
+                        }
+                        DialogueEnvoyerCas(
+                                viewModel = casViewModel,
+                                animal = animalDetails,
+                                consultationInitiale = consultationExamens?.uuid,
+                                exporterAnimal = {
+                                        settingsViewModel.exportAnimalJson(animalDetails, equationRepository, recipeRepository, conseilRepository)
+                                },
+                                onDismiss = { showEnvoyerCas = false }
+                        )
+                }
 
                 if (showRendreCopie && synchronisationExamens != null) {
                         val examensViewModel = fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel(synchronisationExamens, animalDetails.uuid) {

@@ -28,6 +28,8 @@ import fr.vetbrain.vetnutri_mp.Components.MultiSelectionCard
 import fr.vetbrain.vetnutri_mp.Components.NutrientSection
 import fr.vetbrain.vetnutri_mp.Components.TopBar
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
+import fr.vetbrain.vetnutri_mp.Data.LignesFiche
+import fr.vetbrain.vetnutri_mp.Sync.FicheAliment
 import fr.vetbrain.vetnutri_mp.Data.BiblioRef
 import fr.vetbrain.vetnutri_mp.Enumer.*
 import fr.vetbrain.vetnutri_mp.Enumer.AAEnum
@@ -163,210 +165,118 @@ fun FoodEditView(
                 }
         }
 
+        /**
+         * Aliment tel que saisi dans l'écran ; null si la saisie est invalide (l'erreur est
+         * alors affichée). [pourRevision] : demande de révision d'une fiche partagée, où
+         * l'aminogramme protégé (VF24), que l'écran n'enregistre pas, est repris tel quel pour
+         * ne pas ressortir comme un retrait.
+         */
+        fun alimentSaisi(pourRevision: Boolean = false): AlimentEv? {
+                if (nomState.value.isBlank()) {
+                        errorMessage = translate(LocalizationKeys.FoodEdit.ERROR_NAME_REQUIRED)
+                        showErrorMessage = true
+                        return null
+                }
+                if (selectedEspecesState.value.isEmpty()) {
+                        errorMessage = translate(LocalizationKeys.FoodEdit.ERROR_SPECIES_REQUIRED)
+                        showErrorMessage = true
+                        return null
+                }
+                if (!validateNutrients()) {
+                        errorMessage = translate(LocalizationKeys.FoodEdit.ERROR_NUTRIENTS_INVALID)
+                        showErrorMessage = true
+                        selectedTabIndex = 1 // onglet des nutriments
+                        return null
+                }
+
+                // Valeurs nutritionnelles : un champ vide supprime la valeur, un zéro explicite est conservé.
+                val processedNutrientValues = mutableMapOf<Nutrient, fr.vetbrain.vetnutri_mp.Data.NutrientQuantity>()
+                AppLog.d("FoodEditView", "[FoodSaveDebug][UI] Save clicked uuid=${aliment.uuid} " +
+                                "rawInputs=${nutrientValues.size} " +
+                                "sample=${nutrientValues.entries.take(8).joinToString { "${it.key.label}=${it.value}" }}")
+                nutrientValues.forEach { (nutrient, valueStr) ->
+                        // Protection de l'aminogramme : les acides aminés de VF24 ne s'enregistrent pas
+                        val isProtectedAA = nutrient is AAEnum && dataBState.value == "VF24"
+                        if (isProtectedAA) {
+                                if (pourRevision) aliment.valMap[nutrient]?.let { processedNutrientValues[nutrient] = it }
+                        } else if (valueStr.isNotBlank()) {
+                                val value = valueStr.replace(",", ".").toDoubleOrNull()
+                                if (value != null && value >= 0.0) {
+                                        processedNutrientValues[nutrient] =
+                                                fr.vetbrain.vetnutri_mp.Data.NutrientQuantity(value, nutrient.label)
+                                }
+                        }
+                }
+                AppLog.d("FoodEditView", "[FoodSaveDebug][UI] Processed map uuid=${aliment.uuid} " +
+                                "processedCount=${processedNutrientValues.size} " +
+                                "sample=${processedNutrientValues.entries.take(8).joinToString { "${it.key.label}=${it.value.value}" }}")
+
+                return aliment.copy(
+                        nom = nomState.value,
+                        brand = brandState.value.takeIf { it.isNotBlank() },
+                        gamme = gammeState.value.takeIf { it.isNotBlank() },
+                        ingredients = ingredientsState.value.takeIf { it.isNotBlank() },
+                        price = priceState.value.replace(",", ".").toDoubleOrNull(),
+                        categPrice = categPriceState.value.takeIf { it.isNotBlank() },
+                        quantInt = quantIntState.value.replace(",", ".").toDoubleOrNull(),
+                        cont = ContEnum.getByName(contState.value),
+                        consistent = consistentState.value,
+                        deprecated = deprecatedState.value,
+                        dataB = dataBState.value.takeIf { it.isNotBlank() },
+                        typeAliment = selectedFoodType.value,
+                        group = selectedFoodGroup.value,
+                        especes = selectedEspecesState.value.map { it.id }.toMutableList(),
+                        indicat = selectedIndications.value,
+                        valMap = processedNutrientValues.toMutableMap(),
+                        // Préserver la référence à la ration pour éviter les problèmes de clé étrangère
+                        rationUUID = aliment.rationUUID,
+                        energieParEspece = energieParEspeceState
+                                .mapNotNull { (k, v) ->
+                                        val d = v.replace(",", ".").toDoubleOrNull()
+                                        if (d != null && d > 0.0) k to d else null
+                                }
+                                .toMap()
+                )
+        }
+
         // Enregistrement : bouton rond ✓ en bas à droite, comme pour l'animal et la consultation
         val enregistrer: () -> Unit = {
-                                        scope.launch {
-                                                // Validation des champs obligatoires
-                                                 if (nomState.value.isBlank()) {
-                                                         errorMessage =
-                                                                 translate(LocalizationKeys.FoodEdit.ERROR_NAME_REQUIRED)
-                                                         showErrorMessage = true
-                                                         return@launch
-                                                 }
+                scope.launch {
+                        try {
+                                val updatedAliment = alimentSaisi() ?: return@launch
+                                AppLog.d("FoodEditView", "[FoodSaveDebug][UI] Calling saveAliment uuid=${updatedAliment.uuid} " +
+                                                "valMapCount=${updatedAliment.valMap.size}")
+                                viewModel.saveAliment(updatedAliment)
+                                showSuccessMessage = true
+                                onFoodSaved(updatedAliment)
+                                onNavigateBack()
+                        } catch (e: Exception) {
+                                e.rethrowIfCancellation()
+                                AppLog.e("FoodEditView", e.message ?: "Erreur", e)
+                                errorMessage = translate(LocalizationKeys.FoodEdit.ERROR_SAVE_FAILED, e.message ?: "")
+                                showErrorMessage = true
+                        }
+                }
+        }
 
-                                                 if (selectedEspecesState.value.isEmpty()) {
-                                                         errorMessage =
-                                                                 translate(LocalizationKeys.FoodEdit.ERROR_SPECIES_REQUIRED)
-                                                         showErrorMessage = true
-                                                         return@launch
-                                                 }
-
-                                                // Validation des nutriments
-                                                 if (!validateNutrients()) {
-                                                         errorMessage =
-                                                                 translate(LocalizationKeys.FoodEdit.ERROR_NUTRIENTS_INVALID)
-                                                         showErrorMessage = true
-                                                        selectedTabIndex =
-                                                                1 // Basculer sur l'onglet des
-                                                        // nutriments
-                                                        return@launch
-                                                }
-
-                                                // Conversion et sauvegarde
-                                                try {
-                                                        // Créer une map de valeurs nutritionnelles
-                                                        // en traitant correctement les valeurs
-                                                        // vides
-                                                        val processedNutrientValues =
-                                                                mutableMapOf<
-                                                                        Nutrient,
-                                                                        fr.vetbrain.vetnutri_mp.Data.NutrientQuantity>()
-
-                                                        // Log pour débugger
-                                                        AppLog.d("FoodEditView", "[FoodSaveDebug][UI] Save clicked uuid=${aliment.uuid} " +
-                                                                        "rawInputs=${nutrientValues.size} " +
-                                                                        "sample=${nutrientValues.entries.take(8).joinToString { "${it.key.label}=${it.value}" }}")
-
-                                                        // Traiter les valeurs présentes dans l'UI
-                                                        nutrientValues.forEach { (nutrient, valueStr) ->
-
-                                                                // Appliquer la protection de
-                                                                // l'aminogramme :
-                                                                // ne pas sauvegarder les acides
-                                                                // aminés pour VF24
-                                                                val isProtectedAA =
-                                                                        nutrient is AAEnum &&
-                                                                                dataBState.value ==
-                                                                                        "VF24"
-
-                                                                if (!isProtectedAA) {
-                                                                        // Si la valeur n'est pas
-                                                                        // vide et
-                                                                        // est valide, l'ajouter à
-                                                                        // la map
-                                                                        if (valueStr.isNotBlank()) {
-                                                                                val value =
-                                                                                        valueStr.replace(
-                                                                                                        ",",
-                                                                                                        "."
-                                                                                                )
-                                                                                                .toDoubleOrNull()
-                                                                                if (value != null && value >= 0.0) {
-                                                                                        processedNutrientValues[
-                                                                                                nutrient] =
-                                                                                                fr.vetbrain
-                                                                                                        .vetnutri_mp
-                                                                                                        .Data
-                                                                                                        .NutrientQuantity(
-                                                                                                                value,
-                                                                                                                nutrient.label
-                                                                                                        )
-                                                                                }
-                                                                        }
-                                                                        // Un champ vide supprime la valeur ; un
-                                                                        // zéro explicite est conservé.
-                                                                }
-                                                        }
-
-                                                        // Log pour débugger
-                                                        AppLog.d("FoodEditView", "[FoodSaveDebug][UI] Processed map uuid=${aliment.uuid} " +
-                                                                        "processedCount=${processedNutrientValues.size} " +
-                                                                        "sample=${processedNutrientValues.entries.take(8).joinToString { "${it.key.label}=${it.value.value}" }}")
-
-                                                        val updatedAliment =
-                                                                aliment.copy(
-                                                                        nom = nomState.value,
-                                                                        brand =
-                                                                                brandState.value
-                                                                                        .takeIf {
-                                                                                                it.isNotBlank()
-                                                                                        },
-                                                                        gamme =
-                                                                                gammeState.value
-                                                                                        .takeIf {
-                                                                                                it.isNotBlank()
-                                                                                        },
-                                                                        ingredients =
-                                                                                ingredientsState
-                                                                                        .value
-                                                                                        .takeIf {
-                                                                                                it.isNotBlank()
-                                                                                        },
-                                                                        price =
-                                                                                priceState
-                                                                                        .value
-                                                                                        .replace(
-                                                                                                ",",
-                                                                                                "."
-                                                                                        )
-                                                                                        .toDoubleOrNull(),
-                                                                        categPrice =
-                                                                                categPriceState
-                                                                                        .value
-                                                                                        .takeIf {
-                                                                                                it.isNotBlank()
-                                                                                        },
-                                                                        quantInt =
-                                                                                quantIntState
-                                                                                        .value
-                                                                                        .replace(
-                                                                                                ",",
-                                                                                                "."
-                                                                                        )
-                                                                                        .toDoubleOrNull(),
-                                                                        cont =
-                                                                                ContEnum.getByName(
-                                                                                        contState
-                                                                                                .value
-                                                                                ),
-                                                                        consistent =
-                                                                                consistentState
-                                                                                        .value,
-                                                                        deprecated =
-                                                                                deprecatedState
-                                                                                        .value,
-                                                                        dataB =
-                                                                                dataBState.value
-                                                                                        .takeIf {
-                                                                                                it.isNotBlank()
-                                                                                        },
-                                                                        typeAliment =
-                                                                                selectedFoodType
-                                                                                        .value,
-                                                                        group =
-                                                                                selectedFoodGroup
-                                                                                        .value,
-                                                                        especes =
-                                                                                selectedEspecesState
-                                                                                        .value
-                                                                                        .map {
-                                                                                                it.id
-                                                                                        }
-                                                                                        .toMutableList(),
-                                                                        indicat =
-                                                                                selectedIndications
-                                                                                        .value,
-                                                                        valMap =
-                                                                                processedNutrientValues
-                                                                                        .toMutableMap(),
-                                                                        // Préserver la référence à
-                                                                        // la ration pour éviter les
-                                                                        // problèmes de clé
-                                                                        // étrangère
-                                                                        rationUUID =
-                                                                                aliment.rationUUID,
-                                                                        energieParEspece =
-                                                                                energieParEspeceState
-                                                                                        .mapNotNull { (k, v) ->
-                                                                                                val d = v.replace(",", ".").toDoubleOrNull()
-                                                                                                if (d != null && d > 0.0) k to d else null
-                                                                                        }
-                                                                                        .toMap()
-                                                                )
-                                                         try {
-                                                                AppLog.d("FoodEditView", "[FoodSaveDebug][UI] Calling saveAliment uuid=${updatedAliment.uuid} " +
-                                                                                "valMapCount=${updatedAliment.valMap.size}")
-                                                                viewModel.saveAliment(
-                                                                        updatedAliment
-                                                                )
-                                                                showSuccessMessage = true
-                                                                onFoodSaved(updatedAliment)
-                                                                onNavigateBack()
-                                                         } catch (e: Exception) {
-                                                                 e.rethrowIfCancellation()
-                                                                 AppLog.e("FoodEditView", e.message ?: "Erreur", e)
-                                                                 errorMessage =
-                                                                         translate(LocalizationKeys.FoodEdit.ERROR_SAVE_FAILED, e.message ?: "")
-                                                                 showErrorMessage = true
-                                                         }
-                                                 } catch (e: Exception) {
-                                                         e.rethrowIfCancellation()
-                                                         errorMessage =
-                                                                 translate(LocalizationKeys.FoodEdit.ERROR_SAVE_FAILED, e.message ?: "")
-                                                         showErrorMessage = true
-                                                 }
-                                        }
-}
+        /**
+         * Demande de révision d'un aliment partagé : lignes de l'aliment ouvert et de l'aliment
+         * saisi (même conversion des deux côtés, seules les corrections saisies ressortent).
+         */
+        val revisionSaisie: () -> Pair<LignesFiche, LignesFiche>? = {
+                try {
+                        alimentSaisi(pourRevision = true)?.let { saisi ->
+                                // Mêmes références bibliographiques que l'enregistrement (celles de l'onglet)
+                                FicheAliment.lignes(aliment) to FicheAliment.lignes(saisi.copy(biblioRefs = selectedBiblioRefs))
+                        }
+                } catch (e: Exception) {
+                        e.rethrowIfCancellation()
+                        AppLog.e("FoodEditView", e.message ?: "Erreur", e)
+                        errorMessage = translate(LocalizationKeys.FoodEdit.ERROR_SAVE_FAILED, e.message ?: "")
+                        showErrorMessage = true
+                        null
+                }
+        }
 
         // Compte associé : fiche de la base partagée ou d'un groupe en lecture seule
         val ficheSync = rememberFicheSync("FOOD", aliment.uuid)
@@ -423,7 +333,7 @@ fun FoodEditView(
                 }
         ) { paddingValues ->
                 Column(modifier = Modifier.padding(paddingValues).fillMaxSize()) {
-                        BandeauFicheSynchronisee(ficheSync)
+                        BandeauFicheSynchronisee(ficheSync, revisionSaisie = revisionSaisie)
 
                         // Onglets
                         AdaptiveTabRow(

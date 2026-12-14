@@ -87,7 +87,9 @@ fun ConsultationCard(
         onDuplicate: () -> Unit = {},
         isDeleteEnabled: Boolean = true,
         onClick: () -> Unit = {},
-        modifier: Modifier = Modifier
+        modifier: Modifier = Modifier,
+        /** « Créée par … · modifiée par … » (compte connecté) ; null : rien. */
+        auteurs: String? = null
 ) {
         Card(
                 modifier =
@@ -166,6 +168,10 @@ fun ConsultationCard(
                                                         color = Color.Gray
                                                 )
                                         }
+                                }
+
+                                auteurs?.let {
+                                        Text(text = it, style = MaterialTheme.typography.caption, color = Color.Gray)
                                 }
 
                                 Divider(

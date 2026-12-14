@@ -53,3 +53,26 @@ data class DemandeOrganisation(
 
 /** Code d'erreur du serveur quand la création directe d'un cabinet ou d'une école est refusée. */
 const val ERREUR_VALIDATION_ORGANISATION = "workspace_validation_required"
+
+/** Types de compte (profession déclarée), dans les valeurs du serveur. */
+object TypeCompte {
+    const val ENSEIGNANT = "enseignant"
+    val TOUS = listOf("veterinaire", "etudiant", ENSEIGNANT, "autre")
+}
+
+/** Changement de type de compte demandé, en attente de la décision d'un administrateur. */
+@Serializable
+data class DemandeTypeCompte(val profession: String = "", val school: String? = null, val requestedAt: String? = null)
+
+/** Données personnelles du compte connecté (`/account/profile`). */
+@Serializable
+data class ProfilCompte(
+        val id: String = "",
+        val email: String = "",
+        val displayName: String? = null,
+        val ordinalNumber: String? = null,
+        val profession: String = "",
+        /** Établissement déclaré (obligatoire pour un enseignant). */
+        val school: String? = null,
+        val professionRequest: DemandeTypeCompte? = null
+)

@@ -56,6 +56,42 @@ return static function (Router $r): void {
         return Response::json(['deleted' => true] + $resultat)->withCookie($app->sessions()->clearCookieHeader());
     }, $session);
 
+    // Profil : nom, numéro d'ordre et école se modifient librement ; un autre type de compte
+    // (profession) devient une demande qu'un administrateur décide. Le type actuel retire la
+    // demande en attente.
+    $r->get('/account/profile', static fn (Request $req, App $app): array => ['user' => $req->requireUser()->toArray()], $session);
+
+    $r->post('/account/profile', static function (Request $req, App $app): array {
+        $user = $req->requireUser();
+        $corps = $req->json();
+        $texte = static function (string $champ) use ($corps): ?string {
+            if (!array_key_exists($champ, $corps) || $corps[$champ] === null) {
+                return null;
+            }
+            if (!is_string($corps[$champ])) {
+                throw ApiException::validation('Champ « ' . $champ . ' » invalide.', $champ);
+            }
+            return $corps[$champ];
+        };
+        $nom = $texte('displayName');
+        $numero = $texte('ordinalNumber');
+        $ecole = $texte('school');
+        $profession = $req->enum('profession', \VetNutri\User\User::PROFESSIONS, false);
+        $visee = $profession ?? $user->profession;
+        if ($ecole !== null && trim($ecole) === '' && ($visee === 'enseignant' || $user->profession === 'enseignant')) {
+            throw ApiException::validation('Un compte enseignant garde un établissement déclaré.', 'school');
+        }
+        return $app->db()->transaction(static function () use ($app, $user, $nom, $numero, $ecole, $profession): array {
+            if ($nom !== null || $numero !== null || $ecole !== null) {
+                $app->users()->updateProfile($user->id, $nom, null, $numero, $ecole);
+            }
+            if ($profession !== null) {
+                $app->users()->requestProfession($user->id, $profession, $profession === $user->profession ? null : $ecole);
+            }
+            return ['user' => $app->users()->requireById($user->id)->toArray()];
+        });
+    }, $session);
+
     $r->post('/account/terms', static function (Request $req, App $app): array {
         $version = $req->json()['termsVersion'] ?? null;
         if (!is_string($version)) {

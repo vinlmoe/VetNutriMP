@@ -101,7 +101,8 @@ class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) : f
             numeroOrdre: String?,
             cleInvitation: String?,
             acceptation: Boolean,
-            versionConditions: String
+            versionConditions: String,
+            ecole: String? = null
     ): String {
         val corps = buildJsonObject {
             put("email", email.trim())
@@ -109,6 +110,7 @@ class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) : f
             put("displayName", nom.trim())
             put("profession", profession)
             numeroOrdre?.trim()?.takeIf { it.isNotEmpty() }?.let { put("ordinalNumber", it) }
+            ecole?.trim()?.takeIf { it.isNotEmpty() }?.let { put("school", it) }
             cleInvitation?.trim()?.takeIf { it.isNotEmpty() }?.let { put("invitationKey", it) }
             put("acceptTerms", acceptation)
             put("termsVersion", versionConditions)

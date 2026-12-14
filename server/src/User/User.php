@@ -46,6 +46,12 @@ final class User
          * administrateur : il ne peut pas créer d'espace.
          */
         public readonly bool $invitedOnly = false,
+        /** École déclarée (compte de type enseignant). */
+        public readonly ?string $school = null,
+        /** Changement de type de compte demandé, en attente d'un administrateur. */
+        public readonly ?string $professionRequest = null,
+        public readonly ?string $professionRequestSchool = null,
+        public readonly ?string $professionRequestAt = null,
     ) {
     }
 
@@ -93,6 +99,12 @@ final class User
             'termsVersion' => $this->termsVersion,
             'termsAcceptedAt' => Dates::dbToIso($this->termsAcceptedAt),
             'invitedOnly' => $this->invitedOnly,
+            'school' => $this->school,
+            'professionRequest' => $this->professionRequest === null ? null : [
+                'profession' => $this->professionRequest,
+                'school' => $this->professionRequestSchool,
+                'requestedAt' => Dates::dbToIso($this->professionRequestAt),
+            ],
         ];
     }
 }

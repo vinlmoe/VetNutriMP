@@ -198,6 +198,17 @@ final class MailTemplates
         ) . self::SIGNATURE);
     }
 
+    public function professionDecision(string $to, ?string $nom, bool $accepte): Message
+    {
+        return new Message($to, 'Votre type de compte — VetNutri', sprintf(
+            "%s\n\n%s",
+            self::salutation($nom),
+            $accepte
+                ? 'Le changement de type de compte que vous avez demandé a été accepté. Il apparaît dans « Mon compte ».'
+                : 'Le changement de type de compte que vous avez demandé n\'a pas été accepté. Votre compte garde son type actuel.'
+        ) . self::SIGNATURE);
+    }
+
     private static function salutation(?string $nom): string
     {
         return $nom === null || $nom === '' ? 'Bonjour,' : 'Bonjour ' . $nom . ',';

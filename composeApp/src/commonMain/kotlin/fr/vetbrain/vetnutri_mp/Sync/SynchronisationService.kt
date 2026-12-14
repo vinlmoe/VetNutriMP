@@ -73,10 +73,25 @@ interface SynchronisationService {
     suspend fun dupliquer(table: String, id: String): ResultatActionSync
 
     /**
-     * Proposition pour la base partagée : [revision] = demande de révision d'une fiche partagée
-     * (contenu actuel joint), sinon fiche personnelle de l'espace à partager.
+     * Lignes de la fiche [table]/[id] telle qu'elle est enregistrée (table → lignes, enfants
+     * compris), au format des lignes Room ; null si la fiche est inconnue ou sans espace associé.
      */
-    suspend fun proposer(table: String, id: String, revision: Boolean, justification: String, source: String?): ResultatActionSync
+    suspend fun lireFiche(table: String, id: String): Map<String, List<JsonObject>>? = null
+
+    /**
+     * Proposition pour la base partagée : [revision] = demande de révision d'une fiche partagée,
+     * sinon fiche personnelle de l'espace à partager. [lignes] : contenu proposé d'une révision
+     * (la fiche avec les corrections saisies) ; null : la fiche enregistrée, sans modification
+     * (la demande ne porte alors que la justification).
+     */
+    suspend fun proposer(
+            table: String,
+            id: String,
+            revision: Boolean,
+            justification: String,
+            source: String?,
+            lignes: Map<String, List<JsonObject>>? = null
+    ): ResultatActionSync
 
     suspend fun mesPropositions(): ResultatPropositions
 
@@ -105,6 +120,18 @@ interface SynchronisationService {
      * authentification : l'écran l'explique.
      */
     suspend fun administration(): fr.vetbrain.vetnutri_mp.Administration.ServiceAdministration?
+
+    /**
+     * Traçabilité des consultations (qui a créé, qui a modifié) pour l'espace ouvert ou associé ;
+     * null sans session ni espace (rien n'est alors affiché).
+     */
+    suspend fun auteurs(): fr.vetbrain.vetnutri_mp.Compte.ServiceAuteurs? = null
+
+    /**
+     * Cas envoyés pour avis ou correction (hors examen aussi) avec la session du compte ; null
+     * sans session ouverte (la fonction est masquée ou expliquée).
+     */
+    suspend fun cas(): fr.vetbrain.vetnutri_mp.Cas.ServiceCas? = null
 }
 
 /** Lignes de l'appareil par table synchronisée (seulement les tables non vides). */

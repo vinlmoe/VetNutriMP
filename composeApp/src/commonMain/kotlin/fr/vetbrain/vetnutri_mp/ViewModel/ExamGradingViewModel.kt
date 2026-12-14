@@ -769,6 +769,31 @@ class ExamGradingViewModel(
     }
 
     /**
+     * « Dupliquer dans ma base » d'un cas reçu pour avis ([fr.vetbrain.vetnutri_mp.Data.preparerCasRecu]) :
+     * même import sûr qu'une copie d'examen (aucune fiche du compte réécrite), sans rattachement à
+     * un examen. [onFini] reçoit l'identifiant de l'animal créé (ou déjà présent), ou l'erreur.
+     */
+    fun importerCasRecu(casId: String, contenu: String, onFini: (animalId: String?, erreur: String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val (aliments, references) = fichesCiteesParCopie(contenu)
+                val prete = fr.vetbrain.vetnutri_mp.Data.preparerCasRecu(
+                        casId, contenu,
+                        alimentsConnus = aliments.filter { id -> foodRepository?.getFoodById(id) != null }.toSet(),
+                        referencesConnues = references.filter { id -> referenceRepository?.getReferenceEvById(id) != null }.toSet()
+                )
+                if (prete.erreur != null) return@launch onFini(null, prete.erreur)
+                val dejaLa = prete.animalId?.let { animalRepository?.getAnimalById(it) } != null
+                if (!dejaLa) importerCopieComplete(prete)
+                onFini(prete.animalId, null)
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                onFini(null, e.message ?: translate("cas.erreur"))
+            }
+        }
+    }
+
+    /**
      * Importe une copie remise préparée ; en cas d'import partiel (fiche refusée, erreur), l'animal
      * déjà créé est retiré pour que le chargement suivant réessaie la copie au lieu de la compter
      * « déjà chargée » avec un référentiel ou un aliment manquant. Lève l'erreur de l'import.

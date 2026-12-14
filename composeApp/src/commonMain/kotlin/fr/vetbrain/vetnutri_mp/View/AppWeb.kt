@@ -181,7 +181,7 @@ private val PROFESSIONS = listOf("veterinaire", "etudiant", "enseignant", "autre
 private fun InscriptionWebView(
         etat: EtatSessionWeb.Inscription,
         site: String,
-        onInscrire: (String, String, String, String, String, String, Boolean) -> Unit,
+        onInscrire: (String, String, String, String, String, String, Boolean, String) -> Unit,
         onRetour: () -> Unit
 ) {
     var email by remember { mutableStateOf("") }
@@ -190,6 +190,7 @@ private fun InscriptionWebView(
     var profession by remember { mutableStateOf(PROFESSIONS.first()) }
     var numeroOrdre by remember { mutableStateOf("") }
     var cle by remember { mutableStateOf("") }
+    var ecole by remember { mutableStateOf("") }
     var accepte by remember { mutableStateOf(false) }
     CarteCentreeWeb {
         LogoWeb()
@@ -226,6 +227,14 @@ private fun InscriptionWebView(
                 }
             }
         }
+        // Un enseignant déclare son établissement dès l'inscription
+        if (profession == fr.vetbrain.vetnutri_mp.Compte.TypeCompte.ENSEIGNANT) {
+            OutlinedTextField(
+                    value = ecole, onValueChange = { ecole = it.take(200) }, singleLine = true,
+                    label = { Text(translate("profil.ecole.obligatoire")) },
+                    modifier = Modifier.fillMaxWidth()
+            )
+        }
         OutlinedTextField(
                 value = numeroOrdre, onValueChange = { numeroOrdre = it }, singleLine = true,
                 label = { Text(translate("web.inscription.numeroOrdre")) },
@@ -249,7 +258,7 @@ private fun InscriptionWebView(
         LiensLegaux(site)
         etat.erreur?.let { Text(it, color = MaterialTheme.colors.error) }
         Button(
-                onClick = { onInscrire(email, motDePasse, nom, profession, numeroOrdre, cle, accepte) },
+                onClick = { onInscrire(email, motDePasse, nom, profession, numeroOrdre, cle, accepte, ecole) },
                 enabled = !etat.enCours && accepte,
                 modifier = Modifier.fillMaxWidth()
         ) { Text(if (etat.enCours) translate("web.inscription.enCours") else translate("web.inscription.envoyer")) }

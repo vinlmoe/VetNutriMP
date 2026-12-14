@@ -39,6 +39,16 @@ fun ConsultationsView(
     val selectedConsultation by viewModel.selectedConsultation.collectAsState()
     val isEditingConsultation by remember { derivedStateOf { viewModel.isEditingConsultation } }
     val showFullScreenEdit by viewModel.showFullScreenEdit.collectAsState()
+    // Traçabilité : qui a créé et modifié chaque consultation (compte connecté à un espace)
+    val synchronisation = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
+    val auteursViewModel = fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel(synchronisation, animal?.uuid) {
+        fr.vetbrain.vetnutri_mp.ViewModel.AuteursConsultationsViewModel({ synchronisation?.auteurs() }, animal?.uuid.orEmpty())
+    }
+    val auteurs by auteursViewModel.auteurs.collectAsState()
+    val versionsConsultations = animal?.consultations?.map { it.uuid to it.versionEnLigne }
+    androidx.compose.runtime.LaunchedEffect(auteursViewModel, versionsConsultations) {
+        if (!animal?.uuid.isNullOrEmpty()) auteursViewModel.charger()
+    }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     var consultationToDelete by remember { mutableStateOf<ConsultationEv?>(null) }
 
@@ -94,6 +104,7 @@ fun ConsultationsView(
         ConsultationsMainView(
                 viewModel = viewModel,
                 animal = animal,
+                auteurs = auteurs,
                 sortedConsultations = sortedConsultations,
                 selectedConsultation = selectedConsultation,
                 isEditingConsultation = isEditingConsultation,
@@ -112,6 +123,7 @@ fun ConsultationsView(
 private fun ConsultationsMainView(
         viewModel: AnimalDetailViewModel,
         animal: fr.vetbrain.vetnutri_mp.Data.AnimalEv?,
+        auteurs: Map<String, fr.vetbrain.vetnutri_mp.Compte.AuteursConsultation>,
         sortedConsultations: List<ConsultationEv>,
         selectedConsultation: ConsultationEv?,
         isEditingConsultation: Boolean,
@@ -203,6 +215,7 @@ private fun ConsultationsMainView(
                         ) {
                             items(sortedConsultations) { consultation ->
                                 ConsultationCard(
+                                        auteurs = auteurs[consultation.uuid]?.let { libelleAuteurs(it) },
                                         consultation = consultation,
                                         isSelected =
                                                 selectedConsultation?.uuid == consultation.uuid,
@@ -320,4 +333,17 @@ private fun ConsultationsMainView(
             }
         }
     }
+}
+
+/** « Créée par A le … · modifiée par B le … » ; la modification n'est dite que si elle diffère. */
+private fun libelleAuteurs(a: fr.vetbrain.vetnutri_mp.Compte.AuteursConsultation): String? {
+    fun nom(p: fr.vetbrain.vetnutri_mp.Compte.AuteurLigne?): String? =
+            p?.let { it.displayName?.takeIf { n -> n.isNotBlank() } ?: translate("consultation.auteur.inconnu") }
+    val creation = nom(a.createdBy)?.let {
+        translate("consultation.auteur.creee", it, fr.vetbrain.vetnutri_mp.Utils.dateHeureIsoLisible(a.createdAt))
+    }
+    val modification = nom(a.updatedBy)?.takeIf { a.updatedAt != a.createdAt }?.let {
+        translate("consultation.auteur.modifiee", it, fr.vetbrain.vetnutri_mp.Utils.dateHeureIsoLisible(a.updatedAt))
+    }
+    return listOfNotNull(creation, modification).joinToString(" · ").ifEmpty { null }
 }

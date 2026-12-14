@@ -9,7 +9,12 @@ import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import fr.vetbrain.vetnutri_mp.Data.ChangementFiche
+import fr.vetbrain.vetnutri_mp.Data.ComparaisonFiche
+import fr.vetbrain.vetnutri_mp.Data.LignesFiche
+import fr.vetbrain.vetnutri_mp.Data.NatureChangement
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -22,6 +27,12 @@ import kotlinx.serialization.json.JsonObject
 interface ServiceAdministration {
     /** Comptes d'un statut ([StatutCompte]), les plus anciens d'abord. */
     suspend fun comptes(statut: String): List<CompteAdmin>
+
+    /** Comptes qui demandent un changement de type (profession), les plus anciennes demandes d'abord. */
+    suspend fun demandesTypeCompte(): List<CompteAdmin>
+
+    /** Accepte ou refuse le changement de type demandé par le compte ; un courriel le lui annonce. */
+    suspend fun deciderTypeCompte(compteId: String, accepter: Boolean): CompteAdmin
 
     /** Valide une inscription en attente, réactive un compte désactivé ou lève la restriction d'un compte invité. */
     suspend fun valider(compteId: String): CompteAdmin
@@ -48,8 +59,18 @@ interface ServiceAdministration {
     /** Comparaison de la proposition avec la fiche partagée actuelle. */
     suspend fun comparaison(propositionId: String): ComparaisonProposition
 
-    /** Accepte la proposition relue en version [versionLue] : elle devient un changement en attente. */
-    suspend fun accepter(propositionId: String, versionLue: Int, reponse: String?)
+    /**
+     * Fiche proposée (`{table, rowId, rows}`), pour la revoir en entier ; null si le serveur ne
+     * la donne pas.
+     */
+    suspend fun contenuProposition(propositionId: String): JsonObject?
+
+    /**
+     * Accepte la proposition relue en version [versionLue] : elle devient un changement en
+     * attente. [contenu] : fiche retouchée par l'administrateur (écarts écartés ou valeurs
+     * corrigées) ; null : la proposition telle quelle.
+     */
+    suspend fun accepter(propositionId: String, versionLue: Int, reponse: String?, contenu: JsonObject? = null)
 
     suspend fun refuserProposition(propositionId: String, versionLue: Int, reponse: String)
 
@@ -110,7 +131,11 @@ data class CompteAdmin(
         val validatedAt: String? = null,
         val lastLoginAt: String? = null,
         /** Compte entré par une clé d'invitation, sans création d'espace tant qu'il n'est pas validé. */
-        val invitedOnly: Boolean = false
+        val invitedOnly: Boolean = false,
+        /** Établissement déclaré (enseignant). */
+        val school: String? = null,
+        /** Changement de type de compte demandé par le titulaire. */
+        val professionRequest: fr.vetbrain.vetnutri_mp.Compte.DemandeTypeCompte? = null
 ) {
     val administrateur: Boolean get() = role == "admin"
 }
@@ -208,6 +233,39 @@ data class ComparaisonProposition(
         val summary: ResumeComparaison = ResumeComparaison()
 )
 
+/**
+ * Écarts de la comparaison du serveur (de la fiche partagée actuelle vers la proposition), pour
+ * la revue case par case. [propose] : lignes de la proposition, où se retrouve chaque ligne
+ * modifiée (le serveur ne donne que les colonnes propres de sa clé).
+ */
+fun ComparaisonProposition.changements(racine: String, propose: LignesFiche): List<ChangementFiche> {
+    val resultat = ArrayList<ChangementFiche>()
+    for (t in tables) {
+        for (l in t.rows) {
+            when (l.status) {
+                "added", "removed" -> {
+                    val ligne = l.row ?: continue
+                    resultat += ChangementFiche(
+                            t.table, ComparaisonFiche.cle(racine, t.table, ligne),
+                            if (l.status == "added") NatureChangement.AJOUTEE else NatureChangement.RETIREE, ligne = ligne
+                    )
+                }
+                "changed" -> {
+                    val cleServeur = l.key as? JsonObject
+                    val ligne = propose[t.table].orEmpty().firstOrNull { candidate ->
+                        t.table == racine || cleServeur != null && cleServeur.all { (c, v) -> ComparaisonFiche.memeValeur(candidate[c], v) }
+                    } ?: continue
+                    val cle = ComparaisonFiche.cle(racine, t.table, ligne)
+                    for (c in l.columns) {
+                        resultat += ChangementFiche(t.table, cle, NatureChangement.MODIFIEE, c.column, c.before ?: JsonNull, c.after ?: JsonNull)
+                    }
+                }
+            }
+        }
+    }
+    return resultat
+}
+
 @Serializable
 data class ChangementEnAttente(
         val id: Long,
@@ -244,6 +302,12 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
     override suspend fun comptes(statut: String): List<CompteAdmin> =
             lire("GET", "/admin/accounts?status=${statut.encodeURLParameter()}&limit=500", ReponseComptes.serializer()).accounts
 
+    override suspend fun demandesTypeCompte(): List<CompteAdmin> =
+            lire("GET", "/admin/profession-requests?limit=500", ReponseComptes.serializer()).accounts
+
+    override suspend fun deciderTypeCompte(compteId: String, accepter: Boolean): CompteAdmin =
+            lire("POST", "/admin/accounts/${id(compteId)}/profession", ReponseCompte.serializer(), "{\"accept\": $accepter}").compte()
+
     override suspend fun valider(compteId: String): CompteAdmin =
             lire("POST", "/admin/accounts/${id(compteId)}/validate", ReponseCompte.serializer(), "{}").compte()
 
@@ -273,8 +337,18 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
     override suspend fun comparaison(propositionId: String): ComparaisonProposition =
             lire("GET", "/admin/catalog/proposals/${id(propositionId)}/diff", ComparaisonProposition.serializer())
 
-    override suspend fun accepter(propositionId: String, versionLue: Int, reponse: String?) {
-        decider(propositionId, "accept", versionLue, reponse)
+    override suspend fun contenuProposition(propositionId: String): JsonObject? {
+        val texte = api.appelJson("GET", "/catalog/proposals/${id(propositionId)}", null)
+        return try {
+            ((json.parseToJsonElement(texte) as? JsonObject)?.get("proposal") as? JsonObject)?.get("content") as? JsonObject
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            throw SyncException("Réponse inattendue du serveur.", e)
+        }
+    }
+
+    override suspend fun accepter(propositionId: String, versionLue: Int, reponse: String?, contenu: JsonObject?) {
+        decider(propositionId, "accept", versionLue, reponse, contenu)
     }
 
     override suspend fun refuserProposition(propositionId: String, versionLue: Int, reponse: String) {
@@ -285,9 +359,9 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
         decider(propositionId, "request-info", versionLue, reponse)
     }
 
-    private suspend fun decider(propositionId: String, decision: String, versionLue: Int, reponse: String?) {
+    private suspend fun decider(propositionId: String, decision: String, versionLue: Int, reponse: String?, contenu: JsonObject? = null) {
         api.appelJson("POST", "/admin/catalog/proposals/${id(propositionId)}/$decision",
-                corps(CorpsDecision.serializer(), CorpsDecision(versionLue, reponse?.trim()?.takeIf { it.isNotEmpty() })))
+                corps(CorpsDecision.serializer(), CorpsDecision(versionLue, reponse?.trim()?.takeIf { it.isNotEmpty() }, contenu)))
     }
 
     override suspend fun changementsEnAttente(): List<ChangementEnAttente> =
@@ -341,7 +415,7 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
     private data class CorpsRole(val role: String)
 
     @Serializable
-    private data class CorpsDecision(val rowVersion: Int, val response: String? = null)
+    private data class CorpsDecision(val rowVersion: Int, val response: String? = null, val content: JsonObject? = null)
 
     @Serializable
     private data class CorpsNotes(val notes: String)

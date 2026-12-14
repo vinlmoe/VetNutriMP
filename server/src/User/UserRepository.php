@@ -66,8 +66,10 @@ final class UserRepository
         string $profession,
         ?string $ordinalNumber = null,
         ?string $invitationId = null,
+        ?string $school = null,
     ): User {
         $email = self::validerEmail($email);
+        $school = self::validateSchool($school);
         $displayName = self::validateDisplayName($displayName);
         if (!in_array($profession, User::PROFESSIONS, true)) {
             throw ApiException::validation('Profession inconnue.', 'profession');
@@ -84,6 +86,7 @@ final class UserRepository
                 'email_bidx' => $this->blindIndex->email($email),
                 'display_name_enc' => $this->cipher->encrypt(null, 'users', 'display_name_enc', $id, $displayName),
                 'ordinal_number_enc' => $this->cipher->encryptNullable(null, 'users', 'ordinal_number_enc', $id, $ordinalNumber),
+                'school_enc' => $this->cipher->encryptNullable(null, 'users', 'school_enc', $id, $school),
                 'profession' => $profession,
                 'password_hash' => $this->passwords->hash($motDePasse),
                 'status' => User::STATUS_PENDING_EMAIL,
@@ -118,7 +121,9 @@ final class UserRepository
         string $profession,
         ?string $ordinalNumber,
         ?string $invitationId,
+        ?string $school = null,
     ): bool {
+        $school = self::validateSchool($school);
         $displayName = self::validateDisplayName($displayName);
         if (!in_array($profession, User::PROFESSIONS, true)) {
             throw ApiException::validation('Profession inconnue.', 'profession');
@@ -127,13 +132,14 @@ final class UserRepository
         $this->passwords->validate($motDePasse);
         $empreinte = $this->passwords->hash($motDePasse);
 
-        return $this->db->transaction(function () use ($userId, $empreinte, $displayName, $profession, $ordinalNumber, $invitationId): bool {
+        return $this->db->transaction(function () use ($userId, $empreinte, $displayName, $profession, $ordinalNumber, $invitationId, $school): bool {
             $user = $this->verrouiller($userId);
             if ($user->status !== User::STATUS_PENDING_EMAIL) {
                 return false;
             }
             $this->db->execute(
                 'UPDATE users SET password_hash = ?, display_name_enc = ?, ordinal_number_enc = ?, profession = ?,
+                    school_enc = ?, profession_request = NULL, profession_request_school_enc = NULL, profession_request_at = NULL,
                     pending_invitation_id = ?, totp_enabled = 0, totp_secret_enc = NULL, totp_last_step = NULL, updated_at = ?
                  WHERE id = ?',
                 [
@@ -141,6 +147,7 @@ final class UserRepository
                     $this->cipher->encrypt(null, 'users', 'display_name_enc', $userId, $displayName),
                     $this->cipher->encryptNullable(null, 'users', 'ordinal_number_enc', $userId, $ordinalNumber),
                     $profession,
+                    $this->cipher->encryptNullable(null, 'users', 'school_enc', $userId, $school),
                     $invitationId,
                     Dates::toDb($this->clock->now()),
                     $userId,
@@ -363,9 +370,9 @@ final class UserRepository
     }
 
     /**
-     * Modifie le profil (null : inchangé ; numéro d'ordre : chaîne vide pour l'effacer).
+     * Modifie le profil (null : inchangé ; numéro d'ordre et école : chaîne vide pour effacer).
      */
-    public function updateProfile(string $userId, ?string $displayName = null, ?string $profession = null, ?string $ordinalNumber = null): User
+    public function updateProfile(string $userId, ?string $displayName = null, ?string $profession = null, ?string $ordinalNumber = null, ?string $school = null): User
     {
         $champs = ['updated_at = ?'];
         $valeurs = [Dates::toDb($this->clock->now())];
@@ -384,9 +391,94 @@ final class UserRepository
             $champs[] = 'ordinal_number_enc = ?';
             $valeurs[] = $this->cipher->encryptNullable(null, 'users', 'ordinal_number_enc', $userId, self::validateOrdinalNumber($ordinalNumber));
         }
+        if ($school !== null) {
+            $champs[] = 'school_enc = ?';
+            $valeurs[] = $this->cipher->encryptNullable(null, 'users', 'school_enc', $userId, self::validateSchool($school));
+        }
         $valeurs[] = $userId;
         $this->db->execute('UPDATE users SET ' . implode(', ', $champs) . ' WHERE id = ?', $valeurs);
         return $this->requireById($userId);
+    }
+
+    /**
+     * Demande de changement de type de compte, décidée par un administrateur
+     * (decideProfessionRequest). Le type actuel retire la demande en attente. Le type
+     * enseignant exige une école : $school, sinon celle déjà déclarée (422).
+     */
+    public function requestProfession(string $userId, string $profession, ?string $school = null): User
+    {
+        if (!in_array($profession, User::PROFESSIONS, true)) {
+            throw ApiException::validation('Profession inconnue.', 'profession');
+        }
+        $school = self::validateSchool($school);
+        return $this->db->transaction(function () use ($userId, $profession, $school): User {
+            $user = $this->verrouiller($userId);
+            $maintenant = Dates::toDb($this->clock->now());
+            if ($profession === $user->profession) {
+                $this->db->execute(
+                    'UPDATE users SET profession_request = NULL, profession_request_school_enc = NULL, profession_request_at = NULL, updated_at = ? WHERE id = ?',
+                    [$maintenant, $userId]
+                );
+                return $this->requireById($userId);
+            }
+            if ($profession === 'enseignant' && $school === null && $user->school === null) {
+                throw ApiException::validation('Indiquez votre établissement d\'enseignement.', 'school');
+            }
+            $this->db->execute(
+                'UPDATE users SET profession_request = ?, profession_request_school_enc = ?, profession_request_at = ?, updated_at = ? WHERE id = ?',
+                [
+                    $profession,
+                    $this->cipher->encryptNullable(null, 'users', 'profession_request_school_enc', $userId, $school),
+                    $maintenant,
+                    $maintenant,
+                    $userId,
+                ]
+            );
+            return $this->requireById($userId);
+        });
+    }
+
+    /**
+     * Décision d'un administrateur sur un changement de type de compte : accepté, le type
+     * (et l'école jointe à la demande) remplace l'ancien ; dans les deux cas la demande est
+     * retirée. 409 no_profession_request sans demande en attente.
+     *
+     * @return array{user: User, from: string, to: string}
+     */
+    public function decideProfessionRequest(string $userId, bool $accepter): array
+    {
+        return $this->db->transaction(function () use ($userId, $accepter): array {
+            $user = $this->verrouiller($userId);
+            $demande = $user->professionRequest
+                ?? throw ApiException::conflict('no_profession_request', 'Ce compte n\'a pas de changement de type en attente.');
+            $champs = ['profession_request = NULL', 'profession_request_school_enc = NULL', 'profession_request_at = NULL', 'updated_at = ?'];
+            $valeurs = [Dates::toDb($this->clock->now())];
+            if ($accepter) {
+                $champs[] = 'profession = ?';
+                $valeurs[] = $demande;
+                if ($user->professionRequestSchool !== null) {
+                    $champs[] = 'school_enc = ?';
+                    $valeurs[] = $this->cipher->encrypt(null, 'users', 'school_enc', $userId, $user->professionRequestSchool);
+                }
+            }
+            $valeurs[] = $userId;
+            $this->db->execute('UPDATE users SET ' . implode(', ', $champs) . ' WHERE id = ?', $valeurs);
+            return ['user' => $this->requireById($userId), 'from' => $user->profession, 'to' => $demande];
+        });
+    }
+
+    /**
+     * Comptes actifs qui demandent un changement de type, les plus anciennes demandes d'abord.
+     *
+     * @return list<User>
+     */
+    public function listProfessionRequests(int $limite = 100, int $decalage = 0): array
+    {
+        $lignes = $this->db->fetchAll(
+            'SELECT * FROM users WHERE profession_request IS NOT NULL ORDER BY profession_request_at, id LIMIT ? OFFSET ?',
+            [max(1, min($limite, 500)), max(0, $decalage)]
+        );
+        return array_map(fn (array $l): User => $this->versUser($l), $lignes);
     }
 
     /** Motif de refus déchiffré (null si aucun). */
@@ -513,6 +605,10 @@ final class UserRepository
             $date($l['terms_version'] ?? null),
             $date($l['terms_accepted_at'] ?? null),
             (bool) ($l['invited_only'] ?? false),
+            $this->cipher->decryptNullable(null, 'users', 'school_enc', $id, $date($l['school_enc'] ?? null)),
+            $date($l['profession_request'] ?? null),
+            $this->cipher->decryptNullable(null, 'users', 'profession_request_school_enc', $id, $date($l['profession_request_school_enc'] ?? null)),
+            $date($l['profession_request_at'] ?? null),
         );
     }
 
@@ -543,6 +639,25 @@ final class UserRepository
     }
 
     /** Numéro d'ordre facultatif (null ou vide : aucun), 50 caractères au plus, une seule ligne. */
+    /** École déclarée : une ligne de 200 caractères au plus ; vide ou null → null. */
+    public static function validateSchool(?string $ecole): ?string
+    {
+        if ($ecole === null) {
+            return null;
+        }
+        $ecole = trim($ecole);
+        if ($ecole === '') {
+            return null;
+        }
+        if (mb_strlen($ecole) > self::NOM_MAX) {
+            throw ApiException::validation('Nom de l\'établissement trop long.', 'school');
+        }
+        if (!self::texteSurUneLigne($ecole)) {
+            throw ApiException::validation('Le nom de l\'établissement ne doit contenir ni saut de ligne ni caractère de contrôle.', 'school');
+        }
+        return $ecole;
+    }
+
     public static function validateOrdinalNumber(?string $numero): ?string
     {
         if ($numero === null) {

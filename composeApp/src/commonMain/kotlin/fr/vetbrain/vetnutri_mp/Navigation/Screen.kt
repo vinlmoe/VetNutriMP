@@ -28,5 +28,7 @@ internal sealed class Screen {
     object BulkAddBiblioToFoods : Screen()
     object MultiRation : Screen()
     object ExamensEnLigne : Screen()
+    /** Cas envoyés pour avis ou correction, et cas reçus (compte connecté). */
+    object CasEnvoyes : Screen()
     object AdministrationSite : Screen()
 }

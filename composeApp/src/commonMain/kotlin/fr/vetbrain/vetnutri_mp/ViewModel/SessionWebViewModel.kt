@@ -246,13 +246,16 @@ class SessionWebViewModel(
             profession: String,
             numeroOrdre: String,
             cleInvitation: String,
-            conditionsAcceptees: Boolean
+            conditionsAcceptees: Boolean,
+            ecole: String = ""
     ) {
         val courant = _etat.value as? EtatSessionWeb.Inscription ?: return
         if (courant.enCours) return
         when {
             email.isBlank() || motDePasse.isEmpty() || nom.isBlank() ->
                 return run { _etat.value = courant.copy(erreur = translate("web.inscription.champsManquants")) }
+            profession == fr.vetbrain.vetnutri_mp.Compte.TypeCompte.ENSEIGNANT && ecole.isBlank() ->
+                return run { _etat.value = courant.copy(erreur = translate("profil.ecole.requise")) }
             !conditionsAcceptees ->
                 return run { _etat.value = courant.copy(erreur = translate("web.inscription.caseRequise")) }
         }
@@ -260,7 +263,7 @@ class SessionWebViewModel(
         scope.launch {
             _etat.value = try {
                 val message = api.inscrire(email, motDePasse, nom, profession, numeroOrdre, cleInvitation, true,
-                        fr.vetbrain.vetnutri_mp.Compte.VERSION_CONDITIONS)
+                        fr.vetbrain.vetnutri_mp.Compte.VERSION_CONDITIONS, ecole)
                 EtatSessionWeb.Connexion(info = message)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()

@@ -178,6 +178,29 @@ private fun ContenuMonCompte(synchronisation: SynchronisationService, site: Stri
     }
     LiensLegaux(site)
 
+    // Données personnelles : nom, numéro d'ordre, école, type de compte
+    ecran.profil?.let { profil ->
+        Text(translate("profil.titre"), style = MaterialTheme.typography.subtitle2, fontWeight = FontWeight.Bold)
+        Text(
+                listOfNotNull(
+                        profil.displayName?.takeIf { it.isNotBlank() },
+                        profil.email.takeIf { it.isNotBlank() },
+                        translate("web.inscription.profession.${profil.profession}"),
+                        profil.ordinalNumber?.takeIf { it.isNotBlank() }?.let { translate("profil.numeroOrdre.valeur", it) },
+                        profil.school?.takeIf { it.isNotBlank() }?.let { translate("profil.ecole.valeur", it) }
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.body2
+        )
+        profil.professionRequest?.let {
+            Text(
+                    translate("profil.typeEnAttente", translate("web.inscription.profession.${it.profession}")),
+                    style = MaterialTheme.typography.caption, color = VetNutriColors.Primary
+            )
+        }
+        OutlinedButton(onClick = viewModel::ouvrirFormulaireProfil, enabled = !ecran.chargement) { Text(translate("profil.modifier")) }
+        if (ecran.formulaireProfil) DialogueProfil(profil, ecran, viewModel)
+    }
+
     // Organisations : demande de création d'une clinique ou d'un établissement d'enseignement
     Text(translate("organisation.titre"), style = MaterialTheme.typography.subtitle2, fontWeight = FontWeight.Bold)
     Text(translate("organisation.aide"), style = MaterialTheme.typography.body2)
@@ -314,6 +337,68 @@ private fun ContenuMonCompte(synchronisation: SynchronisationService, site: Stri
                 dismissButton = { TextButton(onClick = viewModel::annulerSuppression) { Text(translate("general.cancel")) } }
         )
     }
+}
+
+/** Modification des données personnelles ; le changement de type de compte part en demande. */
+@Composable
+private fun DialogueProfil(
+        profil: fr.vetbrain.vetnutri_mp.Compte.ProfilCompte,
+        ecran: fr.vetbrain.vetnutri_mp.ViewModel.EcranMonCompte,
+        viewModel: MonCompteViewModel
+) {
+    var nom by remember { mutableStateOf(profil.displayName.orEmpty()) }
+    var numero by remember { mutableStateOf(profil.ordinalNumber.orEmpty()) }
+    var ecole by remember { mutableStateOf(profil.professionRequest?.school ?: profil.school.orEmpty()) }
+    var type by remember { mutableStateOf(profil.professionRequest?.profession ?: profil.profession) }
+    AlertDialog(
+            onDismissRequest = viewModel::fermerFormulaireProfil,
+            title = { Text(translate("profil.modifier")) },
+            text = {
+                Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
+                ) {
+                    OutlinedTextField(
+                            value = nom, onValueChange = { nom = it.take(200) }, singleLine = true,
+                            label = { Text(translate("web.inscription.nom")) }, modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                            value = numero, onValueChange = { numero = it.take(50) }, singleLine = true,
+                            label = { Text(translate("web.inscription.numeroOrdre")) }, modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(translate("profil.type"), style = MaterialTheme.typography.caption)
+                    fr.vetbrain.vetnutri_mp.Compte.TypeCompte.TOUS.forEach { valeur ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material.RadioButton(
+                                    selected = type == valeur, onClick = { type = valeur },
+                                    colors = androidx.compose.material.RadioButtonDefaults.colors(selectedColor = VetNutriColors.Primary)
+                            )
+                            Text(translate("web.inscription.profession.$valeur"), style = MaterialTheme.typography.body2)
+                        }
+                    }
+                    if (type != profil.profession) {
+                        Text(translate("profil.type.aide"), style = MaterialTheme.typography.caption, color = VetNutriColors.Primary)
+                    }
+                    OutlinedTextField(
+                            value = ecole, onValueChange = { ecole = it.take(200) }, singleLine = true,
+                            label = {
+                                Text(translate(if (type == fr.vetbrain.vetnutri_mp.Compte.TypeCompte.ENSEIGNANT) "profil.ecole.obligatoire" else "profil.ecole"))
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(translate("profil.courriel.aide"), style = MaterialTheme.typography.caption)
+                    ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
+                }
+            },
+            confirmButton = {
+                Button(
+                        onClick = { viewModel.enregistrerProfil(nom, numero, ecole, type) },
+                        enabled = nom.isNotBlank() && !ecran.chargement,
+                        colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
+                ) { Text(translate("general.save")) }
+            },
+            dismissButton = { TextButton(onClick = viewModel::fermerFormulaireProfil) { Text(translate("general.cancel")) } }
+    )
 }
 
 /** Demande de création d'une organisation : type, nom, message pour l'administrateur. */

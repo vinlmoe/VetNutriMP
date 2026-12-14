@@ -142,7 +142,20 @@ class SynchronisationEnLigne(
         ResultatActionSync(true, "Copie créée dans votre base.", copie.id)
     }
 
-    override suspend fun proposer(table: String, id: String, revision: Boolean, justification: String, source: String?): ResultatActionSync {
+    override suspend fun lireFiche(table: String, id: String): Map<String, List<JsonObject>>? {
+        if (TablesSynchronisees.table(table)?.versionnee != true) return null
+        val famille = famille(table, id).mapValues { (_, lignes) -> (lignes as JsonArray).map { it as JsonObject } }
+        return famille.takeIf { it[table]?.size == 1 }
+    }
+
+    override suspend fun proposer(
+            table: String,
+            id: String,
+            revision: Boolean,
+            justification: String,
+            source: String?,
+            lignes: Map<String, List<JsonObject>>?
+    ): ResultatActionSync {
         if (justification.isBlank()) return ResultatActionSync(false, "La justification est obligatoire.")
         return action {
             val corps = if (revision) {
@@ -150,7 +163,7 @@ class SynchronisationEnLigne(
                     put("kind", "revision"); put("targetTable", table); put("targetId", id)
                     put("content", buildJsonObject {
                         put("table", table); put("rowId", id)
-                        put("rows", famille(table, id))
+                        put("rows", lignes?.let { l -> JsonObject(l.mapValues { (_, v) -> JsonArray(v) }) } ?: famille(table, id))
                     })
                     put("justification", justification.trim())
                     source?.trim()?.takeIf { it.isNotEmpty() }?.let { put("source", it) }
@@ -201,6 +214,11 @@ class SynchronisationEnLigne(
     /** Recherche : l'espace ouvert dans la page. */
     override suspend fun recherche(): fr.vetbrain.vetnutri_mp.Recherche.ServiceRecherche =
             fr.vetbrain.vetnutri_mp.Recherche.ClientRecherche(api, espace.id)
+
+    override suspend fun auteurs(): fr.vetbrain.vetnutri_mp.Compte.ServiceAuteurs =
+            fr.vetbrain.vetnutri_mp.Compte.ClientAuteurs(api, espace.id)
+
+    override suspend fun cas(): fr.vetbrain.vetnutri_mp.Cas.ServiceCas = fr.vetbrain.vetnutri_mp.Cas.ClientCas(api)
 
     /** « Mon compte » : la session de la page. */
     override suspend fun compte(): fr.vetbrain.vetnutri_mp.Compte.ServiceCompte =

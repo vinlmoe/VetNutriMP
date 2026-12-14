@@ -54,7 +54,7 @@ final class AuthController
     // --- Inscription -------------------------------------------------------
 
     /**
-     * POST /auth/register {email, password, displayName, profession, ordinalNumber?, invitationKey?,
+     * POST /auth/register {email, password, displayName, profession, ordinalNumber?, school?, invitationKey?,
      *                     acceptTerms: true, termsVersion?}
      * → 201, même réponse que l'adresse ait déjà un compte ou non.
      *
@@ -79,6 +79,11 @@ final class AuthController
         $nom = UserRepository::validateDisplayName((string) $req->string('displayName', true, self::NOM_MAX));
         $profession = (string) $req->enum('profession', User::PROFESSIONS);
         $numeroOrdre = UserRepository::validateOrdinalNumber($req->string('ordinalNumber', false, self::NUMERO_ORDRE_MAX));
+        // Un enseignant déclare son établissement dès l'inscription (montré à l'administrateur).
+        $ecole = UserRepository::validateSchool($req->string('school', false, self::NOM_MAX));
+        if ($profession === 'enseignant' && $ecole === null) {
+            throw ApiException::validation('Indiquez votre établissement d\'enseignement.', 'school');
+        }
         self::exigerAcceptationConditions($req);
         $invitationId = null;
         $cle = $req->string('invitationKey', false, 200);
@@ -105,7 +110,7 @@ final class AuthController
         $existant = $app->users()->findByEmail($email);
         if ($existant === null) {
             try {
-                $user = $app->users()->create($email, $motDePasse, $nom, $profession, $numeroOrdre, $invitationId);
+                $user = $app->users()->create($email, $motDePasse, $nom, $profession, $numeroOrdre, $invitationId, $ecole);
                 $app->users()->recordTermsAcceptance($user->id, Terms::VERSION);
                 $jeton = $app->tokens()->create(OneTimeTokens::EMAIL_VERIFICATION, $user->id);
                 self::envoyer($app, $app->mailTemplates()->emailVerification($user->email, $jeton));
@@ -121,7 +126,7 @@ final class AuthController
             // ferme ses sessions. Sinon, la première personne à avoir saisi
             // l'adresse garderait le compte que le titulaire va confirmer
             // (pré-détournement de compte).
-            if ($app->users()->replacePendingRegistration($existant->id, $motDePasse, $nom, $profession, $numeroOrdre, $invitationId)) {
+            if ($app->users()->replacePendingRegistration($existant->id, $motDePasse, $nom, $profession, $numeroOrdre, $invitationId, $ecole)) {
                 $app->users()->recordTermsAcceptance($existant->id, Terms::VERSION);
                 $jeton = $app->tokens()->create(OneTimeTokens::EMAIL_VERIFICATION, $existant->id);
                 self::envoyer($app, $app->mailTemplates()->emailVerification($existant->email, $jeton));

@@ -465,6 +465,16 @@ final class App
         ));
     }
 
+    /** Cas envoyés pour avis ou correction, et leurs commentaires. */
+    public function sharedCases(): \VetNutri\Cases\SharedCases
+    {
+        return $this->service('sharedCases', fn (): \VetNutri\Cases\SharedCases => new \VetNutri\Cases\SharedCases(
+            $this->db(),
+            $this->cipher(),
+            $this->clock(),
+        ));
+    }
+
     public function adminLog(): AdminLog
     {
         return $this->service('adminLog', fn (): AdminLog => new AdminLog($this->db(), $this->clock()));

@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
 import fr.vetbrain.vetnutri_mp.EnLigne.ConteneurWeb
@@ -30,6 +32,26 @@ private fun lireTexteJs(adresse: String): Promise<JsString?> = js(
         """fetch(adresse, { credentials: 'same-origin' }).then(r => r.ok ? r.text() : null).catch(() => null)"""
 )
 
+private fun lireOctetsJs(adresse: String): Promise<JsAny?> = js(
+        """fetch(adresse, { credentials: 'same-origin' }).then(r => r.ok ? r.arrayBuffer() : null).then(b => b ? new Int8Array(b) : null).catch(() => null)"""
+)
+
+private fun tailleOctets(octets: JsAny): Int = js("octets.length")
+
+private fun octetA(octets: JsAny, indice: Int): Byte = js("octets[indice]")
+
+/** Fichier du site lu en octets ; null s'il est absent ou illisible. */
+private suspend fun lireOctets(adresse: String): ByteArray? {
+    val octets = lireOctetsJs(adresse).await<JsAny?>() ?: return null
+    return ByteArray(tailleOctets(octets)) { octetA(octets, it) }
+}
+
+/**
+ * Police de secours servie par le site : la police intégrée au moteur de dessin est un extrait de
+ * Roboto sans les exposants ni les indices (kg⁰·⁷⁵, 10⁻³, H₂O), affichés en carrés sans elle.
+ */
+private const val POLICE_DE_SECOURS = "polices/Roboto-Regular.ttf"
+
 private suspend fun lireTexte(adresse: String): String? = lireTexteJs(adresse).await<JsString?>()?.toString()
 
 /**
@@ -52,6 +74,13 @@ fun main() {
             }
         }
         LocalizationManager.initialize(langue)
+        val police = try {
+            lireOctets(POLICE_DE_SECOURS)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            AppLog.w("main", "Police de secours illisible : ${e.message}")
+            null
+        }
         val conteneur = ConteneurWeb(
                 http = HttpClient(Js) { configurerClientSync() },
                 adresseServeur = origineDuSite(),
@@ -59,6 +88,21 @@ fun main() {
         )
         conteneur.nettoyagePage = ::retirerCadreImpression
         ComposeViewport(viewportContainerId = "vetnutri") {
+            // La police de secours s'enregistre avant le premier texte (sinon il faudrait le redessiner).
+            val polices = androidx.compose.ui.platform.LocalFontFamilyResolver.current
+            var policesPretes by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(police == null) }
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                if (police != null) {
+                    try {
+                        polices.preload(androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.platform.Font("RobotoComplet", police)))
+                    } catch (e: Exception) {
+                        e.rethrowIfCancellation()
+                        AppLog.w("main", "Police de secours refusée : ${e.message}")
+                    }
+                    policesPretes = true
+                }
+            }
+            if (!policesPretes) return@ComposeViewport
             if (fr.vetbrain.vetnutri_mp.Essai.galerieDemandee()) fr.vetbrain.vetnutri_mp.Essai.GalerieGraphique() else AppWeb(conteneur)
         }
         masquerAttente()

@@ -3,6 +3,14 @@ package fr.vetbrain.vetnutri_mp.ViewModel
 import androidx.lifecycle.ViewModel
 import fr.vetbrain.vetnutri_mp.Administration.ChangementEnAttente
 import fr.vetbrain.vetnutri_mp.Administration.ComparaisonProposition
+import fr.vetbrain.vetnutri_mp.Administration.changements
+import fr.vetbrain.vetnutri_mp.Data.CelluleRevue
+import fr.vetbrain.vetnutri_mp.Data.DecisionCellule
+import fr.vetbrain.vetnutri_mp.Data.RevueProposition
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import fr.vetbrain.vetnutri_mp.Administration.CompteAdmin
 import fr.vetbrain.vetnutri_mp.Administration.EntreeJournal
 import fr.vetbrain.vetnutri_mp.Administration.InvitationAdmin
@@ -14,6 +22,7 @@ import fr.vetbrain.vetnutri_mp.Compte.DemandeOrganisation
 import fr.vetbrain.vetnutri_mp.Compte.StatutDemande
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Sync.ApiException
+import fr.vetbrain.vetnutri_mp.Sync.SyncException
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -40,6 +49,8 @@ data class EcranAdministration(
         // Comptes
         val statutComptes: String = StatutCompte.EN_ATTENTE,
         val comptes: List<CompteAdmin> = emptyList(),
+        /** Comptes qui demandent un changement de type. */
+        val demandesType: List<CompteAdmin> = emptyList(),
         // Organisations (cliniques, enseignement)
         val statutDemandes: String = StatutDemande.EN_ATTENTE,
         val demandes: List<DemandeOrganisation> = emptyList(),
@@ -49,6 +60,10 @@ data class EcranAdministration(
         val totalPropositions: Int = 0,
         /** Proposition ouverte, comparée à la fiche partagée. */
         val comparaison: ComparaisonProposition? = null,
+        /** Fiche proposée case par case ; null si son contenu n'a pas pu être lu (comparaison seule). */
+        val revue: RevueProposition? = null,
+        /** Décisions de l'administrateur par case ([CelluleRevue.index]) ; absente : retenue telle quelle. */
+        val decisions: Map<Int, DecisionCellule> = emptyMap(),
         val changements: List<ChangementEnAttente> = emptyList(),
         // Journal et clés
         val journal: List<EntreeJournal> = emptyList(),
@@ -130,7 +145,20 @@ class AdministrationSiteViewModel(
 
     private suspend fun lireComptes(s: ServiceAdministration) {
         val comptes = s.comptes(_ecran.value.statutComptes)
-        _ecran.update { it.copy(comptes = comptes) }
+        val demandesType = try {
+            s.demandesTypeCompte()
+        } catch (e: ApiException) {
+            // Serveur d'une version antérieure, sans les changements de type.
+            if (e.status != 404) throw e
+            emptyList()
+        }
+        _ecran.update { it.copy(comptes = comptes, demandesType = demandesType) }
+    }
+
+    fun deciderTypeCompte(compte: CompteAdmin, accepter: Boolean): Job = action { s ->
+        s.deciderTypeCompte(compte.id, accepter)
+        lireComptes(s)
+        _ecran.update { it.copy(message = translate(if (accepter) "admin.type.accepte" else "admin.type.refuse", compte.displayName ?: compte.email)) }
     }
 
     private suspend fun lirePropositions(s: ServiceAdministration) {
@@ -212,12 +240,48 @@ class AdministrationSiteViewModel(
         return action { lirePropositions(it) }
     }
 
-    fun ouvrirProposition(proposition: PropositionAdmin): Job = action { s ->
-        val comparaison = s.comparaison(proposition.id)
-        _ecran.update { it.copy(comparaison = comparaison) }
+    fun ouvrirProposition(proposition: PropositionAdmin): Job = action { s -> lireProposition(s, proposition.id) }
+
+    /** Comparaison et fiche proposée entière : la revue repart sans décision. */
+    private suspend fun lireProposition(s: ServiceAdministration, id: String) {
+        val comparaison = s.comparaison(id)
+        val revue = try {
+            s.contenuProposition(id)?.let { revueDe(comparaison, it) }
+        } catch (e: SyncException) {
+            // Sans le contenu, la proposition reste décidable d'un bloc sur la comparaison.
+            AppLog.w("Administration", "Contenu de la proposition illisible : ${e.message}")
+            null
+        }
+        _ecran.update { it.copy(comparaison = comparaison, revue = revue, decisions = emptyMap()) }
     }
 
-    fun fermerProposition() = _ecran.update { it.copy(comparaison = null) }
+    private fun revueDe(comparaison: ComparaisonProposition, contenu: JsonObject): RevueProposition? {
+        val table = (contenu["table"] as? JsonPrimitive)?.content ?: return null
+        val rowId = (contenu["rowId"] as? JsonPrimitive)?.content ?: return null
+        val lignes = (contenu["rows"] as? JsonObject)?.mapValues { (_, l) -> (l as? JsonArray).orEmpty().mapNotNull { it as? JsonObject } }
+                ?: return null
+        return RevueProposition.construire(table, rowId, lignes, comparaison.changements(table, lignes))
+    }
+
+    fun fermerProposition() = _ecran.update { it.copy(comparaison = null, revue = null, decisions = emptyMap()) }
+
+    /** Retient ou écarte un écart de la proposition ouverte. */
+    fun retenir(cellule: CelluleRevue, retenue: Boolean) = _ecran.update {
+        it.copy(decisions = it.decisions + (cellule.index to (it.decisions[cellule.index] ?: DecisionCellule()).copy(retenue = retenue)))
+    }
+
+    /** Retient ou écarte tous les écarts. */
+    fun retenirTout(retenue: Boolean) = _ecran.update { e ->
+        val revue = e.revue ?: return@update e
+        e.copy(decisions = revue.changees.associate { c ->
+            c.index to (e.decisions[c.index] ?: DecisionCellule()).copy(retenue = retenue)
+        })
+    }
+
+    /** Remplace la valeur proposée d'une case ([valeur] null : retour à la proposition). */
+    fun retoucher(cellule: CelluleRevue, valeur: JsonElement?) = _ecran.update {
+        it.copy(decisions = it.decisions + (cellule.index to (it.decisions[cellule.index] ?: DecisionCellule()).copy(retouche = valeur)))
+    }
 
     /** Décision sur la proposition ouverte, avec la version relue dans la comparaison. */
     private fun decider(message: String, bloc: suspend (ServiceAdministration, PropositionAdmin) -> Unit): Job = action { s ->
@@ -227,20 +291,29 @@ class AdministrationSiteViewModel(
         } catch (e: ApiException) {
             if (e.code == "row_version_mismatch") {
                 // L'auteur a modifié sa proposition depuis la lecture : elle est relue, rien n'est décidé.
-                val relue = s.comparaison(proposition.id)
-                _ecran.update { it.copy(comparaison = relue) }
+                lireProposition(s, proposition.id)
                 throw ApiException(e.status, e.code, translate("admin.propositions.modifiee"))
             }
             throw e
         }
-        _ecran.update { it.copy(comparaison = null) }
+        _ecran.update { it.copy(comparaison = null, revue = null, decisions = emptyMap()) }
         lirePropositions(s)
         lireChangements(s)
         _ecran.update { it.copy(message = message) }
     }
 
-    fun accepter(reponse: String): Job =
-            decider(translate("admin.propositions.acceptee")) { s, p -> s.accepter(p.id, p.rowVersion, reponse) }
+    /**
+     * Accepte la proposition ouverte. Des écarts écartés ou des valeurs retouchées dans la revue :
+     * la fiche décidée part avec l'acceptation ; sinon la proposition est acceptée telle quelle.
+     */
+    fun accepter(reponse: String): Job = decider(translate("admin.propositions.acceptee")) { s, p ->
+        val ecran = _ecran.value
+        val revue = ecran.revue
+        if (revue != null && revue.rienRetenu(ecran.decisions)) {
+            throw SyncException(translate("admin.revue.rienRetenu"))
+        }
+        s.accepter(p.id, p.rowVersion, reponse, revue?.takeIf { it.retouchee(ecran.decisions) }?.contenu(ecran.decisions))
+    }
 
     fun refuserProposition(reponse: String): Job {
         if (reponse.isBlank()) return Job().apply { complete() }

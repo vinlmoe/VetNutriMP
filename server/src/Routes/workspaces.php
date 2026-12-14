@@ -15,6 +15,7 @@ declare(strict_types=1);
  *   DELETE /workspace-requests/{id}             retire une demande en attente → 204
  *   GET    /workspaces/{id}                     un espace (tout membre)
  *   PATCH  /workspaces/{id} {name?,coordonnees?} nom, coordonnées (responsable)
+ *   GET    /workspaces/{id}/consultations/authors?animalId=…  auteur de chaque consultation (tout membre)
  *   GET    /workspaces/{id}/members             membres (tout membre)
  *   PATCH  /workspaces/{id}/members/{userId} {role}  rôle d'un membre (responsable)
  *   DELETE /workspaces/{id}/members/{userId}    retrait (responsable) ou départ (soi-même)
@@ -99,6 +100,16 @@ return static function (Router $r): void {
             throw ApiException::validation('Rien à modifier (name ou coordonnees attendu).');
         }
         return $app->workspaces()->update($membre->workspaceId, $nom, $coord) + ['role' => $membre->role];
+    });
+
+    // Qui a créé et modifié en dernier chaque consultation d'un animal (tout membre).
+    $r->get('/workspaces/{id}/consultations/authors', static function (Request $req, App $app): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'));
+        $animal = $req->query('animalId');
+        if ($animal === null || $animal === '' || strlen($animal) > 191) {
+            throw ApiException::validation('Le paramètre « animalId » est obligatoire.', 'animalId');
+        }
+        return ['consultations' => $app->workspaces()->consultationAuthors($membre->workspaceId, $animal)];
     });
 
     $r->get('/workspaces/{id}/members', static function (Request $req, App $app): array {

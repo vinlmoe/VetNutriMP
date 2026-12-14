@@ -47,6 +47,16 @@ class AdministrationTest {
         /** Demandes d'organisation : identifiant → statut. */
         val demandes = mutableMapOf("d-1" to "pending")
         var motifRefus: String? = null
+        /** Profil du compte connecté et changement de type demandé. */
+        var nomProfil = "Dr Moi"
+        var ecoleProfil: String? = null
+        var typeProfil = "veterinaire"
+        var typeDemande: String? = null
+
+        private fun profil() =
+                """{"id": "u-0", "email": "moi@test.invalid", "displayName": "$nomProfil", "profession": "$typeProfil",
+                    "school": ${ecoleProfil?.let { "\"$it\"" } ?: "null"},
+                    "professionRequest": ${typeDemande?.let { "{\"profession\": \"$it\", \"school\": null, \"requestedAt\": \"2026-12-14T10:00:00Z\"}" } ?: "null"}}"""
 
         private fun demande(id: String) =
                 """{"id": "$id", "userId": "u-3", "type": "ecole", "name": "École de Lyon", "message": "Service de nutrition",
@@ -83,6 +93,21 @@ class AdministrationTest {
                     totpActif = true
                     sessionValidee = true
                     """{"enabled": true, "recoveryCodes": ["AAAA-BBBB", "CCCC-DDDD"]}"""
+                }
+                route == "/account/profile" -> {
+                    if (methode == "POST") {
+                        o!!["displayName"]?.jsonPrimitive?.content?.let { nomProfil = it }
+                        o["school"]?.jsonPrimitive?.content?.let { ecoleProfil = it.ifEmpty { null } }
+                        o["profession"]?.jsonPrimitive?.content?.let { typeDemande = it.takeIf { t -> t != typeProfil } }
+                    }
+                    """{"user": ${profil()}}"""
+                }
+                route == "/admin/profession-requests" ->
+                    """{"accounts": [${if (typeDemande != null) profil() else ""}]}"""
+                route == "/admin/accounts/u-0/profession" -> {
+                    if (o!!["accept"]!!.jsonPrimitive.content == "true") typeProfil = typeDemande!!
+                    typeDemande = null
+                    """{"account": ${profil()}}"""
                 }
                 route == "/admin/workspace-requests" -> {
                     val statut = parametres.substringAfter("status=").substringBefore('&')
@@ -269,6 +294,40 @@ class AdministrationTest {
         vm.retirerDemandeOrganisation("d-2").join()
         assertEquals("cancelled", api.demandes["d-2"])
         assertEquals("cancelled", vm.ecran.value.demandes.first { it.id == "d-2" }.status)
+    }
+
+    @Test
+    fun leProfilSeModifieEtLeChangementDeTypeAttendUnAdministrateur() = runBlocking {
+        val compte = fr.vetbrain.vetnutri_mp.ViewModel.MonCompteViewModel(
+                { fr.vetbrain.vetnutri_mp.Compte.ClientCompte(api) }, { _, _ -> true }, Dispatchers.Unconfined
+        )
+        compte.charger().join()
+        assertEquals("Dr Moi", compte.ecran.value.profil?.displayName)
+
+        // Enseignant sans école : refusé sur le poste, rien ne part
+        compte.ouvrirFormulaireProfil()
+        val avant = api.appels.size
+        compte.enregistrerProfil("Dr Moi", "", " ", "enseignant").join()
+        assertNotNull(compte.ecran.value.erreur)
+        assertTrue(api.appels.drop(avant).none { it.first == "POST" })
+
+        // Nom seul : le type n'est pas envoyé
+        compte.enregistrerProfil("Dr Moi-Même", "", "", "veterinaire").join()
+        assertFalse(api.appels.last { it.first == "POST" && it.second == "/account/profile" }.third!!.contains("profession"))
+        assertEquals("Dr Moi-Même", compte.ecran.value.profil?.displayName)
+        assertNull(compte.ecran.value.profil?.professionRequest)
+
+        compte.enregistrerProfil("Dr Moi-Même", "", "ENVA", "enseignant").join()
+        assertEquals("veterinaire", compte.ecran.value.profil?.profession, "le type attend la décision")
+        assertEquals("enseignant", compte.ecran.value.profil?.professionRequest?.profession)
+
+        val admin = viewModel()
+        admin.charger().join()
+        val demande = admin.ecran.value.demandesType.single()
+        admin.deciderTypeCompte(demande, true).join()
+        assertEquals("enseignant", api.typeProfil)
+        assertNotNull(admin.ecran.value.message)
+        assertTrue(admin.ecran.value.demandesType.isEmpty())
     }
 
     @Test

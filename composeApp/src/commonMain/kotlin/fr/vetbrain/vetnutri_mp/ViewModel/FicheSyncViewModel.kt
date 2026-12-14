@@ -1,6 +1,9 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
 import androidx.lifecycle.ViewModel
+import fr.vetbrain.vetnutri_mp.Data.ChangementFiche
+import fr.vetbrain.vetnutri_mp.Data.ComparaisonFiche
+import fr.vetbrain.vetnutri_mp.Data.LignesFiche
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Sync.PorteeFiche
 import fr.vetbrain.vetnutri_mp.Sync.StatutFicheSync
@@ -20,6 +23,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+/**
+ * Révision saisie dans l'écran d'une fiche partagée, prête à être proposée : [changements] par
+ * rapport à la fiche ouverte (le résumé montré avant l'envoi) et [lignes], la fiche enregistrée
+ * avec ces corrections (null : fiche illisible, la demande part sans contenu modifié).
+ */
+data class RevisionPreparee(val changements: List<ChangementFiche>, val lignes: LignesFiche?)
 
 /**
  * Statut d'une fiche du catalogue (aliment, référentiel, équation, référence) vis-à-vis de la
@@ -43,6 +53,10 @@ class FicheSyncViewModel(
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
+
+    private val _revision = MutableStateFlow<RevisionPreparee?>(null)
+    /** Corrections saisies à proposer ; null : demande de révision sans modification saisie. */
+    val revision: StateFlow<RevisionPreparee?> = _revision.asStateFlow()
 
     /** Session ouverte : les actions sur la base partagée sont possibles. */
     val sessionOuverte: StateFlow<Boolean> get() = _sessionOuverte
@@ -75,10 +89,34 @@ class FicheSyncViewModel(
 
     fun dupliquer() = agir { service.dupliquer(table, id).message }
 
+    /**
+     * Prépare la demande de révision avec ce que l'écran a saisi : [ouverte] et [saisie] sont
+     * les lignes de la fiche ouverte et de la fiche telle qu'elle serait enregistrée, passées
+     * par la même conversion. Leurs écarts s'appliquent à la fiche enregistrée : seules les
+     * corrections de l'utilisateur partent, le reste de la fiche est repris tel quel.
+     */
+    fun preparerRevision(ouverte: LignesFiche, saisie: LignesFiche): Job = scope.launch {
+        val changements = ComparaisonFiche.comparer(table, ouverte, saisie)
+        val enregistree = try {
+            service.lireFiche(table, id)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            AppLog.w("FicheSyncViewModel", "Fiche $table/$id illisible : ${e.message}")
+            null
+        }
+        _revision.value = RevisionPreparee(changements, enregistree?.let { ComparaisonFiche.appliquer(table, it, changements) })
+    }
+
+    fun oublierRevision() {
+        _revision.value = null
+    }
+
     /** Fiche partagée : demande de révision ; fiche personnelle : proposition de partage. */
     fun proposer(justification: String, source: String?) = agir {
         val revision = _statut.value?.portee == PorteeFiche.PARTAGEE
-        service.proposer(table, id, revision, justification, source).message
+        val saisie = _revision.value?.takeIf { revision && it.changements.isNotEmpty() }?.lignes
+        _revision.value = null
+        service.proposer(table, id, revision, justification, source, saisie).message
     }
 
     fun effacerMessage() {

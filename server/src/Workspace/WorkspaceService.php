@@ -194,6 +194,51 @@ final class WorkspaceService
     }
 
     /**
+     * Auteur et dernier modificateur de chaque consultation d'un animal de l'espace (colonnes
+     * created_by / updated_by posées par la synchronisation). Le nom est celui du compte, même
+     * s'il a quitté l'espace ; null si le compte n'existe plus.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function consultationAuthors(string $workspaceId, string $animalId): array
+    {
+        $lignes = $this->db->fetchAll(
+            'SELECT `uuid`, `created_by`, `updated_by`, `created_at`, `updated_at` FROM `CONSULTATIONS`
+             WHERE `workspace_id` = ? AND `idAnim` = ? AND `deleted` = 0 ORDER BY `created_at`, `uuid` LIMIT 2000',
+            [$workspaceId, $animalId]
+        );
+        $ids = [];
+        foreach ($lignes as $l) {
+            foreach (['created_by', 'updated_by'] as $colonne) {
+                if ($l[$colonne] !== null) {
+                    $ids[(string) $l[$colonne]] = true;
+                }
+            }
+        }
+        $noms = [];
+        if ($ids !== []) {
+            $comptes = $this->db->fetchAll(
+                'SELECT id, display_name_enc FROM users WHERE id IN (' . implode(', ', array_fill(0, count($ids), '?')) . ')',
+                array_keys($ids)
+            );
+            foreach ($comptes as $c) {
+                $noms[(string) $c['id']] = $this->cipher->decrypt(null, 'users', 'display_name_enc', (string) $c['id'], (string) $c['display_name_enc']);
+            }
+        }
+        $personne = static fn (mixed $id): ?array => $id === null
+            ? null
+            : ['userId' => (string) $id, 'displayName' => $noms[(string) $id] ?? null];
+        $date = static fn (mixed $v): ?string => Dates::dbToIso(substr((string) $v, 0, 19));
+        return array_map(static fn (array $l): array => [
+            'consultationId' => (string) $l['uuid'],
+            'createdBy' => $personne($l['created_by']),
+            'createdAt' => $date($l['created_at']),
+            'updatedBy' => $personne($l['updated_by']),
+            'updatedAt' => $date($l['updated_at']),
+        ], $lignes);
+    }
+
+    /**
      * Ajoute un membre à un cabinet ou une école (invitation acceptée).
      * 409 already_member s'il en fait déjà partie.
      */

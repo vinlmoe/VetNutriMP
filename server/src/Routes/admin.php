@@ -137,6 +137,35 @@ return static function (Router $r): void {
         return ['account' => $compte->toArray()];
     }, $admin);
 
+    // Changements de type de compte demandés par leur titulaire.
+    $r->get('/admin/profession-requests', static function (Request $req, App $app) use ($entierRequete): array {
+        $comptes = $app->users()->listProfessionRequests(
+            $entierRequete($req, 'limit', 100, 1, 500),
+            $entierRequete($req, 'offset', 0, 0, PHP_INT_MAX),
+        );
+        return ['accounts' => array_map(static fn (User $u): array => $u->toArray(), $comptes)];
+    }, $admin);
+
+    $r->post('/admin/accounts/{id}/profession', static function (Request $req, App $app) use ($envoyer): array {
+        $adminId = $req->requireUser()->id;
+        $cibleId = $req->param('id');
+        $accepter = $req->json()['accept'] ?? null;
+        if (!is_bool($accepter)) {
+            throw ApiException::validation('Le champ « accept » (vrai ou faux) est obligatoire.', 'accept');
+        }
+        $resultat = $app->db()->transaction(static function () use ($app, $adminId, $cibleId, $accepter): array {
+            $resultat = $app->users()->decideProfessionRequest($cibleId, $accepter);
+            $app->adminLog()->record($adminId, $accepter ? 'profession_accept' : 'profession_refuse', 'user', $cibleId, [
+                'from' => $resultat['from'],
+                'to' => $resultat['to'],
+            ]);
+            return $resultat;
+        });
+        $compte = $resultat['user'];
+        $envoyer($app, $app->mailTemplates()->professionDecision($compte->email, $compte->displayName, $accepter), 'type de compte');
+        return ['account' => $compte->toArray()];
+    }, $admin);
+
     $r->post('/admin/users/{id}/role', static function (Request $req, App $app): array {
         $adminId = $req->requireUser()->id;
         $cibleId = $req->param('id');

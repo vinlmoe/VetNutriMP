@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Navigation
 
+import androidx.compose.material.icons.filled.RateReview
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.filled.School
@@ -61,6 +62,15 @@ internal fun AppNavHost(
                                     contentDescription = translate("examens.titre"),
                                     tooltip = translate("examens.titre"),
                                     onClick = { nav.navigate(Screen.ExamensEnLigne) },
+                                    tint = VetNutriColors.Primary
+                                )
+                            }
+                            if (sessionOuverte) {
+                                IconButtonWithTooltip(
+                                    imageVector = androidx.compose.material.icons.Icons.Default.RateReview,
+                                    contentDescription = translate("cas.titre"),
+                                    tooltip = translate("cas.titre"),
+                                    onClick = { nav.navigate(Screen.CasEnvoyes) },
                                     tint = VetNutriColors.Primary
                                 )
                             }
@@ -462,6 +472,28 @@ internal fun AppNavHost(
             fr.vetbrain.vetnutri_mp.View.AdministrationSiteView(
                 viewModel = administrationViewModel,
                 onNavigateBack = { nav.navigate(Screen.Settings) }
+            )
+        }
+
+        Screen.CasEnvoyes -> {
+            val synchronisation = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
+            val casViewModel = fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel(synchronisation) {
+                fr.vetbrain.vetnutri_mp.ViewModel.CasViewModel(
+                    { synchronisation?.cas() },
+                    { fr.vetbrain.vetnutri_mp.Compte.PagesLegales.site(synchronisation?.etat?.value?.adresseServeur) }
+                )
+            }
+            fr.vetbrain.vetnutri_mp.View.CasView(
+                viewModel = casViewModel,
+                onNavigateBack = { nav.navigate(Screen.List) },
+                onSettings = { nav.navigate(Screen.Settings) },
+                // Duplicata : fiche ordinaire du compte, visible dans la liste des animaux
+                onDupliquer = { cas, contenu ->
+                    models.examGradingViewModel.importerCasRecu(cas.id, contenu) { _, erreur ->
+                        if (erreur == null) models.animalListViewModel.loadAnimals()
+                        casViewModel.duplique(erreur)
+                    }
+                }
             )
         }
 
