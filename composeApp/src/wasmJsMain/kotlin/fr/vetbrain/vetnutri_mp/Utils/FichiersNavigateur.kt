@@ -71,14 +71,6 @@ private fun telechargerBase64Js(base64: String, nomFichier: String, typeMime: St
     }"""
 )
 
-/** Retire le cadre d'impression s'il est encore là (fin de session). */
-fun retirerCadreImpression(): Unit = js(
-        """{
-        const cadre = document.getElementById('vetnutri-impression');
-        if (cadre) { cadre.remove(); }
-    }"""
-)
-
 /** Fait télécharger des octets (archive, image) sous le nom [nomFichier]. */
 @OptIn(ExperimentalEncodingApi::class)
 fun telechargerOctets(contenu: ByteArray, nomFichier: String, typeMime: String) =
