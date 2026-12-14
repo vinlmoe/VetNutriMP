@@ -140,7 +140,7 @@ object PagesLegales {
      * Site du service en ligne quand l'application n'a pas d'adresse de serveur (application
      * installée jamais associée). À confirmer par l'éditeur avant la sortie (docs/RECETTE_3.4.0.tex).
      */
-    const val SITE_PAR_DEFAUT = "https://app.vetbrain.fr"
+    const val SITE_PAR_DEFAUT = "https://vetnutri.fr"
 
     fun conditions(site: String?, langue: String): String =
             racine(site) + if (langue == "fr") "/cgu.html" else "/terms.html"

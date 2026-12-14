@@ -556,7 +556,7 @@ jour, voir « Mise à jour » plus bas.
    déjà les pages légales (`cgu.html`, `confidentialite.html`, `terms.html`,
    `privacy.html`) : les faire relire avant la mise en ligne (voir « Compte et
    confidentialité »).
-3. **Dossier du site** : dans Multisite, faire pointer le domaine (ex. `app.vetbrain.fr`)
+3. **Dossier du site** : dans Multisite, faire pointer le domaine (ex. `vetnutri.fr`)
    sur `vetnutri/public` (et non sur `www` ni sur `vetnutri/`). `config/`, `src/` et la clé
    restent ainsi hors de la racine web ; `server/.htaccess` refuse tout par sécurité si
    le dossier parent était exposé par erreur. Activer le certificat SSL Let's Encrypt.
@@ -586,10 +586,10 @@ jour, voir « Mise à jour » plus bas.
     `bin/import-catalog.php`.
 11. **Site** : construire et envoyer la version web (voir « Version web »).
 12. **Vérifications** :
-    - `https://app.vetbrain.fr/api/v1/health` → `{"status":"ok", …}` ;
-    - `https://app.vetbrain.fr/api/v1/legal` → version des conditions ;
-    - `https://app.vetbrain.fr/cgu.html` et `/confidentialite.html` s'affichent ;
-    - `https://app.vetbrain.fr/` ouvre l'écran de connexion de la version web ;
+    - `https://vetnutri.fr/api/v1/health` → `{"status":"ok", …}` ;
+    - `https://vetnutri.fr/api/v1/legal` → version des conditions ;
+    - `https://vetnutri.fr/cgu.html` et `/confidentialite.html` s'affichent ;
+    - `https://vetnutri.fr/` ouvre l'écran de connexion de la version web ;
     - en-têtes (`curl -I`) : `Strict-Transport-Security`, `Content-Security-Policy` sur
       le site, `Cache-Control: no-store` sur l'API.
 13. **Sauvegardes** :
@@ -624,7 +624,7 @@ jour, voir « Mise à jour » plus bas.
   (`php -r 'echo hash("sha256", "JETON"), "\n";'`), puis :
 
   ```bash
-  curl -X POST -H "X-Maintenance-Token: JETON" https://app.vetbrain.fr/api/v1/maintenance/migrate
+  curl -X POST -H "X-Maintenance-Token: JETON" https://vetnutri.fr/api/v1/maintenance/migrate
   ```
 
   La route répond 404 tant que l'empreinte est absente, 403 pour un mauvais jeton
@@ -695,7 +695,7 @@ envoyé aussitôt (`POST …/sync`), base partagée lue dans l'instantané (`/ca
 
    Garder les anciens `.wasm` quelques jours (une page déjà ouverte avant la mise à jour peut
    encore les demander) ; les supprimer ensuite.
-4. Ouvrir `https://app.vetbrain.fr/` : connexion avec un compte validé (et son code de double
+4. Ouvrir `https://vetnutri.fr/` : connexion avec un compte validé (et son code de double
    authentification s'il l'a activée).
 
 Essai local (le navigateur n'envoie le cookie `Secure` en HTTP qu'à `localhost`) : servir le

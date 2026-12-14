@@ -13,7 +13,7 @@ return [
     'debug' => false,
 
     // URL publique du site (liens des courriels), sans barre finale.
-    'base_url' => 'https://app.vetbrain.fr',
+    'base_url' => 'https://vetnutri.fr',
     'api_prefix' => '/api/v1',
 
     'db' => [

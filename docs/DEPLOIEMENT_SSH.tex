@@ -39,7 +39,7 @@ Connexion SSH & \code{LOGIN@ssh.cluster0XX.hosting.ovh.net} (noté \code{\$OVH})
 Dossier de l'application & \code{\textasciitilde/vetnutri} \\
 Racine web du domaine (Multisite) & \code{\textasciitilde/vetnutri/public} \\
 Dossier privé (clé maîtresse) & \code{\textasciitilde/vetnutri-prive} \\
-Domaine & \code{app.vetbrain.fr} \\
+Domaine & \code{vetnutri.fr} \\
 \bottomrule
 \end{tabular}
 
@@ -52,7 +52,7 @@ export OVH=LOGIN@ssh.cluster0XX.hosting.ovh.net
 \section{Préalables (espace client OVH, une seule fois)}
 \begin{enumerate}
   \item Créer la base MySQL et noter hôte, nom, utilisateur, mot de passe.
-  \item Multisite : faire pointer \code{app.vetbrain.fr} sur \code{vetnutri/public} ; activer le
+  \item Multisite : faire pointer \code{vetnutri.fr} sur \code{vetnutri/public} ; activer le
         certificat SSL.
   \item PHP 8.2 ou plus, environnement \code{production} (\code{.ovhconfig}).
   \item Activer l'accès SSH de l'hébergement et déposer sa clé publique.
@@ -111,7 +111,7 @@ Ne jamais utiliser \code{--delete} vers \code{public/} : il supprimerait \code{i
 
 \subsection{Premier administrateur}
 \begin{enumerate}
-  \item La personne s'inscrit sur \code{https://app.vetbrain.fr/} et ouvre le lien de confirmation.
+  \item La personne s'inscrit sur \code{https://vetnutri.fr/} et ouvre le lien de confirmation.
   \item \code{ssh \$OVH 'cd vetnutri \&\& php bin/make-admin.php son@adresse.fr'} : compte activé
         (code de sortie 2 : double authentification à activer).
   \item Elle se connecte et active la double authentification.
@@ -168,10 +168,10 @@ ssh $OVH 'cd vetnutri/public && ls -lt *.wasm'    # garder les deux plus récent
 
 \section{Vérifications}\label{sec:verif}
 \begin{lstlisting}
-curl -s https://app.vetbrain.fr/api/v1/health            # {"status":"ok", ...}
-curl -s https://app.vetbrain.fr/api/v1/legal             # version des conditions
-curl -sI https://app.vetbrain.fr/ | grep -i -E 'strict-transport|content-security'
-curl -sI https://app.vetbrain.fr/api/v1/health | grep -i cache-control   # no-store
+curl -s https://vetnutri.fr/api/v1/health            # {"status":"ok", ...}
+curl -s https://vetnutri.fr/api/v1/legal             # version des conditions
+curl -sI https://vetnutri.fr/ | grep -i -E 'strict-transport|content-security'
+curl -sI https://vetnutri.fr/api/v1/health | grep -i cache-control   # no-store
 ssh $OVH 'ls -l vetnutri/var/catalog/'                   # catalog-N.json.gz et -light
 \end{lstlisting}
 Puis, dans un navigateur : connexion, ouverture d'un espace, fiche d'un aliment de la base

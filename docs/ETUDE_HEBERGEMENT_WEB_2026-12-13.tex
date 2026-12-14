@@ -19,7 +19,7 @@
 
 \section*{Résumé}
 \textbf{Cible} : la \textbf{version 3.4.0}, qui sort ensemble le site web et la
-synchronisation des applications installées. Un site \code{app.vetbrain.fr} hébergé sur
+synchronisation des applications installées. Un site \code{vetnutri.fr} hébergé sur
 l'offre mutualisée \textbf{OVH Pro},
 où chaque vétérinaire se connecte à son compte et retrouve ses animaux, consultations et
 rations depuis n'importe quel navigateur. Les données sont dans une base SQL (MySQL ou
@@ -80,9 +80,9 @@ Couche & Technologie & Rôle \\
 \midrule
 Navigateur & Compose Multiplatform \code{wasmJs} & Interface, calculs, recherche dans
 le catalogue \\
-Fichiers statiques & \code{app.vetbrain.fr/} (Apache OVH) & Bundle Wasm, catalogue
+Fichiers statiques & \code{vetnutri.fr/} (Apache OVH) & Bundle Wasm, catalogue
 initial compressé, polices \\
-API & PHP~8 (Slim~4 ou PHP + PDO), \code{app.vetbrain.fr/api/} & Comptes, sessions,
+API & PHP~8 (Slim~4 ou PHP + PDO), \code{vetnutri.fr/api/} & Comptes, sessions,
 lecture/écriture des données de l'utilisateur \\
 Base & MySQL/MariaDB OVH (base incluse ou Web Cloud Databases) & Comptes, données par
 utilisateur, catalogue commun \\
