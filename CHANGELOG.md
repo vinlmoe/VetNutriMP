@@ -2,7 +2,27 @@
 
 Toutes les modifications notables de ce projet seront documentées dans ce fichier.
 
-## Non publié
+## 3.4.1 — 2026-12-14
+
+Versions applicatives **3.4.1 (341)** pour Android, iOS et Desktop. Version de sécurité : corrections de
+l'audit du 14 décembre 2026 (`docs/AUDIT_SECURITE_WEB_2026-12-14.tex`, qui liste aussi ce qui reste à traiter).
+
+### Sécurité
+
+- Serveur : clés d'invitation d'un membre révoquées à son retrait ; compte entré par une clé sans création
+  de cabinet ni d'école avant validation ; appareil connu qui passe le plafond d'échecs de connexion, réponse
+  uniforme pour un compte à double authentification sous attaque ; limites réservées avant la vérification ;
+  plafonds par compte (espaces, groupes, propositions, invitations) ; une suppression vide le contenu de la
+  ligne ; suppression d'un compte refusée tant qu'un autre espace cite une de ses fiches ; export du compte
+  aligné sur les vues ; copies d'examen lues par pages.
+- Recherche : jeu de données en format 3 (groupes du k-anonymat sur au moins deux espaces, poids arrondis,
+  délais ramenés à la semaine, listes fermées).
+- Applications : cellules CSV neutralisées dans tous les exports ; HTML brut des conseils assaini dans les
+  comptes rendus ; clés jsonbin absentes de la version web ; ouverture d'adresses limitée à https, http et
+  mailto ; sauvegarde automatique Android désactivée (`allowBackup`) ; jeton d'appareil connu présenté par les
+  applications installées ; cadre d'impression et état de la page oubliés en fin de session web.
+- Chaîne de construction : actions GitHub épinglées par empreinte de commit, dépôt de développement de
+  Compose limité aux groupes de JetBrains.
 
 ### Modifié
 
