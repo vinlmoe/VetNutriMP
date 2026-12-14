@@ -300,12 +300,15 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
         LaunchedEffect(version) {
             // Liste réactive des aliments (ajout d'un aliment à une ration) : relue quand les
             // données ont changé ailleurs, sinon un aliment créé sur un autre poste n'y figure pas.
-            if (version != versionInitiale) foodRepository.forceRefresh()
-            when (nav.screen) {
-                Screen.List -> animalListViewModel.loadAnimals()
-                Screen.FoodList -> foodListViewModel.loadFoods()
-                Screen.EquationList -> equationViewModel.loadEquations()
-                else -> {}
+            // Première composition : l'écran vient d'être chargé par LaunchedEffect(nav.screen).
+            if (version != versionInitiale) {
+                foodRepository.forceRefresh()
+                when (nav.screen) {
+                    Screen.List -> animalListViewModel.loadAnimals()
+                    Screen.FoodList -> foodListViewModel.loadFoods()
+                    Screen.EquationList -> equationViewModel.loadEquations()
+                    else -> {}
+                }
             }
         }
     }

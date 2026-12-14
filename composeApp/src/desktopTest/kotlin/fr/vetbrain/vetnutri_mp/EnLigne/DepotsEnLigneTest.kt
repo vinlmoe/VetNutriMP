@@ -134,6 +134,40 @@ class DepotsEnLigneTest {
     }
 
     @Test
+    fun resumesDesConsultationsEtEnfantsParFiche() = runBlocking {
+        val c = page()
+        val animaux = (1..5).map { AnimalEv(nom = "Animal $it") }
+        animaux.forEach { c.animaux.saveAnimal(it) }
+        // Deux consultations pour le premier, une pour le deuxième, aucune pour les autres.
+        c.consultations.saveConsultation(ConsultationEv(idAnim = animaux[0].uuid, date = LocalDate(2026, 3, 1),
+                keywordIds = mutableListOf("mc-1")))
+        c.consultations.saveConsultation(ConsultationEv(idAnim = animaux[0].uuid, date = LocalDate(2026, 11, 2),
+                keywordIds = mutableListOf("mc-2", "mc-1")))
+        c.consultations.saveConsultation(ConsultationEv(idAnim = animaux[1].uuid, date = LocalDate(2026, 5, 4)))
+        val fiche = c.animaux.getAnimalById(animaux[1].uuid)!!
+        fiche.weightHistory += WeightDate(refAnimal = fiche.uuid, date = LocalDate(2026, 5, 4), value = 8.0)
+        c.animaux.saveAnimal(fiche)
+
+        // Page neuve (liste des animaux) : une lecture, sans rations ni aliments.
+        val p = page()
+        val resumes = p.consultations.getConsultationSummaries()
+        assertEquals(setOf(animaux[0].uuid, animaux[1].uuid), resumes.keys)
+        assertEquals(setOf("mc-1", "mc-2"), resumes.getValue(animaux[0].uuid).keywordIds)
+        assertEquals(LocalDate(2026, 11, 2), resumes.getValue(animaux[0].uuid).derniereDate)
+        assertEquals(LocalDate(2026, 5, 4), resumes.getValue(animaux[1].uuid).derniereDate)
+        // Enfants par fiche (index par parent) : chacun les siens, à jour après une écriture.
+        val liste = p.animaux.getAllAnimals().associateBy { it.uuid }
+        assertEquals(listOf(8.0), liste.getValue(animaux[1].uuid).weightHistory.map { it.value })
+        assertTrue(liste.getValue(animaux[0].uuid).weightHistory.isEmpty())
+        assertEquals(2, p.consultations.getConsultationsForAnimal(animaux[0].uuid).size)
+        assertEquals(1, p.consultations.getConsultationsForAnimal(animaux[1].uuid).size)
+        assertTrue(p.consultations.getConsultationsForAnimal(animaux[2].uuid).isEmpty())
+        p.consultations.saveConsultation(ConsultationEv(idAnim = animaux[2].uuid, date = LocalDate(2026, 12, 1)))
+        assertEquals(1, p.consultations.getConsultationsForAnimal(animaux[2].uuid).size)
+        assertEquals(LocalDate(2026, 12, 1), p.consultations.getConsultationSummaries().getValue(animaux[2].uuid).derniereDate)
+    }
+
+    @Test
     fun consultationSimpleCreeeModifieeSupprimee() = runBlocking {
         val c = page()
         val animal = AnimalEv(nom = "Mina", specieId = "CHAT")
@@ -224,6 +258,77 @@ class DepotsEnLigneTest {
         assertFailsWith<SyncException> { dao.insertNutrientValues(listOf(valeurs.first().copy(value = 99.0))) }
         assertEquals(avant, requetesEnvoi())
         UserErrors.dismiss()
+    }
+
+    /** Base partagée de [n] aliments `std-1`… (calcium = numéro de l'aliment). */
+    private suspend fun cataloguePartage(n: Int) {
+        BaseDeTest().use { source ->
+            val lignes = ArrayList<Triple<String, kotlinx.serialization.json.JsonObject, InfosServeur?>>()
+            for (i in 1..n) {
+                source.aliment("std-$i", "Aliment $i", calcium = i.toDouble())
+                lignes += Triple("FOOD", source.store.lireLigne("FOOD", "[\"std-$i\"]")!!, InfosServeur(1, false, null))
+                // Libellé enregistré par l'application (celui de l'énumération), comme dans la base réelle.
+                source.store.lireEnfants("NUTRIENT_VALUES", "refAliment", "std-$i").forEach { ligne ->
+                    val libelle = (ligne["nutrientLabel"] as kotlinx.serialization.json.JsonPrimitive).content
+                    val enregistre = NutrientResolver.AllNutrientResolver(libelle)?.label ?: libelle
+                    lignes += Triple("NUTRIENT_VALUES", kotlinx.serialization.json.JsonObject(ligne + ("nutrientLabel" to kotlinx.serialization.json.JsonPrimitive(enregistre))), null)
+                }
+            }
+            serveur.catalogue = lignes
+        }
+    }
+
+    @Test
+    fun valeursNutritionnellesLuesALaDemande() = runBlocking {
+        cataloguePartage(60)
+        val calcium = assertNotNull(NutrientResolver.AllNutrientResolver("Calcium"))
+        val c = page()
+        // Ouverture et liste : instantané allégé, aucune valeur nutritionnelle lue.
+        assertEquals(60, c.aliments.getAllFoodsLight().size)
+        assertEquals(1, serveur.telechargementsInstantaneAllege)
+        assertEquals(1, serveur.telechargementsInstantane)
+        assertEquals(0, serveur.appelsValeursNutritives)
+        assertTrue(c.daos.nutrientValueDao().getDistinctNutrientLabels().contains(calcium.label))
+        assertEquals(0, serveur.appelsValeursNutritives)
+        // Fiche d'un aliment : ses valeurs seulement, gardées pour la page.
+        assertEquals(7.0, c.aliments.getFoodById("std-7")!!.valMap[calcium]?.value)
+        assertEquals(listOf("std-7"), serveur.alimentsDemandes)
+        c.aliments.getFoodById("std-7")
+        assertEquals(1, serveur.appelsValeursNutritives)
+        // Aliments d'une ration : un seul appel pour ceux qui manquent.
+        val ration = c.aliments.getFoodsByUuids(listOf("std-7", "std-8", "std-9"))
+        assertEquals(listOf(7.0, 8.0, 9.0), listOf("std-7", "std-8", "std-9").map { ration.getValue(it).valMap[calcium]?.value })
+        assertEquals(2, serveur.appelsValeursNutritives)
+        assertEquals(listOf("std-7", "std-8", "std-9"), serveur.alimentsDemandes)
+        // Tri ou filtre d'une longue liste par un nutriment : la colonne, en un appel, relue du cache ensuite.
+        val tous = (1..60).map { "std-$it" }
+        val colonne = c.aliments.loadNutrientsForFoods(tous, listOf(calcium))
+        assertEquals(60, colonne.size)
+        assertEquals(42.0, colonne.getValue("std-42")[calcium])
+        c.aliments.loadNutrientsForFoods(tous, listOf(calcium))
+        assertEquals(1, serveur.appelsColonneNutritive)
+        assertEquals(2, serveur.appelsValeursNutritives)
+        // Courte liste : les valeurs des aliments (déjà connues pour trois d'entre eux).
+        assertEquals(8.0, c.aliments.loadNutrientsForFoods(listOf("std-7", "std-8"), listOf(calcium)).getValue("std-8")[calcium])
+        assertEquals(1, serveur.appelsColonneNutritive)
+        assertEquals(2, serveur.appelsValeursNutritives)
+        // Un aliment personnel n'interroge jamais la base partagée.
+        c.aliments.insertFood(fr.vetbrain.vetnutri_mp.Data.AlimentEv(uuid = "perso-1", nom = "Pâtée maison"))
+        val avant = serveur.appelsValeursNutritives
+        assertNotNull(c.aliments.getFoodById("perso-1"))
+        assertEquals(avant, serveur.appelsValeursNutritives)
+    }
+
+    @Test
+    fun serveurSansInstantaneAllegeLitLInstantaneComplet() = runBlocking {
+        cataloguePartage(3)
+        serveur.instantaneAllegeDisponible = false
+        val calcium = assertNotNull(NutrientResolver.AllNutrientResolver("Calcium"))
+        val c = page()
+        assertEquals(2.0, c.aliments.getFoodById("std-2")!!.valMap[calcium]?.value)
+        assertEquals(1, serveur.telechargementsInstantane)
+        assertEquals(0, serveur.telechargementsInstantaneAllege)
+        assertEquals(0, serveur.appelsValeursNutritives)
     }
 
     @Test

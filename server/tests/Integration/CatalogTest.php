@@ -146,7 +146,7 @@ final class CatalogTest extends IntegrationTestCase
         self::assertSame(1, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM catalog_versions'));
         self::assertSame($historique, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM catalog_history'));
         self::assertSame(1, (int) $this->db()->fetchValue('SELECT MAX(row_version) FROM NUTRIENT_VALUES'));
-        self::assertCount(1, glob($this->dossier . '/instantanes/*') ?: []);
+        self::assertCount(2, glob($this->dossier . '/instantanes/*') ?: [], 'instantané complet et allégé');
 
         // Même contenu, autre présentation (indentation, ordre des tables) : toujours rien,
         // après une comparaison complète qui ne verrouille aucune ligne.
@@ -522,6 +522,81 @@ final class CatalogTest extends IntegrationTestCase
         self::assertSame($sha, $regenere['sha256']);
         self::assertFalse($regenere['sha256Changed']);
         self::assertSame($json, $client->get('/catalog/snapshot')->body());
+    }
+
+    public function testInstantaneAllegeEtValeursNutritionnellesALaDemande(): void
+    {
+        $user = $this->createUser();
+        $client = $this->client()->actingAs($user);
+        $tables = $this->catalogue();
+        $this->importer($this->fichier($tables));
+        $sha = (string) $this->db()->fetchValue('SELECT snapshot_sha256 FROM catalog_versions');
+
+        // Allégé : tout sauf NUTRIENT_VALUES, plus les libellés ; ETag distinct du complet.
+        $r = $client->get('/catalog/snapshot?light=1', ['Accept-Encoding' => 'gzip']);
+        self::assertSame(200, $r->status());
+        self::assertSame('W/"1-' . $sha . '-light"', $r->header('ETag'));
+        self::assertSame((string) file_get_contents($this->dossier . '/instantanes/catalog-1-light.json.gz'), $r->body());
+        $allege = json_decode((string) gzdecode($r->body()), true, 512, JSON_THROW_ON_ERROR);
+        $complet = $client->get('/catalog/snapshot')->json();
+        self::assertArrayNotHasKey('NUTRIENT_VALUES', $allege['tables']);
+        $attendu = $complet['tables'];
+        unset($attendu['NUTRIENT_VALUES']);
+        self::assertSame($attendu, $allege['tables']);
+        $libelles = array_values(array_unique(array_column($tables['NUTRIENT_VALUES'], 'nutrientLabel')));
+        sort($libelles);
+        self::assertSame($libelles, $allege['nutrientLabels']);
+        self::assertSame(304, $client->get('/catalog/snapshot?light=1', ['If-None-Match' => 'W/"1-' . $sha . '-light"'])->status());
+        self::assertSame(200, $client->get('/catalog/snapshot?light=1', ['If-None-Match' => 'W/"1-' . $sha . '"'])->status());
+
+        // Valeurs d'une liste d'aliments (inconnus ignorés).
+        $r = $client->post('/catalog/nutrient-values', ['foods' => [self::FOOD_A, self::FOOD_C, 'inconnu', self::FOOD_A]]);
+        self::assertSame(200, $r->status());
+        $recu = [];
+        foreach ($r->json()['values'] as $aliment => $paires) {
+            foreach ($paires as [$indice, $valeur]) {
+                $recu[] = [$aliment, $r->json()['labels'][$indice], $valeur];
+            }
+        }
+        $attendues = [];
+        foreach ($tables['NUTRIENT_VALUES'] as $l) {
+            if (in_array($l['refAliment'], [self::FOOD_A, self::FOOD_C], true)) {
+                $attendues[] = [$l['refAliment'], $l['nutrientLabel'], (float) $l['value']];
+            }
+        }
+        sort($recu);
+        sort($attendues);
+        self::assertNotEmpty($attendues);
+        self::assertSame($attendues, $recu);
+        self::assertStringContainsString('"values":{}', $client->post('/catalog/nutrient-values', ['foods' => ['inconnu']])->body());
+        self::assertSame(422, $client->post('/catalog/nutrient-values', ['foods' => 'x'])->status());
+        self::assertSame(422, $client->post('/catalog/nutrient-values', ['foods' => array_map('strval', range(1, 1001))])->status());
+
+        // Un nutriment pour tous les aliments partagés.
+        $libelle = $tables['NUTRIENT_VALUES'][0]['nutrientLabel'];
+        $r = $client->get('/catalog/nutrient-values?label=' . rawurlencode($libelle));
+        self::assertSame(200, $r->status());
+        $attendues = [];
+        foreach ($tables['NUTRIENT_VALUES'] as $l) {
+            if ($l['nutrientLabel'] === $libelle) {
+                $attendues[$l['refAliment']] = (float) $l['value'];
+            }
+        }
+        $recues = $r->json()['values'];
+        ksort($attendues);
+        ksort($recues);
+        self::assertSame($attendues, $recues);
+        self::assertSame(422, $client->get('/catalog/nutrient-values')->status());
+
+        // Les valeurs personnelles d'un espace ne sortent jamais par ces routes.
+        self::assertSame(401, $this->client()->post('/catalog/nutrient-values', ['foods' => [self::FOOD_A]])->status());
+        self::assertSame(401, $this->client()->get('/catalog/nutrient-values?label=x')->status());
+
+        // Version publiée avant l'instantané allégé : 404 dédié, régénération.
+        unlink($this->dossier . '/instantanes/catalog-1-light.json.gz');
+        self::assertSame('light_snapshot_unavailable', $client->get('/catalog/snapshot?light=1')->error());
+        $this->app->catalogImporter()->rebuildSnapshot();
+        self::assertSame(200, $client->get('/catalog/snapshot?light=1')->status());
     }
 
     // --- Synchronisation ------------------------------------------------------

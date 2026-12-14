@@ -361,8 +361,13 @@ La version web est entièrement en ligne (étude, « Aucune donnée sur le poste
   les révisions (`ConflitEnLigneException`, `RefusEnLigneException`).
 - `CatalogueEnLigne` : base partagée lue une fois par page dans l'instantané (`SourceInstantane` ; en wasm
   `InstantaneNavigateur` garde le texte côté JavaScript et le passe par morceaux d'environ 1 Mo), décodée en
-  entités indexées par clé et par fiche parente ; `NUTRIENT_VALUES` (500 000 lignes) en tableaux compacts par
-  aliment (`ValeursNutritivesCompactes`, libellés partagés) ; le texte est libéré après lecture.
+  entités indexées par clé et par fiche parente ; le texte est libéré après lecture. La page lit l'instantané
+  **allégé** (`?light=1`, sans `NUTRIENT_VALUES`, 500 000 lignes) : les valeurs nutritionnelles partagées se
+  lisent à la demande (`ValeursNutritivesPartagees`, `SourceValeursNutritives` = `ClientApiEnLigne`) : par
+  aliment (fiche, ration ; un appel par lot, gardé pour la page) ou par colonne d'un nutriment (tri ou filtre
+  d'une longue liste, `NutrientValueDao.getNutrientValueForAliments`). Serveur sans fichier allégé : instantané
+  complet, valeurs en tableaux compacts (`ValeursNutritivesCompactes`). Ne jamais lire les valeurs de tous les
+  aliments (`getNutrientValuesForAliments` sur toute la base) dans un écran : passer par le nutriment utile.
 - `CodecLigne` / `CodecsEnLigne` : entité Room ↔ ligne de l'API par le descripteur de sérialisation (booléens en
   0/1 comme SQLite, colonnes ignorées de `TablesSynchronisees`) ; vérifié contre `RoomSyncLocalStore` par
   `CodecLigneTest`.

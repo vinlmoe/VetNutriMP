@@ -29,6 +29,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.encodeURLPathPart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,7 +38,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -52,7 +59,7 @@ import kotlinx.serialization.json.put
  *
  * @param adresseServeur origine du site (`https://app.exemple.fr`), sans `/api/v1`.
  */
-class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) : fr.vetbrain.vetnutri_mp.Examens.AppelApi {
+class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) : fr.vetbrain.vetnutri_mp.Examens.AppelApi, SourceValeursNutritives {
 
     private val base = adresseServeur.trimEnd('/')
     private var csrf: String? = null
@@ -194,8 +201,42 @@ class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) : f
             ReponseDuplication.serializer()
     )
 
-    /** Instantané complet de la base partagée, en texte (tests ; le navigateur le lit lui-même). */
-    suspend fun instantaneTexte(): String = appel(HttpMethod.Get, "/catalog/snapshot", null, null, texteBrut = true)
+    /**
+     * Instantané de la base partagée, en texte (tests ; le navigateur le lit lui-même). [allege] :
+     * sans les valeurs nutritionnelles, lues ensuite à la demande ; un serveur qui n'a pas ce
+     * fichier (404) fait retomber sur l'instantané complet.
+     */
+    suspend fun instantaneTexte(allege: Boolean = false): String {
+        if (allege) {
+            try {
+                return appel(HttpMethod.Get, "/catalog/snapshot?light=1", null, null, texteBrut = true)
+            } catch (e: ApiException) {
+                if (e.status != 404 || e.code != "light_snapshot_unavailable") throw e
+            }
+        }
+        return appel(HttpMethod.Get, "/catalog/snapshot", null, null, texteBrut = true)
+    }
+
+    override suspend fun pourAliments(aliments: List<String>): Map<String, List<Pair<String, Double>>> {
+        if (aliments.isEmpty()) return emptyMap()
+        val corps = buildJsonObject { put("foods", JsonArray(aliments.map { JsonPrimitive(it) })) }.toString()
+        val reponse = json.parseToJsonElement(appel<String>(HttpMethod.Post, "/catalog/nutrient-values", corps, null, texteBrut = true)).jsonObject
+        val libelles = (reponse["labels"] as? JsonArray).orEmpty().map { (it as? JsonPrimitive)?.contentOrNull.orEmpty() }
+        val valeurs = reponse["values"] as? JsonObject ?: return emptyMap()
+        return valeurs.mapValues { (_, paires) ->
+            (paires as? JsonArray).orEmpty().mapNotNull { paire ->
+                val p = paire as? JsonArray ?: return@mapNotNull null
+                val libelle = (p.getOrNull(0) as? JsonPrimitive)?.intOrNull?.let { libelles.getOrNull(it) } ?: return@mapNotNull null
+                libelle to ((p.getOrNull(1) as? JsonPrimitive)?.doubleOrNull ?: 0.0)
+            }
+        }
+    }
+
+    override suspend fun pourLibelle(libelle: String): Map<String, Double> {
+        val texte = appel<String>(HttpMethod.Get, "/catalog/nutrient-values?label=" + libelle.encodeURLParameter(), null, null, texteBrut = true)
+        val valeurs = json.parseToJsonElement(texte).jsonObject["values"] as? JsonObject ?: return emptyMap()
+        return valeurs.mapValues { (_, v) -> (v as? JsonPrimitive)?.doubleOrNull ?: 0.0 }
+    }
 
     /** Appel générique (examens en ligne) : corps de la réponse en texte. */
     override suspend fun appelJson(methode: String, chemin: String, corps: String?): String =

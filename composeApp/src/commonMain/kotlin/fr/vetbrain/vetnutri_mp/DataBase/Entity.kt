@@ -194,6 +194,9 @@ data class ConsultationKeywordEntity(
 /** Mots-clés d'une consultation (identifiants séparés par des virgules), pour les fusionner. */
 data class ConsultationKeywordLink(val uuid: String, val keywordsJson: String)
 
+/** Ce que la liste des animaux lit d'une consultation (animal, date, mots-clés), sans ses rations. */
+data class ConsultationSummaryRow(val uuid: String, val idAnim: String, val date: String?, val keywordsJson: String?)
+
 @Serializable
 @Entity(
         tableName = "WEIGHT",

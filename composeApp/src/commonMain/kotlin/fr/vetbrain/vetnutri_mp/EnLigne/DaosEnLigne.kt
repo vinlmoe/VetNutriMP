@@ -124,6 +124,8 @@ class DaosEnLigne(private val base: BaseEnLigne) : DaosApplication {
         }
         override suspend fun getConsultationKeywordLinks() = base.deLEspace(T.CONSULTATIONS)
                 .mapNotNull { c -> c.keywordsJson?.takeIf { it.isNotEmpty() }?.let { ConsultationKeywordLink(c.uuid, it) } }
+        override suspend fun getConsultationSummaries() = base.deLEspace(T.CONSULTATIONS)
+                .map { c -> fr.vetbrain.vetnutri_mp.DataBase.ConsultationSummaryRow(c.uuid, c.idAnim, c.date, c.keywordsJson) }
         override suspend fun updateConsultationKeywords(consultationId: String, keywordsJson: String) {
             val c = base.parId(T.CONSULTATIONS, consultationId) ?: return
             base.ecrireLigne(T.CONSULTATIONS, c.copy(keywordsJson = keywordsJson))
@@ -210,10 +212,23 @@ class DaosEnLigne(private val base: BaseEnLigne) : DaosApplication {
 
     private val valeurs = object : NutrientValueDao {
         override suspend fun getNutrientValues(alimentUuid: String) = base.enfants(T.NUTRIENT_VALUES, alimentUuid)
-        override suspend fun getNutrientValuesForAliments(alimentUuids: List<String>) =
-                alimentUuids.distinct().flatMap { base.enfants(T.NUTRIENT_VALUES, it) }
-        override suspend fun getNutrientValueForAliments(alimentUuids: List<String>, nutrientLabel: String) =
-                getNutrientValuesForAliments(alimentUuids).filter { it.nutrientLabel == nutrientLabel }
+        override suspend fun getNutrientValuesForAliments(alimentUuids: List<String>): List<NutrientValueEntity> {
+            // Valeurs partagées lues à la demande : un seul appel pour tous les aliments demandés.
+            base.catalogue.contenu().valeurs.pourAliments(alimentUuids)
+            return alimentUuids.distinct().flatMap { base.enfants(T.NUTRIENT_VALUES, it) }
+        }
+        override suspend fun getNutrientValueForAliments(alimentUuids: List<String>, nutrientLabel: String): List<NutrientValueEntity> {
+            val valeurs = base.catalogue.contenu().valeurs
+            if (!valeurs.aLaDemande || alimentUuids.size <= ValeursNutritivesPartagees.SEUIL_COLONNE) {
+                return getNutrientValuesForAliments(alimentUuids).filter { it.nutrientLabel == nutrientLabel }
+            }
+            // Longue liste (tri ou filtre par nutriment) : la colonne du nutriment pour la base
+            // partagée, et les valeurs de l'espace et des groupes, déjà en mémoire.
+            val demandes = alimentUuids.toSet()
+            val locales = base.deLEspace(T.NUTRIENT_VALUES).filter { it.nutrientLabel == nutrientLabel && it.refAliment in demandes }
+            val dejaLocales = locales.mapTo(HashSet()) { it.refAliment }
+            return locales + valeurs.pourLibelle(alimentUuids, nutrientLabel).filter { it.refAliment !in dejaLocales }
+        }
         override suspend fun insertNutrientValues(values: List<NutrientValueEntity>) =
                 base.ecrire { values.forEach { base.ecrireLigne(T.NUTRIENT_VALUES, it) } }
         override suspend fun deleteNutrientValues(values: List<NutrientValueEntity>) =
@@ -223,7 +238,7 @@ class DaosEnLigne(private val base: BaseEnLigne) : DaosApplication {
         override suspend fun deleteAllForAliments(alimentUuids: List<String>) =
                 base.ecrire { alimentUuids.forEach { base.supprimerEnfants(T.NUTRIENT_VALUES, it) } }
         override suspend fun getDistinctNutrientLabels(): List<String> =
-                (base.catalogue.contenu().valeurs.libelles.asList() + base.deLEspace(T.NUTRIENT_VALUES).map { it.nutrientLabel }).distinct()
+                (base.catalogue.contenu().valeurs.libelles + base.deLEspace(T.NUTRIENT_VALUES).map { it.nutrientLabel }).distinct()
     }
 
     private val energie = object : EnergyPerSpeciesDao {

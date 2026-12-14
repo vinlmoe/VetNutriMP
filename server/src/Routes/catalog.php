@@ -9,6 +9,14 @@ declare(strict_types=1);
  *
  *   GET /catalog/version    { version, publishedAt, sha256 } (léger : à interroger avant de télécharger)
  *   GET /catalog/snapshot   instantané JSON de la dernière version (voir CatalogSnapshots)
+ *   GET /catalog/snapshot?light=1   le même sans NUTRIENT_VALUES, avec « nutrientLabels » (version
+ *                           web) ; 404 light_snapshot_unavailable si ce fichier n'existe pas encore
+ *                           (version publiée avant lui : bin/import-catalog.php --rebuild-snapshot)
+ *   POST /catalog/nutrient-values   { foods: [uuid…] (1000 au plus) } → valeurs nutritionnelles
+ *                           partagées de ces aliments : { labels: [libellé…],
+ *                           values: { uuid: [[indice de libellé, valeur]…] } }
+ *   GET /catalog/nutrient-values?label=…   valeur de ce nutriment pour chaque aliment partagé qui
+ *                           l'a : { label, values: { uuid: valeur } } (tri et filtre d'une liste)
  *
  * L'instantané est un fichier gzip produit à la publication (bin/import-catalog.php),
  * hors de public/. Il est servi tel quel si le client accepte gzip
@@ -47,13 +55,17 @@ return static function (Router $r): void {
 
     $r->get('/catalog/snapshot', static function (Request $req, App $app) use ($derniere, $sansCompressionPhp): Response {
         $version = $derniere($app);
-        $chemin = $app->catalogSnapshots()->path($version['version']);
+        $allege = in_array($req->query('light'), ['1', 'true'], true);
+        $chemin = $allege ? $app->catalogSnapshots()->lightPath($version['version']) : $app->catalogSnapshots()->path($version['version']);
+        if ($allege && $version['sha256'] !== null && !is_file($chemin)) {
+            throw ApiException::notFound('light_snapshot_unavailable', 'L\'instantané allégé de cette version n\'existe pas.');
+        }
         if ($version['sha256'] === null || !is_file($chemin) || !is_readable($chemin)) {
             Log::error(sprintf('catalogue : instantané de la version %d absent (bin/import-catalog.php --rebuild-snapshot)', $version['version']));
             throw new ApiException(503, 'snapshot_unavailable', 'L\'instantané de la base partagée est indisponible. Réessayez plus tard.');
         }
 
-        $etag = sprintf('W/"%d-%s"', $version['version'], $version['sha256']);
+        $etag = sprintf('W/"%d-%s%s"', $version['version'], $version['sha256'], $allege ? '-light' : '');
         $entetes = [
             'ETag' => $etag,
             'Cache-Control' => 'private, no-cache',
@@ -97,5 +109,53 @@ return static function (Router $r): void {
                 gzclose($gz);
             }
         }, $entetes);
+    });
+
+    $r->post('/catalog/nutrient-values', static function (Request $req, App $app): array {
+        $aliments = $req->json()['foods'] ?? null;
+        if (!is_array($aliments) || !array_is_list($aliments) || count($aliments) > 1000) {
+            throw ApiException::validation('Liste de 1000 identifiants d\'aliments au plus.', 'foods');
+        }
+        $ids = [];
+        foreach ($aliments as $id) {
+            if (!is_string($id) || $id === '' || strlen($id) > 191) {
+                throw ApiException::validation('Identifiant d\'aliment invalide.', 'foods');
+            }
+            $ids[$id] = true;
+        }
+        $ids = array_keys($ids);
+        $libelles = [];
+        $valeurs = [];
+        foreach (array_chunk($ids, 250) as $lot) {
+            $marques = implode(', ', array_fill(0, count($lot), '?'));
+            $lignes = $app->db()->stream(
+                'SELECT `refAliment`, `nutrientLabel`, `value` FROM `NUTRIENT_VALUES`'
+                . ' WHERE `workspace_id` IS NULL AND `deleted` = 0 AND `refAliment` IN (' . $marques . ')'
+                . ' ORDER BY `refAliment`, `nutrientLabel`',
+                $lot
+            );
+            foreach ($lignes as $l) {
+                $libelle = (string) $l['nutrientLabel'];
+                $indice = $libelles[$libelle] ??= count($libelles);
+                $valeurs[(string) $l['refAliment']][] = [$indice, (float) $l['value']];
+            }
+        }
+        return ['labels' => array_keys($libelles), 'values' => (object) $valeurs];
+    });
+
+    $r->get('/catalog/nutrient-values', static function (Request $req, App $app): array {
+        $libelle = $req->query('label');
+        if ($libelle === null || $libelle === '' || strlen($libelle) > 191) {
+            throw ApiException::validation('Libellé de nutriment attendu.', 'label');
+        }
+        $valeurs = [];
+        $lignes = $app->db()->stream(
+            'SELECT `refAliment`, `value` FROM `NUTRIENT_VALUES` WHERE `nutrientLabel` = ? AND `workspace_scope` = \'\' AND `workspace_id` IS NULL AND `deleted` = 0',
+            [$libelle]
+        );
+        foreach ($lignes as $l) {
+            $valeurs[(string) $l['refAliment']] = (float) $l['value'];
+        }
+        return ['label' => $libelle, 'values' => (object) $valeurs];
     });
 };

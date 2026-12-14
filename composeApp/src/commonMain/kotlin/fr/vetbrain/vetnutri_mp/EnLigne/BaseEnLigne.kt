@@ -99,9 +99,31 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
         return v
     }
 
-    private class Cache(val version: Long, val lignes: LinkedHashMap<String, Any>)
+    /**
+     * Lignes de l'espace d'une table, décodées, et leurs clés par fiche parente : sans cet index,
+     * chaque lecture des enfants d'une fiche parcourait et réencodait toute la table (liste de
+     * 300 animaux : plusieurs secondes).
+     */
+    private class Cache(val version: Long, val lignes: LinkedHashMap<String, Any>, val parParent: Map<String, List<String>>)
 
     private val caches = HashMap<String, Cache>()
+
+    /** Lignes de l'espace (avec version) par fiche parente, pour [versionsDesLignes]. */
+    private class IndexVersions(val version: Long, val parParent: Map<String, List<Pair<String, LigneEnLigne>>>)
+
+    private val indexVersions = HashMap<String, IndexVersions>()
+
+    private fun lignesParParent(table: String, colonne: String): Map<String, List<Pair<String, LigneEnLigne>>> {
+        val v = magasin.version.value
+        indexVersions[table]?.takeIf { it.version == v }?.let { return it.parParent }
+        val index = HashMap<String, MutableList<Pair<String, LigneEnLigne>>>()
+        for (l in magasin.lignesAvecVersion(table)) {
+            val parent = (l.row[colonne] as? JsonPrimitive)?.contentOrNull ?: continue
+            index.getOrPut(parent) { ArrayList() } += MagasinEnLigne.cleDeLigne(table, l.row) to l
+        }
+        indexVersions[table] = IndexVersions(v, index)
+        return index
+    }
 
     // --- Lecture ---------------------------------------------------------------------------
 
@@ -109,14 +131,25 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
 
     /** Lignes de l'espace décodées (cache relu à chaque changement du magasin). */
     @Suppress("UNCHECKED_CAST")
-    private fun <E : Any> espace(codec: CodecLigne<E>): LinkedHashMap<String, E> {
+    private fun <E : Any> espace(codec: CodecLigne<E>): LinkedHashMap<String, E> = cache(codec).lignes as LinkedHashMap<String, E>
+
+    private fun cache(codec: CodecLigne<*>): Cache {
         val v = magasin.version.value
-        caches[codec.table]?.takeIf { it.version == v }?.let { return it.lignes as LinkedHashMap<String, E> }
+        caches[codec.table]?.takeIf { it.version == v }?.let { return it }
         val lignes = LinkedHashMap<String, Any>()
-        for (l in magasin.lignesGroupe(codec.table)) lignes[MagasinEnLigne.cleDeLigne(codec.table, l.row)] = codec.entite(l.row)
-        for (l in magasin.lignesAvecVersion(codec.table)) lignes[MagasinEnLigne.cleDeLigne(codec.table, l.row)] = codec.entite(l.row)
-        caches[codec.table] = Cache(v, lignes)
-        return lignes as LinkedHashMap<String, E>
+        val parents = HashMap<String, String?>()
+        val colonne = codec.definition.parent?.colonne
+        fun ajouter(l: LigneEnLigne) {
+            val cle = MagasinEnLigne.cleDeLigne(codec.table, l.row)
+            lignes[cle] = codec.entite(l.row)
+            if (colonne != null) parents[cle] = (l.row[colonne] as? JsonPrimitive)?.contentOrNull
+        }
+        for (l in magasin.lignesGroupe(codec.table)) ajouter(l)
+        for (l in magasin.lignesAvecVersion(codec.table)) ajouter(l)
+        // Dans l'ordre des lignes : les enfants d'une fiche gardent l'ordre de la table.
+        val parParent = HashMap<String, MutableList<String>>()
+        for (cle in lignes.keys) parents[cle]?.let { parParent.getOrPut(it) { ArrayList() } += cle }
+        return Cache(v, lignes, parParent).also { caches[codec.table] = it }
     }
 
     /**
@@ -143,10 +176,7 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
         fun parcourir(parent: String, idParent: String) {
             for (enfant in TablesSynchronisees.enfants(parent)) {
                 if (enfant.nom !in tables) continue
-                val colonne = enfant.parent!!.colonne
-                for (l in magasin.lignesAvecVersion(enfant.nom)) {
-                    if ((l.row[colonne] as? JsonPrimitive)?.contentOrNull != idParent) continue
-                    val cle = MagasinEnLigne.cleDeLigne(enfant.nom, l.row)
+                for ((cle, l) in lignesParParent(enfant.nom, enfant.parent!!.colonne)[idParent].orEmpty()) {
                     resultat.getValue(enfant.nom)[cle] = l.rowVersion
                     val idEnfant = enfant.cle.singleOrNull()?.let { (l.row[it] as? JsonPrimitive)?.contentOrNull }
                     if (idEnfant != null) parcourir(enfant.nom, idEnfant)
@@ -204,9 +234,11 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
             } else c.table(codec)?.parParent?.get(parent).orEmpty()
             for (e in catalogues) if (ecart == null || codec.cle(e) !in ecart) resultat += e
         }
-        for ((cle, e) in espace(codec)) {
+        val cache = cache(codec)
+        for (cle in cache.parParent[parent].orEmpty()) {
             if (ecart != null && cle in ecart) continue
-            if ((codec.ligne(e)[colonne] as? JsonPrimitive)?.contentOrNull != parent) continue
+            @Suppress("UNCHECKED_CAST")
+            val e = cache.lignes[cle] as E? ?: continue
             if (ecriture == null) noterLecture(codec.table, cle)
             resultat += e
         }

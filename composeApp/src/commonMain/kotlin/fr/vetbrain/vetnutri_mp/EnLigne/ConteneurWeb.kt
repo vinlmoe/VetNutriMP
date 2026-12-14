@@ -42,10 +42,10 @@ class ConteneurWeb(
     val api = ClientApiEnLigne(http, adresseServeur)
     val magasin = MagasinEnLigne(api)
 
-    private val lecture = chargerInstantane ?: { client -> InstantaneTexte(client.instantaneTexte()) }
+    private val lecture = chargerInstantane ?: { client -> InstantaneTexte(client.instantaneTexte(allege = true)) }
 
     /** Base partagée, lue une fois par page (le navigateur revalide l'instantané par son ETag). */
-    val catalogue = CatalogueEnLigne { lecture(api) }
+    val catalogue = CatalogueEnLigne(valeursDistantes = api) { lecture(api) }
     val base = BaseEnLigne(magasin, catalogue)
     val daos = DaosEnLigne(base)
 

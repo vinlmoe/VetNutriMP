@@ -894,6 +894,25 @@ validés, comme le reste de l'API). Renvoie l'instantané de la dernière versio
 Apache (`public/.htaccess`) ne force pas `no-store` sur cette route et ne la recompresse pas
 (`no-gzip`).
 
+`?light=1` : **instantané allégé** (`catalog-<version>-light.json.gz`, écrit en même temps que
+l'instantané complet) : toutes les tables sauf `NUTRIENT_VALUES`, suivies de
+`"nutrientLabels": […]` (libellés distincts des valeurs partagées). `ETag` suffixé `-light`.
+Fichier allégé absent (instantané écrit par une version antérieure du serveur) : 404
+`light_snapshot_unavailable`, le client lit alors l'instantané complet ; `--rebuild-snapshot`
+écrit les deux fichiers. La version web l'utilise et lit les valeurs à la demande.
+
+### Valeurs nutritionnelles à la demande
+
+Compte actif ; lignes de la base partagée seulement (les valeurs d'un espace viennent par sa
+synchronisation).
+
+- `POST /api/v1/catalog/nutrient-values` `{"foods": ["<uuid>", …]}` (1000 au plus, sinon 422) :
+  `{"labels": ["…"], "values": {"<uuid>": [[indice du libellé, valeur], …]}}` ; un aliment
+  inconnu ou sans valeur est absent de `values`.
+- `GET /api/v1/catalog/nutrient-values?label=<libellé>` : `{"label": "…", "values": {"<uuid>": valeur}}`,
+  la colonne entière d'un nutriment (tri ou filtre d'une liste d'aliments), par l'index
+  `idx_NUTRIENT_VALUES_nutrientLabel`.
+
 ## Base partagée : propositions et publication
 
 Les comptes proposent des fiches ; les administrateurs décident, puis publient les décisions

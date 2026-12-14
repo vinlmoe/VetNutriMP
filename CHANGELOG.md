@@ -4,6 +4,19 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ## Non publié
 
+### Modifié
+
+- Version web : à l'ouverture d'un espace, la page lit un instantané allégé de la base partagée (sans les
+  500 000 valeurs nutritionnelles) ; les valeurs se lisent à la demande, par aliment ou par nutriment
+  (`POST` et `GET /catalog/nutrient-values`). Un serveur sans fichier allégé sert l'instantané complet.
+- Tri et filtre des aliments par nutriment : seule la colonne du nutriment est lue (applications installées
+  comprises).
+- Liste des animaux : mots-clés et date de la dernière consultation lus en une requête
+  (`ConsultationRepository.getConsultationSummaries`), sans charger les rations ni les aliments de chaque
+  consultation. Version web : fiches rattachées (pesées, consultations, rations…) retrouvées par un index
+  par fiche parente au lieu d'un parcours de toute la table, et liste chargée une seule fois à l'ouverture
+  (300 animaux : plusieurs secondes de blocage auparavant).
+
 ### Corrigé
 
 - Suppression de compte : refusée tant qu'un espace effacé est le seul responsable d'un groupe de partage

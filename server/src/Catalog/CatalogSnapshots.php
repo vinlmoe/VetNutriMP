@@ -28,6 +28,12 @@ use VetNutri\Sync\RowCodec;
  * « _server » : {"version", "deprecated", "remplacePar"} (colonnes serveur ;
  * pour FOOD, version et deprecated reprennent les colonnes Room du même nom).
  *
+ * Instantané allégé (version web) : le même contenu sans la table
+ * NUTRIENT_VALUES (la plus grosse : la page lit ces valeurs à la demande, voir
+ * NutrientValues), suivi de « "nutrientLabels": [ … ] » (libellés distincts des
+ * valeurs partagées). Il est écrit dans le même passage que l'instantané
+ * complet, dans le fichier « catalog-<version>-light.json.gz ».
+ *
  * L'empreinte SHA-256 du JSON NON compressé est enregistrée dans
  * catalog_versions.snapshot_sha256 ; le contenu est déterministe pour un état
  * donné de la base partagée.
@@ -41,6 +47,10 @@ final class CatalogSnapshots
 
     private const PREFIXE = 'catalog-';
     private const SUFFIXE = '.json.gz';
+    private const SUFFIXE_ALLEGE = '-light.json.gz';
+
+    /** Table absente de l'instantané allégé. */
+    public const TABLE_HORS_ALLEGE = 'NUTRIENT_VALUES';
     private const TAILLE_BLOC = 262144;
 
     /** Âge (secondes) au-delà duquel un fichier temporaire est abandonné. */
@@ -62,6 +72,12 @@ final class CatalogSnapshots
     public function path(int $version): string
     {
         return $this->dossier . '/' . self::PREFIXE . $version . self::SUFFIXE;
+    }
+
+    /** Fichier de l'instantané allégé d'une version (sans les valeurs nutritionnelles). */
+    public function lightPath(int $version): string
+    {
+        return $this->dossier . '/' . self::PREFIXE . $version . self::SUFFIXE_ALLEGE;
     }
 
     /**
@@ -96,17 +112,33 @@ final class CatalogSnapshots
      * ou à supprimer). Voir publishSnapshot() : écriture hors de la transaction
      * de publication, sur une lecture cohérente.
      *
-     * @return array{temporary: string, sha256: string, bytes: int, compressedBytes: int, rows: int}
+     * @return array{temporary: string, temporaryLight: string, sha256: string, bytes: int, compressedBytes: int, rows: int}
      */
     public function write(int $version, string $publishedAtIso): array
     {
         $this->preparerDossier();
         $this->nettoyerTemporaires();
         $temporaire = sprintf('%s/.%s%d%s.%s.tmp', $this->dossier, self::PREFIXE, $version, self::SUFFIXE, bin2hex(random_bytes(6)));
+        $temporaireAllege = sprintf('%s/.%s%d%s.%s.tmp', $this->dossier, self::PREFIXE, $version, self::SUFFIXE_ALLEGE, bin2hex(random_bytes(6)));
         $gz = @gzopen($temporaire, 'wb6');
-        if ($gz === false) {
+        $gzAllege = $gz === false ? false : @gzopen($temporaireAllege, 'wb6');
+        if ($gz === false || $gzAllege === false) {
+            if ($gz !== false) {
+                gzclose($gz);
+                @unlink($temporaire);
+            }
             throw new \RuntimeException('Écriture impossible dans le dossier des instantanés : ' . $this->dossier);
         }
+        $blocAllege = '';
+        $ecrireAllege = static function (string $texte, bool $vider = false) use ($gzAllege, &$blocAllege): void {
+            $blocAllege .= $texte;
+            if ($vider || strlen($blocAllege) >= self::TAILLE_BLOC) {
+                if ($blocAllege !== '' && gzwrite($gzAllege, $blocAllege) === false) {
+                    throw new \RuntimeException('Écriture de l\'instantané allégé impossible.');
+                }
+                $blocAllege = '';
+            }
+        };
         $hash = hash_init('sha256');
         $octets = 0;
         $lignes = 0;
@@ -124,35 +156,56 @@ final class CatalogSnapshots
         };
 
         try {
-            $ecrire(sprintf(
+            $entete = sprintf(
                 "{\"format\": %s, \"version\": %d, \"publishedAt\": %s, \"roomVersion\": %d, \"tables\": {",
                 self::json(self::FORMAT),
                 $version,
                 self::json($publishedAtIso),
                 RoomTables::ROOM_VERSION
-            ));
+            );
+            $ecrire($entete);
+            $ecrireAllege($entete);
             $premiereTable = true;
+            $premiereTableAllegee = true;
             foreach (self::tables() as $table) {
-                $ecrire(($premiereTable ? "\n" : ",\n") . self::json($table) . ': [');
+                $allege = $table !== self::TABLE_HORS_ALLEGE;
+                $ouverture = self::json($table) . ': [';
+                $ecrire(($premiereTable ? "\n" : ",\n") . $ouverture);
                 $premiereTable = false;
+                if ($allege) {
+                    $ecrireAllege(($premiereTableAllegee ? "\n" : ",\n") . $ouverture);
+                    $premiereTableAllegee = false;
+                }
                 $premiere = true;
                 foreach ($this->sharedRows($table) as $ligne) {
-                    $ecrire(($premiere ? "\n" : ",\n") . self::json($ligne));
+                    $texte = ($premiere ? "\n" : ",\n") . self::json($ligne);
+                    $ecrire($texte);
+                    if ($allege) {
+                        $ecrireAllege($texte);
+                    }
                     $premiere = false;
                     $lignes++;
                 }
                 $ecrire($premiere ? ']' : "\n]");
+                if ($allege) {
+                    $ecrireAllege($premiere ? ']' : "\n]");
+                }
             }
             $ecrire("\n}}\n", true);
+            $ecrireAllege("\n}, \"nutrientLabels\": " . self::json($this->sharedNutrientLabels()) . "}\n", true);
         } catch (\Throwable $e) {
             gzclose($gz);
+            gzclose($gzAllege);
             @unlink($temporaire);
+            @unlink($temporaireAllege);
             throw $e;
         }
         gzclose($gz);
+        gzclose($gzAllege);
         clearstatcache(true, $temporaire);
         return [
             'temporary' => $temporaire,
+            'temporaryLight' => $temporaireAllege,
             'sha256' => hash_final($hash),
             'bytes' => $octets,
             'compressedBytes' => (int) filesize($temporaire),
@@ -165,8 +218,17 @@ final class CatalogSnapshots
      * ceux des versions antérieures à la précédente (un client peut être en
      * train de télécharger la précédente).
      */
-    public function install(string $temporaire, int $version): void
+    public function install(string $temporaire, int $version, ?string $temporaireAllege = null): void
     {
+        // L'allégé d'abord : l'empreinte n'est enregistrée (version annoncée) qu'une fois les deux en place.
+        if ($temporaireAllege !== null) {
+            @chmod($temporaireAllege, 0640);
+            if (!@rename($temporaireAllege, $this->lightPath($version))) {
+                @unlink($temporaireAllege);
+                @unlink($temporaire);
+                throw new \RuntimeException('Mise en place de l\'instantané allégé impossible : ' . $this->lightPath($version));
+            }
+        }
         $final = $this->path($version);
         @chmod($temporaire, 0640);
         if (!@rename($temporaire, $final)) {
@@ -174,7 +236,7 @@ final class CatalogSnapshots
             throw new \RuntimeException('Mise en place de l\'instantané impossible : ' . $final);
         }
         foreach (glob($this->dossier . '/' . self::PREFIXE . '*' . self::SUFFIXE) ?: [] as $fichier) {
-            if (preg_match('/' . preg_quote(self::PREFIXE, '/') . '(\d+)' . preg_quote(self::SUFFIXE, '/') . '$/', $fichier, $m) === 1
+            if (preg_match('/' . preg_quote(self::PREFIXE, '/') . '(\d+)(-light)?' . preg_quote(self::SUFFIXE, '/') . '$/', $fichier, $m) === 1
                 && (int) $m[1] < $version - 1) {
                 @unlink($fichier);
             }
@@ -196,9 +258,9 @@ final class CatalogSnapshots
     {
         /** @var array{temporary: string, sha256: string, bytes: int, compressedBytes: int, rows: int} $ecrit */
         $ecrit = $this->db->transaction(fn (): array => $this->write($version, $publishedAtIso), Database::REPEATABLE_READ);
-        $this->install($ecrit['temporary'], $version);
+        $this->install($ecrit['temporary'], $version, $ecrit['temporaryLight']);
         $this->db->execute('UPDATE catalog_versions SET snapshot_sha256 = ? WHERE version = ?', [$ecrit['sha256'], $version]);
-        unset($ecrit['temporary']);
+        unset($ecrit['temporary'], $ecrit['temporaryLight']);
         return $ecrit;
     }
 
@@ -240,6 +302,20 @@ final class CatalogSnapshots
     }
 
     /**
+     * Libellés distincts des valeurs nutritionnelles partagées, triés.
+     *
+     * @return list<string>
+     */
+    public function sharedNutrientLabels(): array
+    {
+        $libelles = [];
+        foreach ($this->db->fetchAll('SELECT DISTINCT `nutrientLabel` FROM `NUTRIENT_VALUES` WHERE `workspace_id` IS NULL AND `deleted` = 0 ORDER BY `nutrientLabel`') as $l) {
+            $libelles[] = (string) $l['nutrientLabel'];
+        }
+        return $libelles;
+    }
+
+    /**
      * Ligne Room complétée des colonnes serveur d'une fiche versionnée.
      *
      * @param array<string, mixed> $room
@@ -278,7 +354,7 @@ final class CatalogSnapshots
     {
         $limite = time() - self::AGE_TEMPORAIRE;
         foreach (scandir($this->dossier) ?: [] as $nom) {
-            if (!preg_match('/^\.' . preg_quote(self::PREFIXE, '/') . '\d+' . preg_quote(self::SUFFIXE, '/') . '\.[0-9a-f]+\.tmp$/D', $nom)) {
+            if (!preg_match('/^\.' . preg_quote(self::PREFIXE, '/') . '\d+(-light)?' . preg_quote(self::SUFFIXE, '/') . '\.[0-9a-f]+\.tmp$/D', $nom)) {
                 continue;
             }
             $chemin = $this->dossier . '/' . $nom;

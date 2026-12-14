@@ -119,6 +119,12 @@ class FauxServeur(val espace: String = "ws-1") {
     /** Envois reçus en mode tout ou rien (`atomic`). */
     var envoisAtomiques = 0
     var telechargementsInstantane = 0
+    var telechargementsInstantaneAllege = 0
+    /** Faux : serveur dont la version publiée n'a pas d'instantané allégé (404 dédié). */
+    var instantaneAllegeDisponible = true
+    var appelsValeursNutritives = 0
+    var appelsColonneNutritive = 0
+    val alimentsDemandes = mutableListOf<String>()
 
     private val motDePasse = "secret"
     private val jetons = mutableSetOf<String>()
@@ -256,12 +262,42 @@ class FauxServeur(val espace: String = "ws-1") {
                 if (catalogue.isEmpty()) erreur(404, "catalog_not_published")
                 else repondre(200, """{"version": $versionCatalogue, "publishedAt": "2026-12-13T12:00:00Z", "sha256": "$shaCatalogue"}""")
             chemin == "/catalog/snapshot" -> {
-                val etag = "W/\"$versionCatalogue-$shaCatalogue\""
-                if (r.headers["If-None-Match"] == etag) scope.respond("", HttpStatusCode.NotModified)
+                val allege = r.url.parameters["light"] == "1"
+                val etag = "W/\"$versionCatalogue-$shaCatalogue${if (allege) "-light" else ""}\""
+                if (allege && !instantaneAllegeDisponible) erreur(404, "light_snapshot_unavailable")
+                else if (r.headers["If-None-Match"] == etag) scope.respond("", HttpStatusCode.NotModified)
                 else {
                     telechargementsInstantane++
-                    repondre(200, instantane(), mapOf("ETag" to listOf(etag)))
+                    if (allege) telechargementsInstantaneAllege++
+                    repondre(200, instantane(allege), mapOf("ETag" to listOf(etag)))
                 }
+            }
+            chemin == "/catalog/nutrient-values" && r.method == HttpMethod.Post -> {
+                appelsValeursNutritives++
+                val demandes = (json.parseToJsonElement(corps.orEmpty()).jsonObject["foods"] as JsonArray).map { (it as JsonPrimitive).content }
+                alimentsDemandes += demandes
+                val libelles = LinkedHashMap<String, Int>()
+                val valeurs = LinkedHashMap<String, MutableList<JsonArray>>()
+                for ((table, row, _) in catalogue) {
+                    if (table != "NUTRIENT_VALUES") continue
+                    val aliment = (row["refAliment"] as JsonPrimitive).content
+                    if (aliment !in demandes) continue
+                    val indice = libelles.getOrPut((row["nutrientLabel"] as JsonPrimitive).content) { libelles.size }
+                    valeurs.getOrPut(aliment) { mutableListOf() } += JsonArray(listOf(JsonPrimitive(indice), row["value"]!!))
+                }
+                repondre(200, buildJsonObject {
+                    put("labels", JsonArray(libelles.keys.map { JsonPrimitive(it) }))
+                    put("values", JsonObject(valeurs.mapValues { JsonArray(it.value) }))
+                }.toString())
+            }
+            chemin == "/catalog/nutrient-values" -> {
+                appelsColonneNutritive++
+                val libelle = r.url.parameters["label"]
+                repondre(200, buildJsonObject {
+                    put("label", libelle)
+                    put("values", JsonObject(catalogue.filter { it.first == "NUTRIENT_VALUES" && (it.second["nutrientLabel"] as JsonPrimitive).content == libelle }
+                            .associate { (it.second["refAliment"] as JsonPrimitive).content to it.second["value"]!! }))
+                }.toString())
             }
             chemin == "$ws/catalog/visible" -> {
                 if (r.url.parameters["since"] == empreinteGroupe) repondre(200, """{"unchanged": true, "fingerprint": "$empreinteGroupe"}""")
@@ -353,11 +389,12 @@ class FauxServeur(val espace: String = "ws-1") {
         put("upToDate", conditionsAcceptees == versionConditionsServeur)
     }.toString()
 
-    private fun instantane(): String = buildString {
+    private fun instantane(allege: Boolean = false): String = buildString {
         append("{\"format\": \"vetnutri-catalog-snapshot\", \"version\": $versionCatalogue, ")
         append("\"publishedAt\": \"2026-12-13T12:00:00Z\", \"roomVersion\": 43, \"tables\": {")
         var premiereTable = true
         for (t in TablesSynchronisees.tables.filter { it.catalogue }) {
+            if (allege && t.nom == "NUTRIENT_VALUES") continue
             append(if (premiereTable) "\n" else ",\n"); premiereTable = false
             append("\"${t.nom}\": [")
             val lignesTable = catalogue.filter { it.first == t.nom }
@@ -370,7 +407,11 @@ class FauxServeur(val espace: String = "ws-1") {
             }
             append(if (lignesTable.isEmpty()) "]" else "\n]")
         }
-        append("\n}}\n")
+        if (allege) {
+            val libelles = catalogue.filter { it.first == "NUTRIENT_VALUES" }
+                    .map { (it.second["nutrientLabel"] as JsonPrimitive).content }.distinct().sorted()
+            append("\n}, \"nutrientLabels\": ${JsonArray(libelles.map { JsonPrimitive(it) })}}\n")
+        } else append("\n}}\n")
     }
 
     private fun changement(table: String, l: LigneServeur): JsonObject = buildJsonObject {

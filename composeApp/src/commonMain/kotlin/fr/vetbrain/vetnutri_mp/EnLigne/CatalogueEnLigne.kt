@@ -206,6 +206,83 @@ class ValeursNutritivesCompactes private constructor(
     }
 }
 
+/**
+ * Lecture à la demande des valeurs nutritionnelles de la base partagée (version web) : l'instantané
+ * allégé ne les contient pas, la page lit celles des aliments ouverts ou cités par une ration, et
+ * la colonne d'un nutriment pour trier ou filtrer une liste.
+ */
+interface SourceValeursNutritives {
+    /** Valeurs (libellé, valeur) des aliments partagés demandés ; un aliment sans valeur est absent. */
+    suspend fun pourAliments(aliments: List<String>): Map<String, List<Pair<String, Double>>>
+
+    /** Valeur de [libelle] pour chaque aliment partagé qui l'a. */
+    suspend fun pourLibelle(libelle: String): Map<String, Double>
+}
+
+/**
+ * Valeurs nutritionnelles de la base partagée vues par [BaseEnLigne] : index complet lu dans
+ * l'instantané ([compactes]), ou, avec l'instantané allégé, lecture à la demande par [distante],
+ * gardée en mémoire par aliment et par libellé pour la durée de la page (la base partagée ne
+ * change pas pendant ce temps : elle n'est relue qu'au rechargement de la page).
+ */
+class ValeursNutritivesPartagees(
+        private val compactes: ValeursNutritivesCompactes,
+        private val distante: SourceValeursNutritives?,
+        libellesConnus: List<String>,
+        private val estPartage: (String) -> Boolean
+) {
+    val libelles: List<String> = if (distante == null) compactes.libelles.asList() else libellesConnus
+
+    /** Vrai quand les valeurs se lisent à la demande. */
+    val aLaDemande: Boolean get() = distante != null
+
+    private val verrou = Mutex()
+    private val parAliment = HashMap<String, List<NutrientValueEntity>>()
+    private val parLibelle = HashMap<String, Map<String, Double>>()
+
+    /** Valeurs de l'aliment [aliment] (vide s'il n'est pas de la base partagée). */
+    suspend fun pour(aliment: String): List<NutrientValueEntity> = pourAliments(listOf(aliment))[aliment].orEmpty()
+
+    /** Valeurs de plusieurs aliments, en un seul appel par lot de [LOT] aliments encore inconnus. */
+    suspend fun pourAliments(aliments: Collection<String>): Map<String, List<NutrientValueEntity>> {
+        if (distante == null) return aliments.distinct().associateWith { compactes.pour(it) }
+        val demandes = aliments.distinct().filter(estPartage)
+        if (demandes.isEmpty()) return emptyMap()
+        return verrou.withLock {
+            val manquants = demandes.filter { it !in parAliment }
+            for (lot in manquants.chunked(LOT)) {
+                val recus = withContext(AppDispatchers.IO) { distante.pourAliments(lot) }
+                for (id in lot) {
+                    parAliment[id] = recus[id].orEmpty().map { (libelle, valeur) -> NutrientValueEntity(id, libelle, valeur) }
+                }
+            }
+            demandes.associateWith { parAliment[it].orEmpty() }
+        }
+    }
+
+    /**
+     * Valeurs du nutriment [libelle] pour [aliments]. Longue liste : la colonne entière du
+     * nutriment, en un appel, plutôt que toutes les valeurs de chaque aliment.
+     */
+    suspend fun pourLibelle(aliments: Collection<String>, libelle: String): List<NutrientValueEntity> {
+        if (distante == null || aliments.size <= SEUIL_COLONNE) {
+            return pourAliments(aliments).values.flatMap { l -> l.filter { it.nutrientLabel == libelle } }
+        }
+        val colonne = verrou.withLock {
+            parLibelle[libelle] ?: withContext(AppDispatchers.IO) { distante.pourLibelle(libelle) }.also { parLibelle[libelle] = it }
+        }
+        return aliments.distinct().mapNotNull { id -> colonne[id]?.let { NutrientValueEntity(id, libelle, it) } }
+    }
+
+    companion object {
+        /** Aliments par appel (limite du serveur : 1000). */
+        const val LOT = 500
+
+        /** Au-delà de ce nombre d'aliments, un nutriment se lit par colonne. */
+        const val SEUIL_COLONNE = 40
+    }
+}
+
 /** Mesures du dernier chargement de l'instantané (journal et rapport de la version web). */
 data class MesureCatalogue(val millisecondes: Long, val lignes: Int, val valeursNutritives: Int)
 
@@ -217,11 +294,14 @@ data class MesureCatalogue(val millisecondes: Long, val lignes: Int, val valeurs
  * Les colonnes serveur des fiches versionnées (`_server` : version, dépréciée, remplacée par)
  * sont gardées pour le bandeau des fiches et les remplacements.
  */
-class CatalogueEnLigne(private val source: suspend () -> SourceInstantane) {
+class CatalogueEnLigne(
+        private val valeursDistantes: SourceValeursNutritives? = null,
+        private val source: suspend () -> SourceInstantane
+) {
 
     class Contenu(
             val tables: Map<String, TableCatalogue<*>>,
-            val valeurs: ValeursNutritivesCompactes,
+            val valeurs: ValeursNutritivesPartagees,
             val serveur: Map<String, Map<String, InfosServeur>>
     ) {
         @Suppress("UNCHECKED_CAST")
@@ -230,7 +310,7 @@ class CatalogueEnLigne(private val source: suspend () -> SourceInstantane) {
         fun contient(table: String, cle: String): Boolean = tables[table]?.parCle?.containsKey(cle) == true
 
         companion object {
-            val VIDE = Contenu(emptyMap(), ValeursNutritivesCompactes.VIDE, emptyMap())
+            val VIDE = Contenu(emptyMap(), ValeursNutritivesPartagees(ValeursNutritivesCompactes.VIDE, null, emptyList()) { false }, emptyMap())
         }
     }
 
@@ -264,6 +344,7 @@ class CatalogueEnLigne(private val source: suspend () -> SourceInstantane) {
         val serveur = LinkedHashMap<String, Map<String, InfosServeur>>()
         var lignes = 0
         val valeurs = ValeursNutritivesCompactes.Constructeur()
+        val idsAliments = HashSet<String>()
         for (definition in TablesSynchronisees.tables.filter { it.catalogue }) {
             if (definition.nom == "NUTRIENT_VALUES") {
                 s.parcourir(definition.nom) { valeurs.ajouterLigne(it); lignes++ }
@@ -281,6 +362,9 @@ class CatalogueEnLigne(private val source: suspend () -> SourceInstantane) {
                     val entite = codec.entite(row)
                     val cle = MagasinEnLigne.cleDeLigne(definition.nom, row)
                     parCle[cle] = entite
+                    if (definition.nom == "FOOD") {
+                        (row[definition.cle.first()] as? JsonPrimitive)?.contentOrNull?.let { idsAliments += it }
+                    }
                     definition.parent?.let { p ->
                         (row[p.colonne] as? JsonPrimitive)?.contentOrNull?.let { parParent.getOrPut(it) { mutableListOf() } += entite }
                     }
@@ -301,10 +385,17 @@ class CatalogueEnLigne(private val source: suspend () -> SourceInstantane) {
             tables[definition.nom] = TableCatalogue(parCle, parParent)
             if (infos.isNotEmpty()) serveur[definition.nom] = infos
         }
+        // Instantané allégé : pas de valeurs nutritionnelles, lues à la demande (libellés fournis).
+        val libelles = s.libellesNutritifs()
         s.liberer()
         val compactes = valeurs.construire()
+        val partagees = ValeursNutritivesPartagees(
+                compactes,
+                valeursDistantes.takeIf { libelles != null },
+                libelles.orEmpty()
+        ) { it in idsAliments }
         mesure = MesureCatalogue(debut.elapsedNow().inWholeMilliseconds, lignes, compactes.taille)
-        AppLog.d("CatalogueEnLigne", "Base partagée chargée : $mesure")
-        return Contenu(tables, compactes, serveur).also { contenu = it }
+        AppLog.d("CatalogueEnLigne", "Base partagée chargée : $mesure (valeurs à la demande : ${partagees.aLaDemande})")
+        return Contenu(tables, partagees, serveur).also { contenu = it }
     }
 }

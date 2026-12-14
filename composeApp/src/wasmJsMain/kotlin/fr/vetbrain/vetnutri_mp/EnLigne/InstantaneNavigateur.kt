@@ -10,7 +10,11 @@ import kotlinx.coroutines.await
 
 private fun telechargerInstantaneJs(): Promise<JsAny?> = js(
         """(async () => {
-        const r = await fetch('/api/v1/catalog/snapshot', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } });
+        const options = { credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
+        // Instantané allégé (sans les valeurs nutritionnelles, lues à la demande) ; un serveur
+        // qui ne l'a pas encore (404) : instantané complet.
+        let r = await fetch('/api/v1/catalog/snapshot?light=1', options);
+        if (r.status === 404) { r = await fetch('/api/v1/catalog/snapshot', options); }
         if (!r.ok) { throw new Error('HTTP ' + r.status); }
         globalThis.__vetnutriInstantane = await r.text();
         return null;
@@ -43,6 +47,15 @@ private fun morceauJs(debut: Int, taille: Int, fin: Int): String = js(
     })()"""
 )
 
+/** Fin du texte à partir de « "nutrientLabels" » (instantané allégé), ou chaîne vide. */
+private fun finLibellesJs(): String = js(
+        """(() => {
+        const t = globalThis.__vetnutriInstantane || '';
+        const i = t.lastIndexOf('\n}, "nutrientLabels":');
+        return i < 0 ? '' : t.substring(i);
+    })()"""
+)
+
 private fun suivantJs(): Int = js("globalThis.__vetnutriSuivant || 0")
 
 private fun libererJs(): Unit = js("{ globalThis.__vetnutriInstantane = null; globalThis.__vetnutriSuivant = 0; }")
@@ -62,6 +75,9 @@ class InstantaneNavigateur private constructor() : SourceInstantane {
             debut = suivant
         }
     }
+
+    override fun libellesNutritifs(): List<String>? =
+            finLibellesJs().takeIf { it.isNotEmpty() }?.let { DecoupageInstantane.libellesNutritifs(it) }
 
     override fun liberer() = libererJs()
 

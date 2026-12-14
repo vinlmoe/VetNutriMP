@@ -14,6 +14,12 @@ interface SourceInstantane {
     /** Appelle [action] pour chaque ligne de texte de [table] (rien si la table est absente). */
     suspend fun parcourir(table: String, action: (String) -> Unit)
 
+    /**
+     * Libellés des valeurs nutritionnelles, pour un instantané allégé (sans `NUTRIENT_VALUES`,
+     * `GET /catalog/snapshot?light=1`) ; null pour un instantané complet.
+     */
+    fun libellesNutritifs(): List<String>? = null
+
     /** Le texte n'est plus utile : la source peut le libérer. */
     fun liberer() {}
 }
@@ -46,6 +52,24 @@ object DecoupageInstantane {
             i = fin + 1
         }
     }
+
+    /** Libellés d'un instantané allégé : tableau `"nutrientLabels"` de la fin du texte, ou null. */
+    fun libellesNutritifs(fin: String): List<String>? {
+        val i = fin.lastIndexOf("\"nutrientLabels\":")
+        if (i < 0) return null
+        val debut = fin.indexOf('[', i)
+        val terme = fin.lastIndexOf(']')
+        if (debut < 0 || terme < debut) return null
+        return try {
+            kotlinx.serialization.json.Json.parseToJsonElement(fin.substring(debut, terme + 1))
+                    .let { it as kotlinx.serialization.json.JsonArray }
+                    .mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            AppLog.w("DecoupageInstantane", "Libellés de l'instantané allégé illisibles : ${e.message}")
+            null
+        }
+    }
 }
 
 /** Instantané déjà lu en texte (tests, ou téléchargé par [ClientApiEnLigne.instantaneTexte]). */
@@ -61,6 +85,13 @@ class InstantaneTexte(texte: String) : SourceInstantane {
             e.rethrowIfCancellation()
             AppLog.w("InstantaneTexte", "Table $table illisible : ${e.message}")
         }
+    }
+
+    override fun libellesNutritifs(): List<String>? {
+        val t = texte ?: return null
+        // Le tableau suit les tables : inutile de chercher dans tout le texte.
+        val i = t.lastIndexOf("\n}, \"nutrientLabels\":")
+        return if (i < 0) null else DecoupageInstantane.libellesNutritifs(t.substring(i))
     }
 
     override fun liberer() {

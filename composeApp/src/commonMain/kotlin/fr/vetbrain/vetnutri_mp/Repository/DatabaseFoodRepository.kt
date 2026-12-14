@@ -1828,8 +1828,12 @@ class DatabaseFoodRepository(
                             return@withContext emptyMap()
                     }
                     
-                    val nutrientLabels = nutrients.map { it.label }
-                    val allNutrientValues = nutrientValueDao.getNutrientValuesForAliments(foodUuids)
+                    // Une lecture par nutriment demandé (et non toutes les valeurs de chaque aliment) :
+                    // le tri ou le filtre d'une longue liste ne lit que la colonne utile.
+                    val nutrientLabels = nutrients.map { it.label }.distinct()
+                    val allNutrientValues = nutrientLabels.flatMap { label ->
+                            nutrientValueDao.getNutrientValueForAliments(foodUuids, label)
+                    }
                     
                     // Grouper par aliment et filtrer par nutriments demandés
                     val result = mutableMapOf<String, MutableMap<fr.vetbrain.vetnutri_mp.Enumer.Nutrient, Double>>()

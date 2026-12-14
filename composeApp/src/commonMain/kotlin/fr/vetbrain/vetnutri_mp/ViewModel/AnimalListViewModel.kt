@@ -378,21 +378,19 @@ class AnimalListViewModel(
         val keywordMap = mutableMapOf<String, Set<String>>()
         val lastConsultationMap = mutableMapOf<String, kotlinx.datetime.LocalDate?>()
 
+        // Une seule lecture pour tous les animaux, sans leurs rations ni leurs aliments (charger
+        // chaque consultation en entier prenait plusieurs secondes pour quelques centaines d'animaux).
+        val resumes = try {
+            consultationRepository.getConsultationSummaries()
+        } catch (ignored: Exception) {
+            ignored.rethrowIfCancellation()
+            AppLog.d("AnimalListViewModel", "Résumés des consultations illisibles : ${ignored.message}")
+            emptyMap()
+        }
         for (animalId in animalIds) {
-            try {
-                val consultations = consultationRepository.getConsultationsForAnimal(animalId)
-                val keywordIds =
-                        consultations
-                                .flatMap { it.keywordIds }
-                                .filter { it.isNotBlank() }
-                                .toSet()
-                keywordMap[animalId] = keywordIds
-                lastConsultationMap[animalId] = consultations.mapNotNull { it.date }.maxOrNull()
-            } catch (ignored: Exception) {
-                ignored.rethrowIfCancellation()
-                keywordMap[animalId] = emptySet()
-                lastConsultationMap[animalId] = null
-            }
+            val resume = resumes[animalId]
+            keywordMap[animalId] = resume?.keywordIds ?: emptySet()
+            lastConsultationMap[animalId] = resume?.derniereDate
         }
         _animalKeywordIds.value = keywordMap
         _animalLastConsultationDate.value = lastConsultationMap
