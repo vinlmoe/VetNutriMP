@@ -20,7 +20,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import fr.vetbrain.vetnutri_mp.Data.NatureCellule
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -41,6 +44,8 @@ class AdministrationTest {
         val statuts = mutableMapOf("u-1" to "pending_admin", "u-2" to "pending_admin", "u-3" to "active")
         val roles = mutableMapOf("u-3" to "user")
         var versionProposition = 3
+        /** Faux : le serveur ne rend pas le contenu de la proposition (comparaison seule). */
+        var contenuLisible = true
         var statutProposition = "pending"
         var changements = 0
         var versionCatalogue = 7
@@ -161,9 +166,18 @@ class AdministrationTest {
                     """{"proposals": [${if (parametres.contains("status=$statutProposition")) proposition() else ""}], "total": 1}"""
                 route == "/admin/catalog/proposals/p-1/diff" ->
                     """{"proposal": ${proposition()}, "base": "shared", "tables": [{"table": "NUTRIENT_VALUES", "unchanged": 40, "rows": [
-                        {"key": {"nutrientId": "CA"}, "status": "changed", "columns": [{"column": "value", "before": 1.0, "after": 1.2, "deltaPercent": 20}]},
-                        {"key": {"nutrientId": "ZN"}, "status": "added", "row": {"nutrientId": "ZN", "value": 12, "unit": null}}]}],
+                        {"key": {"nutrientLabel": "Calcium"}, "status": "changed", "columns": [{"column": "value", "before": 1.0, "after": 1.2, "deltaPercent": 20}]},
+                        {"key": {"nutrientLabel": "Zinc"}, "status": "added", "row": {"refAliment": "f-1", "nutrientLabel": "Zinc", "value": 12}}]}],
                         "summary": {"added": 1, "removed": 0, "changed": 1, "unchanged": 40}}"""
+                route == "/catalog/proposals/p-1" -> {
+                    if (!contenuLisible) throw ApiException(404, "not_found", "Proposition introuvable.")
+                    """{"proposal": {"id": "p-1", "content": {"table": "FOOD", "rowId": "f-1", "rows": {
+                        "FOOD": [{"uuid": "f-1", "nameDef": "Croquettes test", "brand": "Marque"}],
+                        "NUTRIENT_VALUES": [{"refAliment": "f-1", "nutrientLabel": "Calcium", "value": 1.2},
+                            {"refAliment": "f-1", "nutrientLabel": "Phosphore", "value": 0.8},
+                            {"refAliment": "f-1", "nutrientLabel": "Zinc", "value": 12}],
+                        "ESPECES_ALIMENTS": []}}}}"""
+                }
                 route.startsWith("/admin/catalog/proposals/p-1/") -> {
                     if (o!!["rowVersion"]!!.jsonPrimitive.int != versionProposition) {
                         throw ApiException(409, "row_version_mismatch", "Proposition modifiée.")
@@ -397,6 +411,64 @@ class AdministrationTest {
         vm.publier("Mise à jour de décembre").join()
         assertTrue(vm.ecran.value.changements.isEmpty())
         assertTrue(vm.ecran.value.message!!.contains("8"), vm.ecran.value.message)
+    }
+
+    @Test
+    fun propositionRevueCaseParCaseAccepteeAvecRetouche() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        vm.ouvrirProposition(vm.ecran.value.propositions.single()).join()
+        val revue = assertNotNull(vm.ecran.value.revue, "la fiche proposée est lue en entier")
+        assertEquals(2, revue.changees.size)
+        assertTrue(revue.cellules.any { it.table == "FOOD" && it.colonne == "brand" && !it.changee }, "colonnes inchangées montrées")
+        val calcium = revue.changees.single { it.nature == NatureCellule.MODIFIEE }
+        assertEquals(1.0, calcium.avant!!.jsonPrimitive.double)
+        assertEquals(1.2, calcium.apres!!.jsonPrimitive.double)
+        val zinc = revue.changees.single { it.nature == NatureCellule.AJOUTEE }
+
+        // Tout écarté : rien à accepter, rien ne part
+        vm.retenirTout(false)
+        vm.accepter("").join()
+        assertNotNull(vm.ecran.value.erreur)
+        assertNotNull(vm.ecran.value.comparaison, "la revue reste ouverte")
+        assertTrue(api.appels.none { it.second.endsWith("/accept") })
+
+        // Calcium retenu et retouché, zinc écarté : la fiche décidée part avec l'acceptation
+        vm.retenirTout(true)
+        vm.retenir(zinc, false)
+        vm.retoucher(calcium, JsonPrimitive(1.15))
+        vm.accepter("Zinc non retenu").join()
+        assertNull(vm.ecran.value.comparaison)
+        assertNull(vm.ecran.value.revue)
+        val envoi = Json.parseToJsonElement(api.appels.last { it.second.endsWith("/accept") }.third!!).jsonObject
+        val contenu = envoi["content"]!!.jsonObject
+        assertEquals("f-1", contenu["rowId"]!!.jsonPrimitive.content)
+        val valeurs = contenu["rows"]!!.jsonObject["NUTRIENT_VALUES"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("Calcium", "Phosphore"), valeurs.map { it["nutrientLabel"]!!.jsonPrimitive.content })
+        assertEquals(1.15, valeurs.first()["value"]!!.jsonPrimitive.double)
+        assertEquals("Croquettes test", contenu["rows"]!!.jsonObject["FOOD"]!!.jsonArray.single().jsonObject["nameDef"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun propositionAccepteeTelleQuellePartSansContenu() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        vm.ouvrirProposition(vm.ecran.value.propositions.single()).join()
+        assertNotNull(vm.ecran.value.revue)
+        vm.accepter("Merci").join()
+        val envoi = Json.parseToJsonElement(api.appels.last { it.second.endsWith("/accept") }.third!!).jsonObject
+        assertNull(envoi["content"], "aucune retouche : la proposition est acceptée telle quelle")
+
+        // Contenu illisible : la proposition se décide d'un bloc sur la comparaison
+        api.statutProposition = "pending"
+        api.contenuLisible = false
+        vm.charger().join()
+        vm.ouvrirProposition(vm.ecran.value.propositions.single()).join()
+        assertNotNull(vm.ecran.value.comparaison)
+        assertNull(vm.ecran.value.revue)
+        vm.accepter("").join()
+        assertNull(vm.ecran.value.comparaison)
+        assertEquals("accepted", api.statutProposition)
     }
 
     @Test

@@ -1,7 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.Button
 import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Checkbox
@@ -47,6 +45,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Administration.ComparaisonProposition
 import fr.vetbrain.vetnutri_mp.Administration.StatutProposition
+import fr.vetbrain.vetnutri_mp.Components.FlowRow
 import fr.vetbrain.vetnutri_mp.Components.TopBarSimple
 import fr.vetbrain.vetnutri_mp.Data.CelluleRevue
 import fr.vetbrain.vetnutri_mp.Data.DecisionCellule
@@ -137,10 +136,7 @@ internal fun RevuePropositionView(comparaison: ComparaisonProposition, ecran: Ec
                     if (rienRetenu) {
                         Text(translate("admin.revue.rienRetenu"), style = MaterialTheme.typography.caption, color = VetNutriColors.Error)
                     }
-                    Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall, Alignment.End)
-                    ) {
+                    FlowRow(mainAxisSpacing = AppSizes.paddingSmall, crossAxisSpacing = 4.dp) {
                         OutlinedButton(onClick = { viewModel.demanderComplement(reponse) }, enabled = libre && reponse.isNotBlank()) {
                             Text(translate("admin.propositions.complement"))
                         }
@@ -208,16 +204,22 @@ private fun EnTeteRevue(
                 fontWeight = FontWeight.Bold, style = MaterialTheme.typography.body2
         )
         Text(translate("admin.revue.aide"), style = MaterialTheme.typography.caption, color = discretAdmin())
-        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(mainAxisSpacing = AppSizes.paddingSmall, crossAxisSpacing = 2.dp) {
             if (modifiable && revue.changees.any { it.refusable }) {
-                TextButton(onClick = { viewModel.retenirTout(true) }) { Text(translate("admin.revue.toutRetenir")) }
-                TextButton(onClick = { viewModel.retenirTout(false) }) { Text(translate("admin.revue.toutEcarter")) }
+                TextButton(onClick = { viewModel.retenirTout(true) }) {
+                    Text(translate("admin.revue.toutRetenir"), color = VetNutriColors.Primary)
+                }
+                TextButton(onClick = { viewModel.retenirTout(false) }) {
+                    Text(translate("admin.revue.toutEcarter"), color = VetNutriColors.Primary)
+                }
             }
-            Switch(
-                    checked = seulementEcarts, onCheckedChange = onSeulementEcarts,
-                    colors = SwitchDefaults.colors(checkedThumbColor = VetNutriColors.Primary)
-            )
-            Text(translate("admin.revue.seulementEcarts"), style = MaterialTheme.typography.body2)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(
+                        checked = seulementEcarts, onCheckedChange = onSeulementEcarts,
+                        colors = SwitchDefaults.colors(checkedThumbColor = VetNutriColors.Primary)
+                )
+                Text(translate("admin.revue.seulementEcarts"), style = MaterialTheme.typography.body2)
+            }
         }
     }
 }

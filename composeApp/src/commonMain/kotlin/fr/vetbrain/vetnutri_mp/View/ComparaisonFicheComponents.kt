@@ -12,6 +12,7 @@ import fr.vetbrain.vetnutri_mp.Data.ComparaisonFiche
 import fr.vetbrain.vetnutri_mp.Data.NatureChangement
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientResolver
 import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Localization.translateEnum
 import fr.vetbrain.vetnutri_mp.Sync.TablesSynchronisees
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.View.SettingsSections.libelleTable
@@ -41,7 +42,7 @@ internal fun libelleLigneFiche(table: String, ligne: JsonObject): String {
     if (table == "NUTRIENT_VALUES") {
         val libelle = valeurs.firstOrNull().orEmpty()
         val nutriment = NutrientResolver.AllNutrientResolver(libelle)
-        return nutriment?.let { "${it.nameToString()} (${it.unite})" } ?: libelle
+        return nutriment?.let { "${it.translateEnum()} (${it.unite})" } ?: libelle
     }
     return valeurs.filter { it.isNotBlank() }.joinToString(" · ")
 }

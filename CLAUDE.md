@@ -287,7 +287,12 @@ les aperçus et les tests sans conteneur). Paramètres > « Compte et synchronis
 si demandé), espace (changement confirmé), état, premier envoi (`DialoguePremierEnvoi` : lignes par table,
 « Ne pas envoyer »), conflits, refus, « Mes propositions ». Fiches du catalogue partagé ou d'un groupe :
 `View/FicheSynchroniseeComponents` (`rememberFicheSync` + `FicheSyncViewModel`, `BandeauFicheSynchronisee` :
-« Dupliquer dans ma base », « Demander une révision » / « Proposer pour la base partagée ») ; un écran
+« Dupliquer dans ma base », « Demander une révision » / « Proposer pour la base partagée ») ; aliment partagé :
+les champs restent modifiables et `revisionSaisie` (`FoodEditView.alimentSaisi`) joint les corrections saisies
+à la demande de révision — écarts entre l'aliment ouvert et l'aliment saisi (`Sync/FicheAliment.lignes`, même
+conversion des deux côtés, `Data/ComparaisonFiche`), appliqués à la fiche enregistrée
+(`SynchronisationService.lireFiche`, `proposer(…, lignes)`) et résumés dans le dialogue avant l'envoi
+(`FicheSyncViewModel.preparerRevision`) ; sans `lignes`, la demande ne porte que la justification ; un écran
 d'édition qui l'affiche bloque l'enregistrement quand `lectureSeule` (référentiels : tous les onglets, et
 `NewReferenceEvViewModel.setLectureSeule` ignore toute écriture), et chaque liste passe la suppression
 par `rememberGardeSuppressionCatalogue()` (`GardeSuppressionCatalogueViewModel`). Rations : `NouvellesVersionsRation` (`VersionsRationViewModel`,
@@ -323,9 +328,13 @@ entrées `admin_log` visant le compte sans cible ; mot de passe et code TOTP si 
 (`View/AdministrationSiteView.kt`, `AdministrationSiteViewModel`) : onglets Comptes (inscriptions à valider ou
 refuser, rôle, désactivation, réinitialisation du TOTP), Base partagée (propositions comparées à la fiche
 actuelle, décision avec la `rowVersion` relue ; changements en attente ; publication), Journal, Clés d'invitation.
+Une proposition s'ouvre en pleine page (`View/RevuePropositionView.kt`) : toute la fiche proposée case par case,
+avant / après (`Data/RevueProposition`, moteur pur, construit de la comparaison du serveur et du contenu lu par
+`contenuProposition` = `GET /catalog/proposals/{id}`) ; chaque écart se retient, s'écarte ou se retouche, et
+`accepter` envoie la fiche décidée (`content`) dès qu'elle diffère de la proposition ; contenu illisible :
+comparaison seule, décision d'un bloc. Noms des colonnes : `fiche.colonne.<colonne>` (à défaut, le nom brut).
 Le serveur refuse (403) un compte non administrateur ou une session sans TOTP : `accesRefuse`, expliqué à
-l'écran. Non porté : création, nouvelle version directe et retrait d'une fiche partagée (`/admin/catalog/fiches`),
-acceptation avec retouche. Accès : bouton de « Mon compte » (`SectionMonCompte`), montré aux administrateurs,
+l'écran. Non porté : création, nouvelle version directe et retrait d'une fiche partagée (`/admin/catalog/fiches`). Accès : bouton de « Mon compte » (`SectionMonCompte`), montré aux administrateurs,
 par `LocalOuvrirAdministrationSite` (fourni par `AppNavHost` autour de Paramètres). Double authentification :
 `ServiceCompte.securite()` (`EtatSecurite` : rôle, TOTP actif, session validée), `preparerTotp` (mot de passe →
 secret), `confirmerTotp` (code → codes de secours, montrés une seule fois ; `DialogueActivationTotp`). Le premier

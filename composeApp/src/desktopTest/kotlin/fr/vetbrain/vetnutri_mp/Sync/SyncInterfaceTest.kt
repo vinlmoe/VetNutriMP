@@ -19,6 +19,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
@@ -112,6 +114,27 @@ class SyncInterfaceTest {
         assertEquals(2, contenu["rows"]!!.jsonObject["NUTRIENT_VALUES"]!!.jsonArray.size)
         assertEquals(0, contenu["rows"]!!.jsonObject["ESPECES_ALIMENTS"]!!.jsonArray.size, "tables de la famille toutes présentes")
         assertEquals("Fabricant", revision["source"]!!.jsonPrimitive.content)
+
+        // Corrections saisies dans l'écran de l'aliment : elles partent avec la demande, résumées avant l'envoi.
+        val enregistree = manager.lireFiche("FOOD", "std-1")!!
+        val ouverte = mapOf("FOOD" to enregistree["FOOD"]!!, "NUTRIENT_VALUES" to enregistree["NUTRIENT_VALUES"]!!)
+        val saisie = ouverte + ("NUTRIENT_VALUES" to ouverte["NUTRIENT_VALUES"]!!.map { ligne ->
+            if (ligne["nutrientLabel"]!!.jsonPrimitive.content == "Calcium") JsonObject(ligne + ("value" to JsonPrimitive(1.4))) else ligne
+        })
+        val fiche = fr.vetbrain.vetnutri_mp.ViewModel.FicheSyncViewModel(manager, "FOOD", "std-1", kotlinx.coroutines.Dispatchers.Unconfined)
+        attendre("statut de la fiche") { fiche.statut.value?.portee == PorteeFiche.PARTAGEE }
+        fiche.preparerRevision(ouverte, saisie).join()
+        val preparee = fiche.revision.value!!
+        assertEquals("value", preparee.changements.single().colonne, "le résumé ne montre que la correction saisie")
+        fiche.proposer("Calcium mesuré à 1,4", null)
+        attendre("demande envoyée") { serveur.propositionsRecues.size == 2 && !fiche.enCours.value }
+        assertNull(fiche.revision.value)
+        val corrigee = serveur.propositionsRecues.last()["content"]!!.jsonObject["rows"]!!.jsonObject
+        val calcium = corrigee["NUTRIENT_VALUES"]!!.jsonArray.map { it.jsonObject }.single { it["nutrientLabel"]!!.jsonPrimitive.content == "Calcium" }
+        assertEquals(1.4, calcium["value"]!!.jsonPrimitive.content.toDouble(), "la valeur saisie remonte")
+        assertEquals(2, corrigee["NUTRIENT_VALUES"]!!.jsonArray.size)
+        assertEquals(0, corrigee["ESPECES_ALIMENTS"]!!.jsonArray.size, "le reste de la fiche enregistrée est joint")
+        serveur.propositionsRecues.removeAt(serveur.propositionsRecues.lastIndex)
 
         // Fiche personnelle : proposition de partage (contenu lu sur le serveur).
         assertTrue(manager.proposer("FOOD", "perso-1", revision = false, justification = "Utile à tous", source = null).ok)
