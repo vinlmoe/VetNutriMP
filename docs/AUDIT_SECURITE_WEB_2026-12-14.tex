@@ -1,0 +1,430 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{booktabs,longtable,array,xcolor,hyperref,enumitem}
+\usepackage[htt]{hyphenat}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\constat}[3]{\subsection{#1 --- #2}\label{#3}}
+\newcommand{\ou}{\par\noindent\textbf{Où.} }
+\newcommand{\scenario}{\par\noindent\textbf{Scénario.} }
+\newcommand{\correctif}{\par\noindent\textbf{Correctif.} }
+\setlist{nosep,leftmargin=*}
+
+\title{VetNutriMP --- Audit de sécurité de la version web 3.4.0}
+\author{Serveur PHP (\code{server/}), client navigateur (wasmJs), chaîne de construction}
+\date{14 décembre 2026}
+
+\begin{document}
+\maketitle
+
+\section{Résumé}
+
+L'audit porte sur le code de la version web tel qu'il est dans \code{main} (commit \code{5fac80d},
+jalons 1 à 8). \textbf{Aucune faille critique ni haute n'a été trouvée} : le cloisonnement entre
+espaces, l'authentification, la protection CSRF, le chiffrement des données personnelles et
+l'absence d'injection SQL tiennent à la lecture du code.
+
+Dix constats de gravité moyenne et une quinzaine de constats faibles sont à traiter. Les plus
+importants avant une ouverture au public :
+\begin{enumerate}
+  \item une clé d'invitation créée par un responsable reste valable après son retrait de l'espace :
+        il peut y revenir et en reprendre le contrôle (\ref{m:cles-retrait}) ;
+  \item toute clé d'invitation, même \og étudiant\fg{}, active un compte sans validation par un
+        administrateur, et ce compte peut créer des espaces et ses propres clés
+        (\ref{m:cles-validation}) ;
+  \item une fiche supprimée garde tout son contenu en base, lisible par tout membre, sans purge
+        (\ref{m:suppression-logique}) ;
+  \item un tiers peut verrouiller la connexion d'un compte ou d'un établissement entier
+        (\ref{m:verrouillage}) ;
+  \item le CSV des notes d'examen accepte des formules écrites par les étudiants
+        (\ref{m:csv}), et le HTML brut d'un conseil partagé exécute du JavaScript dans l'aperçu
+        iOS (\ref{m:html}).
+\end{enumerate}
+
+\section{Périmètre et méthode}
+
+\begin{itemize}
+  \item \textbf{Serveur} : tout \code{server/src}, \code{server/public}, \code{server/bin},
+        \code{server/migrations}, \code{server/config}, la partie déploiement de
+        \code{server/README.md} (environ 20\,000 lignes de PHP).
+  \item \textbf{Client} : \code{EnLigne/}, \code{wasmJsMain/}, \code{View/AppWeb.kt},
+        \code{SessionWebViewModel}, les services Compte, Examens et Recherche, la construction du
+        HTML imprimé (\code{Export/}), la tâche \code{siteWeb}.
+  \item \textbf{Chaîne de construction} : \code{.github/workflows}, catalogue de versions,
+        enveloppe Gradle, fichiers de verrouillage.
+\end{itemize}
+
+Méthode : revue de code en quatre lots (authentification et socle HTTP ; autorisation et
+synchronisation ; catalogue, examens et recherche ; client et construction). Chaque constat moyen a
+été relu une seconde fois dans le code, aux lignes citées.
+
+\paragraph{Limites.} C'est une revue statique. Rien n'a été exécuté : ni les tests PHPUnit (pas de
+base MySQL dans l'environnement d'audit), ni un test d'intrusion sur un serveur déployé, ni la
+configuration réelle de l'hébergement OVH. La construction \code{siteWeb} n'a pas abouti dans
+l'environnement d'audit : le contenu du \code{.wasm} n'a pas été inspecté (constat
+\ref{m:jsonbin}). \code{DaosEnLigne}, \code{DepotsEnLigne} et \code{CatalogueEnLigne} ont été
+parcourus par recherche ciblée, pas ligne à ligne. Le rendu HTML du bureau (\code{JEditorPane},
+openhtmltopdf) n'a pas été vérifié. Les durées et seuils de mémoire cités sont des estimations.
+
+\section{Tableau des constats}
+
+\begin{longtable}{@{}l l p{10.5cm}@{}}
+\toprule
+Réf. & Gravité & Constat \\
+\midrule
+\endhead
+\ref{m:cles-retrait} & Moyenne & Les clés d'invitation survivent au retrait de leur créateur \\
+\ref{m:cles-validation} & Moyenne & Une clé d'invitation contourne la validation des comptes \\
+\ref{m:suppression-logique} & Moyenne & Les lignes supprimées gardent leur contenu, sans purge \\
+\ref{m:suppression-compte} & Moyenne & Suppression de compte bloquée par un autre espace, ou qui modifie ses données sans trace \\
+\ref{m:verrouillage} & Moyenne & Verrouillage de connexion par un tiers ; limites par IP sans effet en IPv6 \\
+\ref{m:courriels} & Moyenne & Invitations de groupe : relais de courriels sans limite, à contenu libre \\
+\ref{m:csv} & Moyenne & Injection de formules dans les CSV exportés \\
+\ref{m:html} & Moyenne & HTML brut des conseils non assaini (JavaScript actif sur iOS) \\
+\ref{m:jsonbin} & Moyenne, à confirmer & Clés jsonbin générées dans \code{commonMain} \\
+\ref{m:dos} & Moyenne à faible & Déni de service par un compte authentifié, absence de quotas \\
+\ref{f:totp} & Faible & Double authentification : confirmation sans limite, sessions conservées \\
+\ref{f:limiteur} & Faible & Limiteur non atomique ; énumération par la durée de réponse \\
+\ref{f:deploiement} & Faible & Défenses en profondeur du déploiement \\
+\ref{f:export} & Faible & L'export du compte montre plus que les vues \\
+\ref{f:identifiants} & Faible & Clés primaires globales choisies par le client \\
+\ref{f:assistant} & Faible & Un assistant peut rattacher une consultation à un autre animal \\
+\ref{f:anonymisation} & Faible & Limites de l'anonymisation pour la recherche \\
+\ref{f:poste} & Faible & Données restant sur le poste après la déconnexion \\
+\ref{f:chaine} & Faible & Chaîne d'approvisionnement \\
+\ref{f:divers} & Info & Points divers \\
+\bottomrule
+\end{longtable}
+
+\section{Constats de gravité moyenne}
+
+\constat{M1}{Les clés d'invitation survivent au retrait de leur créateur}{m:cles-retrait}
+\ou \path{server/src/Workspace/WorkspaceService.php} (\code{changeRole} l.~205--224,
+\code{removeMember} l.~230--244) ne touchent pas \code{invitation\_keys} ;
+\path{InvitationService::redeemById} (l.~124--148) ne vérifie pas que le créateur de la clé est
+encore responsable.
+\scenario Un responsable crée une clé de rôle \code{responsable} (jusqu'à 10\,000 usages, un an).
+Un autre responsable le retire du cabinet. Il envoie \code{POST /invitations/redeem} avec sa clé :
+il redevient responsable, puis retire les autres membres. Il a de nouveau accès à tous les
+dossiers. Même chose pour tout membre retiré qui détient une clé encore valide.
+\correctif Dans \code{removeMember}, et dans \code{changeRole} quand un responsable perd ce rôle,
+révoquer les clés de l'espace créées par ce compte. Plafonner les clés \code{responsable} (un
+usage, quelques jours).
+
+\constat{M2}{Une clé d'invitation contourne la validation des comptes}{m:cles-validation}
+\ou \path{server/src/User/UserRepository.php} l.~197--200 (\code{confirmEmail} : clé valide, donc
+\code{activate} sans administrateur) ; \path{InvitationService.php} l.~29
+(\code{MAX\_USES\_LIMIT = 10000}) ; \path{Routes/workspaces.php} l.~51 (\code{POST /workspaces}
+ouvert à tout compte actif).
+\scenario La clé \og étudiant\fg{} d'une promotion fuit. Quiconque la détient s'inscrit, confirme
+son adresse et obtient un compte actif avec un espace personnel. Il crée un cabinet, en devient
+responsable, émet sa propre clé à 10\,000 usages et la diffuse. Une seule fuite ouvre
+l'inscription à tous, avec stockage sans quota, groupes et propositions au catalogue.
+\correctif Un compte inscrit par une clé \code{etudiant} (voire \code{lecture}) reste restreint :
+ni espace personnel, ni création d'espace. Ou réserver \code{POST /workspaces} et la création de
+clés aux comptes validés par un administrateur.
+
+\constat{M3}{Les lignes supprimées gardent leur contenu, sans purge}{m:suppression-logique}
+\ou \path{server/src/Sync/SyncService.php} l.~829--838 (seul \code{deleted = 1} est écrit),
+l.~1105--1108 et 160--164 (la ligne supprimée est renvoyée déchiffrée) ;
+\path{Maintenance/Purger.php} ne purge aucune table de données ; \path{AccountService.php} l.~175
+écarte ces lignes de l'export.
+\scenario Un vétérinaire supprime la fiche d'un client qui demande l'effacement. Nom du
+propriétaire, comptes rendus et prescriptions restent en base sans limite de durée. Tout membre,
+rôle \code{lecture} compris, les relit par \code{GET /workspaces/\{id\}/sync?since=0}. L'export du
+compte ne les montre pas.
+\correctif À la suppression, vider les colonnes chiffrées et de texte libre (garder la clé et la
+marque de suppression). Purger ces marques après un délai. Ne renvoyer que la clé d'une ligne
+supprimée. À rapprocher de la politique de confidentialité.
+
+\constat{M4}{Suppression de compte et données d'autres espaces}{m:suppression-compte}
+\ou \path{server/src/User/AccountService.php} l.~317 (\code{DELETE FROM workspaces}) ;
+\path{migrations/0003_donnees.sql} : \code{refAlimUnif} en \code{ON DELETE RESTRICT} sans portée
+d'espace (l.~307, 336), cascades (l.~468, 596) et mises à \code{NULL} (l.~505, 656).
+\scenario \emph{Blocage.} O partage un aliment dans un groupe ; V le cite dans une ration. O quitte
+le groupe et demande la suppression de son compte : la contrainte de la ligne de V fait échouer
+l'effacement (erreur 500), alors que \code{deletionImpact} annonçait \code{canDelete: true}. O ne
+peut pas supprimer son compte tant que V garde la citation.
+\emph{Altération.} Si V cite une équation ou une référence bibliographique de O, la suppression
+efface ou vide physiquement des lignes de V, sans révision : les appareils de V ne l'apprennent
+jamais.
+\correctif Avant l'effacement, traiter les citations venant d'autres espaces (transférer la fiche
+citée à l'espace qui la cite, ou vider la citation en avançant version et révision). À défaut,
+les annoncer comme obstacle (409). Ajouter un test.
+
+\constat{M5}{Verrouillage de connexion par un tiers}{m:verrouillage}
+\ou \path{server/src/Auth/AuthController.php} l.~168--181 ; \path{Auth/RateLimiter.php}
+l.~87--105, 164--172.
+\scenario
+\begin{itemize}
+  \item \emph{Compte.} Cinquante échecs en 15 minutes sur une adresse (dix IP, ou une seule
+        machine en IPv6) : le titulaire reçoit 429 même avec le bon mot de passe. Deux cents
+        requêtes par heure tiennent le compte hors ligne, par exemple pendant un examen. Presque
+        tous les comptes sont sans double authentification.
+  \item \emph{IPv6.} Les limites sont calculées sur l'adresse exacte : une machine qui dispose
+        d'un /64 change d'adresse à chaque requête et n'est plus limitée (connexion, inscription,
+        mot de passe oublié, maintenance). Exposition à confirmer selon le DNS du site.
+  \item \emph{IP partagée.} Cinq échecs depuis l'adresse d'une école bloquent toute nouvelle
+        connexion derrière cette adresse pendant 15 minutes ; le compteur n'est jamais remis à
+        zéro par une réussite.
+  \item \emph{Compte à double authentification.} Une fois le plafond atteint, un bon mot de passe
+        depuis une IP neuve répond \code{totp\_required} et un mauvais 429 : le mot de passe d'un
+        administrateur peut être cherché en ligne, le second facteur restant intact.
+  \item \emph{Inscription.} Aucune limite par adresse destinataire : un tiers fait envoyer en
+        boucle des courriels de confirmation à une victime.
+\end{itemize}
+\correctif Réduire une adresse IPv6 à son /64 avant le calcul. Seuil par IP nettement plus haut
+(30 à 50) que celui du couple adresse--IP. Cookie d'appareil connu, posé après une connexion
+réussie, qui dispense du plafond global. Compteur d'inscription par adresse (3 par heure). Réponse
+429 uniforme pour un compte à double authentification sous attaque.
+
+\constat{M6}{Invitations de groupe : relais de courriels}{m:courriels}
+\ou \path{server/src/Catalog/CatalogGroups.php} l.~206--276 (invitation, annulation), l.~684--694
+(\code{validerNom} : 200 caractères, sauts de ligne acceptés) ;
+\path{Mail/MailTemplates.php} l.~170--179. Aucun limiteur sur ces routes.
+\scenario Un compte actif crée un groupe dont le nom contient des sauts de ligne et un faux
+message (\og Votre compte est suspendu : https://\ldots\fg{}), puis invite et annule en boucle
+l'adresse d'un autre compte : chaque invitation envoie un courriel officiel portant ce texte.
+L'envoi n'ayant lieu que pour un compte existant, la durée de réponse révèle aussi l'existence du
+compte (non mesuré). Pas d'injection d'en-têtes : \code{Message} refuse les retours à la ligne
+dans le sujet et le destinataire.
+\correctif Limiter par compte et par destinataire (y compris après annulation ou refus). Appliquer
+au nom de groupe la règle \code{texteSurUneLigne} du nom affiché. Plafonner le nombre de groupes.
+
+\constat{M7}{Injection de formules dans les CSV exportés}{m:csv}
+\ou \path{composeApp/src/commonMain/kotlin/fr/vetbrain/vetnutri_mp/Service/ExamGradingCsvService.kt}
+l.~75--78 : \code{escapeCsv} double seulement les guillemets. Même défaut :
+\path{Service/AlimentExcelService.kt} l.~560, \path{ViewModel/MultiRationViewModel.kt} l.~615.
+Le serveur ne contrôle que la longueur du numéro d'étudiant (\path{Exam/SchoolStudents.php}
+l.~194).
+\scenario Un étudiant déclare pour numéro \code{=HYPERLINK("https://\ldots"\&C2;"voir")} ou nomme
+ainsi son animal. L'enseignant ouvre \code{notes\_<examen>.csv} dans un tableur : la formule
+s'évalue (fuite des notes des autres lignes, commande DDE sur un Excel ancien).
+\correctif Une fonction commune qui préfixe d'une apostrophe toute cellule commençant par
+\code{=}, \code{+}, \code{-}, \code{@}, tabulation ou retour chariot. Côté serveur, restreindre le
+numéro d'étudiant à des lettres, chiffres et séparateurs simples.
+
+\constat{M8}{HTML brut des conseils non assaini}{m:html}
+\ou \path{Export/HtmlSectionParser.kt} l.~44 (\code{TextBlock.RawHtml -> block.html}) et
+l.~108--118 (\code{color}, \code{fontSize} dans un attribut \code{style} sans échappement) ;
+\path{View/AnimalDetailExport.kt} l.~292 ;
+\path{iosMain/.../Export/HtmlPreviewDialog.ios.kt} l.~30--31 (\code{WKWebView()} par défaut).
+Ces blocs viennent de \code{HTML\_SECTIONS} : base partagée, groupe, collègue ou import JSON.
+L'éditeur n'en montre qu'un libellé.
+\scenario \emph{iOS.} Un conseil de groupe contient un \code{<script>} : il s'exécute à l'aperçu
+du compte rendu et peut envoyer son contenu (propriétaire, animal, praticien) à un tiers.
+\emph{Web.} Le cadre d'impression est en \code{sandbox} sans \code{allow-scripts} et hérite de la
+politique de sécurité du site : pas de script ni de ressource distante. Reste la falsification du
+document remis au client (un \code{<style>} masque la ration, un texte en affiche une autre).
+\emph{Android.} JavaScript coupé, mais images distantes chargées (pistage).
+\correctif Assainir \code{RawHtml} par liste blanche de balises et d'attributs à la construction
+du document. Valider \code{color} et \code{fontSize}. iOS : désactiver JavaScript dans la
+configuration de la vue web. Web : politique \code{default-src 'none'} en tête du document
+imprimé.
+
+\constat{M9}{Clés jsonbin générées dans \code{commonMain}}{m:jsonbin}
+\ou \path{composeApp/build.gradle.kts} l.~195--225 : \code{generateSecrets} écrit les deux clés
+dans un dossier ajouté à \code{commonMain}, compilé aussi pour wasm ;
+\path{Utils/AppSecrets.kt}, \path{Service/JsonShareService.common.kt} l.~29--30. Aucune clé n'est
+dans le dépôt.
+\scenario La version web n'utilise pas ces clés ; seule l'élimination du code mort les garde hors
+du \code{.wasm}. Si une construction (développement, référence ajoutée plus tard) les y laisse,
+tout visiteur les lit dans le fichier. \textbf{Non confirmé} : le \code{.wasm} n'a pas pu être
+construit pendant l'audit.
+\correctif Générer le fichier dans \code{localMain} et y déplacer \code{AppSecrets} et son seul
+utilisateur. Faire échouer \code{siteWeb} si le texte d'une clé figure dans un fichier du site.
+
+\constat{M10}{Déni de service par un compte authentifié}{m:dos}
+\begin{itemize}
+  \item \textbf{Copies d'examen.} \path{server/src/Exam/ExamService.php} l.~163--168 charge
+        \code{copy\_enc} de toutes les remises, même sans \code{withCopies} ; copie libre jusqu'à
+        4~Mo. Une vingtaine d'étudiants suffisent à faire dépasser la mémoire : l'enseignant ne
+        peut plus lister ni noter. Correctif : ne lire la copie que sur demande, paginer ou servir
+        une copie par requête, abaisser le plafond.
+  \item \textbf{Liste d'identifiants non bornée.} \code{Citations::citedBy} découpe
+        \code{referencesMaladiesJson} sans limite ; \code{GroupVisibility::grantCitations} fait
+        une requête par identifiant. Un assistant suffit. Correctif : plafonner le nombre
+        d'identifiants.
+  \item \textbf{Balayage de toutes les consultations.} \code{Citations::compter} filtre par
+        \code{workspace\_id = ? OR EXISTS(\ldots)} avec un \code{LIKE} : l'index d'espace ne sert
+        pas (coût non mesuré). Correctif : deux requêtes.
+  \item \textbf{Pagination en lignes.} \code{pull} rend jusqu'à 2000 lignes de 8~Mio ;
+        \code{GET /account/export} charge un espace entier. Correctif : budget d'octets par page,
+        export en flux.
+  \item \textbf{Aucun quota} : volume par espace, espaces par compte, groupes, propositions
+        (5000 lignes, 16~Mo chacune), oppositions à la recherche (l'animal n'a pas à exister),
+        fréquence des envois.
+  \item \textbf{Corps de 16~Mio accepté avant l'authentification} (\path{public/index.php}
+        l.~25) : plafonner à environ 64~Kio pour les routes publiques.
+\end{itemize}
+
+\section{Constats de gravité faible}
+
+\constat{F1}{Double authentification}{f:totp}
+\begin{itemize}
+  \item \code{POST /auth/totp/confirm} n'a aucune limite d'essais
+        (\path{Auth/AuthController.php} l.~320--331) : sur une session ouverte dont le titulaire a
+        commencé l'activation, un tiers peut chercher le code, activer la double authentification
+        et verrouiller le titulaire. Correctif : même limiteur qu'à la connexion.
+  \item Les autres sessions survivent à l'activation et à la désactivation. Il n'existe ni
+        changement de mot de passe en session ni \og fermer mes autres sessions\fg{}. Correctif :
+        \code{destroyAllForUser} en gardant la session courante.
+  \item \code{--totp} en ligne de commande (\path{Research/ResearchCommand.php} l.~68) est visible
+        dans la liste des processus : préférer la saisie au clavier.
+\end{itemize}
+
+\constat{F2}{Limiteur et énumération}{f:limiteur}
+\begin{itemize}
+  \item Le limiteur compte puis insère (\path{Auth/RateLimiter.php} l.~51--72) : des requêtes
+        parallèles passent ensemble, ce qui permet une rafale de codes TOTP. Correctif : verrou
+        par sujet, ou noter la tentative avant la vérification.
+  \item \code{POST /auth/password/forgot} envoie le courriel dans la requête pour une adresse
+        connue et ne fait rien sinon : la durée distingue les deux cas (non mesuré). Correctif :
+        envoi après la réponse ou durée plancher.
+\end{itemize}
+
+\constat{F3}{Défenses en profondeur du déploiement}{f:deploiement}
+\begin{itemize}
+  \item La liste des fichiers à envoyer de \path{server/README.md} omet \code{server/.htaccess}
+        (\og Require all denied\fg{}). Si le site pointait par erreur sur le dossier parent,
+        \code{migrations/}, \code{var/catalog} et \code{var/research} seraient servis.
+  \item \path{Mail/FileMailer.php} ne refuse ni un dossier sous \code{public/} ni le transport
+        \code{file} en production, alors que ses fichiers contiennent des jetons valides.
+  \item \path{Http/Kernel.php} l.~198--204 : \code{debug => true} n'est pas croisé avec
+        l'environnement ; en production il enverrait les messages d'exception au client.
+  \item HSTS, \code{frame-ancestors} et \code{X-Frame-Options} ne reposent que sur
+        \code{mod\_headers}. Les poser aussi côté PHP et contrôler les en-têtes après déploiement.
+        Ajouter \code{Cross-Origin-Opener-Policy} et \code{Permissions-Policy}.
+\end{itemize}
+
+\constat{F4}{L'export du compte montre plus que les vues}{f:export}
+\begin{itemize}
+  \item \path{User/AccountService.php} l.~252--255 ne teste que \code{grades\_published\_at},
+        alors que la vue étudiant exige aussi un examen fermé (\path{Exam/ExamService.php}
+        l.~402--404). Si l'enseignant publie puis rouvre l'examen, l'étudiant lit sa note et le
+        barème par l'export, puis rend une copie corrigée.
+  \item \code{Proposals::allForAuthor} (\path{Catalog/Proposals.php} l.~185--192) rend le contenu
+        d'une proposition à un auteur qui a quitté l'espace, ce que \code{get()} masque.
+\end{itemize}
+Correctif : un prédicat commun aux deux chemins dans chaque cas.
+
+\constat{F5}{Clés primaires globales choisies par le client}{f:identifiants}
+\path{Sync/SyncService.php} l.~484--487 : les identifiants sont des textes libres, uniques tous
+espaces confondus. Le premier espace qui crée un identifiant le détient ; les autres reçoivent
+\code{id\_unavailable} (oracle d'existence, gêne sur un identifiant prévisible). Correctif : exiger
+un UUID~v4, ou des clés par espace.
+
+\constat{F6}{Assistant et rattachement d'une consultation}{f:assistant}
+\code{verifierColonnesProtegees} (\path{Sync/SyncService.php} l.~1018) ne protège que le compte
+rendu et la prescription : un assistant peut changer \code{idAnim} d'une consultation validée.
+Correctif : le refuser quand une colonne protégée est remplie ou qu'une ration existe.
+
+\constat{F7}{Limites de l'anonymisation}{f:anonymisation}
+\path{Research/Anonymizer.php} :
+\begin{itemize}
+  \item le k-anonymat compte des animaux, pas des espaces (l.~302--321) : cinq animaux d'un même
+        éleveur forment une classe, et la race, texte libre, sort telle quelle ;
+  \item \code{typeConsultation} et \code{stadePhysio} sont publiés sans liste fermée ;
+  \item poids au gramme, quantités et délais exacts ne sont pas dans la clé de groupe : deux
+        pesées connues retrouvent un dossier, et relient deux extractions successives.
+\end{itemize}
+Correctif : exiger plusieurs espaces par classe, ne publier qu'une race du catalogue, listes
+fermées, arrondir les poids et regrouper les délais.
+
+\constat{F8}{Données restant sur le poste}{f:poste}
+\begin{itemize}
+  \item Le cadre du dernier document imprimé reste dans la page après la déconnexion
+        (\path{wasmJsMain/.../Utils/FichiersNavigateur.kt} l.~84--108). Le retirer après
+        l'impression et à la fin de session.
+  \item \code{BaseEnLigne} garde ses caches en mémoire après la déconnexion (onglet seulement).
+        Ajouter une remise à zéro appelée par \code{MagasinEnLigne.vider()}.
+  \item Champs mot de passe et code dessinés par Compose : la saisie est recopiée dans un élément
+        caché. À vérifier sur le site construit (correcteur, extensions) ; les gestionnaires de
+        mots de passe ne les remplissent pas.
+\end{itemize}
+
+\constat{F9}{Chaîne d'approvisionnement}{f:chaine}
+\begin{itemize}
+  \item \path{gradle/wrapper/gradle-wrapper.properties} sans \code{distributionSha256Sum} ; pas de
+        \code{verification-metadata.xml}.
+  \item \path{settings.gradle.kts} l.~28 : dépôt de développement Compose sans filtre de groupes.
+  \item Actions GitHub épinglées par étiquette, dont l'action tierce
+        \code{shivammathur/setup-php@v2} : épingler par empreinte de commit.
+\end{itemize}
+
+\constat{I}{Points divers}{f:divers}
+\begin{itemize}
+  \item Colonnes personnelles en clair, à revoir contre la politique de confidentialité :
+        \code{ANIMALS.birthdate}, \code{race}, \code{jsonbinId}, \code{herdTypesJson} ;
+        \code{CONSULTATIONS.prescriptionLocalHtmlSectionsJson} ; \code{RATIONS.name} ;
+        \code{EXAM\_GRADES.detailsJson}.
+  \item L'arrêt d'un partage n'est pas effectif pour un espace qui cite la fiche : il garde la
+        lecture, et le propriétaire ne peut plus la modifier ni la supprimer. Documenté comme
+        voulu.
+  \item La suppression d'un compte étudiant efface copies et notes, même après la clôture ;
+        l'enseignant n'en est pas averti.
+  \item Clés de données enveloppées sans donnée associée ; jeton CSRF en clair en base. Sans
+        effet sans accès en écriture à la base.
+  \item Applications installées : \code{allowBackup="true"} sur Android (la base part dans les
+        sauvegardes), jeton de session hors trousseau sur iOS.
+  \item Une clé d'invitation réutilisée par un compte retiré donne une erreur 500 au lieu d'un
+        refus propre.
+\end{itemize}
+
+\section{Contrôles vérifiés et jugés corrects}
+
+\begin{itemize}
+  \item \textbf{Sessions.} Jeton de 256 bits, seule l'empreinte en base ; cookie \code{\_\_Host-},
+        \code{Secure}, \code{HttpOnly}, \code{SameSite=Strict} ; régénération à la connexion ;
+        30 minutes d'inactivité, 12 heures au plus ; fermeture à la réinitialisation du mot de
+        passe, au refus et à la désactivation.
+  \item \textbf{CSRF.} Jeton par session exigé hors \code{GET}, comparé en temps constant ;
+        \code{Content-Type} JSON imposé et \code{Sec-Fetch-Site: cross-site} refusé ; aucun
+        en-tête CORS. Un seul mode d'authentification (cookie), y compris pour les applications.
+  \item \textbf{Administration.} Toutes les routes d'administration exigent le rôle et une
+        session validée par TOTP ; rôle relu à chaque requête ; dernier administrateur protégé.
+  \item \textbf{Mots de passe et jetons.} Argon2id, empreinte factice pour une adresse inconnue,
+        jetons à usage unique de 256 bits consommés atomiquement, liens construits sur l'adresse
+        de la configuration.
+  \item \textbf{Double authentification.} Secret chiffré, fenêtre d'un pas, anti-rejeu, codes de
+        secours hachés à usage unique.
+  \item \textbf{Cloisonnement.} Appartenance vérifiée sur l'identité de session ; ligne existante
+        lue sous verrou et son espace comparé ; parents cherchés dans l'espace ; colonnes serveur
+        jamais prises du client ; envoi tout ou rien entièrement dans la transaction.
+  \item \textbf{Injection SQL.} Requêtes préparées partout ; tables et colonnes validées contre
+        le schéma ; \code{LIKE} échappé ; bornes entières.
+  \item \textbf{Chiffrement.} XChaCha20-Poly1305, valeur liée à sa table, sa colonne et sa ligne,
+        une clé par espace ; clé maîtresse hors racine web.
+  \item \textbf{Groupes, propositions, examens.} Pas d'accès par simple identifiant ; pas d'accès
+        entre écoles ; remise et clôture sérialisées ; publication refusée avant la clôture.
+  \item \textbf{Recherche.} Aucune route d'extraction ; scripts réservés à la ligne de commande ;
+        fichiers hors \code{public/} en 0600 ; identifiants aléatoires par extraction.
+  \item \textbf{Client web.} API sur l'origine de la page seulement ; jeton CSRF en mémoire ;
+        aucun stockage local ; aucun \code{innerHTML} ni \code{eval} ; politique de sécurité
+        stricte (\code{script-src 'self' 'wasm-unsafe-eval'}) ; seul hôte tiers
+        \code{fonts.gstatic.com}, déclaré dans la politique de confidentialité.
+  \item \textbf{Intégration continue.} Droits en lecture seule, secrets absents des demandes
+        venant de copies du dépôt, aucun déploiement automatique.
+\end{itemize}
+
+\section{Ordre de traitement proposé}
+
+\begin{enumerate}
+  \item \textbf{Avant l'ouverture} : \ref{m:cles-retrait}, \ref{m:cles-validation},
+        \ref{m:verrouillage}, \ref{m:csv}, \ref{m:html} (au moins iOS), \ref{m:jsonbin}
+        (vérifier le \code{.wasm} construit), copies d'examen de \ref{m:dos},
+        \ref{f:totp}, \ref{f:deploiement}.
+  \item \textbf{Ensuite} : \ref{m:suppression-logique} et \ref{m:suppression-compte} (obligations
+        d'effacement), \ref{m:courriels}, quotas de \ref{m:dos}, \ref{f:export}.
+  \item \textbf{Avant la première extraction pour la recherche} : \ref{f:anonymisation}.
+  \item \textbf{Au fil de l'eau} : \ref{f:limiteur}, \ref{f:identifiants}, \ref{f:assistant},
+        \ref{f:poste}, \ref{f:chaine}.
+\end{enumerate}
+
+Un test d'intrusion sur le serveur déployé (en-têtes réels, adresse vue par PHP derrière OVH,
+comportement en IPv6) reste à faire : la revue de code ne le remplace pas.
+
+\end{document}
