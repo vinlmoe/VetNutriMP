@@ -304,6 +304,47 @@ final class AuthInscriptionTest extends IntegrationTestCase
         self::assertSame('Clinique des Tilleuls', $me['workspaces'][1]['name']);
     }
 
+    public function testInscriptionsLimiteesParAdresse(): void
+    {
+        // Un tiers répète l'inscription avec l'adresse d'une autre personne,
+        // depuis des adresses réseau différentes : trois courriels au plus par heure.
+        for ($i = 0; $i < 5; $i++) {
+            $client = $this->client();
+            $client->ip = '192.0.2.' . $i;
+            $r = $client->post('/auth/register', self::inscription('victime@example.org'));
+            self::assertSame(201, $r->status(), 'même réponse au-delà de la limite');
+        }
+        self::assertCount(3, $this->mailer->sentTo('victime@example.org'));
+
+        $this->clock->advance(3601);
+        self::assertSame(201, $this->client()->post('/auth/register', self::inscription('victime@example.org'))->status());
+        self::assertCount(4, $this->mailer->sentTo('victime@example.org'));
+    }
+
+    public function testCompteEntreParUneCleNeCreePasDEspaceAvantValidation(): void
+    {
+        [, $cle] = $this->cabinetAvecCle('veterinaire');
+        $client = $this->client();
+        $client->post('/auth/register', self::inscription('invitee@example.org', ['invitationKey' => $cle]));
+        $client->post('/auth/verify-email', ['token' => $this->jetonDuCourriel('invitee@example.org')]);
+        $this->connexion($client, 'invitee@example.org');
+        $compte = $this->app->users()->findByEmail('invitee@example.org');
+        self::assertNotNull($compte);
+        self::assertTrue($compte->invitedOnly);
+
+        $r = $client->post('/workspaces', ['type' => 'cabinet', 'name' => 'Cabinet ouvert par une clé']);
+        self::assertSame(403, $r->status());
+        self::assertSame('account_not_validated', $r->json()['error']);
+        self::assertSame(1, (int) $this->db()->fetchValue("SELECT COUNT(*) FROM workspaces WHERE type = 'cabinet'"));
+
+        // Un administrateur valide le compte : la restriction tombe.
+        [$admin] = $this->createAdmin();
+        $valide = $this->app->users()->validateInvited($compte->id, $admin->id);
+        self::assertFalse($valide->invitedOnly);
+        $r = $client->post('/workspaces', ['type' => 'cabinet', 'name' => 'Cabinet du compte validé']);
+        self::assertSame(201, $r->status());
+    }
+
     public function testCleRefuseeSansDireLaRaison(): void
     {
         [$espaceId, $cle] = $this->cabinetAvecCle('assistant', 1);
@@ -389,6 +430,8 @@ final class AuthInscriptionTest extends IntegrationTestCase
         $user = $this->createUser('veto@example.org');
         $autreAppareil = $this->client()->actingAs($user);
         self::assertSame(200, $autreAppareil->get('/auth/me')->status());
+        self::assertSame(200, $this->connexion($this->client(), 'veto@example.org', self::PASSWORD)->status());
+        self::assertSame(1, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM known_devices WHERE user_id = ?', [$user->id]));
 
         $this->client()->post('/auth/password/forgot', ['email' => 'veto@example.org']);
         $jeton = $this->jetonDuCourriel('veto@example.org');
@@ -402,6 +445,7 @@ final class AuthInscriptionTest extends IntegrationTestCase
         self::assertSame(200, $r->status());
         self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM sessions WHERE user_id = ?', [$user->id]));
         self::assertSame(401, $autreAppareil->get('/auth/me')->status(), 'session de l\'autre appareil fermée');
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM known_devices WHERE user_id = ?', [$user->id]), 'appareils connus oubliés');
         self::assertStringContainsString('vient d\'être modifié', (string) $this->mailer->last()?->body);
 
         // Usage unique.

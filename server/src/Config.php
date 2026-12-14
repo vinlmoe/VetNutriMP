@@ -31,6 +31,7 @@ final class Config
             'trusted_proxies' => [],
             'login_max_failures' => 5,
             'login_account_max_failures' => 50,
+            'login_ip_max_failures' => 30,
             'login_window' => 900,
             'password_algo' => null,
             'password_options' => [],
@@ -96,9 +97,18 @@ final class Config
         return (bool) $this->get($cle, $defaut);
     }
 
+    /**
+     * Mode debug (détail des erreurs 500 dans la réponse) : jamais en
+     * production, même si « debug » y est resté à true par erreur.
+     */
     public function isDebug(): bool
     {
-        return $this->bool('debug');
+        return $this->bool('debug') && !$this->isProduction();
+    }
+
+    public function isProduction(): bool
+    {
+        return $this->string('env', 'production') === 'production';
     }
 
     /** URL de base du site, sans barre finale (liens des courriels). */

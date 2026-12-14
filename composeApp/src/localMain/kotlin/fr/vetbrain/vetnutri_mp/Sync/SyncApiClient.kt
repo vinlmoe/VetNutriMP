@@ -81,7 +81,10 @@ class SyncApiClient(
             put("password", motDePasse)
             if (!codeTotp.isNullOrBlank()) put("totp", codeTotp.trim())
         }
-        val profil = appel(HttpMethod.Post, "/auth/login", corps.toString(), ProfilApi.serializer(), csrf = false)
+        // Appareil déjà connu de ce serveur : le titulaire entre encore quand son compte subit
+        // des essais de mot de passe venus d'ailleurs.
+        val appareil = sessions.lireAppareil(baseUrl)
+        val profil = appel(HttpMethod.Post, "/auth/login", corps.toString(), ProfilApi.serializer(), csrf = false, appareil = appareil)
         val ouverte = session ?: throw SyncException("Le serveur n'a pas ouvert de session.")
         enregistrer(ouverte.copy(csrfToken = profil.csrfToken))
         return profil
@@ -222,9 +225,13 @@ class SyncApiClient(
             corps: String?,
             lecteur: KSerializer<T>?,
             csrf: Boolean = methode != HttpMethod.Get,
-            texteBrut: Boolean = false
+            texteBrut: Boolean = false,
+            appareil: String? = null
     ): T {
-        val entetes = enTetes(csrf)
+        val entetes = enTetes(csrf).let { liste ->
+            // Connexion seulement (aucune session ouverte : pas d'autre en-tête Cookie).
+            if (appareil == null) liste else liste + ("Cookie" to "$COOKIE_APPAREIL=$appareil")
+        }
         val reponse = executer {
             http.request(url(chemin)) {
                 method = methode
@@ -285,8 +292,12 @@ class SyncApiClient(
     private suspend fun lireSession(reponse: HttpResponse) {
         for (entete in reponse.headers.getAll("Set-Cookie").orEmpty()) {
             val premier = entete.substringBefore(';').trim()
-            if (!premier.startsWith("$COOKIE=")) continue
             val valeur = premier.substringAfter('=')
+            if (premier.startsWith("$COOKIE_APPAREIL=")) {
+                if (valeur.isNotEmpty()) sessions.ecrireAppareil(baseUrl, valeur)
+                continue
+            }
+            if (!premier.startsWith("$COOKIE=")) continue
             if (valeur.isEmpty()) oublierSession()
             else enregistrer(SessionSync(baseUrl, valeur, session?.takeIf { it.token == valeur }?.csrfToken))
         }
@@ -309,6 +320,7 @@ class SyncApiClient(
 
     companion object {
         const val COOKIE = "__Host-vn_session"
+        const val COOKIE_APPAREIL = "__Host-vn_device"
 
         internal val json = Json { ignoreUnknownKeys = true; explicitNulls = true; encodeDefaults = false }
 

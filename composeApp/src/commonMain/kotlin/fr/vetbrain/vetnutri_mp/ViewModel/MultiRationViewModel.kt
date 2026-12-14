@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Utils.Csv
 import fr.vetbrain.vetnutri_mp.Repository.PreferencesRepository
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import androidx.lifecycle.ViewModel
@@ -612,7 +613,7 @@ class MultiRationViewModel(
     private fun nombreCsv(v: Double?): String = v?.let { (kotlin.math.round(it * 1000.0) / 1000.0).toString() } ?: ""
 
     private fun csv(entete: List<String>, lignes: List<List<String>>): String {
-        fun champ(v: String) = if (v.any { it == ';' || it == '"' || it == '\n' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
+        fun champ(v: String) = Csv.champ(v)
         return (listOf(entete) + lignes).joinToString("\n") { ligne -> ligne.joinToString(";") { champ(it) } }
     }
 

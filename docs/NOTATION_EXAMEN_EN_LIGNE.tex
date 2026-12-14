@@ -91,9 +91,10 @@ hors école ; 409 \code{exam\_code\_taken}). \\
 \code{exam\_version\_mismatch}). \\
 \code{DELETE \ldots/exams/\{examId\}} & Supprimer un examen sans remise (409
 \code{exam\_has\_submissions}). \\
-\code{GET \ldots/exams/\{examId\}/submissions[?withCopies=1]} & Copies remises (identité
-figée à la remise, sinon celle de l'inscription ; \code{enrolled} : toujours inscrit ; note
-enregistrée, copie si demandée). \\
+\code{GET \ldots/exams/\{examId\}/submissions[?withCopies=1[\&offset=n]]} & Copies remises
+(identité figée à la remise, sinon celle de l'inscription ; \code{enrolled} : toujours inscrit ;
+note enregistrée). Avec \code{withCopies}, une page de copies bornée en volume ;
+\code{nextOffset} donne la page suivante. \\
 \code{PUT \ldots/exams/\{examId\}/results} & Enregistrer des notes
 (\code{\{results: [\{submissionId, attempt, score, maxScore, detail, comment\}]\}} ; \code{attempt} :
 remise notée, obligatoire, 422 au-delà de la remise actuelle) $\to$ \code{\{saved, outdated, exam\}}. \\

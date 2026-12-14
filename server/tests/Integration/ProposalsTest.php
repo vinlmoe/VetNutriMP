@@ -788,6 +788,10 @@ final class ProposalsTest extends IntegrationTestCase
         // L'ancien membre ne relit plus le contenu de la fiche du cabinet.
         $vue = $this->client->get('/catalog/proposals/' . $p['id'])->json()['proposal'];
         self::assertNull($vue['content']);
+        // Ni par l'export de son compte.
+        $exportees = $this->client->get('/account/export')->json()['proposals'];
+        self::assertCount(1, $exportees);
+        self::assertNull($exportees[0]['content']);
         $retouche = $p['content'];
         $retouche['rows']['FOOD'][0]['nameDef'] = 'Pâtée maison (revue)';
         $r = $this->adminClient->post('/admin/catalog/proposals/' . $p['id'] . '/accept', ['rowVersion' => $this->versionDe($p['id']), 'content' => $retouche]);

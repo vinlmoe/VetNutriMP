@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace VetNutri\Tests\Integration;
 
+use VetNutri\Auth\RateLimiter;
 use VetNutri\Http\ApiException;
 use VetNutri\Tests\Support\IntegrationTestCase;
 
@@ -49,14 +50,35 @@ final class RateLimiterTest extends IntegrationTestCase
         self::assertFalse($limiteur->isAccountUnderAttack('veto@example.org'));
     }
 
-    public function testCinqEchecsParIp(): void
+    public function testTrenteEchecsParIp(): void
     {
         $limiteur = $this->app->rateLimiter();
-        for ($i = 0; $i < 5; $i++) {
+        for ($i = 0; $i < 29; $i++) {
             $limiteur->recordLoginFailure("compte$i@example.org", '198.51.100.7');
         }
+        // Une adresse partagée (école, cabinet) : quelques échecs ne la ferment pas.
+        $limiteur->assertLoginAllowed('nouveau@example.org', '198.51.100.7');
+        $limiteur->recordLoginFailure('compte29@example.org', '198.51.100.7');
         $this->expectException(ApiException::class);
         $limiteur->assertLoginAllowed('nouveau@example.org', '198.51.100.7');
+    }
+
+    public function testIpv6CompteeParReseau64(): void
+    {
+        self::assertSame('2001:db8:1:2::/64', RateLimiter::reseau('2001:db8:1:2:aaaa:bbbb:cccc:dddd'));
+        self::assertSame('192.0.2.7', RateLimiter::reseau('192.0.2.7'));
+        self::assertSame('192.0.2.7', RateLimiter::reseau('::ffff:192.0.2.7'));
+        self::assertSame('veto@example.org', RateLimiter::reseau('veto@example.org'));
+
+        // Une machine qui change d'adresse dans son /64 reste comptée comme une seule.
+        $limiteur = $this->app->rateLimiter();
+        for ($i = 0; $i < 5; $i++) {
+            $limiteur->recordLoginFailure('veto@example.org', '2001:db8:1:2::' . dechex($i + 1));
+        }
+        self::assertSame(5, $limiteur->count('login_ip', '2001:db8:1:2:ffff::1'));
+        self::assertSame(0, $limiteur->count('login_ip', '2001:db8:1:3::1'), 'autre réseau');
+        $this->expectException(ApiException::class);
+        $limiteur->assertLoginAllowed('veto@example.org', '2001:db8:1:2:1234::9');
     }
 
     public function testSuccesRemetLeCompteAZeroEtSujetsHaches(): void

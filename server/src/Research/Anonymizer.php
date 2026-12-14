@@ -32,12 +32,28 @@ use DateTimeImmutable;
  * de la première consultation). Un groupe plus petit que k est généralisé pas à
  * pas ({@see GENERALISATIONS}) : année retirée, puis race regroupée en classe,
  * puis statut stérilisé retiré ; l'animal est exclu si son groupe reste trop
- * petit.
+ * petit. Un groupe doit aussi réunir des animaux d'au moins {@see MIN_ESPACES}
+ * espaces : cinq animaux d'un même élevage ne forment pas une classe, et une
+ * race (texte libre) ne sort telle quelle que saisie dans plusieurs espaces.
+ *
+ * Valeurs : poids arrondis ({@see poids}), délais ramenés à la semaine
+ * ({@see semaine}), type de consultation et stade physiologique pris dans des
+ * listes fermées : deux pesées exactes connues d'un tiers ne suffisent plus à
+ * retrouver un dossier.
  */
 final class Anonymizer
 {
     /** Seuil minimal du k-anonymat (jamais moins, quel que soit le paramètre). */
     public const K_MIN = 5;
+
+    /** Espaces distincts exigés dans chaque groupe du k-anonymat. */
+    public const MIN_ESPACES = 2;
+
+    /** Types de consultation publiés (énumération TypeConsultation) ; autre valeur : null. */
+    public const TYPES_CONSULTATION = ['STANDARD', 'EVOLUTIVE'];
+
+    /** Stades physiologiques publiés (énumération StadePhysio) ; autre valeur : null. */
+    public const STADES_PHYSIO = ['ADULTE', 'CROISSANCE', 'LACTATION', 'GESTATION', 'HOSPIT'];
 
     /** Classes d'âge (bornes en mois, incluses à gauche). */
     public const CLASSES_AGE = [
@@ -78,8 +94,14 @@ final class Anonymizer
      * @param int $k seuil du k-anonymat, relevé à {@see K_MIN} s'il est plus petit
      * @param (callable(): string)|null $nouvelId fabrique d'identifiants (aléatoires par défaut)
      */
-    public function __construct(private readonly int $k = self::K_MIN, ?callable $nouvelId = null)
-    {
+    public function __construct(
+        private readonly int $k = self::K_MIN,
+        ?callable $nouvelId = null,
+        private readonly int $espacesMin = self::MIN_ESPACES
+    ) {
+        if ($espacesMin < 1) {
+            throw new \InvalidArgumentException('Il faut au moins un espace par groupe.');
+        }
         if ($k < self::K_MIN) {
             throw new \InvalidArgumentException('k doit valoir au moins ' . self::K_MIN . '.');
         }
@@ -128,6 +150,40 @@ final class Anonymizer
             }
         }
         return self::AGE_INCONNU;
+    }
+
+    /** Délai ramené à la semaine la plus proche (multiple de 7 jours). */
+    public static function semaine(int $jours): int
+    {
+        return 7 * (int) round($jours / 7);
+    }
+
+    /**
+     * Poids arrondi : deux chiffres significatifs sous 1 kg, 0,1 kg sous 10 kg,
+     * 0,5 kg sous 100 kg, 5 kg au-delà.
+     */
+    public static function poids(mixed $valeur): ?float
+    {
+        $kg = self::positif($valeur);
+        if ($kg === null) {
+            return null;
+        }
+        if ($kg < 1) {
+            $pas = 10 ** (floor(log10($kg)) - 1);
+        } else {
+            $pas = $kg < 10 ? 0.1 : ($kg < 100 ? 0.5 : 5.0);
+        }
+        return round(round($kg / $pas) * $pas, 6);
+    }
+
+    /** Valeur d'une liste fermée (casse et accents ignorés), sinon null. */
+    public static function valeurFermee(mixed $valeur, array $liste): ?string
+    {
+        if (!is_string($valeur)) {
+            return null;
+        }
+        $cle = strtoupper(str_replace(' ', '', self::normaliserRace($valeur)));
+        return in_array($cle, $liste, true) ? $cle : null;
     }
 
     /** Jours écoulés depuis $origine (négatif avant). */
@@ -224,7 +280,8 @@ final class Anonymizer
     /**
      * Anonymise des dossiers bruts.
      *
-     * Dossier : ['animal' => colonnes en clair d'ANIMALS (specieId, sexId, birthdate, race),
+     * Dossier : ['workspace' => espace d'origine (jamais publié ; absent : chaque dossier compte
+     *  pour un espace distinct), 'animal' => colonnes en clair d'ANIMALS (specieId, sexId, birthdate, race),
      *  'weights' => [['date', 'value']], 'consultations' => [colonnes en clair de CONSULTATIONS
      *  + 'references' => [référentiel résolu], 'rations' => [colonnes de RATIONS + 'foods' => [...]]]].
      * Référentiel résolu : ['shared' => bool, 'uuid', 'version', 'espece', 'stadePhysio', 'maladie'] ;
@@ -237,7 +294,7 @@ final class Anonymizer
     {
         $exclus = ['sans_consultation_datee' => 0, 'k_anonymat' => 0];
         $animaux = [];
-        foreach ($dossiers as $dossier) {
+        foreach ($dossiers as $numero => $dossier) {
             $animal = $this->animal($dossier);
             if ($animal === null) {
                 $exclus['sans_consultation_datee']++;
@@ -245,6 +302,7 @@ final class Anonymizer
             }
             // Race exacte d'abord ; regroupée en classe si son groupe est trop petit.
             $animal['breed'] = $animal['_race'] === '' ? self::RACE_NON_PRECISEE : $animal['_race'];
+            $animal['_espace'] = isset($dossier['workspace']) ? 'e:' . $dossier['workspace'] : 'd:' . $numero;
             $animaux[] = $animal;
         }
 
@@ -279,7 +337,7 @@ final class Anonymizer
             if (isset($exclusIndices[$i])) {
                 continue;
             }
-            unset($a['_race']);
+            unset($a['_race'], $a['_espace']);
             $sortie[] = $a;
         }
         // Ordre sans rapport avec la base (identifiants aléatoires).
@@ -317,7 +375,13 @@ final class Anonymizer
         foreach ($animaux as $i => $a) {
             $groupes[self::cleGroupe($a)][] = $i;
         }
-        return array_values(array_filter($groupes, fn (array $indices): bool => count($indices) < $this->k));
+        return array_values(array_filter($groupes, function (array $indices) use ($animaux): bool {
+            $espaces = [];
+            foreach ($indices as $i) {
+                $espaces[$animaux[$i]['_espace']] = true;
+            }
+            return count($indices) < $this->k || count($espaces) < $this->espacesMin;
+        }));
     }
 
     /**
@@ -351,10 +415,10 @@ final class Anonymizer
             // les dates de visite et de naissance (voir l'en-tête de la classe).
             $sortieConsultations[] = [
                 'id' => ($this->nouvelId)(),
-                'day' => self::joursDepuis($origine, $date),
-                'type' => isset($c['typeConsultation']) ? (string) $c['typeConsultation'] : null,
-                'weightKg' => self::positif($c['weight'] ?? null),
-                'idealWeightKg' => self::positif($c['idealWeight'] ?? null),
+                'day' => self::semaine(self::joursDepuis($origine, $date)),
+                'type' => self::valeurFermee($c['typeConsultation'] ?? null, self::TYPES_CONSULTATION),
+                'weightKg' => self::poids($c['weight'] ?? null),
+                'idealWeightKg' => self::poids($c['idealWeight'] ?? null),
                 'bodyConditionScore' => self::positif($c['BCS'] ?? null) === null ? null : (int) $c['BCS'],
                 'muscleConditionScore' => self::positif($c['MCS'] ?? null) === null ? null : (int) $c['MCS'],
                 'bodyFatPercent' => self::positif($c['bodyFat'] ?? null),
@@ -366,7 +430,7 @@ final class Anonymizer
                 ),
                 'physiology' => [
                     'litterSize' => (int) ($c['nLittle'] ?? 0),
-                    'adultWeightKg' => self::positif($c['pAdult'] ?? null),
+                    'adultWeightKg' => self::poids($c['pAdult'] ?? null),
                     'gestationCoefficient' => (int) ($c['coefGes'] ?? 0),
                     'lactationCoefficient' => (int) ($c['coefLact'] ?? 0),
                 ],
@@ -378,9 +442,9 @@ final class Anonymizer
         $pesees = [];
         foreach ($dossier['weights'] ?? [] as $p) {
             $date = self::date($p['date'] ?? null);
-            $valeur = self::positif($p['value'] ?? null);
+            $valeur = self::poids($p['value'] ?? null);
             if ($date !== null && $valeur !== null) {
-                $pesees[] = ['day' => self::joursDepuis($origine, $date), 'weightKg' => $valeur];
+                $pesees[] = ['day' => self::semaine(self::joursDepuis($origine, $date)), 'weightKg' => $valeur];
             }
         }
         usort($pesees, static fn (array $x, array $y): int => $x['day'] <=> $y['day']);
@@ -418,7 +482,7 @@ final class Anonymizer
         return [
             'personal' => true,
             'species' => self::espece(isset($r['espece']) ? (string) $r['espece'] : null),
-            'physiologicalStage' => isset($r['stadePhysio']) ? (string) $r['stadePhysio'] : null,
+            'physiologicalStage' => self::valeurFermee($r['stadePhysio'] ?? null, self::STADES_PHYSIO),
             'disease' => (bool) ($r['maladie'] ?? false),
         ];
     }
@@ -438,7 +502,7 @@ final class Anonymizer
             'recipe' => (bool) ($r['recette'] ?? false),
             'evolutionStep' => (bool) ($r['etapeEvolutive'] ?? false),
             'coefficient' => isset($r['coef']) && is_numeric($r['coef']) ? (float) $r['coef'] : null,
-            'targetWeightKg' => self::positif($r['poids'] ?? null),
+            'targetWeightKg' => self::poids($r['poids'] ?? null),
             'foods' => array_map(self::aliment(...), $r['foods'] ?? []),
         ];
     }

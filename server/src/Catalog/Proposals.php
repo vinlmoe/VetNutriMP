@@ -46,6 +46,9 @@ final class Proposals
     public const KIND_CREATION = 'creation';
     public const KIND_REVISION = 'revision';
 
+    /** Propositions qu'un auteur peut avoir en cours d'examen (pending, needs_info). */
+    public const MAX_EN_COURS_PAR_AUTEUR = 50;
+
     public const STATUS_PENDING = 'pending';
     public const STATUS_NEEDS_INFO = 'needs_info';
     public const STATUS_ACCEPTED = 'accepted';
@@ -141,6 +144,15 @@ final class Proposals
                 $fiche = $this->fiches->parse($table, $corps['content']);
             }
             $this->fiches->checkReferences($fiche, null);
+            // Propositions en cours d'un même auteur : bornées (chacune peut peser plusieurs Mo).
+            $this->db->fetchValue('SELECT id FROM users WHERE id = ? FOR UPDATE', [$auteur->id]);
+            $enCours = (int) $this->db->fetchValue(
+                "SELECT COUNT(*) FROM catalog_proposals WHERE author_id = ? AND status IN ('pending', 'needs_info')",
+                [$auteur->id]
+            );
+            if ($enCours >= self::MAX_EN_COURS_PAR_AUTEUR) {
+                throw ApiException::conflict('too_many_proposals', sprintf('Vous avez déjà %d propositions en cours d\'examen : attendez une réponse ou retirez-en une.', self::MAX_EN_COURS_PAR_AUTEUR));
+            }
 
             $id = Uuid::v4();
             $maintenant = $this->maintenant();
@@ -188,7 +200,11 @@ final class Proposals
             'SELECT * FROM catalog_proposals WHERE author_id = ? ORDER BY created_at, id',
             [$auteurId]
         );
-        return array_map(fn (array $l): array => $this->toArray($l, true), $lignes);
+        // Même règle que get() : la fiche d'un espace que l'auteur a quitté sort sans son contenu.
+        return array_map(
+            fn (array $l): array => $this->auteurToujoursMembre($l) ? $this->toArray($l, true) : $this->toArray($l, false) + ['content' => null],
+            $lignes
+        );
     }
 
     /**

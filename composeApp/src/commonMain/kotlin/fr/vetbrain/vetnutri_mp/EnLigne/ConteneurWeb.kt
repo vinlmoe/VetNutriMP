@@ -82,9 +82,20 @@ class ConteneurWeb(
 
     /**
      * Fin de session (déconnexion, session perdue, autre compte) : les préférences de la page
-     * (praticien, numéro d'ordre, coordonnées, préférences par espèce) sont oubliées.
+     * (praticien, numéro d'ordre, coordonnées, préférences par espèce) sont oubliées, ainsi que
+     * les dépôts de l'espace, le suivi des versions lues et ce que la page garde hors de
+     * l'application ([nettoyagePage] : cadre d'impression du navigateur).
      */
-    suspend fun oublierPreferences() = preferences.effacer()
+    suspend fun oublierPreferences() {
+        preferences.effacer()
+        depots = null
+        depotsEspace = null
+        base.oublier()
+        nettoyagePage()
+    }
+
+    /** Nettoyage propre à la page (posé par `main` en wasm), appelé en fin de session. */
+    var nettoyagePage: () -> Unit = {}
 
     /** Conteneur de l'application pour l'espace ouvert ([scope] : celui de la page de l'espace). */
     fun application(profil: ProfilApi, espace: EspaceApi, scope: CoroutineScope): AppContainer {

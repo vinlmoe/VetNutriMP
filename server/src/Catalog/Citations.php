@@ -106,6 +106,9 @@ final class Citations
         return $this->compter($table, $id, '', "%s <> ''", [], $seuil);
     }
 
+    /** Fiches qu'une ligne peut citer (référentiels d'une consultation, liste d'identifiants…). */
+    public const MAX_PAR_LIGNE = 200;
+
     /** Accès noté de l'espace de la ligne qui cite (%s : sa colonne de portée). */
     private const ACCES = 'EXISTS (SELECT 1 FROM `catalog_share_grants` g WHERE g.`workspace_id` = %s AND g.`table_name` = ? AND g.`row_id` = ?)';
 

@@ -4,7 +4,7 @@
 
 VetNutri MP permet aux vétérinaires et nutritionnistes de calculer et d'analyser les rations alimentaires des animaux de compagnie. Elle couvre la sélection des aliments, le calcul des besoins énergétiques, l'analyse nutritionnelle détaillée et l'export de rapports.
 
-> Version actuelle : **3.4.0** (2026-12-14)
+> Version actuelle : **3.4.1** (2026-12-14)
 
 ---
 
@@ -19,6 +19,13 @@ VetNutri MP permet aux vétérinaires et nutritionnistes de calculer et d'analys
 | Serveur | PHP 8.2+ · MySQL 8 ou MariaDB | API de la version web et de la synchronisation (`server/`) |
 
 ---
+
+## Nouveautés 3.4.1
+
+- Version de sécurité : corrections de l'audit du 14 décembre 2026 (serveur, version web, exports), détaillées
+  dans `CHANGELOG.md` et `docs/AUDIT_SECURITE_WEB_2026-12-14.tex`.
+- Performances de la version web et des listes (instantané allégé, valeurs nutritionnelles à la demande).
+- Versions Android, iOS et Desktop en **3.4.1 (341)**.
 
 ## Nouveautés 3.4.0
 

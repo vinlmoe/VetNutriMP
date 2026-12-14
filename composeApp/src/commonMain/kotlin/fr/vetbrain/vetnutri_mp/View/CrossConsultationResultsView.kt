@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Utils.Csv
 import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.GrapheXY
 import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.DefaultVerticalBar
 import androidx.compose.foundation.BorderStroke
@@ -1110,7 +1111,7 @@ private fun formatStatValue(v: Double): String =
         if (v < 10.0) NumberUtils.format(v, 2) else NumberUtils.format(v, 1)
 
 private fun buildStatsCsv(lignes: List<Triple<CrossConsultationAnalysisViewModel.NutrientComparison, String, String>>): String {
-    fun champ(v: String) = if (v.any { it == ';' || it == '"' || it == '\n' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
+    fun champ(v: String) = Csv.champ(v)
     fun stats(s: CrossConsultationAnalysisViewModel.NutrientStat?) =
             if (s == null) List(6) { "" } else listOf(s.count.toString(), s.mean.toString(), s.stdDev.toString(), s.median.toString(), s.min.toString(), s.max.toString())
     val entete = listOf("nutriment", "unite") +

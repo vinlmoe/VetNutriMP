@@ -6,18 +6,24 @@ import java.net.URI
 actual object PlatformUrlOpener {
     actual fun openUrl(url: String) {
         try {
+            val schema = URI(url.trim()).scheme?.lowercase()
+            if (schema != "https" && schema != "http" && schema != "mailto") {
+                throw UpdateException("Adresse refusée : $url")
+            }
             val desktop = Desktop.getDesktop()
             if (desktop.isSupported(Desktop.Action.BROWSE)) {
                 desktop.browse(URI(url))
             } else {
                 // Fallback pour les systèmes sans Desktop
                 val os = System.getProperty("os.name").lowercase()
-                val command = when {
-                    os.contains("mac") -> "open"
-                    os.contains("win") -> "start"
-                    else -> "xdg-open"
+                // Commande et adresse en arguments séparés (jamais une ligne de commande
+                // recomposée : une adresse avec des espaces y ajouterait des arguments).
+                val commande = when {
+                    os.contains("mac") -> listOf("open", url)
+                    os.contains("win") -> listOf("rundll32", "url.dll,FileProtocolHandler", url)
+                    else -> listOf("xdg-open", url)
                 }
-                Runtime.getRuntime().exec("$command $url")
+                ProcessBuilder(commande).start()
             }
         } catch (e: Exception) {
             e.rethrowIfCancellation()

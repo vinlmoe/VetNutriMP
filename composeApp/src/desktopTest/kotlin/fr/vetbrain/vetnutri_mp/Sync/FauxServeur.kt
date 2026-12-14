@@ -46,6 +46,9 @@ class FauxServeur(val espace: String = "ws-1") {
     )
 
     val lignes = LinkedHashMap<Pair<String, String>, LigneServeur>()
+
+    /** Jeton d'appareil présenté à chaque connexion réussie (null : aucun). */
+    val appareilsPresentes = mutableListOf<String?>()
     var revision = 0L
         private set
 
@@ -218,7 +221,10 @@ class FauxServeur(val espace: String = "ws-1") {
             }
             val jeton = "jeton-${System.nanoTime()}"
             jetons += jeton
-            return repondre(200, profil(), mapOf("Set-Cookie" to listOf("${SyncApiClient.COOKIE}=$jeton; Path=/; Secure; HttpOnly; SameSite=Strict")))
+            appareilsPresentes += r.headers["Cookie"]?.takeIf { it.startsWith("${SyncApiClient.COOKIE_APPAREIL}=") }?.substringAfter('=')
+            return repondre(200, profil(), mapOf("Set-Cookie" to listOf(
+                    "${SyncApiClient.COOKIE}=$jeton; Path=/; Secure; HttpOnly; SameSite=Strict",
+                    "${SyncApiClient.COOKIE_APPAREIL}=appareil-${appareilsPresentes.size}; Path=/; Secure; HttpOnly; SameSite=Strict")))
         }
         val cookie = r.headers["Cookie"].orEmpty()
         val jeton = cookie.removePrefix("${SyncApiClient.COOKIE}=")

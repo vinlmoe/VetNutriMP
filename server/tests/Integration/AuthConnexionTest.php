@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace VetNutri\Tests\Integration;
 
+use VetNutri\Auth\KnownDevices;
 use VetNutri\Auth\SessionManager;
 use VetNutri\Auth\Totp;
 use VetNutri\Tests\Support\HttpClient;
@@ -47,11 +48,17 @@ final class AuthConnexionTest extends IntegrationTestCase
         self::assertStringNotContainsString(self::PASSWORD, $r->body());
 
         $cookies = $r->response->cookies();
-        self::assertCount(1, $cookies);
+        self::assertCount(2, $cookies, 'session et appareil connu');
         self::assertStringStartsWith(SessionManager::COOKIE_NAME . '=', $cookies[0]);
-        foreach (['Path=/', 'Secure', 'HttpOnly', 'SameSite=Strict'] as $attribut) {
-            self::assertStringContainsString($attribut, $cookies[0]);
+        self::assertStringStartsWith(KnownDevices::COOKIE_NAME . '=', $cookies[1]);
+        foreach ($cookies as $cookie) {
+            foreach (['Path=/', 'Secure', 'HttpOnly', 'SameSite=Strict'] as $attribut) {
+                self::assertStringContainsString($attribut, $cookie);
+            }
         }
+        // Seule l'empreinte du jeton d'appareil est stockée.
+        $appareil = (string) $client->cookie(KnownDevices::COOKIE_NAME);
+        self::assertSame(hash('sha256', $appareil), $this->db()->fetchValue('SELECT token_hash FROM known_devices'));
         $jeton = (string) $client->cookie(SessionManager::COOKIE_NAME);
         // Seule l'empreinte du jeton est stockée.
         self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM sessions WHERE id = ?', [$jeton]));
@@ -188,7 +195,8 @@ final class AuthConnexionTest extends IntegrationTestCase
         $this->clock->advance(30);
         $admin = $this->client($app);
         $admin->ip = '198.51.100.60';
-        self::assertSame(429, $this->connexion($admin, 'admin@example.org', 'x')->status());
+        // Mauvais mot de passe depuis une IP propre : même réponse qu'un bon (aucun indice).
+        self::assertSame('totp_required', $this->connexion($admin, 'admin@example.org', 'x')->error());
         $admin->ip = '198.51.100.61';
         $r = $this->connexion($admin, 'admin@example.org', self::PASSWORD, ['totp' => $this->codeTotp($secret)]);
         self::assertSame(200, $r->status());
@@ -202,13 +210,87 @@ final class AuthConnexionTest extends IntegrationTestCase
         self::assertSame(200, $this->connexion($this->client($app))->status(), 'débloqué après 15 min');
     }
 
+    /**
+     * Un appareil qui s'est déjà connecté au compte passe le plafond global
+     * avec le bon mot de passe : un tiers ne tient pas le compte hors ligne.
+     */
+    public function testAppareilConnuPasseLePlafondGlobal(): void
+    {
+        $app = $this->createApp(['security' => ['login_account_max_failures' => 10]]);
+        $this->createUser();
+        $autre = $this->createUser('autre@example.org');
+        $titulaire = $this->client($app);
+        $titulaire->ip = '198.51.100.70';
+        self::assertSame(200, $this->connexion($titulaire)->status());
+        $appareil = (string) $titulaire->cookie(KnownDevices::COOKIE_NAME);
+        self::assertSame(204, $titulaire->post('/auth/logout')->status());
+        self::assertSame($appareil, $titulaire->cookie(KnownDevices::COOKIE_NAME), 'gardé après la déconnexion');
+
+        $attaquant = $this->client($app);
+        for ($i = 0; $i < 10; $i++) {
+            $attaquant->ip = '192.0.2.' . $i;
+            self::assertSame(401, $this->connexion($attaquant, 'veto@example.org', 'x')->status());
+        }
+        self::assertSame(429, $this->connexion($this->client($app))->status(), 'appareil inconnu : bloqué');
+        // Appareil connu : le bon mot de passe passe, un mauvais non.
+        self::assertSame(429, $this->connexion($titulaire, 'veto@example.org', 'x')->status());
+        $r = $this->connexion($titulaire);
+        self::assertSame(200, $r->status());
+        self::assertSame($appareil, $titulaire->cookie(KnownDevices::COOKIE_NAME), 'même appareil, pas de nouveau jeton');
+        self::assertSame(1, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM known_devices'));
+
+        // Le jeton d'un appareil ne vaut que pour son compte, et ne donne aucun accès seul.
+        self::assertFalse($app->knownDevices()->isKnown($autre->id, $appareil));
+        self::assertSame(401, $this->client($app)->setCookie(KnownDevices::COOKIE_NAME, $appareil)->get('/auth/me')->status());
+    }
+
+    /** Compte à double authentification sous attaque : la réponse ne dit pas si le mot de passe est bon. */
+    public function testCompteADoubleAuthentificationSousAttaqueSansOracle(): void
+    {
+        $app = $this->createApp(['security' => ['login_account_max_failures' => 10]]);
+        [, $secret] = $this->createAdmin();
+        $attaquant = $this->client($app);
+        for ($i = 0; $i < 10; $i++) {
+            $attaquant->ip = '192.0.2.' . $i;
+            self::assertSame('invalid_credentials', $this->connexion($attaquant, 'admin@example.org', 'x')->error());
+        }
+        // IP neuve à chaque essai : bon et mauvais mot de passe reçoivent la même réponse.
+        $bon = $this->client($app);
+        $bon->ip = '198.51.100.1';
+        $mauvais = $this->client($app);
+        $mauvais->ip = '198.51.100.2';
+        $rBon = $this->connexion($bon, 'admin@example.org');
+        $rMauvais = $this->connexion($mauvais, 'admin@example.org', 'x');
+        self::assertSame([401, 'totp_required'], [$rBon->status(), $rBon->error()]);
+        self::assertSame([401, 'totp_required'], [$rMauvais->status(), $rMauvais->error()]);
+        // Avec un code : pareil (code faux, ou mot de passe faux).
+        $faux = '000000' === $this->codeTotp($secret) ? '111111' : '000000';
+        $mauvais2 = $this->client($app);
+        $mauvais2->ip = '198.51.100.3';
+        $r = $this->connexion($mauvais2, 'admin@example.org', 'x', ['totp' => $this->codeTotp($secret)]);
+        self::assertSame([401, 'invalid_totp'], [$r->status(), $r->error()]);
+        $bon2 = $this->client($app);
+        $bon2->ip = '198.51.100.4';
+        $r = $this->connexion($bon2, 'admin@example.org', self::PASSWORD, ['totp' => $faux]);
+        self::assertSame([401, 'invalid_totp'], [$r->status(), $r->error()]);
+        // Le titulaire, bon mot de passe et bon code depuis une IP sans échec, entre toujours.
+        $titulaire = $this->client($app);
+        $titulaire->ip = '198.51.100.5';
+        $this->clock->advance(30); // le code de l'activation ne se rejoue pas
+        $r = $this->connexion($titulaire, 'admin@example.org', self::PASSWORD, ['totp' => $this->codeTotp($secret)]);
+        self::assertSame(200, $r->status(), $r->body());
+    }
+
     public function testLimitationParIp(): void
     {
         $this->createUser();
         $client = $this->client();
-        for ($i = 0; $i < 5; $i++) {
+        for ($i = 0; $i < 29; $i++) {
             $this->connexion($client, "inconnu$i@example.org", 'mauvais mot de passe');
         }
+        // Adresse partagée (école, cabinet) : 29 échecs sur d'autres comptes ne la ferment pas.
+        self::assertSame(200, $this->connexion($this->client())->status());
+        $this->connexion($client, 'inconnu29@example.org', 'mauvais mot de passe');
         self::assertSame(429, $this->connexion($client)->status(), 'IP bloquée pour tous les comptes');
         $autre = $this->client();
         $autre->ip = '198.51.100.9';
@@ -400,6 +482,34 @@ final class AuthConnexionTest extends IntegrationTestCase
         self::assertSame(401, $r->status());
         self::assertSame('invalid_totp', $r->error());
         self::assertSame(200, $this->connexion($this->client(), 'admin@example.org', self::PASSWORD, ['totp' => $codes[4]])->status());
+    }
+
+    public function testConfirmationDuCodeLimiteeEtAutresSessionsFermees(): void
+    {
+        $user = $this->createUser();
+        $client = $this->client();
+        $this->connexion($client);
+        $autre = $this->client();
+        $this->connexion($autre);
+        self::assertSame(2, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM sessions'));
+
+        $secret = $client->post('/auth/totp/setup', ['password' => self::PASSWORD])->json()['secret'];
+        $faux = '000000' === $this->codeTotp($secret) ? '111111' : '000000';
+        for ($i = 0; $i < 5; $i++) {
+            self::assertSame(422, $client->post('/auth/totp/confirm', ['code' => $faux])->status());
+        }
+        // Cinq codes faux : même le bon code est refusé pendant la fenêtre.
+        self::assertSame(429, $client->post('/auth/totp/confirm', ['code' => $this->codeTotp($secret)])->status());
+        self::assertFalse($this->app->twoFactor()->isEnabled($user->id));
+
+        $this->clock->advance(901);
+        $this->connexion($client);
+        $this->connexion($autre);
+        self::assertSame(200, $client->post('/auth/totp/confirm', ['code' => $this->codeTotp($secret)])->status());
+        // La session qui a activé reste ; les autres sessions du compte sont fermées.
+        self::assertSame(200, $client->get('/auth/me')->status());
+        self::assertSame(401, $autre->get('/auth/me')->status());
+        self::assertSame(1, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM sessions'));
     }
 
     public function testActivationEtDesactivationParLUtilisateur(): void

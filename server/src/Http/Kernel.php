@@ -27,10 +27,16 @@ final class Kernel
         'Referrer-Policy' => 'no-referrer',
         'Content-Security-Policy' => "default-src 'none'; frame-ancestors 'none'",
         'X-Frame-Options' => 'DENY',
+        // Aussi posés par public/.htaccess : ils restent là si mod_headers manque.
+        'Strict-Transport-Security' => 'max-age=31536000; includeSubDomains',
+        'Cross-Origin-Opener-Policy' => 'same-origin',
+        'Permissions-Policy' => 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
     ];
 
     /** Taille maximale d'un corps de requête par défaut (http.max_body_bytes). */
     public const DEFAULT_MAX_BODY_BYTES = 16 * 1024 * 1024;
+    /** Taille maximale du corps d'une route publique (connexion, inscription… : quelques champs). */
+    public const MAX_PUBLIC_BODY_BYTES = 64 * 1024;
 
     public function __construct(private readonly App $app)
     {
@@ -71,7 +77,7 @@ final class Kernel
         $chemin = $chemin === '' ? '/' : ($chemin !== '/' ? rtrim($chemin, '/') : $chemin);
 
         [$route, $params] = $this->app->router()->match($request->method(), $chemin);
-        $this->controlerTaille($request);
+        $this->controlerTaille($request, $route);
         self::controlerOrigineEtType($request);
 
         [$session, $user] = $this->resoudreSession($request, $effacerCookie);
@@ -133,9 +139,13 @@ final class Kernel
      * Corps trop gros (Content-Length annoncé ou corps lu) : 413 too_large,
      * avant toute lecture du JSON. Le client découpe alors son envoi.
      */
-    private function controlerTaille(Request $request): void
+    private function controlerTaille(Request $request, Route $route): void
     {
         $max = $this->app->config()->int('http.max_body_bytes', self::DEFAULT_MAX_BODY_BYTES);
+        if ($route->auth === Router::AUTH_NONE) {
+            // Sans session, personne n'a de raison d'envoyer plus que quelques champs.
+            $max = min($max, self::MAX_PUBLIC_BODY_BYTES);
+        }
         $annoncee = $request->header('content-length');
         $trop = strlen($request->body()) > $max
             || ($annoncee !== null && ctype_digit($annoncee) && (strlen($annoncee) > 18 || (int) $annoncee > $max));

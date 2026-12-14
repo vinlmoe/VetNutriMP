@@ -191,7 +191,8 @@ Moteur pur \code{Research/Anonymizer} ; chaque règle a son test
   \item \textbf{Âge et dates} : la date de naissance est remplacée par la \textbf{classe d'âge à
         la première consultation} (moins de 1 an, 1 à 6 ans, 7 à 11 ans, 12 ans et plus), seule
         donnée d'âge publiée ; chaque consultation et chaque pesée est datée en \textbf{jours
-        depuis la première consultation} de l'animal dans le jeu ; seule l'année de cette
+        depuis la première consultation} de l'animal dans le jeu, \textbf{ramenés à la semaine}
+        (multiple de 7, format~3) ; seule l'année de cette
         première consultation est donnée. Aucune date complète ne sort, et aucune ne se
         reconstruit : une année par consultation situerait la première visite à quelques jours
         près dès que deux visites encadrent un 1\textsuperscript{er} janvier, et un âge (en mois ou en classe)
@@ -209,7 +210,17 @@ Moteur pur \code{Research/Anonymizer} ; chaque règle a son test
         (\og non précisée\fg{}, \og croisée ou commune\fg{}, \og autre race\fg{}), puis statut
         stérilisé retiré (\code{null}) ; un animal qui reste dans un groupe de moins de \(k\) est
         \textbf{exclu}. Chaque combinaison publiée est donc portée par au moins \(k\) animaux,
-        ce qui écarte aussi un texte de race idiosyncrasique.
+        ce qui écarte aussi un texte de race idiosyncrasique. Depuis le format~3, un groupe doit
+        de plus réunir des animaux d'au moins \textbf{deux espaces}
+        (\code{Anonymizer::MIN\_ESPACES}) : cinq animaux d'un même élevage ne forment pas une
+        classe, et une race ne sort telle quelle que si plusieurs espaces l'ont saisie.
+  \item \textbf{Valeurs arrondies et listes fermées} (format~3) : poids (consultation, poids
+        idéal, poids adulte, poids cible d'une ration, pesées) arrondis à deux chiffres
+        significatifs sous 1~kg, à 0,1~kg sous 10~kg, à 0,5~kg sous 100~kg, à 5~kg au-delà ; type
+        de consultation et stade physiologique d'un référentiel personnel publiés seulement
+        s'ils appartiennent aux énumérations de l'application (sinon \code{null}). Deux pesées
+        exactes connues d'un tiers ne suffisent plus à retrouver un dossier. Les quantités
+        d'aliments restent telles que saisies (objet de l'étude).
   \item \textbf{Exclusions}, comptées par motif dans le rapport : espace école, espace sans accord
         en vigueur, animal supprimé, opposition du client, troupeau (ses effectifs et groupes
         identifieraient l'élevage), copie d'examen (\code{exam}), hors critères (espèce, période,

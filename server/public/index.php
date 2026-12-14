@@ -7,6 +7,9 @@ declare(strict_types=1);
  * les requêtes /api/ ; le reste du dossier public/ sert l'application web.
  */
 
+// Jamais d'erreur PHP dans une réponse, quel que soit l'environnement de l'hébergement.
+ini_set('display_errors', '0');
+
 require dirname(__DIR__) . '/bootstrap.php';
 
 use VetNutri\App;

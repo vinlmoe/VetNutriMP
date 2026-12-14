@@ -31,7 +31,7 @@ use VetNutri\Workspace\WorkspaceType;
 final class ResearchExporter
 {
     public const FORMAT = 'vetnutri-research-dataset';
-    public const FORMAT_VERSION = 2;
+    public const FORMAT_VERSION = 3;
 
     /** Motifs d'exclusion du rapport, dans l'ordre où ils sont appliqués. */
     public const MOTIFS = [
@@ -224,12 +224,13 @@ final class ResearchExporter
             'purpose' => $finalite,
             'criteria' => $criteres,
             'k' => $k,
+            'minWorkspacesPerGroup' => Anonymizer::MIN_ESPACES,
             'units' => [
-                'day' => 'jours depuis la première consultation de l\'animal dans ce jeu (consultations et pesées)',
+                'day' => 'jours depuis la première consultation de l\'animal dans ce jeu, ramenés à la semaine (multiple de 7 ; consultations et pesées)',
                 'firstConsultationYear' => 'année de la première consultation ; null si retirée pour le k-anonymat',
                 'ageClass' => 'classe d\'âge à la première consultation (seule donnée d\'âge publiée)',
                 'neutered' => 'statut stérilisé ; null si inconnu ou retiré pour le k-anonymat',
-                'weightKg' => 'kg', 'quantity' => 'quantité de la ration telle que saisie (g par jour pour un aliment)',
+                'weightKg' => 'kg, arrondi (2 chiffres significatifs sous 1 kg, 0,1 kg sous 10 kg, 0,5 kg sous 100 kg, 5 kg au-delà)', 'quantity' => 'quantité de la ration telle que saisie (g par jour pour un aliment)',
                 'catalogId' => 'identifiant de la fiche dans la base partagée VetNutri (version publiée)',
             ],
             'animals' => $anonymisation['animals'],
@@ -442,7 +443,7 @@ final class ResearchExporter
                 $exclus[$motif]++;
                 continue;
             }
-            $retenus[(string) $a['uuid']] = ['animal' => $a, 'consultations' => [], 'weights' => []];
+            $retenus[(string) $a['uuid']] = ['workspace' => $espace, 'animal' => $a, 'consultations' => [], 'weights' => []];
         }
         if ($retenus === []) {
             return [];

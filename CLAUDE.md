@@ -212,7 +212,8 @@ colonne de droite ; Compte en web : information, accord, historique, mention à 
 `CaseExclusionRecherche` (Identification de la fiche animal ; masquée en lecture seule, phrase pour un
 troupeau, explication sans compte). Accord : responsable seulement (titulaire d'un espace personnel), jamais
 une école. Extraction : administrateur avec code TOTP à chaque lancement, en ligne de commande seulement ;
-règles dans `Research/Anonymizer` (une par test, `AnonymizerTest`). Jeu publié (format 2) : ni année ni âge par
+règles dans `Research/Anonymizer` (une par test, `AnonymizerTest`). Jeu publié (format 3 : délais à la semaine,
+poids arrondis, groupes sur au moins deux espaces) : ni année ni âge par
 consultation (ils redonnaient dates de visite et de naissance), seulement délais en jours, année et classe d'âge
 de la première consultation ; k-anonymat sur **tout** quasi-identifiant publié (`Anonymizer::cleGroupe` : espèce,
 race, sexe, stérilisé, classe d'âge, année ; un champ publié ajouté à l'animal doit y entrer), généralisé pas à pas
@@ -451,6 +452,35 @@ compilé en wasmJs : `compileTestKotlinWasmJs`).
   (`imprimerHtml`) : cadre `sandbox` sans `allow-scripts` (HTML de conseils écrit par d'autres). Tests :
   `EnLigne/EnLigneConcurrenceTest`, `SyncTest::testAssistantEtListesDePrescriptionVides`,
   `SyncTest::testEnvoiToutOuRienAnnuleLeLotEnConflit`.
+
+### Sécurité (audit du 14 décembre 2026)
+Rapport et suivi des corrections : `docs/AUDIT_SECURITE_WEB_2026-12-14.tex`.
+- **CSV** : toute cellule de texte d'un export passe par `Utils/Csv` (`Csv.champ`, `Csv.neutraliser`) : un texte
+  qui commence par `=`, `+`, `-` ou `@` est précédé d'une apostrophe (les nombres restent des nombres) ;
+  `AlimentExcelService` la retire à la relecture. Ne pas écrire de cellule à la main.
+- **HTML brut** : un `TextBlock.RawHtml` (conseil partagé, groupe, import) n'entre dans un compte rendu que par
+  `Export/AssainisseurHtml.assainir` (liste fermée de balises et d'attributs, SVG des graphiques compris ; ni
+  script ni adresse externe) ; la couleur d'un texte passe par `AssainisseurHtml.couleurSure`. Une nouvelle
+  balise produite par l'application s'ajoute à la liste, avec un test (`AssainisseurHtmlTest`).
+- **Secrets** : `AppSecrets` et `JsonShareServiceHelper` sont dans `localMain` (les clés jsonbin générées par
+  `generateSecrets` aussi) : rien de secret en `commonMain`, compilé dans le `.wasm` public. `siteWeb` échoue
+  si une clé figure dans un fichier du site.
+- **Serveur, constats restants** : limites réservées avant la vérification (`RateLimiter::reserve` /
+  `release`) ; travail après la réponse par `Response::after` (courriel de mot de passe oublié) ; une
+  suppression vide le contenu de la ligne (`Sync/DeletedRowScrubber`, aussi par la tâche planifiée ; hors
+  tables du catalogue) ; plafonds par compte (espaces, groupes, propositions, oppositions sans fiche, fiches
+  citées par ligne) ; suppression d'un compte refusée tant qu'un autre espace cite une de ses fiches
+  (`AccountService::LIENS_ENTRE_ESPACES`, vérifiée contre le schéma par un test : une nouvelle clé étrangère
+  sans espace s'y ajoute). Jeu de recherche en format 3 : groupes sur au moins deux espaces, poids arrondis,
+  délais à la semaine, listes fermées.
+- **Client** : le jeton d'appareil connu est gardé par `SessionStore.lireAppareil` / `ecrireAppareil`
+  (fichier à côté de la session, conservé après la déconnexion) et présenté à la connexion ; en fin de session
+  web, `ConteneurWeb.oublierPreferences` oublie aussi dépôts, versions lues (`BaseEnLigne.oublier`) et cadre
+  d'impression (retiré dès la fin de l'impression). Actions GitHub épinglées par empreinte de commit.
+- **Serveur** (migration 0012) : compte entré par une clé d'invitation (`invitedOnly`) sans création d'espace
+  avant validation par un administrateur ; clés d'un membre révoquées à son retrait ; appareil connu
+  (`Auth/KnownDevices`, cookie `__Host-vn_device`) qui passe le plafond global d'échecs ; IPv6 comptée par /64 ;
+  copies d'examen lues par pages (`nextOffset`, `ServiceExamens.copiesRemises`) ; numéro d'étudiant restreint.
 
 ### Erreurs et journalisation
 - Jamais de `println` ni de `printStackTrace` : passer par `Utils/AppLog` (`d` = debug uniquement, `w`, `e`).

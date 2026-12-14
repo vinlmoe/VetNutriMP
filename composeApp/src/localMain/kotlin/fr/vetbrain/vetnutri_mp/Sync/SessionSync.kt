@@ -26,13 +26,29 @@ interface SessionStore {
     suspend fun lire(): SessionSync?
     suspend fun ecrire(session: SessionSync)
     suspend fun effacer()
+
+    /**
+     * Jeton d'appareil connu (cookie `__Host-vn_device`) reçu de [serverUrl] à une connexion
+     * réussie. Il ne donne aucun accès : présenté avec le bon mot de passe, il laisse entrer le
+     * titulaire quand son compte subit des essais de mot de passe. Gardé après la déconnexion.
+     */
+    suspend fun lireAppareil(serverUrl: String): String? = null
+    suspend fun ecrireAppareil(serverUrl: String, jeton: String) {}
 }
+
+/** Jeton d'appareil connu d'un serveur. */
+@Serializable
+data class AppareilSync(val serverUrl: String, val token: String)
 
 /** Session gardée en mémoire seulement (tests, ou choix de ne rien écrire sur le disque). */
 class MemoireSessionStore(private var session: SessionSync? = null) : SessionStore {
     override suspend fun lire(): SessionSync? = session
     override suspend fun ecrire(session: SessionSync) { this.session = session }
     override suspend fun effacer() { session = null }
+
+    private val appareils = HashMap<String, String>()
+    override suspend fun lireAppareil(serverUrl: String): String? = appareils[serverUrl]
+    override suspend fun ecrireAppareil(serverUrl: String, jeton: String) { appareils[serverUrl] = jeton }
 }
 
 /**
@@ -61,6 +77,31 @@ class FichierSessionStore(private val chemin: String = EmplacementSessionSync.ch
     }
 
     override suspend fun ecrire(session: SessionSync) = verrou.withLock {
+        ecrireFichier(chemin, json.encodeToString(SessionSync.serializer(), session))
+    }
+
+    private val cheminAppareil = "$chemin.appareil"
+
+    override suspend fun lireAppareil(serverUrl: String): String? = verrou.withLock {
+        withContext(AppDispatchers.IO) {
+            try {
+                val path = cheminAppareil.toPath()
+                if (!FileSystem.SYSTEM.exists(path)) return@withContext null
+                json.decodeFromString(AppareilSync.serializer(), FileSystem.SYSTEM.read(path) { readUtf8() })
+                        .takeIf { it.serverUrl == serverUrl }?.token
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                AppLog.w("SessionSync", "Jeton d'appareil illisible, ignoré : ${e.message}")
+                null
+            }
+        }
+    }
+
+    override suspend fun ecrireAppareil(serverUrl: String, jeton: String) = verrou.withLock {
+        ecrireFichier(cheminAppareil, json.encodeToString(AppareilSync.serializer(), AppareilSync(serverUrl, jeton)))
+    }
+
+    private suspend fun ecrireFichier(chemin: String, contenu: String) {
         withContext(AppDispatchers.IO) {
             val path = chemin.toPath()
             path.parent?.let { FileSystem.SYSTEM.createDirectories(it) }
@@ -69,7 +110,7 @@ class FichierSessionStore(private val chemin: String = EmplacementSessionSync.ch
             // aucune fenêtre pendant laquelle il serait lisible par d'autres comptes du poste.
             FileSystem.SYSTEM.delete(temporaire, mustExist = false)
             EmplacementSessionSync.creerFichierPrive(temporaire.toString())
-            FileSystem.SYSTEM.write(temporaire) { writeUtf8(json.encodeToString(SessionSync.serializer(), session)) }
+            FileSystem.SYSTEM.write(temporaire) { writeUtf8(contenu) }
             FileSystem.SYSTEM.atomicMove(temporaire, path)
         }
     }

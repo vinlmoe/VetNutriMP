@@ -33,4 +33,19 @@ final class FileMailerTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         new FileMailer('');
     }
+
+    public function testRefuseEnProductionEtDansLaRacineWeb(): void
+    {
+        $racine = dirname(__DIR__, 2) . '/public';
+        foreach ([[sys_get_temp_dir() . '/courriels', null, true], [$racine . '/courriels/essai', $racine, false], [$racine, $racine, false]] as [$dossier, $web, $production]) {
+            try {
+                new FileMailer($dossier, $web, $production);
+                self::fail('refus attendu : ' . $dossier);
+            } catch (\InvalidArgumentException $e) {
+                self::assertStringContainsString("Transport 'file'", $e->getMessage());
+            }
+        }
+        // Hors de la racine web, hors production : accepté.
+        self::assertInstanceOf(FileMailer::class, new FileMailer(sys_get_temp_dir() . '/courriels', $racine, false));
+    }
 }

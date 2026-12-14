@@ -41,7 +41,8 @@ object HtmlSectionParser {
             is TextBlock.Heading -> parseHeadingToHtml(block)
             is TextBlock.ListBlock -> parseListToHtml(block)
             is TextBlock.TableBlock -> parseTableToHtml(block)
-            is TextBlock.RawHtml -> block.html
+            // HTML brut : peut venir d'un conseil écrit par quelqu'un d'autre.
+            is TextBlock.RawHtml -> AssainisseurHtml.assainir(block.html)
         }
     }
 
@@ -107,16 +108,18 @@ object HtmlSectionParser {
             result = "<del>$result</del>"
         }
 
-        // Gestion de la couleur
-        if (formatting.color != null) {
-            result = "<span style='color: ${formatting.color}'>$result</span>"
+        // Gestion de la couleur (valeur d'un fichier ou d'un conseil partagé : contrôlée avant
+        // d'entrer dans un attribut style)
+        val couleur = AssainisseurHtml.couleurSure(formatting.color)
+        if (couleur != null) {
+            result = "<span style='color: $couleur'>$result</span>"
         }
 
         // Gestion de la taille de police
         if (formatting.fontSize != null) {
             val sizeStyle =
-                    if (formatting.color != null) {
-                        "font-size: ${formatting.fontSize}pt; color: ${formatting.color}"
+                    if (couleur != null) {
+                        "font-size: ${formatting.fontSize}pt; color: $couleur"
                     } else {
                         "font-size: ${formatting.fontSize}pt"
                     }

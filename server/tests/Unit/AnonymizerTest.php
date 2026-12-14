@@ -101,14 +101,43 @@ final class AnonymizerTest extends TestCase
         self::assertSame('1 à 6 ans', $animal['ageClass']);
     }
 
+    /** Audit F7 : poids arrondis, délais à la semaine, listes fermées. */
+    public function testValeursArrondiesEtListesFermees(): void
+    {
+        self::assertSame([0.035, 0.42, 4.4, 9.9, 12.0, 30.5, 99.5, 510.0, null, null],
+            array_map(Anonymizer::poids(...), [0.03549, 0.4234, 4.37, 9.94, 12.1, 30.4, 99.6, 512.3, 0, 'x']));
+        self::assertSame([0, 0, 7, -14, 175], array_map(Anonymizer::semaine(...), [0, 3, 4, -12, 177]));
+        self::assertSame('EVOLUTIVE', Anonymizer::valeurFermee('EVOLUTIVE', Anonymizer::TYPES_CONSULTATION));
+        self::assertNull(Anonymizer::valeurFermee('Suivi de M. Dupont', Anonymizer::TYPES_CONSULTATION));
+        self::assertNull(Anonymizer::valeurFermee(null, Anonymizer::TYPES_CONSULTATION));
+        $perso = Anonymizer::referentiel(['shared' => false, 'espece' => 'DOG', 'stadePhysio' => 'Élevage des Tilleuls', 'maladie' => 0]);
+        self::assertNull($perso['physiologicalStage']);
+        self::assertSame('ADULTE', Anonymizer::referentiel(['shared' => false, 'espece' => 'DOG', 'stadePhysio' => 'Adulte'])['physiologicalStage']);
+        $animal = (new Anonymizer())->anonymize($this->groupe(5))['animals'][0];
+        self::assertSame(['STANDARD', null], array_column($animal['consultations'], 'type'), 'type inconnu (SUIVI) retiré');
+    }
+
+    /** Audit F7 : un groupe doit réunir des animaux de plusieurs espaces. */
+    public function testGroupeDUnSeulEspaceExclu(): void
+    {
+        $unSeul = array_map(static fn (array $d): array => ['workspace' => 'ws-1'] + $d, $this->groupe(6));
+        $r = (new Anonymizer())->anonymize($unSeul);
+        self::assertSame([[], 6], [$r['animals'], $r['excluded']['k_anonymat']]);
+        $deux = $unSeul;
+        $deux[5]['workspace'] = 'ws-2';
+        $r = (new Anonymizer())->anonymize($deux);
+        self::assertCount(6, $r['animals']);
+        self::assertStringNotContainsString('ws-', json_encode($r, JSON_THROW_ON_ERROR), "l'espace n'est jamais publié");
+    }
+
     public function testDatesRemplaceesParDesDelaisEtLAnnee(): void
     {
         $resultat = (new Anonymizer())->anonymize($this->groupe(5));
         $animal = $resultat['animals'][0];
-        self::assertSame([0, 177], array_column($animal['consultations'], 'day'));
+        self::assertSame([0, 175], array_column($animal['consultations'], 'day'), 'délais ramenés à la semaine');
         self::assertSame([], array_column($animal['consultations'], 'year'), 'pas d\'année par consultation');
         self::assertSame(2025, $animal['firstConsultationYear']);
-        self::assertSame([['day' => -14, 'weightKg' => 30.5], ['day' => 177, 'weightKg' => 31.0]], $animal['weights'], 'pesée à 0 ignorée');
+        self::assertSame([['day' => -14, 'weightKg' => 30.5], ['day' => 175, 'weightKg' => 31.0]], $animal['weights'], 'pesée à 0 ignorée');
         self::assertDoesNotMatchRegularExpression('/\d{4}-\d{2}-\d{2}/', $this->json($resultat), 'aucune date complète (naissance, consultation, pesée)');
     }
 
@@ -162,7 +191,7 @@ final class AnonymizerTest extends TestCase
         foreach ($r['animals'] as $animal) {
             self::assertSame(2024, $animal['firstConsultationYear']);
             self::assertSame('1 à 6 ans', $animal['ageClass']);
-            self::assertSame([0, 3, 75, 78], array_column($animal['consultations'], 'day'));
+            self::assertSame([0, 0, 77, 77], array_column($animal['consultations'], 'day'));
             foreach ($animal['consultations'] as $c) {
                 self::assertSame([], array_intersect(['year', 'ageMonths', 'ageClass'], array_keys($c)), 'ni année ni âge par consultation');
             }

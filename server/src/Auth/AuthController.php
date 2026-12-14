@@ -38,6 +38,8 @@ final class AuthController
 {
     /** Inscriptions par IP et par heure (courriels envoyés à des tiers). */
     private const REGISTER_MAX_PAR_IP = 10;
+    /** Inscriptions par adresse de courriel et par heure (courriels envoyés à cette adresse). */
+    private const REGISTER_MAX_PAR_ADRESSE = 3;
     /** Demandes de réinitialisation : par adresse et par IP, par heure. */
     private const FORGOT_MAX_PAR_ADRESSE = 3;
     private const FORGOT_MAX_PAR_IP = 20;
@@ -87,6 +89,19 @@ final class AuthController
         }
         $limiteur->hit('register_ip', $req->ip());
 
+        $reponse = Response::json([
+            'status' => User::STATUS_PENDING_EMAIL,
+            'message' => 'Si cette adresse peut être utilisée, un courriel de confirmation vient d\'y être envoyé. Ouvrez le lien qu\'il contient (valable 48 heures).',
+        ], 201);
+        // Au plus 3 inscriptions par adresse et par heure : au-delà, même
+        // réponse mais plus aucun courriel (un tiers ne peut pas faire écrire
+        // en boucle à une adresse qui n'est pas la sienne).
+        $adresse = BlindIndex::normalizeEmail($email);
+        if ($limiteur->isLimited('register_account', $adresse, self::REGISTER_MAX_PAR_ADRESSE, self::HEURE)) {
+            return $reponse;
+        }
+        $limiteur->hit('register_account', $adresse);
+
         $existant = $app->users()->findByEmail($email);
         if ($existant === null) {
             try {
@@ -117,10 +132,7 @@ final class AuthController
             self::envoyer($app, $app->mailTemplates()->accountAlreadyExists($existant->email, self::nomPourCourriel($existant)));
         }
 
-        return Response::json([
-            'status' => User::STATUS_PENDING_EMAIL,
-            'message' => 'Si cette adresse peut être utilisée, un courriel de confirmation vient d\'y être envoyé. Ouvrez le lien qu\'il contient (valable 48 heures).',
-        ], 201);
+        return $reponse;
     }
 
     /**
@@ -169,14 +181,29 @@ final class AuthController
         $sousAttaque = $limiteur->isAccountUnderAttack($email);
 
         $user = $app->users()->findByEmail($email);
+        $ipSansEchec = !$limiteur->hasRecentFailures($ip);
         if (!$app->passwords()->verify($motDePasse, $user?->passwordHash) || $user === null) {
             $limiteur->recordLoginFailure($email, $ip);
+            // Compte à double authentification sous attaque, depuis une IP sans échec : un bon
+            // mot de passe y recevrait « totp_required » (ou « invalid_totp » avec un code faux).
+            // Même réponse pour un mauvais : sinon le mot de passe se chercherait en ligne,
+            // une IP neuve par essai, le second facteur restant seul rempart.
+            if ($sousAttaque && $ipSansEchec && $user !== null && ($user->isAdmin() || $user->totpEnabled)) {
+                throw $code === null
+                    ? ApiException::unauthorized('totp_required', 'Saisissez le code de votre application d\'authentification ou un code de secours.')
+                    : ApiException::unauthorized('invalid_totp', 'Code de double authentification incorrect.');
+            }
             throw $sousAttaque
                 ? $limiteur->tooManyAttempts()
                 : ApiException::unauthorized('invalid_credentials', 'Adresse ou mot de passe incorrect.');
         }
         $doubleAuthentification = $user->isAdmin() || $user->totpEnabled;
-        if ($sousAttaque && (!$doubleAuthentification || $limiteur->hasRecentFailures($ip))) {
+        // Compte sous attaque : passent encore un appareil déjà connu de ce
+        // compte (le bon mot de passe vient d'être vérifié) et un compte à
+        // double authentification depuis une IP sans échec récent.
+        $jetonAppareil = $req->cookie(KnownDevices::COOKIE_NAME);
+        $appareilConnu = $app->knownDevices()->isKnown($user->id, $jetonAppareil);
+        if ($sousAttaque && !$appareilConnu && (!$doubleAuthentification || $limiteur->hasRecentFailures($ip))) {
             throw $limiteur->tooManyAttempts();
         }
 
@@ -208,8 +235,10 @@ final class AuthController
         [$session, $jeton] = $app->sessions()->start($user->id, $totpVerifie, $req->cookie(SessionManager::COOKIE_NAME));
         $user = $app->users()->requireById($user->id);
 
+        $appareils = $app->knownDevices();
         return Response::json(self::profil($app, $user, $session))
-            ->withCookie($app->sessions()->cookieHeader($jeton));
+            ->withCookie($app->sessions()->cookieHeader($jeton))
+            ->withCookie($appareils->cookieHeader($appareils->remember($user->id, $jetonAppareil)));
     }
 
     /** POST /auth/logout : ferme la session courante et efface le cookie. */
@@ -258,7 +287,9 @@ final class AuthController
         $user = $app->users()->findByEmail($email);
         if ($user !== null && !$user->isBlocked()) {
             $jeton = $app->tokens()->create(OneTimeTokens::PASSWORD_RESET, $user->id);
-            self::envoyer($app, $app->mailTemplates()->passwordReset($user->email, self::nomPourCourriel($user), $jeton));
+            $message = $app->mailTemplates()->passwordReset($user->email, self::nomPourCourriel($user), $jeton);
+            // Courriel envoyé après la réponse : sa durée ne dit pas si l'adresse a un compte.
+            return $reponse->after(static fn () => self::envoyer($app, $message));
         }
         return $reponse;
     }
@@ -283,6 +314,9 @@ final class AuthController
         $app->db()->transaction(static function () use ($app, $user, $nouveau): void {
             $app->users()->updatePassword($user->id, $nouveau);
             $app->sessions()->destroyAllForUser($user->id);
+            // Les appareils connus sont oubliés avec l'ancien mot de passe : un appareil
+            // perdu ou volé ne garde pas le droit de passer le plafond d'échecs.
+            $app->knownDevices()->forgetAll($user->id);
         });
         $app->rateLimiter()->resetAccount($user->email);
         self::envoyer($app, $app->mailTemplates()->passwordChanged($user->email, self::nomPourCourriel($user)));
@@ -320,8 +354,26 @@ final class AuthController
     public static function totpConfirm(Request $req, App $app): array
     {
         $user = $req->requireUser();
-        $codes = $app->twoFactor()->confirm($user->id, (string) $req->string('code', true, 64));
-        $app->sessions()->markTotpVerified($req->requireSession());
+        $code = (string) $req->string('code', true, 64);
+        // Essais limités comme à la connexion : sur une session laissée
+        // ouverte, le code ne doit pas pouvoir être cherché par essais.
+        $limiteur = $app->rateLimiter();
+        if (!$limiteur->reserve('totp_confirm', $user->id, self::REAUTH_MAX, self::REAUTH_FENETRE)) {
+            throw ApiException::tooManyRequests(self::REAUTH_FENETRE);
+        }
+        try {
+            $codes = $app->twoFactor()->confirm($user->id, $code);
+        } catch (ApiException $e) {
+            if ($e->errorCode() !== 'validation_error') {
+                $limiteur->release('totp_confirm', $user->id); // pas un code faux : essai non compté
+            }
+            throw $e;
+        }
+        $limiteur->clear('totp_confirm', $user->id);
+        $session = $req->requireSession();
+        $app->sessions()->markTotpVerified($session);
+        // Les autres sessions du compte (ouvertes avant l'activation) sont fermées.
+        $app->sessions()->destroyAllForUser($user->id, $session->id);
         self::envoyer($app, $app->mailTemplates()->totpEnabled($user->email, self::nomPourCourriel($user)));
         return [
             'enabled' => true,
@@ -342,6 +394,7 @@ final class AuthController
         }
         self::exigerMotDePasse($req, $app, $user);
         $app->twoFactor()->disable($user->id);
+        $app->sessions()->destroyAllForUser($user->id, $req->requireSession()->id);
         self::envoyer($app, $app->mailTemplates()->totpDisabled($user->email, self::nomPourCourriel($user)));
         return null;
     }
@@ -421,19 +474,21 @@ final class AuthController
             $limiteur->recordTotpFailure($user->id, $user->email, $req->ip());
             throw ApiException::unauthorized('invalid_totp', 'Code de double authentification incorrect.');
         }
+        $limiteur->recordTotpSuccess($user->id);
     }
 
     private static function exigerMotDePasse(Request $req, App $app, User $user): void
     {
         $motDePasse = (string) $req->rawString('password', true, PasswordHasher::MAX_BYTES);
         $limiteur = $app->rateLimiter();
-        if ($limiteur->isLimited('reauth', $user->id, self::REAUTH_MAX, self::REAUTH_FENETRE)) {
+        // Essai compté avant la vérification (requêtes simultanées), retiré si le mot de passe est bon.
+        if (!$limiteur->reserve('reauth', $user->id, self::REAUTH_MAX, self::REAUTH_FENETRE)) {
             throw ApiException::tooManyRequests(self::REAUTH_FENETRE);
         }
         if (!$app->passwords()->verify($motDePasse, $user->passwordHash)) {
-            $limiteur->hit('reauth', $user->id);
             throw ApiException::forbidden('invalid_password', 'Mot de passe incorrect.');
         }
+        $limiteur->release('reauth', $user->id);
     }
 
     /**

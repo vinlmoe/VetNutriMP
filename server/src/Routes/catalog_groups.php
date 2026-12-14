@@ -36,6 +36,7 @@ declare(strict_types=1);
  */
 
 use VetNutri\App;
+use VetNutri\Catalog\CatalogGroups;
 use VetNutri\Catalog\GroupCatalog;
 use VetNutri\Catalog\Proposals;
 use VetNutri\Http\ApiException;
@@ -80,6 +81,22 @@ return static function (Router $r): void {
 
     $r->post('/catalog/groups/{id}/invitations', static function (Request $req, App $app) use ($espace): Response {
         $email = $req->string('email', false, 254);
+        if ($email !== null) {
+            // Chaque invitation par courriel peut envoyer un message : limitée par compte
+            // invitant (429) et par adresse invitée, annulations et refus compris (même
+            // réponse 202, sans rien faire : la limite ne dit pas si l'adresse a un compte).
+            $limiteur = $app->rateLimiter();
+            if (!$limiteur->reserve('group_invite', $req->requireUser()->id, CatalogGroups::INVITATIONS_PAR_HEURE, 3600)) {
+                throw ApiException::tooManyRequests(3600, 'Trop d\'invitations envoyées. Réessayez dans une heure.');
+            }
+            $adresse = \VetNutri\Crypto\BlindIndex::normalizeEmail($email);
+            if (!$limiteur->reserve('group_invite_to', $adresse, CatalogGroups::INVITATIONS_PAR_ADRESSE_ET_PAR_JOUR, 86400)) {
+                return Response::json([
+                    'status' => 'sent',
+                    'message' => 'Si cette adresse correspond à un compte, son titulaire a reçu l\'invitation.',
+                ], 202);
+            }
+        }
         $membre = $app->catalogGroups()->invite($req->requireUser(), $req->param('id'), $email, $espace($req));
         if ($membre !== null) {
             return Response::json(['member' => $membre], 201);

@@ -197,6 +197,9 @@ final class UserRepository
             $invitation = $user->pendingInvitationId;
             if ($invitation !== null && $this->invitations->isValidId($invitation, true)) {
                 $this->activate($userId, null);
+                // Activé par la clé seule : pas de création d'espace tant qu'un
+                // administrateur n'a pas validé le compte.
+                $this->db->execute('UPDATE users SET invited_only = 1 WHERE id = ?', [$userId]);
                 $this->invitations->redeemById($invitation, $userId);
             } else {
                 $this->changerStatut($user, User::STATUS_PENDING_ADMIN);
@@ -215,12 +218,39 @@ final class UserRepository
     {
         return $this->db->transaction(function () use ($userId, $validePar): User {
             $user = $this->verrouiller($userId);
-            $this->changerStatut($user, User::STATUS_ACTIVE, [
+            $autres = [
                 'validated_at' => $user->validatedAt ?? Dates::toDb($this->clock->now()),
                 'validated_by' => $validePar,
                 'status_reason_enc' => null,
-            ]);
+            ];
+            if ($validePar !== null) {
+                $autres['invited_only'] = 0;
+            }
+            $this->changerStatut($user, User::STATUS_ACTIVE, $autres);
             $this->workspaces->createPersonal($userId);
+            return $this->requireById($userId);
+        });
+    }
+
+    /**
+     * Un administrateur valide un compte actif entré par une clé d'invitation :
+     * la restriction « pas de création d'espace » est levée.
+     */
+    public function validateInvited(string $userId, string $validePar): User
+    {
+        return $this->db->transaction(function () use ($userId, $validePar): User {
+            $user = $this->verrouiller($userId);
+            if (!$user->isActive() || !$user->invitedOnly) {
+                throw ApiException::conflict(
+                    'invalid_status_transition',
+                    'Seul un compte en attente de validation (ou désactivé) peut être validé.'
+                );
+            }
+            $maintenant = Dates::toDb($this->clock->now());
+            $this->db->execute(
+                'UPDATE users SET invited_only = 0, validated_by = ?, updated_at = ? WHERE id = ?',
+                [$validePar, $maintenant, $userId]
+            );
             return $this->requireById($userId);
         });
     }
@@ -482,6 +512,7 @@ final class UserRepository
             $date($l['last_login_at']),
             $date($l['terms_version'] ?? null),
             $date($l['terms_accepted_at'] ?? null),
+            (bool) ($l['invited_only'] ?? false),
         );
     }
 

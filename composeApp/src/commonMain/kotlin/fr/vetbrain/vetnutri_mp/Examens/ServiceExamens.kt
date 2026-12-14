@@ -111,9 +111,24 @@ class ClientExamens(private val api: AppelApi) : ServiceExamens {
         api.appelJson("DELETE", "/workspaces/${s(ecoleId)}/exams/${s(examenId)}")
     }
 
-    override suspend fun copiesRemises(ecoleId: String, examenId: String, avecCopies: Boolean): List<CopieRemise> =
-            lire("GET", "/workspaces/${s(ecoleId)}/exams/${s(examenId)}/submissions" + if (avecCopies) "?withCopies=1" else "",
-                    ReponseCopiesRemises.serializer()).submissions
+    /**
+     * Avec les copies, le serveur répond par pages bornées en volume (`nextOffset` : page suivante) :
+     * elles sont lues l'une après l'autre.
+     */
+    override suspend fun copiesRemises(ecoleId: String, examenId: String, avecCopies: Boolean): List<CopieRemise> {
+        val chemin = "/workspaces/${s(ecoleId)}/exams/${s(examenId)}/submissions"
+        if (!avecCopies) return lire("GET", chemin, ReponseCopiesRemises.serializer()).submissions
+        val copies = mutableListOf<CopieRemise>()
+        var debut = 0
+        while (true) {
+            val page = lire("GET", "$chemin?withCopies=1&offset=$debut", ReponseCopiesRemises.serializer())
+            copies += page.submissions
+            // Une page suivante qui n'avance pas (réponse incohérente) arrête la lecture.
+            val suite = page.nextOffset?.takeIf { it > debut } ?: break
+            debut = suite
+        }
+        return copies
+    }
 
     override suspend fun enregistrerNotes(ecoleId: String, examenId: String, notes: List<NoteAEnvoyer>): NotesEnregistrees =
             lire("PUT", "/workspaces/${s(ecoleId)}/exams/${s(examenId)}/results", NotesEnregistrees.serializer(),

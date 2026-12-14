@@ -49,7 +49,7 @@ server/
 │   ├── Schema/          DataSchema (règles), RoomSchemaConverter (schéma Room → SQL),
 │   │                    RoomTables (métadonnées des tables synchronisées, générées)
 │   └── Support/         Clock, Dates, Uuid, Tokens, Log
-├── migrations/          NNNN_nom.sql (0003 : générée depuis le schéma Room ; 0004 à 0011 : à la main)
+├── migrations/          NNNN_nom.sql (0003 : générée depuis le schéma Room ; 0004 à 0012 : à la main)
 ├── bin/                 ligne de commande : migrate.php, cron.php, genkey.php,
 │                        make-admin.php, import-catalog.php, research-export.php,
 │                        generate-data-schema.php (développement)
@@ -90,13 +90,52 @@ server/
   l'adresse d'un confrère avant lui ne récupère pas le compte que ce dernier confirme.
   Nom et numéro d'ordre : une seule ligne, sans caractère de contrôle. Le courriel de
   confirmation n'affiche pas le nom saisi (« Bonjour, »), et aucun courriel n'en affiche
-  tant que l'adresse n'est pas confirmée.
-- **Limitation des connexions** (fenêtre de 15 min) : 5 échecs par IP, 5 par couple
-  (adresse, IP), plafond global de 50 par adresse (`security.login_account_max_failures`).
-  Le plafond global atteint, la réponse est 429 que le mot de passe soit juste ou non ;
-  seul un compte à double authentification passe encore (bon mot de passe et bon code,
-  depuis une IP sans échec récent) : un administrateur ne peut pas être tenu hors
-  ligne. 5 codes de double authentification faux par compte bloquent la saisie du code.
+  tant que l'adresse n'est pas confirmée. Au plus 3 inscriptions par adresse et par heure :
+  au-delà, même réponse mais plus aucun courriel.
+- **Compte entré par une clé d'invitation** (`invitedOnly`, migration 0012) : actif sans
+  validation par un administrateur, il ne peut pas créer de cabinet ni d'école
+  (`POST /workspaces` : 403 `account_not_validated`), donc pas non plus émettre ses propres
+  clés. Un administrateur lève la restriction par `POST /admin/accounts/{id}/validate`.
+- **Clés d'invitation d'un membre qui part** : quand un membre quitte un espace, en est
+  retiré ou n'en est plus responsable, les clés qu'il y avait créées sont révoquées.
+- **Limitation des connexions** (fenêtre de 15 min) : 5 échecs par couple (adresse, IP),
+  30 par IP tous comptes confondus (`security.login_ip_max_failures` : une école ou un
+  cabinet sort par une seule adresse), plafond global de 50 par adresse
+  (`security.login_account_max_failures`). Une adresse IPv6 est comptée par réseau /64.
+  Le plafond global atteint, la réponse est 429 que le mot de passe soit juste ou non.
+  Passent encore : un **appareil connu** du compte avec le bon mot de passe (cookie
+  `__Host-vn_device`, posé à chaque connexion réussie, 180 jours ; table `known_devices`,
+  empreinte seule ; il ne donne aucun accès par lui-même), et un compte à double
+  authentification (bon mot de passe et bon code, depuis une IP sans échec récent). Un
+  tiers ne tient donc pas un compte hors ligne avec de mauvais mots de passe. Les
+  applications installées gardent ce jeton à côté de la session (`sync_session.json.appareil`)
+  et le présentent à la connexion. Compte à double authentification sous attaque, depuis une
+  IP sans échec : un mauvais mot de passe reçoit la même réponse qu'un bon (`totp_required`,
+  ou `invalid_totp` avec un code), pour que le mot de passe ne se cherche pas en ligne.
+  Les limites se **réservent avant** la vérification (code de double authentification, mot
+  de passe redemandé, clé d'invitation) : des essais simultanés ne dépassent pas le plafond.
+- **Courriels** : `POST /auth/forgot-password` envoie son courriel après la réponse (même
+  durée que l'adresse ait un compte ou non). Invitations d'un groupe par adresse : 20 par
+  compte et par heure (429), 3 par adresse invitée et par jour (même réponse 202, sans envoi).
+- **Plafonds par compte** (409) : 20 espaces créés (`too_many_workspaces`), 20 groupes
+  (`too_many_groups`), 50 propositions en cours (`too_many_proposals`), 200 oppositions à la
+  recherche sans fiche synchronisée (`too_many_pending_opt_outs`) ; 200 fiches citées par
+  ligne envoyée (`too_many_citations`). Corps d'une route publique : 64 Kio au plus (413).
+- **Clé d'invitation** : un compte qui a déjà utilisé une clé ne peut plus s'en resservir
+  après son retrait de l'espace (`invalid_invitation`).
+- **Lignes supprimées** : une suppression vide le contenu de la ligne (colonnes chiffrées et
+  textes ; il reste la clé, la version et le marqueur, nécessaires aux autres appareils). La
+  tâche planifiée vide de même les lignes supprimées avant cette règle (`deletedRows`).
+  Hors tables du catalogue, dont l'ancienne version peut être citée.
+- **Suppression d'un compte** : refusée (409 `cited_by_other_workspaces`, liste `citedRows`,
+  aussi dans `GET /account/deletion-impact` : `citedByOtherWorkspaces`) tant qu'une fiche
+  vivante d'un autre espace cite une fiche de l'espace à effacer ; les liens facultatifs
+  (bibliographie d'une équation…) sont vidés avec une nouvelle révision de l'espace touché.
+- **Assistant** : ne peut pas rattacher à un autre animal une consultation dont le compte
+  rendu ou la prescription est rempli, ou qui a une ration.
+  5 codes de double authentification faux par compte bloquent la saisie du code, à la
+  connexion comme à l'activation (`/auth/totp/confirm`). Activer ou désactiver la double
+  authentification ferme les autres sessions du compte.
 - **Connexion d'une adresse inconnue** : une seule vérification de mot de passe, contre
   une empreinte factice aux mêmes paramètres (même durée qu'un compte existant).
 - **IP derrière un mandataire** : `security.trusted_proxy_header` n'est lu que si
@@ -137,7 +176,8 @@ GRANT ALL ON vetnutri_test.* TO 'vetnutri'@'127.0.0.1';
 
 En développement, `'mail' => ['transport' => 'memory']` évite tout envoi (`'file'` les écrit
 dans un dossier, voir « Serveur de test ») et
-`'debug' => true` ajoute le détail des erreurs 500 dans la réponse (jamais en production).
+`'debug' => true` ajoute le détail des erreurs 500 dans la réponse (ignoré quand `'env'` vaut
+`'production'`).
 Le cookie `__Host-` étant `Secure`, un navigateur ne le renvoie qu'en HTTPS (ou sur
 `localhost` pour certains navigateurs).
 
@@ -151,7 +191,8 @@ la production) :
 - `'mail' => ['transport' => 'file', 'directory' => '/chemin/hors/public/courriels', …]` :
   chaque courriel (confirmation d'adresse, réinitialisation, validation) devient un fichier
   texte ; le jeton est dans le lien (`#jeton=…`). Ces fichiers contiennent des jetons
-  valides : dossier hors de la racine web, et jamais ce transport en production ;
+  valides : dossier hors de la racine web, et jamais ce transport en production (le serveur
+  refuse les deux : dossier sous `public/`, ou `'env' => 'production'`) ;
 - configuration hors du dépôt possible avec la variable `VETNUTRI_CONFIG`.
 
 Parcours vérifié (inscription → confirmation → `make-admin.php` → double authentification
@@ -509,7 +550,8 @@ jour, voir « Mise à jour » plus bas.
    données), noter hôte, nom, utilisateur, mot de passe. Encodage par défaut :
    le serveur crée ses tables en `utf8mb4`.
 2. **Fichiers** (SFTP) : envoyer `public/`, `src/`, `bootstrap.php`, `migrations/`,
-   `bin/`, `config/config.sample.php` dans un dossier, par exemple `~/vetnutri/`. Ne pas
+   `bin/`, `config/config.sample.php` **et `.htaccess`** (celui de `server/`, fichier caché :
+   vérifier qu'il est bien arrivé) dans un dossier, par exemple `~/vetnutri/`. Ne pas
    envoyer `vendor/`, `tests/`, `composer.*`, `phpunit.xml.dist`. `public/` contient
    déjà les pages légales (`cgu.html`, `confidentialite.html`, `terms.html`,
    `privacy.html`) : les faire relire avant la mise en ligne (voir « Compte et
@@ -529,14 +571,15 @@ jour, voir « Mise à jour » plus bas.
    localement avec `php bin/genkey.php` puis envoyée par SFTP), droits 0600. Copier le
    fichier **hors ligne** (coffre, support chiffré) avant toute mise en service : sans
    elle, les données chiffrées de la base sont perdues.
-7. **Migrations** (voir ci-dessous) : `0001` à `0011` ; `php bin/migrate.php --status`
+7. **Migrations** (voir ci-dessous) : `0001` à `0012` ; `php bin/migrate.php --status`
    doit les montrer toutes appliquées.
 8. **Premier administrateur** (voir ci-dessous) : sans lui, personne ne peut valider
    les inscriptions.
 9. **Tâche planifiée de maintenance** (Hébergement → Tâches planifiées - Cron) :
    `vetnutri/bin/cron.php`, langage PHP 8.x, toutes les heures, journal activé. Purge
    les sessions expirées, les jetons, les anciennes tentatives de connexion, les comptes
-   non validés depuis 30 jours et l'historique ancien du catalogue. Vérifier son journal
+   non validés depuis 30 jours et l'historique ancien du catalogue ; vide le contenu des
+   anciennes lignes supprimées (`deletedRows`). Vérifier son journal
    après le premier passage (« Purge : … »).
 10. **Base partagée** : premier import du catalogue (voir « Catalogue partagé : import et
     instantané ») : `exportCatalogRows` sur un poste, envoi du fichier, puis
@@ -1335,7 +1378,7 @@ chaque remise) ; tests : `tests/Integration/ExamensTest.php`.
 | `POST /api/v1/workspaces/{id}/exams` `{examCode, exerciseCode, title, instructions, opensAt, closesAt, status}` | crée (vétérinaire, responsable) → **201** ; hors école : 403 `not_a_school` ; identifiants pris : 409 `exam_code_taken` |
 | `PATCH …/exams/{examId}` `{…, rowVersion}` | modifie, clôt (`status: "clos"`), rouvre ; version périmée : 409 `exam_version_mismatch` |
 | `DELETE …/exams/{examId}` | supprime un examen sans remise (sinon 409 `exam_has_submissions`) → 204 |
-| `GET …/exams/{examId}/submissions[?withCopies=1]` | copies remises : identité (figée à la remise, sinon celle de l'inscription ; `enrolled`), remise (`attempt`), note enregistrée, copie si demandée |
+| `GET …/exams/{examId}/submissions[?withCopies=1[&offset=n]]` | copies remises : identité (figée à la remise, sinon celle de l'inscription ; `enrolled`), remise (`attempt`), note enregistrée. Sans `withCopies` : toutes les remises, sans leur contenu. Avec : une page de copies bornée en volume (12 Mo, une copie au moins) à partir de `offset` ; `nextOffset` donne la page suivante (null : fin) |
 | `PUT …/exams/{examId}/results` `{results: [{submissionId, attempt, score, maxScore, detail: [{label, points, maxPoints, ok}], comment}]}` | enregistre des notes ; `attempt` = remise notée (obligatoire, 422 au-delà de la remise actuelle) → `{saved, outdated, exam}` |
 | `POST` / `DELETE …/exams/{examId}/results/publish` | publie (examen clos ou clôture passée, sinon 409 `exam_still_open`) / dépublie les notes → examen |
 | `GET /api/v1/workspaces/{id}/students` | étudiants inscrits (vétérinaire, responsable) |
@@ -1380,15 +1423,17 @@ Code : `--totp 123456`, variable `VETNUTRI_TOTP`, sinon demandé au clavier. Cod
 1 erreur (paramètres), 3 refus (compte non administrateur, double authentification absente, code
 faux ; un code faux est noté `research_auth_failed` dans `admin_log`). `k` vaut 5 par défaut et
 jamais moins. Sorties dans `research.export_dir` (`var/research` par défaut ; refusé dans
-`public/`) : `research-<id>.json` (jeu de données, format 2 : délais en jours, année et classe d'âge de la
-première consultation seulement, ni année ni âge par consultation ; pesées limitées aux années des critères) et
+`public/`) : `research-<id>.json` (jeu de données, format 3 : délais ramenés à la semaine, poids arrondis, année et classe
+d'âge de la première consultation seulement, ni année ni âge par consultation ; type de consultation et stade
+physiologique pris dans des listes fermées ; pesées limitées aux années des critères) et
 `research-<id>-rapport.json` (animaux, exclusions par motif, `k`, généralisations : races regroupées, années et
 statuts stérilisés retirés, SHA-256), journal `research_exports` et `admin_log`
 (`research_export`). Une transmission vérifie que le fichier est intact (même empreinte) puis note
 destinataire (chiffré), référence et date de l'engagement signé dans
 `research_export_transmissions`. Seules des colonnes en clair sont lues (rien n'est déchiffré). Le
 k-anonymat porte sur tous les quasi-identifiants publiés de l'animal (espèce, race, sexe, statut stérilisé,
-classe d'âge, année de la première consultation).
+classe d'âge, année de la première consultation) ; chaque groupe doit réunir des animaux d'au moins deux
+espaces (`Anonymizer::MIN_ESPACES`), sinon il est généralisé puis exclu.
 Règles d'anonymisation : section « Règles » de la note de conception. Le code TOTP change toutes les
 30 s : lancer la commande par SSH (offre Pro), pas par une tâche planifiée.
 

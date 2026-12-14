@@ -13,6 +13,7 @@ import fr.vetbrain.vetnutri_mp.Utils.langueDuNavigateur
 import fr.vetbrain.vetnutri_mp.Utils.masquerAttente
 import fr.vetbrain.vetnutri_mp.Utils.noterErreursDejaSignalees
 import fr.vetbrain.vetnutri_mp.Utils.origineDuSite
+import fr.vetbrain.vetnutri_mp.Utils.retirerCadreImpression
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.View.AppWeb
 import io.ktor.client.HttpClient
@@ -56,6 +57,7 @@ fun main() {
                 adresseServeur = origineDuSite(),
                 chargerInstantane = { InstantaneNavigateur.charger() }
         )
+        conteneur.nettoyagePage = ::retirerCadreImpression
         ComposeViewport(viewportContainerId = "vetnutri") { AppWeb(conteneur) }
         masquerAttente()
     }

@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Utils.Csv
 import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.cancel
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -204,7 +205,7 @@ class BulkReferenceEditorViewModel(
         sb.append("Catégorie;Nutriment")
         refs.forEach { ref ->
             Reflevel.values().forEach { level ->
-                sb.append(";${ref.nom} - ${level.name}")
+                sb.append(";").append(Csv.champ("${ref.nom} - ${level.name}"))
             }
         }
         sb.append("\n")
@@ -212,7 +213,7 @@ class BulkReferenceEditorViewModel(
         // Lignes de données
         BULK_EDITABLE_CATEGORIES.forEach { category ->
             getNutrientsForCategory(category).forEach { nutrient ->
-                sb.append("${category.label};${nutrient.label}")
+                sb.append(Csv.champ(category.label)).append(";").append(Csv.champ(nutrient.label))
                 refs.forEach { ref ->
                     Reflevel.values().forEach { level ->
                         val v = getCellValueForLevel(ref.uuid, nutrient.label, level)

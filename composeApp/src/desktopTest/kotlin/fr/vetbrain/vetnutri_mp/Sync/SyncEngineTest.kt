@@ -313,6 +313,22 @@ class SyncEngineTest {
     }
 
     @Test
+    fun appareilConnuPresenteALaConnexionSuivante() = runBlocking<Unit> {
+        val sessions = MemoireSessionStore()
+        val api = SyncApiClient(serveur.client(), "http://127.0.0.1:8080", sessions)
+        api.connecter("veto@test.invalid", "secret")
+        api.deconnecter()
+        assertEquals(null, sessions.lire(), "la session est oubliée")
+        // Le jeton d'appareil survit à la déconnexion et à un nouveau client (relance).
+        val relance = SyncApiClient(serveur.client(), "http://127.0.0.1:8080", sessions)
+        relance.connecter("veto@test.invalid", "secret")
+        relance.profil()
+        assertEquals(listOf(null, "appareil-1"), serveur.appareilsPresentes)
+        // Un autre serveur ne le reçoit pas.
+        assertEquals(null, sessions.lireAppareil("https://autre.test"))
+    }
+
+    @Test
     fun connexionEtAdresses() = runBlocking<Unit> {
         val api = SyncApiClient(serveur.client(), "http://localhost:8080/api/v1", MemoireSessionStore())
         assertEquals("http://localhost:8080", api.baseUrl)

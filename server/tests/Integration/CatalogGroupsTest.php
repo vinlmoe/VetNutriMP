@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace VetNutri\Tests\Integration;
 
+use VetNutri\Catalog\CatalogGroups;
 use VetNutri\Catalog\CatalogImporter;
 use VetNutri\Schema\DataSchema;
 use VetNutri\Schema\RoomTables;
@@ -165,6 +166,51 @@ final class CatalogGroupsTest extends IntegrationTestCase
         self::assertSame(404, $this->a->get("/catalog/groups/$id")->status());
         self::assertSame(204, $this->b->post("/catalog/groups/$id/leave")->status());
         self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM catalog_groups'));
+    }
+
+    public function testInvitationsLimiteesEtNomSurUneLigne(): void
+    {
+        // Nom repris dans le courriel d'invitation : une seule ligne.
+        $r = $this->a->post('/catalog/groups', ['name' => "Club\nVotre compte est suspendu : https://exemple.test"]);
+        self::assertSame(422, $r->status(), $r->body());
+        self::assertSame('name', $r->json()['field']);
+
+        $id = (string) $this->a->post('/catalog/groups', ['name' => 'Club'])->json()['group']['id'];
+        self::assertSame(422, $this->a->patch("/catalog/groups/$id", ['name' => "Club\u{202E}x"])->status());
+
+        // Inviter puis annuler en boucle la même adresse : trois courriels par jour au plus.
+        $courriels = 0;
+        for ($i = 0; $i < 5; $i++) {
+            $avant = count($this->mailer->sent());
+            $r = $this->a->post("/catalog/groups/$id/invitations", ['email' => 'bruno@example.org']);
+            self::assertSame(202, $r->status(), 'même réponse, limite atteinte ou non');
+            $courriels += count($this->mailer->sent()) - $avant;
+            $this->a->post("/catalog/groups/$id/invitations/cancel", ['email' => 'bruno@example.org']);
+        }
+        self::assertSame(CatalogGroups::INVITATIONS_PAR_ADRESSE_ET_PAR_JOUR, $courriels);
+
+        // Par compte invitant : 20 invitations par heure, puis 429.
+        for ($i = 0; $i < CatalogGroups::INVITATIONS_PAR_HEURE - 5; $i++) {
+            self::assertSame(202, $this->a->post("/catalog/groups/$id/invitations", ['email' => "inconnu$i@example.org"])->status());
+        }
+        self::assertSame(429, $this->a->post("/catalog/groups/$id/invitations", ['email' => 'chloe@example.org'])->status());
+        $this->clock->advance(3601);
+        $alice = $this->client()->actingAs($this->alice); // la session précédente a expiré
+        self::assertSame(202, $alice->post("/catalog/groups/$id/invitations", ['email' => 'chloe@example.org'])->status());
+    }
+
+    public function testNombreDeGroupesParCompteLimite(): void
+    {
+        for ($i = 1; $i < CatalogGroups::MAX_GROUPES_PAR_COMPTE; $i++) {
+            $this->a->post('/catalog/groups', ['name' => "Club $i"]);
+        }
+        $dernier = $this->a->post('/catalog/groups', ['name' => 'Dernier']);
+        self::assertSame(201, $dernier->status());
+        $r = $this->a->post('/catalog/groups', ['name' => 'En trop']);
+        self::assertSame(409, $r->status());
+        self::assertSame('too_many_groups', $r->error());
+        self::assertSame(204, $this->a->delete('/catalog/groups/' . $dernier->json()['group']['id'])->status());
+        self::assertSame(201, $this->a->post('/catalog/groups', ['name' => 'De nouveau'])->status());
     }
 
     public function testRetraitDUnMembreEtSuppressionDuGroupe(): void
@@ -636,6 +682,71 @@ final class CatalogGroupsTest extends IntegrationTestCase
         self::assertSame(200, $r->status(), $r->body());
         self::assertSame('responsable', $this->db()->fetchValue('SELECT role FROM catalog_group_members WHERE group_id = ? AND workspace_id = ?', [$id, $this->wsB]));
         self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM catalog_groups WHERE id = ?', [$seul]));
+    }
+
+    public function testSuppressionDuCompteEtFichesCiteesParDAutresEspaces(): void
+    {
+        $id = $this->groupe($this->a, [$this->bruno]);
+        $aliment = $this->aliment($this->a, $this->wsA, 'Pâtée Alice');
+        $biblio = $this->ligne('BIBLIO_REFS', ['uuid' => Uuid::v4(), 'firstAuthor' => 'Durand', 'completeRef' => 'Durand 2026', 'version' => 1]);
+        $this->sync($this->a, $this->wsA, [$this->creation('BIBLIO_REFS', $biblio)]);
+        $this->a->post("/workspaces/{$this->wsA}/catalog/shares", ['groupId' => $id]);
+        // Bruno cite l'aliment d'Alice dans une ration, et sa référence dans une équation.
+        $ration = $this->ration($this->b, $this->wsB, $aliment['uuid']);
+        $equation = $this->ligne('EQUATIONS', ['uuid' => Uuid::v4(), 'name' => 'BEE', 'equationScript' => '70*P^0.75', 'bibRef' => $biblio['uuid'], 'version' => 1]);
+        $r = $this->sync($this->b, $this->wsB, [$this->creation('EQUATIONS', $equation)]);
+        self::assertSame('applied', $r['results'][0]['status'], json_encode($r, JSON_THROW_ON_ERROR));
+        self::assertSame(200, $this->a->patch("/catalog/groups/$id/members/{$this->wsB}", ['role' => 'responsable'])->status());
+
+        // L'effacement casserait la ration de Bruno : annoncé, puis refusé proprement (pas d'erreur 500).
+        $impact = $this->a->get('/account/deletion')->json();
+        self::assertFalse($impact['canDelete']);
+        self::assertSame(['FOOD' => 1], $impact['citedByOtherWorkspaces']);
+        $r = $this->a->post('/account/delete', ['password' => self::PASSWORD]);
+        self::assertSame(409, $r->status(), $r->body());
+        self::assertSame('cited_by_other_workspaces', $r->error());
+        self::assertSame(['FOOD' => 1], $r->json()['citedRows']);
+        self::assertNotNull($this->app->users()->findById($this->alice->id), 'rien n\'est supprimé');
+
+        // Bruno retire sa ligne de ration : plus d'obstacle. Sa marque de suppression, qui retenait
+        // encore l'aliment, part avec lui ; le lien de son équation est vidé avec une révision.
+        $this->sync($this->b, $this->wsB, [['table' => 'ALIMENTS', 'row' => $ration['row'], 'baseRowVersion' => 1, 'deleted' => true]]);
+        self::assertTrue($this->a->get('/account/deletion')->json()['canDelete']);
+        $revisionAvant = (int) $this->db()->fetchValue('SELECT revision FROM workspace_revisions WHERE workspace_id = ?', [$this->wsB]);
+        $r = $this->a->post('/account/delete', ['password' => self::PASSWORD]);
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertNull($this->app->users()->findById($this->alice->id));
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM FOOD WHERE uuid = ?', [$aliment['uuid']]));
+        $ligne = $this->db()->fetchOne('SELECT bibRef, row_version, server_revision FROM EQUATIONS WHERE uuid = ?', [$equation['uuid']]);
+        self::assertNull($ligne['bibRef']);
+        self::assertSame(2, (int) $ligne['row_version']);
+        self::assertSame($revisionAvant + 1, (int) $ligne['server_revision']);
+        // Les appareils de Bruno l'apprennent à la prochaine synchronisation.
+        $recus = $this->b->get("/workspaces/{$this->wsB}/sync?since=$revisionAvant")->json()['changes'];
+        self::assertSame(['EQUATIONS'], array_column($recus, 'table'));
+        self::assertNull($recus[0]['row']['bibRef']);
+    }
+
+    /** La liste des liens entre espaces est celle des clés étrangères sans portée du schéma. */
+    public function testLiensEntreEspacesSuiventLeSchema(): void
+    {
+        $sql = (string) file_get_contents(dirname(__DIR__, 2) . '/migrations/0003_donnees.sql');
+        $attendus = [];
+        $table = null;
+        foreach (explode("\n", $sql) as $ligne) {
+            if (preg_match('/^CREATE TABLE `([A-Z_]+)`/', $ligne, $m)) {
+                $table = $m[1];
+            }
+            if ($table !== null && preg_match('/FOREIGN KEY \(`(\w+)`\) REFERENCES `([A-Z_]+)` \(`uuid`\) ON DELETE (SET NULL|RESTRICT|CASCADE)/', $ligne, $m)) {
+                $attendus[] = [$table, $m[1], $m[2], $m[3]];
+            }
+        }
+        $tri = static function (array $l): array {
+            usort($l, static fn (array $a, array $b): int => $a <=> $b);
+            return $l;
+        };
+        self::assertNotSame([], $attendus);
+        self::assertSame($tri($attendus), $tri(\VetNutri\User\AccountService::LIENS_ENTRE_ESPACES));
     }
 
     // --- Outils -----------------------------------------------------------------

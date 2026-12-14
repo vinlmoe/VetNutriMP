@@ -148,7 +148,7 @@ data class CleInvitationEtudiants(val key: String, val expiresAt: String? = null
 @Serializable internal data class ReponseExamens(val exams: List<ExamenEnLigne> = emptyList())
 @Serializable internal data class ReponseExamensEtudiant(val exams: List<ExamenEtudiant> = emptyList())
 @Serializable internal data class ReponseEcolesEtudiant(val schools: List<EcoleEtudiant> = emptyList())
-@Serializable internal data class ReponseCopiesRemises(val submissions: List<CopieRemise> = emptyList())
+@Serializable internal data class ReponseCopiesRemises(val submissions: List<CopieRemise> = emptyList(), val nextOffset: Int? = null)
 @Serializable internal data class ReponseEtudiants(val students: List<EtudiantInscrit> = emptyList())
 @Serializable internal data class CorpsNotes(val results: List<NoteAEnvoyer>)
 /** Notes enregistrées : nombre, dont [outdated] portent sur une remise précédente, et l'examen à jour. */
