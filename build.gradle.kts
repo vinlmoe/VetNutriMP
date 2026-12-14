@@ -8,7 +8,7 @@ plugins {
     alias(libs.plugins.ksp) apply false
 
 }
-val releaseVersionNameSuffix by extra("")
+extra.set("releaseVersionNameSuffix", "")
 
 // Permet de placer tous les artefacts de build hors d'un dossier synchronisé
 // (par exemple OneDrive) : -Pvetnutri.buildDir=C:\\VetNutriBuild

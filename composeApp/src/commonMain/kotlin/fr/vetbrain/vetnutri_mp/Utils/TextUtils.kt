@@ -58,6 +58,24 @@ object TextUtils {
         return "$signe$partieEntiere.$decimaleStr"
     }
 
+    /**
+     * Quantité affichée sans le bruit des nombres flottants (104.60000000000001 → « 104.6 ») ni
+     * perte des petites valeurs (0.04 → « 0.04 ») : 1 décimale à partir de 10, 2 à partir de 1,
+     * 4 en dessous, zéros finaux retirés.
+     */
+    fun formatQuantite(value: Double): String {
+        if (value.isNaN() || value.isInfinite()) return value.toString()
+        val a = kotlin.math.abs(value)
+        val decimales = when {
+            a >= 10.0 -> 1
+            a >= 1.0 -> 2
+            else -> 4
+        }
+        val texte = formatDecimal(value, decimales)
+        val sansZeros = if ('.' in texte) texte.trimEnd('0').trimEnd('.') else texte
+        return if (sansZeros == "-0") "0" else sansZeros
+    }
+
     // Pré-calcul des puissances de 10 pour éviter les boucles
     private val powerOf10 = (0..10).associateWith { calculatePowerOf10(it) }
 

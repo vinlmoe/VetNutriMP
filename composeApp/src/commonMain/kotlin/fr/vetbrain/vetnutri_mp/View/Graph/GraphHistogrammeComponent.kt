@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.View.Graph
 
+import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.GrapheXY
+import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.DefaultVerticalBar
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
 import androidx.compose.runtime.*
@@ -10,7 +12,6 @@ import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import io.github.koalaplot.core.xygraph.*
 import io.github.koalaplot.core.util.ExperimentalKoalaPlotApi
-import io.github.koalaplot.core.bar.DefaultVerticalBar
 import io.github.koalaplot.core.bar.VerticalBarPlot
 
 // Import des modèles de données depuis le fichier parent
@@ -58,7 +59,7 @@ fun HistogrammeEnergieAliments(
     val yRange = (minDensite - minDensite * 0.05f).coerceAtLeast(0f)..(maxDensite + maxDensite * 0.1f)
 
     // Créer le graphique
-    XYGraph(
+    GrapheXY(
         yAxisLabels = { GraphFormattingUtils.formatAxisTick(it, yRange) },
         xAxisModel = remember { CategoryAxisModel(categories) },
         yAxisModel = remember { FloatLinearAxisModel(yRange) },
@@ -68,7 +69,7 @@ fun HistogrammeEnergieAliments(
         VerticalBarPlot(
             xData = categories,
             yData = densiteEnergetique,
-            bar = { index ->
+            bar = { index, _, _ ->
                 // Couleur de la barre selon si l'aliment est sélectionné
                 val aliment = alimentsAnalyses[index]
                 val couleur = if (aliment.aliment.uuid == alimentSelectionne) {
@@ -109,7 +110,7 @@ fun HistogrammeGenerique(
     val maxVal = valeurs.maxOfOrNull { it } ?: 100f
     val yRange = (minVal - minVal * 0.05f).coerceAtLeast(0f)..(maxVal + maxVal * 0.1f)
 
-    XYGraph(
+    GrapheXY(
         yAxisLabels = { GraphFormattingUtils.formatAxisTick(it, yRange) },
         xAxisModel = remember { CategoryAxisModel(categories) },
         yAxisModel = remember { FloatLinearAxisModel(yRange) },
@@ -119,7 +120,7 @@ fun HistogrammeGenerique(
         VerticalBarPlot(
             xData = categories,
             yData = valeurs,
-            bar = { index ->
+            bar = { index, _, _ ->
                 val couleur = if (elementSelectionne == index) {
                     Color(0xFF9C27B0) // Violet pour l'élément sélectionné
                 } else {

@@ -17,7 +17,7 @@ import fr.vetbrain.vetnutri_mp.Utils.DatabaseChangeNotifier
 import kotlinx.coroutines.withContext
 
 /** Version du schéma Room ; à incrémenter avec chaque nouvelle migration. */
-const val DATABASE_SCHEMA_VERSION = 43
+const val DATABASE_SCHEMA_VERSION = 44
 
 /**
  * Base de données Room pour KMP. Cette classe définit la structure de la base de données et ses
@@ -54,28 +54,34 @@ const val DATABASE_SCHEMA_VERSION = 43
                         EnergyPerSpeciesEntity::class,
                         RationSupplementalVariableEntity::class,
                         MultiRationExplorationEntity::class,
-                        WeightForecastLogEntity::class],
+                        WeightForecastLogEntity::class,
+                        // Tables locales de la synchronisation (jamais envoyées au serveur)
+                        SyncStateEntity::class,
+                        SyncPendingEntity::class,
+                        SyncRowMetaEntity::class,
+                        SyncConflictEntity::class,
+                        SyncInboxEntity::class],
         version = DATABASE_SCHEMA_VERSION,
         exportSchema = true
 )
 @TypeConverters(Converters::class)
 @ConstructedBy(AppDatabaseConstructor::class)
-abstract class AppDatabase : RoomDatabase() {
-    abstract fun foodDao(): FoodDao
-    abstract fun animalDao(): AnimalDao
-    abstract fun consultationDao(): ConsultationDao
-    abstract fun recipeDao(): RecipeDao
-    abstract fun nutrientValueDao(): NutrientValueDao
-    abstract fun customNutrientDao(): CustomNutrientDao
-    abstract fun biblioRefDao(): BiblioRefDao
-    abstract fun alimentBiblioRefDao(): AlimentBiblioRefDao
-    abstract fun equationDao(): EquationDao
-    abstract fun referenceEvDao(): ReferenceEvDao
-    abstract fun htmlSectionDao(): HtmlSectionDao
-    abstract fun examGradingDao(): ExamGradingDao
-    abstract fun energyPerSpeciesDao(): EnergyPerSpeciesDao
-    abstract fun multiRationExplorationDao(): MultiRationExplorationDao
-    abstract fun weightForecastLogDao(): WeightForecastLogDao
+abstract class AppDatabase : RoomDatabase(), fr.vetbrain.vetnutri_mp.DaosApplication {
+    abstract override fun foodDao(): FoodDao
+    abstract override fun animalDao(): AnimalDao
+    abstract override fun consultationDao(): ConsultationDao
+    abstract override fun recipeDao(): RecipeDao
+    abstract override fun nutrientValueDao(): NutrientValueDao
+    abstract override fun customNutrientDao(): CustomNutrientDao
+    abstract override fun biblioRefDao(): BiblioRefDao
+    abstract override fun alimentBiblioRefDao(): AlimentBiblioRefDao
+    abstract override fun equationDao(): EquationDao
+    abstract override fun referenceEvDao(): ReferenceEvDao
+    abstract override fun htmlSectionDao(): HtmlSectionDao
+    abstract override fun examGradingDao(): ExamGradingDao
+    abstract override fun energyPerSpeciesDao(): EnergyPerSpeciesDao
+    abstract override fun multiRationExplorationDao(): MultiRationExplorationDao
+    abstract override fun weightForecastLogDao(): WeightForecastLogDao
 
     companion object {
         const val DATABASE_NAME = "vetnutri.db"
@@ -178,8 +184,11 @@ private suspend fun openRoomDatabase(builder: RoomDatabase.Builder<AppDatabase>,
                         // Migration 41→42 : cellulose approchée par la fibre totale
                         createMigration41to42(),
                         // Migration 42→43 : prévision du poids (rations retenues, journal des calculs)
-                        createMigration42to43()
+                        createMigration42to43(),
+                        // Migration 43→44 : suivi local de la synchronisation (tables SYNC_*, triggers)
+                        createMigration43to44()
                 )
+                .addCallback(SuiviSynchronisation.callback)
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(AppDispatchers.IO)
                 // ❌ SUPPRIMÉ: .fallbackToDestructiveMigration(true)
@@ -208,6 +217,7 @@ private suspend fun openRoomDatabase(builder: RoomDatabase.Builder<AppDatabase>,
         )
         // Ouvre une base vide propre (version courante). Le .bak binaire + les JSON backups permettent la restauration.
         builder.setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+                .addCallback(SuiviSynchronisation.callback)
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(AppDispatchers.IO)
                 .build()
@@ -921,6 +931,20 @@ fun createMigration42to43(): Migration {
                     PRIMARY KEY(`uuid`)
                 )
             """.trimIndent()).use { it.step() }
+        }
+    }
+}
+
+/**
+ * Migration 43→44 : tables locales de la synchronisation (SYNC_STATE, SYNC_PENDING, SYNC_ROW_META,
+ * SYNC_CONFLICTS, SYNC_INBOX) et triggers de suivi des modifications sur les tables synchronisées. Les tables
+ * synchronisées ne changent pas (le serveur échange les colonnes Room v43).
+ */
+fun createMigration43to44(): Migration {
+    return object : Migration(43, 44) {
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            SuiviSynchronisation.creerTablesLocales(connection)
+            SuiviSynchronisation.creerTriggers(connection)
         }
     }
 }

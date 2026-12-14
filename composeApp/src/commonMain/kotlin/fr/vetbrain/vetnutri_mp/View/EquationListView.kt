@@ -42,6 +42,8 @@ fun EquationListView(
 
     // Dialogue de confirmation pour la suppression
     var showDeleteConfirmation by remember { mutableStateOf(false) }
+    // Compte associé : pas de suppression d'une fiche partagée ou de groupe
+    val gardeSuppression = rememberGardeSuppressionCatalogue()
     var equationToDelete by remember { mutableStateOf<Equation?>(null) }
 
     // Effet pour charger les équations au lancement
@@ -179,7 +181,7 @@ fun EquationListView(
                             onClick = {
                                 equationToDelete?.let { eq ->
                                     if (eq.uuid.isNotEmpty()) {
-                                        viewModel.deleteEquationById(eq.uuid)
+                                        gardeSuppression("EQUATIONS", eq.uuid) { viewModel.deleteEquationById(eq.uuid) }
                                     }
                                 }
                                 showDeleteConfirmation = false

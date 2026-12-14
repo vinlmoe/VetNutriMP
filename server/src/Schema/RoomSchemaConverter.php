@@ -24,6 +24,9 @@ final class RoomSchemaConverter
     private const TABLE_OPTIONS = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
     private const MAX_IDENTIFIER = 64;
 
+    /** Fichier des métadonnées générées (relatif à la racine du serveur). */
+    public const ROOM_TABLES_FILE = 'src/Schema/RoomTables.php';
+
     /** @var array<string, array<string, mixed>> entités Room par nom de table, dans l'ordre du fichier */
     private array $entites = [];
 
@@ -37,6 +40,10 @@ final class RoomSchemaConverter
             throw new RuntimeException('Schéma Room invalide : « database.entities » absent.');
         }
         foreach ($base['entities'] as $entite) {
+            // Tables locales de l'application (suivi de la synchronisation) : jamais sur le serveur.
+            if (DataSchema::isLocalOnly((string) $entite['tableName'])) {
+                continue;
+            }
             $this->entites[(string) $entite['tableName']] = $entite;
         }
     }
@@ -97,6 +104,100 @@ final class RoomSchemaConverter
      */
     public function toSql(): string
     {
+        $this->verifierClassement();
+
+        $parentsComposes = $this->parentsDAppartenance();
+        $sql = $this->entete();
+        foreach ($this->ordreDeCreation() as $table) {
+            $sql .= "\n" . $this->creerTable($table, in_array($table, $parentsComposes, true));
+        }
+        return $sql . "\n" . self::tablesAnnexes();
+    }
+
+    /**
+     * Métadonnées des tables synchronisées, pour l'API de synchronisation
+     * (le serveur déployé n'a pas le schéma Room) : colonnes Room avec leur
+     * type logique, clés, clés étrangères et ordre topologique.
+     *
+     * @return array{order: list<string>, tables: array<string, array<string, mixed>>}
+     */
+    public function syncMetadata(): array
+    {
+        $this->verifierClassement();
+        $tables = [];
+        $ordre = array_values(array_filter($this->ordreDeCreation(), DataSchema::isKnown(...)));
+        foreach ($ordre as $table) {
+            $entite = $this->entites[$table];
+            $pkRoom = array_map('strval', $entite['primaryKey']['columnNames']);
+            $colonnes = [];
+            foreach ($this->colonnesRoom($table) as $nom => $colonne) {
+                $colonnes[$nom] = [
+                    'type' => $this->typeLogique($table, $nom, $colonne['affinity']),
+                    'nullable' => $colonne['nullable'],
+                    'sql' => preg_replace('/ CHARACTER SET .*$/', '', $colonne['sql']),
+                    'stored' => $colonne['stored'],
+                ];
+            }
+            $etrangeres = [];
+            foreach ($entite['foreignKeys'] ?? [] as $fk) {
+                $etrangeres[] = [
+                    'columns' => array_map('strval', $fk['columns']),
+                    'table' => (string) $fk['table'],
+                    'referencedColumns' => array_map('strval', $fk['referencedColumns']),
+                    'onDelete' => strtoupper((string) $fk['onDelete']),
+                    'ownership' => $this->estAppartenance($table, $fk),
+                ];
+            }
+            $uniques = [];
+            foreach ($entite['indices'] ?? [] as $index) {
+                $cols = array_map('strval', $index['columnNames']);
+                if ($index['unique'] && $cols !== $pkRoom) {
+                    $uniques[] = $cols;
+                }
+            }
+            $tables[$table] = [
+                'catalog' => DataSchema::isCatalog($table),
+                'columns' => $colonnes,
+                'primaryKey' => $pkRoom,
+                'syncKey' => DataSchema::NATURAL_PRIMARY_KEYS[$table] ?? $pkRoom,
+                'serverPrimaryKey' => $this->clePrimaireServeur($table),
+                'foreignKeys' => $etrangeres,
+                'uniqueIndices' => $uniques,
+            ];
+        }
+        return ['order' => $ordre, 'tables' => $tables];
+    }
+
+    /**
+     * Fichier PHP src/Schema/RoomTables.php (déterministe) : syncMetadata()
+     * sous forme de constantes, lu par l'API sans le schéma Room.
+     */
+    public function toRoomTablesPhp(): string
+    {
+        $meta = $this->syncMetadata();
+        $version = $this->version();
+        $hash = (string) ($this->schema['database']['identityHash'] ?? '');
+        return "<?php\n\ndeclare(strict_types=1);\n\nnamespace VetNutri\\Schema;\n\n"
+            . "/**\n"
+            . " * FICHIER GÉNÉRÉ par bin/generate-data-schema.php depuis le schéma Room v$version\n"
+            . " * (identityHash $hash). Ne pas le modifier à la main.\n"
+            . " *\n"
+            . " * Tables synchronisées (DataSchema::tables()) : colonnes Room dans l'ordre du\n"
+            . " * schéma (type logique text, int, bigint, double ou bool ; nullabilité ; type SQL\n"
+            . " * et nom de la colonne serveur), clé primaire Room, clé d'identité de la\n"
+            . " * synchronisation (syncKey), clé primaire serveur, clés étrangères Room\n"
+            . " * (ownership : lien d'appartenance) et index uniques Room hors clé primaire.\n"
+            . " * ORDER : ordre topologique (parents avant enfants). Voir docs/schema-donnees.md.\n"
+            . " */\n"
+            . "final class RoomTables\n{\n"
+            . "    public const ROOM_VERSION = $version;\n\n"
+            . '    public const ORDER = ' . self::exporter($meta['order'], 1) . ";\n\n"
+            . '    public const TABLES = ' . self::exporter($meta['tables'], 1) . ";\n"
+            . "}\n";
+    }
+
+    private function verifierClassement(): void
+    {
         foreach (array_keys($this->entites) as $table) {
             if (!DataSchema::isKnown($table)) {
                 throw new RuntimeException("Table Room non classée dans DataSchema (catalogue ou données d'un espace) : $table");
@@ -107,13 +208,45 @@ final class RoomSchemaConverter
                 throw new RuntimeException("Table de DataSchema absente du schéma Room : $table");
             }
         }
+    }
 
-        $parentsComposes = $this->parentsDAppartenance();
-        $sql = $this->entete();
-        foreach ($this->ordreDeCreation() as $table) {
-            $sql .= "\n" . $this->creerTable($table, in_array($table, $parentsComposes, true));
+    private function typeLogique(string $table, string $colonne, string $affinite): string
+    {
+        return match ($affinite) {
+            'TEXT' => 'text',
+            'INTEGER' => match (true) {
+                in_array($colonne, DataSchema::BOOLEAN_COLUMNS[$table] ?? [], true) => 'bool',
+                in_array($colonne, DataSchema::BIGINT_COLUMNS[$table] ?? [], true) => 'bigint',
+                default => 'int',
+            },
+            'REAL' => 'double',
+            default => throw new RuntimeException("Affinité Room non synchronisable pour $table.$colonne : $affinite"),
+        };
+    }
+
+    /**
+     * Tableau PHP en syntaxe courte, indenté de 4 espaces : une liste de
+     * valeurs simples tient sur une ligne, le reste sur plusieurs.
+     */
+    private static function exporter(mixed $valeur, int $niveau): string
+    {
+        if (!is_array($valeur)) {
+            return var_export($valeur, true);
         }
-        return $sql . "\n" . self::tablesAnnexes();
+        if ($valeur === []) {
+            return '[]';
+        }
+        $liste = array_is_list($valeur);
+        $simple = array_reduce($valeur, static fn (bool $acc, mixed $v): bool => $acc && !is_array($v), true);
+        $elements = [];
+        foreach ($valeur as $cle => $v) {
+            $elements[] = ($liste ? '' : var_export($cle, true) . ' => ') . self::exporter($v, $niveau + 1);
+        }
+        if ($simple && ($liste || count($valeur) <= 5)) {
+            return '[' . implode(', ', $elements) . ']';
+        }
+        $retrait = str_repeat('    ', $niveau + 1);
+        return "[\n" . $retrait . implode(",\n" . $retrait, $elements) . ",\n" . str_repeat('    ', $niveau) . ']';
     }
 
     private function entete(): string
@@ -226,49 +359,19 @@ final class RoomSchemaConverter
         foreach ($entite['fields'] as $champ) {
             $champs[(string) $champ['columnName']] = $champ;
         }
-
-        // Colonnes Room qui servent de clé : type texte court, comparaison binaire (comme SQLite).
-        $cles = $pkRoom;
-        foreach ($entite['foreignKeys'] ?? [] as $fk) {
-            array_push($cles, ...$fk['columns']);
-        }
-        $indexRecherche = [];
-        foreach ($entite['indices'] ?? [] as $index) {
-            if ($index['unique']) {
-                array_push($cles, ...$index['columnNames']);
-            } else {
-                array_push($indexRecherche, ...$index['columnNames']);
-            }
-        }
         $naturelle = DataSchema::NATURAL_PRIMARY_KEYS[$table] ?? null;
-        if ($naturelle !== null) {
-            array_push($cles, ...$naturelle);
-        }
 
         /** @var list<array{0: string, 1: string}> $colonnes nom, définition */
         $colonnes = [];
         $types = [];
-        foreach ($champs as $nom => $champ) {
-            $nullable = !($champ['notNull'] ?? false);
-            if ($naturelle !== null && in_array($nom, $pkRoom, true) && !in_array($nom, $naturelle, true)) {
-                // Ancienne clé auto-incrémentée : gardée, sans rôle côté serveur.
-                $nullable = true;
+        foreach ($this->colonnesRoom($table) as $nom => $colonne) {
+            $colonnes[] = [$colonne['stored'], $colonne['sql'] . ($colonne['nullable'] ? ' NULL' : ' NOT NULL')];
+            $types[$colonne['stored']] = $colonne['sql'];
+            if (DataSchema::isBlindIndexed($table, $nom)) {
+                $bidx = $nom . DataSchema::BLIND_INDEX_SUFFIX;
+                $colonnes[] = [$bidx, 'CHAR(64) CHARACTER SET ascii' . ($colonne['nullable'] ? ' NULL' : ' NOT NULL')];
+                $types[$bidx] = 'CHAR(64)';
             }
-            if (DataSchema::isEncrypted($table, $nom)) {
-                $type = DataSchema::ENCRYPTED_COLUMNS[$table][$nom];
-                $stockee = DataSchema::storedColumn($table, $nom);
-                $colonnes[] = [$stockee, $type . ($nullable ? ' NULL' : ' NOT NULL')];
-                $types[$stockee] = $type;
-                if (DataSchema::isBlindIndexed($table, $nom)) {
-                    $bidx = $nom . DataSchema::BLIND_INDEX_SUFFIX;
-                    $colonnes[] = [$bidx, 'CHAR(64) CHARACTER SET ascii' . ($nullable ? ' NULL' : ' NOT NULL')];
-                    $types[$bidx] = 'CHAR(64)';
-                }
-                continue;
-            }
-            $type = $this->typeSql($table, $nom, (string) $champ['affinity'], in_array($nom, $cles, true), in_array($nom, $indexRecherche, true));
-            $colonnes[] = [$nom, $type . ($nullable ? ' NULL' : ' NOT NULL')];
-            $types[$nom] = $type;
         }
 
         // Colonnes ajoutées par le serveur.
@@ -298,10 +401,7 @@ final class RoomSchemaConverter
 
         // Clé primaire.
         $versCle = static fn (string $c): string => DataSchema::isBlindIndexed($table, $c) ? $c . DataSchema::BLIND_INDEX_SUFFIX : $c;
-        $pk = array_map($versCle, $naturelle ?? $pkRoom);
-        if (in_array($table, DataSchema::SCOPED_PRIMARY_KEYS, true)) {
-            array_unshift($pk, $portee);
-        }
+        $pk = $this->clePrimaireServeur($table);
 
         /** @var array<string, array{unique: bool, cols: list<string>}> $index */
         $index = [];
@@ -397,6 +497,77 @@ final class RoomSchemaConverter
         }
         return $commentaire . "\nCREATE TABLE " . self::q($table) . " (\n    "
             . implode(",\n    ", $lignes) . "\n) " . self::TABLE_OPTIONS . ";\n";
+    }
+
+    /**
+     * Clé primaire serveur : clé Room (ou clé naturelle), index aveugle à la
+     * place d'une colonne chiffrée, précédée de la portée pour SCOPED_PRIMARY_KEYS.
+     *
+     * @return list<string>
+     */
+    private function clePrimaireServeur(string $table): array
+    {
+        $pkRoom = array_map('strval', $this->entites[$table]['primaryKey']['columnNames']);
+        $pk = array_map(
+            static fn (string $c): string => DataSchema::isBlindIndexed($table, $c) ? $c . DataSchema::BLIND_INDEX_SUFFIX : $c,
+            DataSchema::NATURAL_PRIMARY_KEYS[$table] ?? $pkRoom
+        );
+        if (in_array($table, DataSchema::SCOPED_PRIMARY_KEYS, true)) {
+            array_unshift($pk, DataSchema::scopeColumn($table));
+        }
+        return $pk;
+    }
+
+    /**
+     * Colonnes Room d'une table telles que le serveur les stocke : nom de la
+     * colonne serveur (suffixe _enc si chiffrée), type SQL (sans NULL) et
+     * nullabilité, dans l'ordre du schéma Room.
+     *
+     * @return array<string, array{stored: string, sql: string, nullable: bool, affinity: string}>
+     */
+    private function colonnesRoom(string $table): array
+    {
+        $entite = $this->entites[$table];
+        $pkRoom = array_map('strval', $entite['primaryKey']['columnNames']);
+
+        // Colonnes Room qui servent de clé : type texte court, comparaison binaire (comme SQLite).
+        $cles = $pkRoom;
+        foreach ($entite['foreignKeys'] ?? [] as $fk) {
+            array_push($cles, ...$fk['columns']);
+        }
+        $indexRecherche = [];
+        foreach ($entite['indices'] ?? [] as $index) {
+            if ($index['unique']) {
+                array_push($cles, ...$index['columnNames']);
+            } else {
+                array_push($indexRecherche, ...$index['columnNames']);
+            }
+        }
+        $naturelle = DataSchema::NATURAL_PRIMARY_KEYS[$table] ?? null;
+        if ($naturelle !== null) {
+            array_push($cles, ...$naturelle);
+        }
+
+        $resultat = [];
+        foreach ($entite['fields'] as $champ) {
+            $nom = (string) $champ['columnName'];
+            $nullable = !($champ['notNull'] ?? false);
+            if ($naturelle !== null && in_array($nom, $pkRoom, true) && !in_array($nom, $naturelle, true)) {
+                // Ancienne clé auto-incrémentée : gardée, sans rôle côté serveur.
+                $nullable = true;
+            }
+            $affinite = strtoupper((string) $champ['affinity']);
+            $type = DataSchema::isEncrypted($table, $nom)
+                ? DataSchema::ENCRYPTED_COLUMNS[$table][$nom]
+                : $this->typeSql($table, $nom, $affinite, in_array($nom, $cles, true), in_array($nom, $indexRecherche, true));
+            $resultat[$nom] = [
+                'stored' => DataSchema::storedColumn($table, $nom),
+                'sql' => $type,
+                'nullable' => $nullable,
+                'affinity' => $affinite,
+            ];
+        }
+        return $resultat;
     }
 
     private function typeSql(string $table, string $colonne, string $affinite, bool $cle, bool $recherche): string

@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.GrapheXY
+import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.DefaultVerticalBar
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,7 +57,6 @@ import fr.vetbrain.vetnutri_mp.Utils.GraphFormattingUtils
 import fr.vetbrain.vetnutri_mp.Utils.orUserError
 import fr.vetbrain.vetnutri_mp.ViewModel.CrossConsultationAnalysisViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.ExamGradingViewModel
-import io.github.koalaplot.core.bar.DefaultVerticalBar
 import io.github.koalaplot.core.bar.VerticalBarPlot
 import io.github.koalaplot.core.bar.verticalBarPlotEntry
 import io.github.koalaplot.core.line.LinePlot
@@ -63,7 +64,6 @@ import io.github.koalaplot.core.style.LineStyle
 import io.github.koalaplot.core.util.ExperimentalKoalaPlotApi
 import io.github.koalaplot.core.xygraph.FloatLinearAxisModel
 import io.github.koalaplot.core.xygraph.Point
-import io.github.koalaplot.core.xygraph.XYGraph
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -375,6 +375,13 @@ private fun EtapeCopies(
     var journalOuvert by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    // Copies remises en ligne (compte connecté : version web, ou application associée à un compte)
+    val synchronisation = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
+    val sessionOuverte = synchronisation?.etat?.collectAsState()?.value?.sessionOuverte == true
+    if (synchronisation != null && sessionOuverte) {
+        CarteCopiesEnLigne(analysisViewModel, gradingViewModel, examId, exerciseId, synchronisation, isImportingBins)
+    }
+
     CarteNotation(translate("notation.lotJsonTitre"), aide = translate("notation.lotJsonAide")) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { rattacher = !rattacher }) {
             Checkbox(checked = rattacher, onCheckedChange = { rattacher = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
@@ -399,7 +406,9 @@ private fun EtapeCopies(
         }
     }
 
-    CarteNotation(translate("auto.view.crossconsultationgradingview.import_copies_jsonbin_csv_moodle"), aide = translate("notation.importAide")) {
+    // Version web : les liens jsonbin du CSV Moodle ne se téléchargent pas (appels limités au
+    // serveur de l'application) ; seul le lot de fichiers JSON est proposé.
+    if (!fr.vetbrain.vetnutri_mp.LocalModeEnLigne.current) CarteNotation(translate("auto.view.crossconsultationgradingview.import_copies_jsonbin_csv_moodle"), aide = translate("notation.importAide")) {
         FlowRow(mainAxisSpacing = 16.dp, crossAxisSpacing = 4.dp) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { forceRefreshBins = !forceRefreshBins }) {
                 Checkbox(checked = forceRefreshBins, onCheckedChange = { forceRefreshBins = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
@@ -491,6 +500,103 @@ private fun EtapeCopies(
                     IconButton(onClick = { onOpenCopie(c.animalId, c.consultationId) }, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Default.Visibility, contentDescription = translate("notation.voirCopie"), tint = VetNutriColors.Primary, modifier = Modifier.size(18.dp))
                     }
+                }
+            }
+        }
+    }
+}
+
+/** Source « Copies remises en ligne » : examen de l'école aux mêmes identifiants, chargement des copies. */
+@Composable
+private fun CarteCopiesEnLigne(
+        analysisViewModel: CrossConsultationAnalysisViewModel,
+        gradingViewModel: ExamGradingViewModel,
+        examId: String,
+        exerciseId: String,
+        synchronisation: fr.vetbrain.vetnutri_mp.Sync.SynchronisationService,
+        importEnCours: Boolean
+) {
+    val trouve by gradingViewModel.examenEnLigne.collectAsState()
+    val operation by gradingViewModel.operationEnLigne.collectAsState()
+    val scope = rememberCoroutineScope()
+    val chercher: () -> Unit = {
+        scope.launch {
+            synchronisation.examens()?.let {
+                gradingViewModel.chercherExamenEnLigne(it, examId, exerciseId, synchronisation.etat.value.espace?.id)
+            }
+        }
+    }
+    LaunchedEffect(examId, exerciseId) { chercher() }
+    CarteNotation(translate("notation.enLigne.titre"), aide = translate("notation.enLigne.aide"), action = {
+        if (operation) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = VetNutriColors.Primary)
+        TextButton(onClick = chercher, enabled = !operation) { Text(translate("notation.enLigne.rechercher"), fontSize = 12.sp) }
+    }) {
+        val t = trouve
+        if (t == null) {
+            Text(translate("notation.enLigne.aucunExamen", examId, exerciseId), fontSize = 13.sp, color = AmbreNotation)
+        } else {
+            Text(translate("notation.enLigne.examenTrouve", t.examen.title, t.ecoleNom, t.examen.submissions.toString()),
+                    fontSize = 13.sp, color = VertNotation)
+            // Copies (identité des étudiants comprise) chargées seulement dans l'espace de l'école
+            if (!t.dansEspaceOuvert) Text(translate("notation.enLigne.autreEspace", t.ecoleNom), fontSize = 13.sp, color = AmbreNotation)
+            if (t.dansEspaceOuvert) Button(
+                    onClick = {
+                        scope.launch {
+                            val service = synchronisation.examens() ?: return@launch
+                            gradingViewModel.chargerCopiesEnLigne(service) {
+                                analysisViewModel.loadConsultations()
+                                gradingViewModel.loadGrades(examId, exerciseId)
+                                chercher()
+                            }
+                        }
+                    },
+                    enabled = !importEnCours && !operation,
+                    colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = VetNutriColors.OnPrimary)
+            ) {
+                Icon(Icons.Default.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(translate("notation.enLigne.charger"))
+            }
+        }
+    }
+}
+
+/** Publication des notes des copies remises en ligne (étape Notes). */
+@Composable
+private fun CarteNotesEnLigne(gradingViewModel: ExamGradingViewModel, rule: ExamGradingRuleSet?, nbNotes: Int) {
+    val synchronisation = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current ?: return
+    val trouve by gradingViewModel.examenEnLigne.collectAsState()
+    val operation by gradingViewModel.operationEnLigne.collectAsState()
+    val t = trouve ?: return
+    val scope = rememberCoroutineScope()
+    val publier: (Boolean) -> Unit = { oui ->
+        scope.launch {
+            val service = synchronisation.examens() ?: return@launch
+            gradingViewModel.publierNotesEnLigne(service, oui) { c -> libelleCritere(c, rule) }
+        }
+    }
+    CarteNotation(translate("notation.enLigne.notesTitre"), aide = translate("notation.enLigne.notesAide")) {
+        if (!t.dansEspaceOuvert) {
+            Text(translate("notation.enLigne.autreEspace", t.ecoleNom), fontSize = 13.sp, color = AmbreNotation)
+        } else {
+            Text(translate(if (t.examen.gradesPublished) "notation.enLigne.notesVisibles" else "notation.enLigne.notesMasquees"),
+                    fontSize = 13.sp, color = if (t.examen.gradesPublished) VertNotation else AmbreNotation)
+            // Remises encore acceptées : les notes s'enregistrent, la publication attend la clôture
+            if (t.examen.open) Text(translate("notation.enLigne.publicationApresCloture"), fontSize = 13.sp, color = AmbreNotation)
+            FlowRow(mainAxisSpacing = 8.dp, crossAxisSpacing = 8.dp) {
+                Button(
+                        onClick = { publier(true) },
+                        enabled = nbNotes > 0 && !operation,
+                        colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = VetNutriColors.OnPrimary)
+                ) {
+                    Text(translate(when {
+                        t.examen.open -> "notation.enLigne.enregistrerNotes"
+                        t.examen.gradesPublished -> "notation.enLigne.republier"
+                        else -> "notation.enLigne.publier"
+                    }))
+                }
+                if (t.examen.gradesPublished) OutlinedButton(onClick = { publier(false) }, enabled = !operation) {
+                    Text(translate("notation.enLigne.depublier"))
                 }
             }
         }
@@ -1018,6 +1124,7 @@ private fun EtapeNotes(
         grades.isEmpty() && pointsDisponibles > 0.0 -> Text(translate("notation.notesAide"), fontSize = 13.sp, color = discretNotation())
     }
     rule?.let { BilanBareme(it, pointsDisponibles) }
+    CarteNotesEnLigne(gradingViewModel, rule, grades.size)
 
     stats?.let { s ->
         FlowRow(mainAxisSpacing = 8.dp, crossAxisSpacing = 8.dp) {
@@ -1212,7 +1319,7 @@ private fun HistogramBars(distribution: ExamGradingViewModel.MetricDistribution,
     val yRange = 0f..(maxCount.toFloat() * 1.15f).coerceAtLeast(1f)
     val barData = distribution.histogram.map { bin -> verticalBarPlotEntry(((bin.from + bin.to) / 2.0).toFloat(), 0f, bin.count.toFloat()) }
 
-    XYGraph(
+    GrapheXY(
             xAxisLabels = { GraphFormattingUtils.formatAxisTick(it, xRange) },
             yAxisLabels = { GraphFormattingUtils.formatAxisTick(it, yRange) },
             xAxisModel = FloatLinearAxisModel(xRange, minimumMajorTickIncrement = ((maxX - minX) / 5f).coerceAtLeast(0.1f)),
@@ -1221,7 +1328,7 @@ private fun HistogramBars(distribution: ExamGradingViewModel.MetricDistribution,
             yAxisTitle = translate("notation.nombreCopies"),
             modifier = Modifier.fillMaxWidth().height(200.dp)
     ) {
-        VerticalBarPlot(data = barData, bar = {
+        VerticalBarPlot(data = barData, bar = { _, _, _ ->
             DefaultVerticalBar(brush = SolidColor(VetNutriColors.Primary.copy(alpha = 0.70f)), modifier = Modifier.fillMaxSize())
         }, barWidth = 0.92f)
         listOfNotNull(criterionLow, criterionHigh).forEach { x ->

@@ -1,7 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Export
 
-import kotlinx.datetime.Clock
-import kotlinx.datetime.Instant
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.serialization.Serializable
 
 /** Modèle de données pour une section HTML réutilisable */

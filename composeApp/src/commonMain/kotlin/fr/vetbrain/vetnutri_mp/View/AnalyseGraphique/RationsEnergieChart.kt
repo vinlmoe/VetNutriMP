@@ -289,7 +289,7 @@ fun RationsEnergieChart(
                         // Graphique avec numéros superposés
                         BoxWithConstraints(modifier = Modifier.height(LocalHauteurGraphique.current).clipToBounds()) {
                                 // Graphique principal
-                                XYGraph(
+                                GrapheXY(
                                         xAxisLabels = { GraphFormattingUtils.formatAxisTick(it, xRange) },
                                         yAxisLabels = { GraphFormattingUtils.formatAxisTick(it, yRange) },
                                         xAxisModel =

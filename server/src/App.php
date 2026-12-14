@@ -11,21 +11,40 @@ use VetNutri\Auth\PasswordHasher;
 use VetNutri\Auth\RateLimiter;
 use VetNutri\Auth\SessionManager;
 use VetNutri\Auth\TwoFactor;
+use VetNutri\Catalog\CatalogImporter;
+use VetNutri\Catalog\CatalogPublisher;
+use VetNutri\Catalog\CatalogSnapshots;
+use VetNutri\Catalog\Citations;
+use VetNutri\Catalog\CatalogGroups;
+use VetNutri\Catalog\Fiches;
+use VetNutri\Catalog\GroupCatalog;
+use VetNutri\Catalog\GroupVisibility;
+use VetNutri\Catalog\Proposals;
+use VetNutri\Catalog\ReservedIds;
 use VetNutri\Crypto\BlindIndex;
 use VetNutri\Crypto\FieldCipher;
 use VetNutri\Crypto\KeyRing;
 use VetNutri\Crypto\MasterKey;
 use VetNutri\Db\Database;
 use VetNutri\Db\Migrator;
+use VetNutri\Exam\ExamService;
+use VetNutri\Exam\SchoolStudents;
 use VetNutri\Http\Kernel;
 use VetNutri\Http\Router;
+use VetNutri\Mail\FileMailer;
 use VetNutri\Mail\MailTemplates;
 use VetNutri\Mail\Mailer;
 use VetNutri\Mail\MemoryMailer;
 use VetNutri\Mail\PhpMailer;
 use VetNutri\Maintenance\Purger;
+use VetNutri\Research\ResearchConsents;
+use VetNutri\Research\ResearchExporter;
+use VetNutri\Research\ResearchOptOuts;
 use VetNutri\Support\Clock;
 use VetNutri\Support\SystemClock;
+use VetNutri\Sync\RowCodec;
+use VetNutri\Sync\SyncService;
+use VetNutri\User\AccountService;
 use VetNutri\User\UserRepository;
 use VetNutri\Workspace\Access;
 use VetNutri\Workspace\InvitationService;
@@ -198,6 +217,146 @@ final class App
         ));
     }
 
+    public function reservedIds(): ReservedIds
+    {
+        return $this->service('reservedIds', fn (): ReservedIds => new ReservedIds($this->db()));
+    }
+
+    public function rowCodec(): RowCodec
+    {
+        return $this->service('rowCodec', fn (): RowCodec => new RowCodec(
+            $this->cipher(),
+            $this->blindIndex(),
+            $this->config->int('sync.max_row_bytes', RowCodec::DEFAULT_MAX_ROW_BYTES),
+        ));
+    }
+
+    public function sync(): SyncService
+    {
+        return $this->service('sync', fn (): SyncService => new SyncService(
+            $this->db(),
+            $this->rowCodec(),
+            $this->revisions(),
+            $this->clock(),
+            $this->reservedIds(),
+            $this->citations(),
+            $this->groupVisibility(),
+        ));
+    }
+
+    /** Lignes qui citent une fiche versionnée (règle des versions du catalogue personnel). */
+    public function citations(): Citations
+    {
+        return $this->service('citations', fn (): Citations => new Citations($this->db()));
+    }
+
+    /** Fiches versionnées : format, lecture, comparaison, règle des versions. */
+    public function fiches(): Fiches
+    {
+        return $this->service('fiches', fn (): Fiches => new Fiches($this->db(), $this->rowCodec(), $this->groupVisibility()));
+    }
+
+    /** Visibilité des fiches personnelles d'autres espaces à travers les groupes. */
+    public function groupVisibility(): GroupVisibility
+    {
+        return $this->service('groupVisibility', fn (): GroupVisibility => new GroupVisibility($this->db(), $this->citations(), $this->clock()));
+    }
+
+    /** Groupes de partage des bases personnelles, membres, invitations, partages. */
+    public function catalogGroups(): CatalogGroups
+    {
+        return $this->service('catalogGroups', fn (): CatalogGroups => new CatalogGroups(
+            $this->db(),
+            $this->cipher(),
+            $this->workspaces(),
+            $this->users(),
+            $this->access(),
+            $this->fiches(),
+            $this->mailer(),
+            $this->mailTemplates(),
+            $this->clock(),
+        ));
+    }
+
+    /** Fiches de groupe lisibles par un espace (GET …/catalog/visible) et duplication. */
+    public function groupCatalog(): GroupCatalog
+    {
+        return $this->service('groupCatalog', fn (): GroupCatalog => new GroupCatalog(
+            $this->db(),
+            $this->groupVisibility(),
+            $this->fiches(),
+            $this->sync(),
+            $this->catalogGroups(),
+            $this->revisions(),
+            $this->clock(),
+        ));
+    }
+
+    /** Propositions, décisions, changements en attente, nouvelles versions personnelles. */
+    public function proposals(): Proposals
+    {
+        return $this->service('proposals', fn (): Proposals => new Proposals(
+            $this->db(),
+            $this->fiches(),
+            $this->cipher(),
+            $this->reservedIds(),
+            $this->adminLog(),
+            $this->access(),
+            $this->users(),
+            $this->revisions(),
+            $this->mailer(),
+            $this->mailTemplates(),
+            $this->clock(),
+            $this->catalogGroups(),
+            $this->groupVisibility(),
+        ));
+    }
+
+    /** Publication des changements en attente (nouvelle version de la base partagée). */
+    public function catalogPublisher(): CatalogPublisher
+    {
+        return $this->service('catalogPublisher', fn (): CatalogPublisher => new CatalogPublisher(
+            $this->db(),
+            $this->fiches(),
+            $this->rowCodec(),
+            $this->catalogSnapshots(),
+            $this->catalogImporter(),
+            $this->reservedIds(),
+            $this->revisions(),
+            $this->adminLog(),
+            $this->users(),
+            $this->mailTemplates(),
+            $this->proposals(),
+            $this->clock(),
+        ));
+    }
+
+    /** Instantanés de la base partagée (dossier : config catalog.snapshot_dir). */
+    public function catalogSnapshots(): CatalogSnapshots
+    {
+        return $this->service('catalogSnapshots', function (): CatalogSnapshots {
+            $dossier = $this->config->get('catalog.snapshot_dir');
+            return new CatalogSnapshots(
+                $this->db(),
+                $this->rowCodec(),
+                is_string($dossier) && $dossier !== '' ? rtrim($dossier, '/') : self::rootDir() . '/var/catalog',
+            );
+        });
+    }
+
+    public function catalogImporter(): CatalogImporter
+    {
+        return $this->service('catalogImporter', fn (): CatalogImporter => new CatalogImporter(
+            $this->db(),
+            $this->rowCodec(),
+            $this->catalogSnapshots(),
+            $this->adminLog(),
+            $this->clock(),
+            $this->reservedIds(),
+            $this->citations(),
+        ));
+    }
+
     public function access(): Access
     {
         return $this->service('access', fn (): Access => new Access($this->workspaces()));
@@ -208,6 +367,73 @@ final class App
         return $this->service('invitations', fn (): InvitationService => new InvitationService(
             $this->db(),
             $this->workspaces(),
+            $this->clock(),
+            $this->schoolStudents(),
+        ));
+    }
+
+    public function schoolStudents(): SchoolStudents
+    {
+        return $this->service('schoolStudents', fn (): SchoolStudents => new SchoolStudents(
+            $this->db(),
+            $this->cipher(),
+            $this->clock(),
+        ));
+    }
+
+    public function exams(): ExamService
+    {
+        return $this->service('exams', fn (): ExamService => new ExamService(
+            $this->db(),
+            $this->cipher(),
+            $this->schoolStudents(),
+            $this->clock(),
+        ));
+    }
+
+    /** Accord des espaces pour la recherche sur données anonymisées. */
+    public function researchConsents(): ResearchConsents
+    {
+        return $this->service('researchConsents', fn (): ResearchConsents => new ResearchConsents($this->db(), $this->clock()));
+    }
+
+    /** Oppositions des clients (« Exclure de la recherche » sur la fiche d'un animal). */
+    public function researchOptOuts(): ResearchOptOuts
+    {
+        return $this->service('researchOptOuts', fn (): ResearchOptOuts => new ResearchOptOuts($this->db(), $this->clock()));
+    }
+
+    /** Extraction anonymisée et transmissions (bin/research-export.php ; dossier : config research.export_dir). */
+    public function researchExporter(): ResearchExporter
+    {
+        return $this->service('researchExporter', function (): ResearchExporter {
+            $dossier = $this->config->get('research.export_dir');
+            return new ResearchExporter(
+                $this->db(),
+                $this->users(),
+                $this->twoFactor(),
+                $this->researchConsents(),
+                $this->researchOptOuts(),
+                $this->cipher(),
+                $this->adminLog(),
+                $this->clock(),
+                is_string($dossier) && $dossier !== '' ? rtrim($dossier, '/') : self::rootDir() . '/var/research',
+                self::rootDir() . '/public',
+            );
+        });
+    }
+
+    /** Droits du titulaire d'un compte : export de ses données, suppression du compte. */
+    public function accounts(): AccountService
+    {
+        return $this->service('accounts', fn (): AccountService => new AccountService(
+            $this->db(),
+            $this->cipher(),
+            $this->users(),
+            $this->workspaces(),
+            $this->sync(),
+            $this->proposals(),
+            $this->adminLog(),
             $this->clock(),
         ));
     }
@@ -226,6 +452,7 @@ final class App
     {
         return $this->service('mailer', fn (): Mailer => match ($this->config->string('mail.transport', 'mail')) {
             'memory' => new MemoryMailer(),
+            'file' => new FileMailer($this->config->string('mail.directory')),
             default => new PhpMailer($this->config->string('mail.from'), $this->config->string('mail.from_name', 'VetNutri')),
         });
     }
@@ -242,6 +469,8 @@ final class App
             $this->tokens(),
             $this->rateLimiter(),
             $this->users(),
+            $this->db(),
+            $this->config->int('catalog.history_versions', Purger::CATALOG_HISTORY_VERSIONS),
         ));
     }
 

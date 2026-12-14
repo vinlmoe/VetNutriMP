@@ -1,8 +1,7 @@
 package fr.vetbrain.vetnutri_mp
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import fr.vetbrain.vetnutri_mp.DataBase.AppDatabase
+import fr.vetbrain.vetnutri_mp.Sync.SynchronisationService
+import fr.vetbrain.vetnutri_mp.DataBase.*
 import fr.vetbrain.vetnutri_mp.Repository.AnimalRepository
 import fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository
 import fr.vetbrain.vetnutri_mp.Repository.ConseilRepository
@@ -29,6 +28,11 @@ import fr.vetbrain.vetnutri_mp.Service.FileService
 import fr.vetbrain.vetnutri_mp.Service.StartupService
 import fr.vetbrain.vetnutri_mp.Utils.createPreferencesStorage
 
+/**
+ * Dépendances de l'application (injection manuelle), communes aux applications installées
+ * (`rememberAppContainer`, base Room) et à la version web (`EnLigne/ConteneurWeb`, données de
+ * l'espace en ligne). Les vues et ViewModels ne voient que les interfaces de dépôt.
+ */
 data class AppContainer(
     val animalRepository: AnimalRepository,
     val foodRepository: FoodRepository,
@@ -44,83 +48,70 @@ data class AppContainer(
     val startupService: StartupService,
     val preferencesRepository: PreferencesRepository,
     val multiRationExplorationRepository: MultiRationExplorationRepository,
-    val previsionPoidsRepository: fr.vetbrain.vetnutri_mp.Repository.PrevisionPoidsRepository
+    val previsionPoidsRepository: fr.vetbrain.vetnutri_mp.Repository.PrevisionPoidsRepository,
+    /** Compte et synchronisation avec le serveur (facultatif : sans compte, rien ne change). */
+    val synchronisation: SynchronisationService
 )
 
-@Composable
-fun rememberAppContainer(appDatabase: AppDatabase): AppContainer {
-    val animalRepository =
-        remember {
-            DatabaseAnimalRepository(
-                appDatabase.animalDao(),
-                appDatabase.foodDao(),
-                appDatabase.nutrientValueDao()
-            )
-        }
-    val foodRepository =
-        remember { DatabaseFoodRepository(
-            appDatabase.foodDao(),
-            appDatabase.nutrientValueDao(),
-            appDatabase.customNutrientDao(),
-            appDatabase.alimentBiblioRefDao(),
-            appDatabase.biblioRefDao(),
-            appDatabase.energyPerSpeciesDao()
-        ) }
-    val consultationRepository =
-        remember { DatabaseConsultationRepository(appDatabase.consultationDao(), foodRepository) }
-    val examGradingRepository = remember { DatabaseExamGradingRepository(appDatabase.examGradingDao()) }
-    val recipeRepository = remember { DatabaseRecipeRepository(appDatabase.recipeDao(), appDatabase.foodDao()) }
-    val biblioRefRepository = remember { DatabaseBiblioRefRepository(appDatabase.biblioRefDao()) }
-    val equationRepository =
-        remember { DatabaseEquationRepository(appDatabase.equationDao(), appDatabase.biblioRefDao()) }
-    val conseilRepository = remember { DatabaseConseilRepository(appDatabase.htmlSectionDao()) }
-    val referenceRepository =
-        remember {
-            DatabaseReferenceEvRepository(
-                appDatabase.referenceEvDao(),
-                appDatabase.equationDao(),
-                appDatabase.biblioRefDao()
-            )
-        }
-    val exportImportRepository =
-        remember {
-            ExportImportRepository(
-                animalRepository = animalRepository,
-                foodRepository = foodRepository,
-                equationRepository = equationRepository,
-                referenceRepository = referenceRepository,
-                biblioRepository = biblioRefRepository,
-                consultationRepository = consultationRepository,
-                recipeRepository = recipeRepository,
-                conseilRepository = conseilRepository
-            )
-        }
-    val fileService = remember { createFileService() }
-    val startupService = remember { StartupService(exportImportRepository, fileService) }
-    val preferencesRepository = remember { PreferencesRepository(createPreferencesStorage()) }
-    val multiRationExplorationRepository =
-        remember { DatabaseMultiRationExplorationRepository(appDatabase.multiRationExplorationDao()) }
-    val previsionPoidsRepository = remember {
-        fr.vetbrain.vetnutri_mp.Repository.DatabasePrevisionPoidsRepository(
-            appDatabase.weightForecastLogDao(), createPreferencesStorage()
-        )
-    }
+/** Accès aux tables : la base Room (`AppDatabase`) ou, en ligne, `EnLigne/DaosEnLigne`. */
+interface DaosApplication {
+    fun foodDao(): FoodDao
+    fun animalDao(): AnimalDao
+    fun consultationDao(): ConsultationDao
+    fun recipeDao(): RecipeDao
+    fun nutrientValueDao(): NutrientValueDao
+    fun customNutrientDao(): CustomNutrientDao
+    fun biblioRefDao(): BiblioRefDao
+    fun alimentBiblioRefDao(): AlimentBiblioRefDao
+    fun equationDao(): EquationDao
+    fun referenceEvDao(): ReferenceEvDao
+    fun htmlSectionDao(): HtmlSectionDao
+    fun examGradingDao(): ExamGradingDao
+    fun energyPerSpeciesDao(): EnergyPerSpeciesDao
+    fun multiRationExplorationDao(): MultiRationExplorationDao
+    fun weightForecastLogDao(): WeightForecastLogDao
+}
 
-    return AppContainer(
+/**
+ * Dépôts des données de l'application et dépôt d'import / export qui les combine, construits sur
+ * des [DaosApplication]. Seule construction de ces dépôts : `rememberAppContainer` et l'outil
+ * d'export des lignes du catalogue (`Outils/ExportLignesCatalogue`, desktop) passent par
+ * `RoomRepositories`, la version web par `ConteneurWeb` : même câblage partout.
+ */
+open class DepotsDonnees(daos: DaosApplication) {
+    val animalRepository = DatabaseAnimalRepository(
+        daos.animalDao(),
+        daos.foodDao(),
+        daos.nutrientValueDao()
+    )
+    val foodRepository = DatabaseFoodRepository(
+        daos.foodDao(),
+        daos.nutrientValueDao(),
+        daos.customNutrientDao(),
+        daos.alimentBiblioRefDao(),
+        daos.biblioRefDao(),
+        daos.energyPerSpeciesDao()
+    )
+    val consultationRepository = DatabaseConsultationRepository(daos.consultationDao(), foodRepository)
+    val recipeRepository = DatabaseRecipeRepository(daos.recipeDao(), daos.foodDao())
+    val biblioRefRepository = DatabaseBiblioRefRepository(daos.biblioRefDao())
+    val equationRepository = DatabaseEquationRepository(daos.equationDao(), daos.biblioRefDao())
+    val conseilRepository = DatabaseConseilRepository(daos.htmlSectionDao())
+    val referenceRepository = DatabaseReferenceEvRepository(
+        daos.referenceEvDao(),
+        daos.equationDao(),
+        daos.biblioRefDao()
+    )
+    val examGradingRepository = DatabaseExamGradingRepository(daos.examGradingDao())
+    val multiRationExplorationRepository = DatabaseMultiRationExplorationRepository(daos.multiRationExplorationDao())
+    val exportImportRepository = ExportImportRepository(
         animalRepository = animalRepository,
         foodRepository = foodRepository,
-        consultationRepository = consultationRepository,
-        examGradingRepository = examGradingRepository,
-        recipeRepository = recipeRepository,
-        biblioRefRepository = biblioRefRepository,
         equationRepository = equationRepository,
-        conseilRepository = conseilRepository,
         referenceRepository = referenceRepository,
-        exportImportRepository = exportImportRepository,
-        fileService = fileService,
-        startupService = startupService,
-        preferencesRepository = preferencesRepository,
-        multiRationExplorationRepository = multiRationExplorationRepository,
-        previsionPoidsRepository = previsionPoidsRepository
+        biblioRepository = biblioRefRepository,
+        consultationRepository = consultationRepository,
+        recipeRepository = recipeRepository,
+        conseilRepository = conseilRepository
     )
 }

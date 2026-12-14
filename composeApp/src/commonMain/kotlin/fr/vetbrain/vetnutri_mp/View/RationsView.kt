@@ -114,6 +114,7 @@ fun RationsView(
         }
         val availableReferences by viewModel.availableReferences.collectAsState()
         val selectedRation by viewModel.selectedRation.collectAsState()
+        val lectureSeuleFiche by viewModel.lectureSeule.collectAsState()
         val rationAnalysisScope by viewModel.rationAnalysisScope.collectAsState()
 
         // Mode d'analyse groupée : la ration analysée n'est plus une ration de la consultation mais
@@ -737,6 +738,15 @@ fun RationsView(
                                 typeTroupeauAnalyse = typeTroupeauAnalyse,
                                 viewModel = viewModel
                         )
+                        // Catalogue synchronisé : aliments remplacés par une nouvelle version
+                        selectedRation?.let { ration ->
+                                NouvellesVersionsRation(
+                                        aliments = ration.alimentMutableList,
+                                        modifiable = !analyseGroupee && !isExamMode && !lectureSeuleFiche,
+                                        onMettreAJour = viewModel::remplacerAlimentsParNouvelleVersion,
+                                        modifier = Modifier.padding(horizontal = AppSizes.paddingMedium)
+                                )
+                        }
                         }
 
                         // Contenu principal - grille 2x2 de cartes (colonnes fixes 50/50).

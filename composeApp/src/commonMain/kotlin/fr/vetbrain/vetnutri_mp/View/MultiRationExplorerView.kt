@@ -315,19 +315,7 @@ private fun BlocCalcul(viewModel: MultiRationViewModel, p: ParametresExploration
                 Text(translate("multiration.calculerTout"))
             }
         } else {
-            LinearProgressIndicator(
-                    progress = if (enCours.total > 0) enCours.faits.toFloat() / enCours.total else 0f,
-                    color = VetNutriColors.Primary,
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                        translate("multiration.progression", formaterEntier(enCours.faits.toLong()), formaterEntier(enCours.total.toLong())),
-                        fontSize = 12.sp,
-                        modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = { viewModel.annulerCalcul() }) { Text(translate("multiration.annuler")) }
-            }
+            BarreProgressionCalcul(enCours) { viewModel.annulerCalcul() }
         }
     }
 }
@@ -973,6 +961,16 @@ private fun PanneauResultats(viewModel: MultiRationViewModel, modifier: Modifier
 
         @Composable
         fun Bandeaux() {
+            // Progression visible aussi dans la zone des résultats (seule affichée sur petit écran).
+            progression?.let { enCours ->
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), elevation = 0.dp, border = BorderStroke(1.dp, bordure)) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Text(translate("multiration.calculEnCours"), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(6.dp))
+                        BarreProgressionCalcul(enCours) { viewModel.annulerCalcul() }
+                    }
+                }
+            }
             erreur?.let { Bandeau(it, MaterialTheme.colors.error, Icons.Default.Warning) { viewModel.effacerErreur() } }
             message?.let { Bandeau(it, VertConforme, Icons.Default.CheckCircle) { viewModel.effacerMessage() } }
             if (r != null && parametresDuResultat != null && parametresDuResultat != p) {
@@ -985,7 +983,7 @@ private fun PanneauResultats(viewModel: MultiRationViewModel, modifier: Modifier
         if (r == null) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 Bandeaux()
-                EtatInitial(progression != null)
+                EtatInitial()
             }
             return@BoxWithConstraints
         }
@@ -1047,7 +1045,7 @@ private fun PanneauResultats(viewModel: MultiRationViewModel, modifier: Modifier
 
 /** Premier affichage, avant tout calcul : les trois étapes. */
 @Composable
-private fun EtatInitial(enCours: Boolean) {
+private fun EtatInitial() {
     Card(Modifier.fillMaxWidth().padding(vertical = 8.dp), elevation = 0.dp, border = BorderStroke(1.dp, bordure)) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1065,14 +1063,27 @@ private fun EtatInitial(enCours: Boolean) {
                     Text(translate("multiration.vide.$cle"), fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp))
                 }
             }
-            if (enCours) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = VetNutriColors.Primary)
-                    Spacer(Modifier.width(10.dp))
-                    Text(translate("multiration.calculEnCours"), fontSize = 13.sp)
-                }
-            }
         }
+    }
+}
+
+/** Barre de progression du calcul : scénarios traités, pourcentage et annulation. */
+@Composable
+private fun BarreProgressionCalcul(enCours: MultiRationViewModel.Progression, onAnnuler: () -> Unit) {
+    val part = if (enCours.total > 0) enCours.faits.toFloat() / enCours.total else 0f
+    LinearProgressIndicator(
+            progress = part,
+            color = VetNutriColors.Primary,
+            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+                translate("multiration.progression", formaterEntier(enCours.faits.toLong()), formaterEntier(enCours.total.toLong())) +
+                        " · ${(part * 100).toInt()} %",
+                fontSize = 12.sp,
+                modifier = Modifier.weight(1f)
+        )
+        TextButton(onClick = onAnnuler) { Text(translate("multiration.annuler")) }
     }
 }
 

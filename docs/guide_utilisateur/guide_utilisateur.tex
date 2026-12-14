@@ -288,6 +288,13 @@ L'écran principal est la liste des animaux. Tout part de là.
 \rep{11} & \ui{Analyses croisées} : comparer les consultations de plusieurs animaux (section~\ref{sec:analyses-croisees}). \\
 \end{tabularx}
 
+\textbf{Rechercher dans une liste.} Toutes les recherches (animaux, aliments, référentiels,
+équations, bibliographie, recettes, conseils) ignorent les majuscules, les accents et les
+ligatures : \og oeuf \fg{} trouve \og Œuf \fg{}, \og chien age \fg{} trouve \og Chien âgé \fg{}.
+Chaque mot tapé doit figurer quelque part dans la fiche, dans n'importe quel ordre : \og royal
+renal \fg{} trouve les aliments rénaux de cette marque. La race d'un animal se trouve dans les
+trois langues de l'interface.
+
 % ================================================================== 4
 \section{Cas pratique : la ration de Filou, pas à pas}
 \label{sec:cas}
@@ -1066,7 +1073,7 @@ analyses de toutes les consultations qui les utilisent.
 \section{Paramètres}
 \label{sec:parametres}
 
-La roue dentée de l'écran principal ouvre les paramètres, en six onglets.
+La roue dentée de l'écran principal ouvre les paramètres, en sept onglets.
 
 \begin{tabularx}{\linewidth}{@{}l X@{}}
 \toprule
@@ -1081,6 +1088,8 @@ conseils) \\
 \ui{Recettes} & recettes enregistrées depuis les rations \\
 \ui{Administration} & multiration, réimport des données initiales, sauvegardes, import
 VetNutri~2, maintenance \\
+\ui{Compte et synchronisation} & serveur, connexion, espace, état de la synchronisation, conflits,
+envois refusés, propositions, données d'anciens espaces \\
 \bottomrule
 \end{tabularx}
 
@@ -1098,7 +1107,7 @@ espèce} fixe l'unité d'expression des besoins (par exemple \og par 1000 kcal\f
   \repere{1300}{812}{5}}
 
 \begin{tabularx}{\linewidth}{@{}c X@{}}
-\rep{1} & Les six onglets des paramètres. \\
+\rep{1} & Les onglets des paramètres (la capture montre les six premiers). \\
 \rep{2} & Les coordonnées du praticien, reprises sur l'ordonnance. \\
 \rep{3} & \ui{Enregistrer} les coordonnées. \\
 \rep{4} & \ui{Expression des besoins par espèce} : l'unité dans laquelle les besoins sont affichés. \\
@@ -1156,6 +1165,13 @@ Les boutons rouges \ui{Vider la base de données\ldots} suppriment définitiveme
 les animaux, les référentiels, les équations ou les bibliographies. Faites une sauvegarde avant
 de les utiliser.
 \end{attention}
+
+Quand l'appareil est associé à un espace (onglet \ui{Compte et synchronisation}), la base
+d'aliments, de référentiels, d'équations et de références est gérée par le serveur : l'import
+automatique et l'effacement de ces tables sont désactivés, et la suppression des animaux est aussi
+faite dans l'espace à la synchronisation suivante. Après un changement d'espace, les fiches de
+l'espace quitté restent sur l'appareil sans être envoyées au nouvel espace ; l'onglet
+\ui{Compte et synchronisation} propose de les retirer.
 
 \subsection{Sauvegardes}
 \label{sec:sauvegardes}
@@ -1233,6 +1249,223 @@ rien n'y est enregistré, et le bouton \ui{Retour à la notation} ramène à l'�
 perdre les notes calculées. \ui{Sauvegarder la notation} enregistre dans un seul fichier le
 barème, ses versions, les notes et les copies (animaux, consultations, aliments et référentiels
 utilisés) ; \ui{Reprendre une notation…} restaure ce fichier, y compris sur un autre poste.
+
+\subsection{Compte et synchronisation}
+\label{sec:synchronisation}
+
+\textbf{Est-ce obligatoire ?} Non. Sans compte, l'application fonctionne comme avant, entièrement
+sur l'appareil. Un compte sert à retrouver ses dossiers sur plusieurs appareils et dans la version
+web, à travailler à plusieurs dans un cabinet ou une école, à rendre et noter des examens en ligne
+et à proposer des fiches pour la base partagée.
+
+\textbf{Créer un compte.} Depuis la version web (section~\ref{sec:version-web}),
+\ui{Créer un compte} sur l'écran de connexion : adresse, mot de passe, nom affiché, profession,
+numéro d'ordre et clé d'invitation facultatifs, et la case d'acceptation des conditions
+d'utilisation et de la politique de confidentialité (jamais cochée d'avance ; les deux textes
+s'ouvrent par les liens sous le formulaire). Confirmez votre adresse par le lien reçu ; un
+administrateur valide ensuite le compte, sauf si une clé d'invitation d'un cabinet ou d'une école
+l'a déjà rattaché.
+
+\textbf{Associer l'appareil}, Paramètres > \ui{Compte et synchronisation} :
+\begin{enumerate}
+  \item \ui{Serveur} : saisissez l'adresse du serveur, puis \ui{Enregistrer l'adresse}.
+  \item \ui{Connexion} : adresse électronique, mot de passe et, s'il est demandé, le code de
+        double authentification (ou un code de secours).
+  \item \ui{Espace synchronisé} : choisissez l'espace (personnel, cabinet ou école ; votre rôle est
+        indiqué). Au premier choix, une fenêtre récapitule les données de l'appareil par table :
+        \ui{Envoyer} les copie dans l'espace, \ui{Ne pas envoyer (rester local)} laisse l'appareil
+        tel qu'il était.
+\end{enumerate}
+Ensuite la synchronisation tourne seule ; \ui{Synchroniser maintenant} la relance. Hors ligne,
+les modifications sont gardées et partent à la reconnexion. La section \ui{État} indique la
+dernière synchronisation, les modifications en attente, les envois refusés et la version de la
+base partagée.
+
+\textbf{Conflits.} Si une même fiche a été modifiée sur l'appareil et ailleurs, une seule version
+est gardée et l'autre apparaît dans \ui{Conflits (versions écartées)}, avec la raison ; relisez la
+fiche puis \ui{Marquer comme vus}. Un envoi refusé (rôle en lecture seule, fiche partagée modifiée
+sur l'appareil\dots) est listé dans \ui{Envois refusés}, avec \ui{Réessayer}.
+
+\textbf{Base partagée et groupes.} Les fiches de la base partagée et celles qu'un groupe partage
+avec votre espace sont en lecture seule ; un bandeau l'indique en haut de la fiche avec
+\ui{Dupliquer dans ma base} et \ui{Demander une révision}. Une fiche de votre espace peut être
+soumise par \ui{Proposer pour la base partagée} ; leur suivi est dans \ui{Mes propositions pour la
+base partagée}. Quand un aliment utilisé dans une ration a une nouvelle version, la ration
+propose \ui{Mettre à jour}.
+
+\textbf{Changer d'espace ou arrêter.} Changer d'espace demande confirmation ; les fiches de
+l'espace quitté restent sur l'appareil, ne partent plus et peuvent être retirées (\ui{Données
+d'anciens espaces}). \ui{Se déconnecter} ferme la session sans dissocier l'appareil ;
+\ui{Dissocier cet appareil} arrête la synchronisation en gardant les données sur l'appareil.
+
+\subsection{Mon compte : vos données et la confidentialité}
+\label{sec:mon-compte}
+
+La section \ui{Mon compte} est en tête de Paramètres > \ui{Compte et synchronisation} (application
+connectée) ou de Paramètres > \ui{Compte} (version web). Sans compte, elle indique seulement qu'il
+faut se connecter : rien ne quitte alors l'appareil, en dehors des fonctions de partage que vous
+utilisez explicitement (partage par lien ou QR code).
+
+\begin{description}
+  \item[\ui{Conditions d'utilisation et confidentialité}] La version que vous avez acceptée, et les
+        liens vers les \ui{Conditions d'utilisation} et la \ui{Politique de confidentialité}. Quand
+        une nouvelle version est publiée, lisez-la puis cochez la case et \ui{Accepter} (la version
+        web le propose aussi à la connexion ; \ui{Plus tard} remet la décision). Si le serveur
+        publie une version plus récente que celle connue de l'application, mettez d'abord
+        l'application à jour.
+  \item[\ui{Exporter mes données}] Un fichier JSON avec tout ce que le serveur garde à votre nom :
+        profil, conditions acceptées, appartenances et rôles, espaces dont vous êtes le seul membre
+        avec toutes leurs données en clair, propositions, décisions de recherche, copies d'examen et
+        notes publiées. Les données des cabinets et écoles partagés avec d'autres membres ne sont
+        pas dans ce fichier : demandez-les au responsable de l'espace.
+  \item[\ui{Supprimer mon compte}] La fenêtre montre d'abord les conséquences : espaces effacés
+        avec leurs données (espace personnel, espaces dont vous êtes le seul membre), espaces
+        quittés (leurs données restent, sans votre nom), copies d'examen effacées. Saisissez le mot
+        de passe et, si la double authentification est active, un code, puis
+        \ui{Supprimer définitivement}. La suppression est refusée tant que vous êtes le seul
+        responsable d'un cabinet ou d'une école qui a d'autres membres ou des étudiants : confiez
+        d'abord ce rôle à un autre membre. Elle l'est aussi tant qu'un de ces espaces effacés est
+        le seul responsable d'un groupe de partage qui a d'autres membres : nommez d'abord un autre
+        espace responsable. La fenêtre annonce les groupes supprimés (sans autre membre) et les
+        groupes quittés, dont les membres ne verront plus vos fiches partagées. Dans l'application installée, les données restent sur
+        l'appareil, qui n'est plus associé à aucun espace ; dans la version web, la page revient à
+        la connexion.
+\end{description}
+
+\begin{attention}
+La suppression est définitive : exportez vos données avant si vous voulez les garder. Les fiches
+d'un espace supprimé que vous partagiez avec un groupe disparaissent aussi pour les autres membres
+du groupe.
+\end{attention}
+
+Les liens vers les conditions d'utilisation et la politique de confidentialité figurent aussi dans
+la fenêtre des conditions générales du premier lancement (\ui{Lire et accepter les conditions}) et
+sur l'écran de connexion de la version web.
+
+\subsection{Examens en ligne (écoles)}
+\label{sec:examens-en-ligne}
+
+\textbf{Quand l'utiliser ?} Pour faire rendre et noter un examen sans échanger de fichiers. Il
+faut un compte : version web, ou application installée associée à un compte (Paramètres >
+\ui{Compte et synchronisation}). L'écran \ui{Examens en ligne} s'ouvre par l'icône en forme
+d'école de la barre de la liste des animaux.
+
+\textbf{Enseignant} (vétérinaire ou responsable d'une école), onglet \ui{Enseignant} :
+\begin{enumerate}
+  \item \ui{Créer une école} si besoin, puis \ui{Créer une clé d'inscription (30 jours)} : la clé
+        n'est montrée qu'une fois, transmettez-la aux étudiants.
+  \item \ui{Nouvel examen} : titre, identifiants d'examen et d'exercice (ceux de la notation),
+        consignes, ouverture et clôture (heure locale), état. \ui{Brouillon} : invisible des
+        étudiants ; \ui{Publié} : remise possible entre l'ouverture et la clôture ; \ui{Clos} :
+        plus aucune remise.
+  \item Après la clôture, ouvrez l'espace de l'école puis \ui{Ouvrir la notation} : à l'étape
+        \ui{Copies}, \ui{Copies remises en ligne} trouve l'examen et \ui{Charger les copies
+        remises} les importe (une copie déjà chargée n'est pas réimportée, celle d'une remise
+        précédente est remplacée). Les copies ne se chargent que dans l'espace de l'école : si un
+        autre espace est ouvert, la carte l'indique. Une copie ne remplace aucune de vos fiches : un
+        référentiel ou un aliment que vous n'avez pas est importé à part, sous un identifiant propre
+        à la copie. Chaque copie porte le courriel du compte de l'étudiant, précédé de son numéro
+        (que l'étudiant déclare lui-même). Notez comme d'habitude.
+  \item À l'étape \ui{Notes}, \ui{Notes en ligne} > \ui{Publier les notes} : chaque étudiant voit
+        sa note et le détail par critère, et seulement la sienne. La publication attend la clôture
+        de l'examen ; avant, \ui{Enregistrer les notes} les envoie sans les montrer. Une note
+        calculée avant une nouvelle remise de l'étudiant est signalée comme portant sur une remise
+        précédente : rechargez les copies et recalculez. \ui{Envoyer les notes à jour} après une
+        correction, \ui{Dépublier} pour les masquer.
+\end{enumerate}
+
+\textbf{Étudiant}, onglet \ui{Étudiant} : saisissez la clé de l'école et \ui{Rejoindre} (ou donnez-la
+à la création du compte), puis votre numéro d'étudiant. L'école ne voit que les copies rendues,
+jamais le reste de votre espace. Traitez le cas dans votre espace, ouvrez la fiche de l'animal,
+menu \ui{Rendre ma copie} : choisissez l'examen et la consultation, puis \ui{Rendre}. La copie
+(l'animal, cette consultation et ses rations) est figée au moment de la remise. Une nouvelle remise
+avant la clôture remplace la précédente ; après la clôture, la remise est refusée. La note
+apparaît dans \ui{Mes examens} quand l'enseignant la publie.
+
+\subsection{Recherche sur données anonymisées}
+\label{sec:recherche-anonymisee}
+
+\textbf{Quand l'utiliser ?} Pour permettre, si vous le souhaitez, que les données de votre espace
+contribuent à des travaux de recherche en nutrition vétérinaire, sous forme anonymisée. Il faut
+un compte : version web, ou application installée associée à un espace (Paramètres >
+\ui{Compte et synchronisation}). Sans compte, la section n'affiche que son explication.
+
+\textbf{Accord de l'espace} : Paramètres > \ui{Compte et synchronisation} (\ui{Compte} dans la
+version web), section \ui{Recherche sur données anonymisées}. Lisez l'information, cochez la case
+\ui{J'ai lu l'information\dots} (elle n'est jamais cochée d'avance) puis \ui{Donner l'accord}.
+L'accord est facultatif et distinct des conditions d'utilisation ; seul le responsable de l'espace
+(le titulaire pour un espace personnel) le donne ou le retire, les autres membres voient son état.
+\ui{Retirer l'accord} vaut pour les extractions suivantes. L'historique des décisions reste
+affiché. Si la règle de confidentialité change, l'accord donné pour l'ancienne version n'est plus
+en vigueur et la section propose de le renouveler. Si le serveur annonce une règle plus récente que
+le texte affiché par votre application, la case est remplacée par un message : mettez l'application
+à jour pour lire la nouvelle règle avant de donner l'accord. Une école ne participe jamais à la
+recherche.
+
+\textbf{Information des clients} : la même section donne la \ui{Mention à remettre aux clients},
+à reprendre dans votre affichage ou vos conditions. Si un client s'y oppose, ouvrez la fiche de
+son animal, section \ui{Identification}, et cochez \ui{Exclure de la recherche} : l'animal n'est
+plus jamais extrait. Un troupeau ne l'est jamais. Le rôle lecture voit la case sans pouvoir la
+modifier. Dans une application qui a changé d'espace, la fiche d'un animal de l'ancien espace
+n'affiche pas la case : son opposition se gère depuis cet espace (ré-associez l'appareil à cet
+espace, ou passez par la version web).
+
+\textbf{Ce qui est extrait} : seul un administrateur du service réalise une extraction, pour une
+finalité et des critères précis. Les noms et coordonnées des propriétaires, le nom des animaux,
+l'identité des vétérinaires et des cliniques, les textes libres (observations, comptes rendus,
+prescriptions\dots) et les identifiants sont supprimés ; les dates deviennent des délais en jours,
+avec seulement l'année et la classe d'âge de la première consultation ; les combinaisons trop rares
+(espèce, race, sexe, stérilisation, âge, année) sont regroupées ou exclues. Le jeu de données
+n'est transmis, chiffré, qu'à un chercheur qui s'engage par écrit à ne pas chercher à réidentifier ;
+les résultats ne sont publiés que sous forme agrégée.
+
+\section{Version web}
+\label{sec:version-web}
+
+Quand le serveur de l'espace publie la version web, l'adresse du serveur ouverte dans un
+navigateur affiche VetNutri sans installation (navigateurs récents : Chrome, Edge, Firefox,
+Safari). Sans compte, \ui{Créer un compte} ouvre l'inscription
+(section~\ref{sec:synchronisation}) ; les liens vers les conditions d'utilisation et la politique
+de confidentialité sont sous le formulaire. Connectez-vous avec le compte de
+l'application (et le code de double authentification s'il est demandé), puis choisissez l'espace
+dans la liste, qui indique votre rôle dans chacun : un espace unique s'ouvre directement. Vous
+retrouvez ensuite la même application que sur les postes : animaux et troupeaux, consultations,
+rations et analyse nutritionnelle, graphiques, ordonnance, liste des aliments, référentiels,
+équations, bibliographie, recettes, conseils, analyses croisées et notation d'examen,
+exploration multiration. Les champs acceptent les lettres accentuées et les ligatures (é, â,
+œ\dots), qu'elles soient tapées directement, avec une touche morte, par la méthode de saisie du
+système ou collées.
+
+Chaque enregistrement part immédiatement au serveur ; rien n'est gardé dans le navigateur en
+dehors du cookie de connexion. La base partagée est lue une fois à l'ouverture de l'espace (quelques
+secondes) ; ses fiches, comme celles d'un groupe, sont en lecture seule : \ui{Dupliquer dans ma
+base} en fait une copie modifiable, \ui{Demander une révision} soumet une correction ; une fiche
+de votre base peut être soumise par \ui{Proposer pour la base partagée}. Une
+fiche de votre base déjà citée par une ration n'est pas modifiée en place : vos modifications
+créent une nouvelle version, et les rations existantes gardent l'ancienne.
+
+Si la fiche a été modifiée ailleurs depuis son ouverture, rien n'est écrasé, même si l'écran a été
+actualisé entre-temps : un message le dit, rien de la saisie n'est enregistré (ni la fiche, ni les
+rations ou lignes ajoutées avec elle), la version du serveur est affichée et il faut refaire la
+modification. Les lignes de ration ajoutées ailleurs pendant qu'une consultation est ouverte sont
+gardées. La déconnexion efface les préférences saisies dans la page (nom du praticien, numéro
+d'ordre, coordonnées) : le praticien suivant ne les voit pas, et les ressaisit à chaque ouverture. \ui{Actualiser} relit
+l'espace, \ui{Changer d'espace} et \ui{Se déconnecter} sont dans la barre du haut et dans
+\ui{Paramètres} > \ui{Compte et synchronisation}. Si le serveur est injoignable, un message le dit
+et l'enregistrement peut être relancé sans créer de doublon. Si la session a expiré, l'écran de
+connexion revient. Sur un poste partagé, vérifiez que la déconnexion a abouti : si le serveur n'a
+pas pu la faire (réseau coupé), un message l'indique et l'espace reste ouvert.
+
+Les fichiers passent par le navigateur : un import (animaux, aliments, référentiels, fichier
+d'export complet, lot de copies d'examen, CSV) ouvre le sélecteur de fichiers ; un export JSON, CSV
+ou ZIP est téléchargé ; un document PDF s'ouvre dans la boîte d'impression du navigateur, où
+\ui{Enregistrer au format PDF} produit le fichier. Ne sont pas proposés en ligne : les sauvegardes
+de la base et la reprise de VetNutri~2 (les données sont sur le serveur), l'import rapide et le
+partage en ligne par lien ou QR code, l'import du CSV Moodle (liens jsonbin : importez plutôt le lot
+de fichiers JSON des copies), la recherche d'une référence bibliographique par son DOI, l'import et
+l'effacement de la base partagée (gérée par le serveur). Les caractères que la police de base ne
+contient pas (interface en chinois, exposants comme kg\textsuperscript{0,75}) sont affichés avec
+des polices téléchargées chez Google Fonts au premier besoin.
 
 % ================================================================== Annexes
 \appendix

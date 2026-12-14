@@ -22,6 +22,7 @@ import fr.vetbrain.vetnutri_mp.ViewModel.BiblioRefViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.EquationViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.NewReferenceEvViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.ReferenceEvViewModel
+import fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel
 
 /**
  * Vue à onglets pour naviguer entre les équations, les références bibliographiques et les besoins
@@ -117,13 +118,18 @@ fun CalculationTabsView(
                         referenceEvRepository != null &&
                         platformDispatcher != null
         ) {
-                NewReferenceEvEditView(
-                        viewModel =
+                // Gardé entre deux recompositions : recréé à chaque recomposition, il repartait d'une
+                // référence vide (« Nouvelle référence ») et l'enregistrement ne revenait plus à la liste.
+                val referenceEvEditViewModel =
+                        rememberViewModel(selectedReferenceEvId, referenceEvRepository) {
                                 NewReferenceEvViewModel(
                                         repository = referenceEvRepository,
                                         equationRepository = equationRepository,
                                         biblioRefRepository = biblioRefRepository
-                                ),
+                                )
+                        }
+                NewReferenceEvEditView(
+                        viewModel = referenceEvEditViewModel,
                         referenceId = selectedReferenceEvId,
                         onNavigateBack = {
                                 isEditingReferenceEv = false

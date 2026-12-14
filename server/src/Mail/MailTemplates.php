@@ -98,12 +98,83 @@ final class MailTemplates
     }
 
     /** Courriel d'information : double authentification réinitialisée par un administrateur. */
+    public function accountDeleted(string $to, ?string $nom): Message
+    {
+        return new Message($to, 'Compte supprimé — VetNutri', sprintf(
+            "%s\n\nVotre compte VetNutri vient d'être supprimé à votre demande, avec votre espace personnel et ses données. Les cabinets et écoles dont vous étiez membre gardent leurs données ; votre nom n'y figure plus comme auteur des modifications.\n\nLes sauvegardes du service sont effacées au fil de leur rotation (voir la politique de confidentialité) :\n\n%s\n\nSi vous n'êtes pas à l'origine de cette suppression, répondez à l'adresse de contact indiquée dans cette politique.",
+            self::salutation($nom),
+            $this->baseUrl . '/confidentialite.html'
+        ) . self::SIGNATURE);
+    }
+
     public function totpReset(string $to, ?string $nom): Message
     {
         return new Message($to, 'Double authentification réinitialisée — VetNutri', sprintf(
             "%s\n\nUn administrateur de VetNutri a réinitialisé la double authentification de votre compte, et vos sessions ont été fermées. Vous vous connectez désormais avec votre seul mot de passe ; vous pouvez réactiver la double authentification dans votre profil.\n\nSi vous n'avez rien demandé, changez votre mot de passe (« Mot de passe oublié ») :\n\n%s",
             self::salutation($nom),
             $this->baseUrl . '/connexion'
+        ) . self::SIGNATURE);
+    }
+
+    /**
+     * Changement d'état d'une proposition pour la base partagée, décidé par un
+     * administrateur : accepted, refused, needs_info, ou pending (acceptation
+     * annulée avant publication). $reponse : réponse de l'administrateur.
+     * $nouvelleFiche : la proposition a été retouchée, elle sera publiée sous
+     * un nouvel identifiant (la fiche d'origine reste telle quelle).
+     */
+    public function proposalStatusChanged(string $to, ?string $nom, string $etat, string $fiche, ?string $reponse, bool $nouvelleFiche = false): Message
+    {
+        [$sujet, $texte] = match ($etat) {
+            'accepted' => [
+                'Proposition acceptée',
+                "Votre proposition pour la base partagée (" . $fiche . ") a été acceptée. Elle sera visible par tous à la prochaine publication de la base partagée ; un courriel vous le confirmera."
+                . ($nouvelleFiche
+                    ? "\n\nL'administrateur l'a retouchée avant de l'accepter : elle sera publiée comme une nouvelle fiche. Vos rations et consultations déjà faites gardent la fiche d'origine et ses valeurs."
+                    : ''),
+            ],
+            'refused' => ['Proposition refusée', "Votre proposition pour la base partagée (" . $fiche . ") n'a pas été retenue."],
+            'needs_info' => [
+                'Complément demandé sur votre proposition',
+                "L'administrateur demande un complément sur votre proposition pour la base partagée (" . $fiche . "). Vous pouvez la modifier depuis « Mes propositions » ; elle repassera alors en attente.",
+            ],
+            default => [
+                'Proposition remise en attente',
+                "L'acceptation de votre proposition pour la base partagée (" . $fiche . ") a été annulée avant sa publication : la proposition est de nouveau en attente d'une décision.",
+            ],
+        };
+        $corps = self::salutation($nom) . "\n\n" . $texte;
+        if ($reponse !== null && $reponse !== '') {
+            $corps .= "\n\nRéponse de l'administrateur :\n" . $reponse;
+        }
+        $corps .= "\n\nVos propositions : " . $this->baseUrl . '/mes-propositions';
+        return new Message($to, $sujet . ' — VetNutri', $corps . self::SIGNATURE);
+    }
+
+    /** Proposition acceptée publiée dans une version de la base partagée. */
+    public function proposalPublished(string $to, ?string $nom, string $fiche, int $version): Message
+    {
+        return new Message($to, 'Proposition publiée dans la base partagée — VetNutri', sprintf(
+            "%s\n\nVotre proposition (%s) est publiée dans la version %d de la base partagée. Les applications la recevront à leur prochaine mise à jour de la base partagée.\n\nVos propositions : %s",
+            self::salutation($nom),
+            $fiche,
+            $version,
+            $this->baseUrl . '/mes-propositions'
+        ) . self::SIGNATURE);
+    }
+
+    /**
+     * Invitation de l'espace personnel du destinataire dans un groupe de
+     * partage des bases personnelles (aliments, référentiels).
+     */
+    public function catalogGroupInvitation(string $to, ?string $nom, string $groupe, string $invitant): Message
+    {
+        return new Message($to, 'Invitation dans un groupe de partage — VetNutri', sprintf(
+            "%s\n\n%s vous invite dans le groupe « %s » pour partager des aliments et des référentiels personnels.\n\nLes membres d'un groupe voient, en lecture seule, ce que chacun choisit d'y partager ; vous ne partagez rien tant que vous ne l'avez pas décidé. Pour accepter ou refuser l'invitation :\n\n%s\n\nSi vous ne connaissez pas cette personne, refusez l'invitation ou ignorez ce message.",
+            self::salutation($nom),
+            $invitant,
+            $groupe,
+            $this->baseUrl . '/groupes'
         ) . self::SIGNATURE);
     }
 

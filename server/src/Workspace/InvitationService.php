@@ -7,6 +7,7 @@ namespace VetNutri\Workspace;
 use DateTimeImmutable;
 use VetNutri\Auth\Base32;
 use VetNutri\Db\Database;
+use VetNutri\Exam\SchoolStudents;
 use VetNutri\Http\ApiException;
 use VetNutri\Support\Clock;
 use VetNutri\Support\Dates;
@@ -32,6 +33,7 @@ final class InvitationService
         private readonly Database $db,
         private readonly WorkspaceService $workspaces,
         private readonly Clock $clock,
+        private readonly ?SchoolStudents $students = null,
     ) {
     }
 
@@ -42,7 +44,7 @@ final class InvitationService
      */
     public function create(string $workspaceId, string $createurId, string $role, DateTimeImmutable $expiresAt, int $maxUses): array
     {
-        if (!Role::isValid($role)) {
+        if (!in_array($role, Role::INVITATION_ROLES, true)) {
             throw ApiException::validation('Rôle inconnu.', 'role');
         }
         if ($maxUses < 1 || $maxUses > self::MAX_USES_LIMIT) {
@@ -58,6 +60,9 @@ final class InvitationService
         $espace = $this->workspaces->get($workspaceId);
         if (!in_array($espace['type'], WorkspaceType::SHARED, true)) {
             throw ApiException::forbidden('personal_workspace', 'L\'espace personnel ne se partage pas.');
+        }
+        if ($role === Role::STUDENT && $espace['type'] !== WorkspaceType::ECOLE) {
+            throw ApiException::validation('Le rôle « etudiant » est réservé aux écoles.', 'role');
         }
 
         $cle = self::genererCle();
@@ -127,7 +132,11 @@ final class InvitationService
             if ($ligne === null || !$this->estValide($ligne)) {
                 throw self::invalide();
             }
-            $appartenance = $this->workspaces->addMember((string) $ligne['workspace_id'], $userId, (string) $ligne['role']);
+            // Clé « etudiant » : inscription dans l'école, jamais une appartenance à l'espace.
+            $appartenance = (string) $ligne['role'] === Role::STUDENT
+                ? ($this->students ?? throw new \LogicException('Inscription des étudiants non configurée.'))
+                    ->enroll((string) $ligne['workspace_id'], $userId, $invitationId)
+                : $this->workspaces->addMember((string) $ligne['workspace_id'], $userId, (string) $ligne['role']);
             $this->db->execute('UPDATE invitation_keys SET uses = uses + 1 WHERE id = ?', [$invitationId]);
             $this->db->insert('invitation_key_uses', [
                 'invitation_id' => $invitationId,

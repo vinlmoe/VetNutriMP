@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.GrapheXY
+import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.DefaultVerticalBar
 import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.LocalHauteurGraphique
 import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.zoomDeplacementGraphique
 import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.plageBarres
@@ -35,14 +37,12 @@ import fr.vetbrain.vetnutri_mp.Utils.GraphFormattingUtils
 import fr.vetbrain.vetnutri_mp.Utils.KoalaPlotExtensions
 import io.github.koalaplot.core.*
 import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.SignalerCalculGraphique
-import io.github.koalaplot.core.bar.DefaultVerticalBar
 import io.github.koalaplot.core.bar.VerticalBarPlot
 import io.github.koalaplot.core.line.LinePlot
 import io.github.koalaplot.core.style.LineStyle
 import io.github.koalaplot.core.util.ExperimentalKoalaPlotApi
 import io.github.koalaplot.core.xygraph.*
 import io.github.koalaplot.core.xygraph.Point
-import io.github.koalaplot.core.xygraph.XYGraph
 
 // Graphiques de l'analyse graphique des aliments : nuage de points, nutriments personnalisés, histogramme d'énergie
 
@@ -516,7 +516,7 @@ internal fun GraphiqueNuagePoints(
                     // 🎯 Graphique avec numéros superposés et zoom/pan
                     BoxWithConstraints(modifier = Modifier.height(LocalHauteurGraphique.current).clipToBounds()) {
                         // Graphique principal avec gestes de zoom/pan
-                        XYGraph(
+                        GrapheXY(
                                 xAxisModel = KoalaPlotExtensions.createSmartXAxisModel(range = xRange),
                                 xAxisLabels = { GraphFormattingUtils.formatAxisTick(it, xRange) },
                                 yAxisModel = KoalaPlotExtensions.createSmartYAxisModel(range = yRange),
@@ -1120,7 +1120,7 @@ private fun GraphiqueNutrimentsPersonnalise(
         }
 
         BoxWithConstraints(modifier = modifier.clipToBounds()) {
-            XYGraph(
+            GrapheXY(
                     xAxisModel = KoalaPlotExtensions.createSmartXAxisModel(range = xRange),
                     xAxisLabels = { GraphFormattingUtils.formatAxisTick(it, xRange) },
                     yAxisModel = KoalaPlotExtensions.createSmartYAxisModel(range = yRange),
@@ -1308,7 +1308,7 @@ private fun GraphiqueNutrimentsPersonnalise(
         val valeursValides = valeurs.filter { it.isFinite() && !it.isNaN() }
         val yRange = plageBarres(valeursValides)
 
-        XYGraph(
+        GrapheXY(
                 xAxisModel = remember(categories) { CategoryAxisModel(categories) },
                 // A previous axis tick may survive briefly while the filtered data is recomposed.
                 xAxisLabels = { id -> alimentsAnalyses.firstOrNull { it.aliment.uuid == id }?.graphLabel.orEmpty() },
@@ -1321,7 +1321,7 @@ private fun GraphiqueNutrimentsPersonnalise(
                     xData = categories,
                     barWidth = largeurBarres(categories.size),
                     yData = valeurs,
-                    bar = { index ->
+                    bar = { index, _, _ ->
                         val aliment = alimentsAnalyses[index]
                         val couleur =
                                 if (aliment.rationActual != null) { aliment.rationColor!! } else if (aliment.aliment.uuid == alimentSelectionne) {
@@ -1385,7 +1385,7 @@ private fun HistogrammeEnergieAliments(
     val yRange = plageBarres(valeursValides)
 
     // Créer le graphique
-    XYGraph(
+    GrapheXY(
             xAxisModel = remember(categories) { CategoryAxisModel(categories) },
                 // A previous axis tick may survive briefly while the filtered data is recomposed.
                 xAxisLabels = { id -> alimentsAnalyses.firstOrNull { it.aliment.uuid == id }?.graphLabel.orEmpty() },
@@ -1401,7 +1401,7 @@ private fun HistogrammeEnergieAliments(
                 xData = categories,
                 barWidth = largeurBarres(categories.size),
                 yData = densiteEnergetique,
-                bar = { index ->
+                bar = { index, _, _ ->
                     // Couleur de la barre selon si l'aliment est sélectionné
                     val aliment = alimentsAnalyses[index]
                     val couleur =

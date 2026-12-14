@@ -111,7 +111,7 @@ fun ShareLinkDialog(
 
                 // Informations supplémentaires
                 if (shareLink.expiresAt != null) {
-                    val expiresIn = (shareLink.expiresAt - kotlinx.datetime.Clock.System.now().toEpochMilliseconds()) / (1000 * 60 * 60)
+                    val expiresIn = (shareLink.expiresAt - kotlin.time.Clock.System.now().toEpochMilliseconds()) / (1000 * 60 * 60)
                     Text(
                         translate("shareDialog.expiresInHours", expiresIn.toInt().toString()),
                         style = MaterialTheme.typography.caption,

@@ -2,11 +2,16 @@ package fr.vetbrain.vetnutri_mp.Utils
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
+
+/**
+ * Dispatcher des entrées-sorties de la plateforme : `Dispatchers.IO` pour les applications
+ * installées, `Dispatchers.Default` pour la version web (wasmJs n'a qu'un fil d'exécution).
+ */
+internal expect val dispatcherEntreesSorties: CoroutineDispatcher
 
 object AppDispatchers {
     private val platformDispatcher = PlatformDispatcher()
-    private var _io: CoroutineDispatcher = Dispatchers.IO
+    private var _io: CoroutineDispatcher = dispatcherEntreesSorties
     private var _default: CoroutineDispatcher = Dispatchers.Default
     private var _main: CoroutineDispatcher = try {
         platformDispatcher.provideMainDispatcher()
@@ -32,7 +37,7 @@ object AppDispatchers {
 
     // Fonction pour injecter des dispatchers pour les tests
     internal fun setDispatchers(
-            io: CoroutineDispatcher = Dispatchers.IO,
+            io: CoroutineDispatcher = dispatcherEntreesSorties,
             default: CoroutineDispatcher = Dispatchers.Default,
             main: CoroutineDispatcher
     ) {
@@ -43,7 +48,7 @@ object AppDispatchers {
 
     // Fonction pour réinitialiser les dispatchers par défaut
     internal fun resetDispatchers() {
-        _io = Dispatchers.IO
+        _io = dispatcherEntreesSorties
         _default = Dispatchers.Default
         _main = try {
             platformDispatcher.provideMainDispatcher()

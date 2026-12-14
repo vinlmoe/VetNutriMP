@@ -194,6 +194,9 @@ data class ConsultationKeywordEntity(
 /** Mots-clés d'une consultation (identifiants séparés par des virgules), pour les fusionner. */
 data class ConsultationKeywordLink(val uuid: String, val keywordsJson: String)
 
+/** Ce que la liste des animaux lit d'une consultation (animal, date, mots-clés), sans ses rations. */
+data class ConsultationSummaryRow(val uuid: String, val idAnim: String, val date: String?, val keywordsJson: String?)
+
 @Serializable
 @Entity(
         tableName = "WEIGHT",
@@ -820,6 +823,7 @@ data class HtmlSectionLibraryEntity(
  * Journal des calculs de prévision du poids (modèle chien-v2) : entrées et résultats de chaque
  * calcul, pour recaler le modèle et valider l'estimation du besoin. Reste dans la base locale.
  */
+@Serializable
 @Entity(tableName = "WEIGHT_FORECAST_LOGS")
 data class WeightForecastLogEntity(
         @PrimaryKey val uuid: String,
@@ -832,6 +836,7 @@ data class WeightForecastLogEntity(
         val resultsJson: String
 )
 
+@Serializable
 @Entity(tableName = "MULTI_RATION_EXPLORATIONS")
 data class MultiRationExplorationEntity(
         @PrimaryKey val uuid: String,

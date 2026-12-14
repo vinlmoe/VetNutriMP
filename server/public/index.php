@@ -10,6 +10,7 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/bootstrap.php';
 
 use VetNutri\App;
+use VetNutri\Http\Kernel;
 use VetNutri\Http\Request;
 use VetNutri\Http\Response;
 use VetNutri\Support\Log;
@@ -18,7 +19,11 @@ try {
     $app = App::fromConfigFile();
     $enTeteProxy = $app->config()->get('security.trusted_proxy_header');
     $mandataires = array_values(array_filter((array) $app->config()->get('security.trusted_proxies', []), 'is_string'));
-    $response = $app->kernel()->handle(Request::fromGlobals(is_string($enTeteProxy) ? $enTeteProxy : null, $mandataires));
+    $response = $app->kernel()->handle(Request::fromGlobals(
+        is_string($enTeteProxy) ? $enTeteProxy : null,
+        $mandataires,
+        $app->config()->int('http.max_body_bytes', Kernel::DEFAULT_MAX_BODY_BYTES),
+    ));
 } catch (Throwable $e) {
     // Configuration absente ou illisible : rien de plus n'est dit au client.
     Log::error('démarrage impossible : ' . $e::class . ' : ' . $e->getMessage());

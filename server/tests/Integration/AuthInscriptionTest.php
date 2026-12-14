@@ -25,6 +25,8 @@ final class AuthInscriptionTest extends IntegrationTestCase
             'displayName' => 'Dr Alice Durand',
             'profession' => 'veterinaire',
             'ordinalNumber' => '98765',
+            'acceptTerms' => true,
+            'termsVersion' => \VetNutri\Legal\Terms::VERSION,
         ];
     }
 

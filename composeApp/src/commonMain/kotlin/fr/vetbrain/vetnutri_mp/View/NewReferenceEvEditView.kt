@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import fr.vetbrain.vetnutri_mp.Components.AdaptiveTabRow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
@@ -99,13 +101,20 @@ fun NewReferenceEvEditView(
                                 translate(LocalizationKeys.NewReference.TAB_COEFFICIENTS)
                         )
 
+        // Compte associé : référentiel de la base partagée ou d'un groupe en lecture seule (pas
+        // d'enregistrement automatique au retour)
+        val ficheSync = rememberFicheSync("REFERENCE_EV", referenceId)
+        val lectureSeule = ficheEnLectureSeule(ficheSync)
+        // Le ViewModel refuse aussi toute écriture tant que la fiche est en lecture seule
+        LaunchedEffect(lectureSeule) { viewModel.setLectureSeule(lectureSeule) }
+
         Scaffold(
                 topBar = {
                         TopBarSimple(
                                 title = if (isEditMode) translate(LocalizationKeys.NewReference.TITLE_EDIT) else translate(LocalizationKeys.NewReference.TITLE_NEW),
                                 onNavigateBack = {
                                         // Sauvegarde automatique avant navigation
-                                        if (viewModel.hasUnsavedChanges()) {
+                                        if (!lectureSeule && viewModel.hasUnsavedChanges()) {
                                                 viewModel.saveReferenceSilently()
                                                 // Attendre un court délai pour la sauvegarde puis
                                                 // naviguer
@@ -123,6 +132,7 @@ fun NewReferenceEvEditView(
                 }
         ) { paddingValues ->
                 Column(modifier = modifier.fillMaxSize().padding(paddingValues)) {
+                        BandeauFicheSynchronisee(ficheSync)
                         // Onglets
                         AdaptiveTabRow(
                                 selectedTabIndex = selectedTabIndex,
@@ -156,11 +166,11 @@ fun NewReferenceEvEditView(
                         // Contenu de l'onglet sélectionné
                         Box(modifier = Modifier.fillMaxSize().padding(16.dp)) {
                                 when (selectedTabIndex) {
-                                        0 -> ReferenceEvInfoTab(viewModel, currentReference)
-                                        1 -> ReferenceEvNutrientsTab(viewModel, currentReference)
-                                        2 -> ReferenceEvEquationsTab(viewModel)
-                                        3 -> ReferenceEvComplementaryTab(viewModel)
-                                        4 -> ReferenceEvCoefficientsTab(viewModel, currentReference)
+                                        0 -> ReferenceEvInfoTab(viewModel, currentReference, lectureSeule)
+                                        1 -> ReferenceEvNutrientsTab(viewModel, currentReference, lectureSeule)
+                                        2 -> ReferenceEvEquationsTab(viewModel, lectureSeule)
+                                        3 -> ReferenceEvComplementaryTab(viewModel, lectureSeule)
+                                        4 -> ReferenceEvCoefficientsTab(viewModel, currentReference, lectureSeule)
                                 }
                         }
                 }
@@ -174,8 +184,9 @@ fun NewReferenceEvEditView(
  * @param currentReference La référence actuelle
  */
 @Composable
-fun ReferenceEvInfoTab(viewModel: NewReferenceEvViewModel, currentReference: ReferenceEv) {
-        Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+fun ReferenceEvInfoTab(viewModel: NewReferenceEvViewModel, currentReference: ReferenceEv, lectureSeule: Boolean = false) {
+        // Défilable : sur une fenêtre basse ou un téléphone, le bouton d'enregistrement sortait de l'écran.
+        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
                 // Champ pour le nom
                 OutlinedTextField(
                         value = currentReference.nom,
@@ -328,6 +339,7 @@ fun ReferenceEvInfoTab(viewModel: NewReferenceEvViewModel, currentReference: Ref
                 // Bouton de sauvegarde
                 Button(
                         onClick = { viewModel.saveReference() },
+                        enabled = !lectureSeule,
                         modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
                 ) { Text(translate(LocalizationKeys.General.SAVE)) }
         }
@@ -340,7 +352,7 @@ fun ReferenceEvInfoTab(viewModel: NewReferenceEvViewModel, currentReference: Ref
  * @param currentReference La référence actuelle
  */
 @Composable
-fun ReferenceEvNutrientsTab(viewModel: NewReferenceEvViewModel, currentReference: ReferenceEv) {
+fun ReferenceEvNutrientsTab(viewModel: NewReferenceEvViewModel, currentReference: ReferenceEv, lectureSeule: Boolean = false) {
         var selectedNutrientType by remember { mutableStateOf(0) }
         val biblioRefs by viewModel.availableBiblioRefs.collectAsState()
 
@@ -481,8 +493,8 @@ fun ReferenceEvNutrientsTab(viewModel: NewReferenceEvViewModel, currentReference
                                 )
                 }
 
-                // Affichage de la fenêtre d'édition si un nutriment est sélectionné
-                selectedNutrient?.let { nutrient ->
+                // Affichage de la fenêtre d'édition si un nutriment est sélectionné (jamais en lecture seule)
+                selectedNutrient?.takeIf { !lectureSeule }?.let { nutrient ->
                         NutrientEditDialog(
                                 nutrient = nutrient,
                                 currentReference = currentReference,
@@ -501,7 +513,7 @@ fun ReferenceEvNutrientsTab(viewModel: NewReferenceEvViewModel, currentReference
  * @param currentReference La référence actuelle
  */
 @Composable
-fun ReferenceEvCoefficientsTab(viewModel: NewReferenceEvViewModel, currentReference: ReferenceEv) {
+fun ReferenceEvCoefficientsTab(viewModel: NewReferenceEvViewModel, currentReference: ReferenceEv, lectureSeule: Boolean = false) {
         // Vérifier si la référence est pour maladie
         val isForMaladie = currentReference.maladie
 
@@ -591,6 +603,7 @@ fun ReferenceEvCoefficientsTab(viewModel: NewReferenceEvViewModel, currentRefere
                         CoefficientGroupView(
                                 viewModel = viewModel,
                                 groupIndex = selectedGroupIndex,
+                                lectureSeule = lectureSeule,
                                 onAddCoefficient = { showAddCoefficientDialog = true },
                                 onEditCoefficient = { index ->
                                         editingCoefficientIndex = index

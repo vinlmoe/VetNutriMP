@@ -16,6 +16,10 @@ use Throwable;
  */
 final class Database
 {
+    public const READ_COMMITTED = 'READ COMMITTED';
+    public const REPEATABLE_READ = 'REPEATABLE READ';
+    private const NIVEAUX_ISOLATION = [self::READ_COMMITTED, self::REPEATABLE_READ];
+
     private ?PDO $pdo = null;
     private int $profondeur = 0;
 
@@ -68,7 +72,16 @@ final class Database
                 $valeur === null => PDO::PARAM_NULL,
                 default => PDO::PARAM_STR,
             };
-            $stmt->bindValue($nom, is_bool($valeur) ? (int) $valeur : $valeur, $type === PDO::PARAM_BOOL ? PDO::PARAM_INT : $type);
+            // Un nombre à virgule est transmis sous sa forme la plus courte qui le
+            // relit exactement (var_export suit serialize_precision = -1) : la
+            // conversion implicite de PDO suit « precision » (14 chiffres) et
+            // arrondirait 104.60000000000001 en 104.6.
+            $valeur = match (true) {
+                is_bool($valeur) => (int) $valeur,
+                is_float($valeur) => var_export($valeur, true),
+                default => $valeur,
+            };
+            $stmt->bindValue($nom, $valeur, $type === PDO::PARAM_BOOL ? PDO::PARAM_INT : $type);
         }
         $stmt->execute();
         return $stmt;
@@ -93,6 +106,35 @@ final class Database
     public function fetchAll(string $sql, array $params = []): array
     {
         return $this->run($sql, $params)->fetchAll();
+    }
+
+    /**
+     * Lignes lues une à une, sans les garder en mémoire côté PHP (requête non
+     * tamponnée de MySQL) : pour parcourir de grosses tables (catalogue).
+     * Aucune autre requête ne doit passer sur la connexion tant que le
+     * générateur n'est pas épuisé ou détruit.
+     *
+     * @param array<int|string, mixed> $params
+     * @return \Generator<int, array<string, mixed>>
+     */
+    public function stream(string $sql, array $params = []): \Generator
+    {
+        $pdo = $this->pdo();
+        $attribut = self::attributTampon();
+        $avant = $pdo->getAttribute($attribut);
+        $pdo->setAttribute($attribut, false);
+        try {
+            $stmt = $this->run($sql, $params);
+            try {
+                while (($ligne = $stmt->fetch(PDO::FETCH_ASSOC)) !== false) {
+                    yield $ligne;
+                }
+            } finally {
+                $stmt->closeCursor();
+            }
+        } finally {
+            $pdo->setAttribute($attribut, $avant);
+        }
     }
 
     /**
@@ -147,14 +189,25 @@ final class Database
      * annulée s'il lève une exception. Les appels imbriqués rejoignent la
      * transaction en cours (une seule validation, à la sortie la plus externe).
      *
+     * $isolation (READ COMMITTED…) : niveau de la transaction la plus externe
+     * seulement (ignoré pour un appel imbriqué) ; null : niveau de la session
+     * (REPEATABLE READ par défaut).
+     *
      * @template T
      * @param callable(self): T $travail
      * @return T
      */
-    public function transaction(callable $travail): mixed
+    public function transaction(callable $travail, ?string $isolation = null): mixed
     {
         $pdo = $this->pdo();
         if ($this->profondeur === 0) {
+            if ($isolation !== null) {
+                if (!in_array($isolation, self::NIVEAUX_ISOLATION, true)) {
+                    throw new \InvalidArgumentException('Niveau d\'isolation inconnu : ' . $isolation);
+                }
+                // Sans SESSION : ne vaut que pour la prochaine transaction.
+                $pdo->exec('SET TRANSACTION ISOLATION LEVEL ' . $isolation);
+            }
             $pdo->beginTransaction();
         }
         $this->profondeur++;
@@ -210,6 +263,46 @@ final class Database
         return $this->profondeur > 0;
     }
 
+    /**
+     * Exécute $travail dans une transaction, relancée entière (au plus
+     * $tentatives fois, après une courte pause aléatoire) si InnoDB l'annule
+     * pour un interblocage (1213, SQLSTATE 40001) : la transaction annulée n'a
+     * rien laissé, la relance est sûre. Pas de relance sur un dépassement du
+     * délai d'attente d'un verrou (1205) : l'attente a déjà duré
+     * innodb_lock_wait_timeout. Dans une transaction déjà ouverte : une seule
+     * exécution (seule la transaction externe peut être relancée).
+     *
+     * @template T
+     * @param callable(self): T $travail
+     * @return T
+     */
+    public function transactionWithRetry(callable $travail, ?string $isolation = null, int $tentatives = 3): mixed
+    {
+        for ($essai = 1; ; $essai++) {
+            try {
+                return $this->transaction($travail, $isolation);
+            } catch (\PDOException $e) {
+                if (!self::isDeadlock($e) || $essai >= $tentatives || $this->profondeur > 0) {
+                    throw $e;
+                }
+                usleep(random_int(10_000, 50_000) * $essai);
+            }
+        }
+    }
+
+    /** Vrai si InnoDB a annulé la transaction pour un interblocage. */
+    public static function isDeadlock(Throwable $e): bool
+    {
+        return $e instanceof \PDOException
+            && (($e->errorInfo[1] ?? null) === 1213 || ($e->errorInfo[0] ?? $e->getCode()) === '40001');
+    }
+
+    /** Vrai si l'attente d'un verrou a dépassé innodb_lock_wait_timeout. */
+    public static function isLockWaitTimeout(Throwable $e): bool
+    {
+        return $e instanceof \PDOException && ($e->errorInfo[1] ?? null) === 1205;
+    }
+
     /** Vrai si l'exception est une violation de contrainte d'unicité (doublon). */
     public static function isDuplicateKey(Throwable $e): bool
     {
@@ -222,6 +315,14 @@ final class Database
         $pdo->exec("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci");
         $pdo->exec("SET time_zone = '+00:00'");
         $pdo->exec("SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'");
+    }
+
+    /** Attribut « requêtes tamponnées » du pilote MySQL (nom de PHP 8.4+ si disponible). */
+    private static function attributTampon(): int
+    {
+        return defined('Pdo\\Mysql::ATTR_USE_BUFFERED_QUERY')
+            ? (int) constant('Pdo\\Mysql::ATTR_USE_BUFFERED_QUERY')
+            : (int) constant('PDO::MYSQL_ATTR_USE_BUFFERED_QUERY');
     }
 
     private static function verifierIdentifiant(string $nom): void

@@ -7,8 +7,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import fr.vetbrain.vetnutri_mp.Data.ApiEnvelope
 import fr.vetbrain.vetnutri_mp.Data.ExamSession
-import fr.vetbrain.vetnutri_mp.DataBase.AppDatabase
-import fr.vetbrain.vetnutri_mp.DataBase.checkIntegrity
 import fr.vetbrain.vetnutri_mp.Utils.DatabaseChangeNotifier
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationManager
 import fr.vetbrain.vetnutri_mp.Navigation.*
@@ -20,27 +18,6 @@ import fr.vetbrain.vetnutri_mp.View.StartupScreen
 import fr.vetbrain.vetnutri_mp.ViewModel.*
 import fr.vetbrain.vetnutri_mp.Export.DocumentType
 import fr.vetbrain.vetnutri_mp.Export.ExportData
-
-// Fonctions d'importation de fichiers - implémentées par plateforme spécifique
-expect fun importAnimalsFromFile(viewModel: AnimalListViewModel, clearFoodsBeforeImport: Boolean)
-expect fun importFoodsFromFile(viewModel: SettingsViewModel)
-expect fun importNutritionalRequirementsFromFile(viewModel: ImportViewModel)
-expect fun importApiFromFile(viewModel: SettingsViewModel)
-expect suspend fun exportJsonToFile(content: String, defaultFileName: String): Boolean
-expect suspend fun exportApiEnvelopeToFile(envelope: ApiEnvelope, defaultFileName: String): Boolean
-expect suspend fun openJsonFileContent(): String?
-/**
- * Choix de plusieurs fichiers JSON (sur desktop, aussi d'un dossier : tous ses .json). null si
- * l'utilisateur annule ; un fichier illisible est rendu avec un contenu vide.
- */
-expect suspend fun openJsonFilesContent(): List<fr.vetbrain.vetnutri_mp.Data.FichierJson>?
-expect fun performDatabaseFactoryReset(): String?
-expect suspend fun exportPdfDocument(
-    documentType: DocumentType,
-    data: ExportData,
-    defaultFileName: String
-): Boolean
-expect fun createFileService(): FileService
 
 private suspend fun ensureDefaultConsultationKeywords(
     consultationRepository: ConsultationRepository
@@ -81,11 +58,36 @@ private suspend fun ensureDefaultBiblioRef(biblioRefRepository: BiblioRefReposit
     } catch (ignored: Exception) { ignored.rethrowIfCancellation(); AppLog.d("App", "Exception ignorée : ${ignored.message}") }
 }
 
-@Composable
-fun App(appDatabase: AppDatabase) {
-    LaunchedEffect(Unit) { LocalizationManager.loadLocale() }
+/**
+ * Ce qui distingue les plateformes autour de l'application commune.
+ *
+ * @property enLigne version web : données de l'espace en ligne, pas d'écran de démarrage (import
+ *   du catalogue embarqué, sauvegardes, migration), pas de données par défaut écrites dans l'espace.
+ * @property verifierIntegrite contrôle de la base locale au démarrage (applications installées).
+ * @property compteEnLigne section « Compte » de Paramètres dans la version web (espace, déconnexion).
+ * @property changements change quand les données ont été relues (version web : « Actualiser ») ;
+ *   les listes affichées sont alors rechargées.
+ */
+data class OptionsApplication(
+    val enLigne: Boolean = false,
+    val verifierIntegrite: (suspend () -> Boolean)? = null,
+    val compteEnLigne: (@Composable () -> Unit)? = null,
+    val changements: kotlinx.coroutines.flow.StateFlow<Long>? = null
+)
 
-    val appContainer = rememberAppContainer(appDatabase)
+/** Version web : les écrans masquent ce qui n'a pas de sens en ligne (fichiers locaux, base embarquée). */
+val LocalModeEnLigne = staticCompositionLocalOf { false }
+
+/** Section « Compte » de Paramètres de la version web (null dans les applications installées). */
+val LocalCompteEnLigne = staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
+
+/**
+ * Application commune (navigation, ViewModels, écrans) sur un [AppContainer] : base Room dans les
+ * applications installées (`App`, localMain), espace en ligne dans la version web (`AppWeb`).
+ */
+@Composable
+fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = OptionsApplication()) {
+    LaunchedEffect(Unit) { LocalizationManager.loadLocale() }
     val animalRepository = appContainer.animalRepository
     val foodRepository = appContainer.foodRepository
     val consultationRepository = appContainer.consultationRepository
@@ -107,7 +109,7 @@ fun App(appDatabase: AppDatabase) {
     var examSession by remember { mutableStateOf<ExamSession?>(null) }
     var backupService by remember { mutableStateOf<BackupService?>(null) }
     var showStartupBackupDialog by remember { mutableStateOf(false) }
-    var showStartupScreen by remember { mutableStateOf(true) }
+    var showStartupScreen by remember { mutableStateOf(!options.enLigne) }
     var showAnimalImportResult by remember { mutableStateOf(false) }
     var showFoodImportResult by remember { mutableStateOf(false) }
 
@@ -128,7 +130,10 @@ fun App(appDatabase: AppDatabase) {
         ExamGradingViewModel(
             repository = examGradingRepository,
             exportImportRepository = exportImportRepository,
-            fileService = fileService
+            fileService = fileService,
+            foodRepository = foodRepository,
+            referenceRepository = referenceRepository,
+            animalRepository = animalRepository
         )
     }
     val animalDetailViewModel = rememberViewModel {
@@ -154,7 +159,8 @@ fun App(appDatabase: AppDatabase) {
             biblioRefRepository = biblioRefRepository,
             consultationRepository = consultationRepository,
             conseilRepository = conseilRepository,
-            preferencesRepository = preferencesRepository
+            preferencesRepository = preferencesRepository,
+            synchronisation = appContainer.synchronisation
         )
     }
     val foodListViewModel = rememberViewModel { FoodListViewModel(foodRepository) }
@@ -202,7 +208,8 @@ fun App(appDatabase: AppDatabase) {
             animalListViewModel = animalListViewModel,
             referenceRepository = referenceRepository,
             equationRepository = equationRepository,
-            biblioRefRepository = biblioRefRepository
+            biblioRefRepository = biblioRefRepository,
+            synchronisation = appContainer.synchronisation
         )
     }
     val legacyMigrationScope = rememberCoroutineScope()
@@ -248,23 +255,29 @@ fun App(appDatabase: AppDatabase) {
     val animalImportResult = animalListViewModel.importResult.collectAsState().value
     val foodImportResult = settingsViewModel.importResult.collectAsState().value
 
-    // Effets d'initialisation
-    LaunchedEffect(consultationRepository) {
-        try { ensureDefaultConsultationKeywords(consultationRepository) } catch (ignored: Exception) { ignored.rethrowIfCancellation(); AppLog.d("App", "Exception ignorée : ${ignored.message}") }
+    // Effets d'initialisation (applications installées : en ligne, rien n'est écrit dans
+    // l'espace sans action de l'utilisateur, et il n'y a ni sauvegarde ni base locale)
+    if (!options.enLigne) {
+        LaunchedEffect(consultationRepository) {
+            try { ensureDefaultConsultationKeywords(consultationRepository) } catch (ignored: Exception) { ignored.rethrowIfCancellation(); AppLog.d("App", "Exception ignorée : ${ignored.message}") }
+        }
+        LaunchedEffect(biblioRefRepository) {
+            try { ensureDefaultBiblioRef(biblioRefRepository) } catch (ignored: Exception) { ignored.rethrowIfCancellation(); AppLog.d("App", "Exception ignorée : ${ignored.message}") }
+        }
+        LaunchedEffect(Unit) {
+            startupService.initialize()
+            backupService = startupService.getBackupService()
+        }
     }
-    LaunchedEffect(biblioRefRepository) {
-        try { ensureDefaultBiblioRef(biblioRefRepository) } catch (ignored: Exception) { ignored.rethrowIfCancellation(); AppLog.d("App", "Exception ignorée : ${ignored.message}") }
-    }
-    LaunchedEffect(Unit) {
-        startupService.initialize()
-        backupService = startupService.getBackupService()
-    }
-    LaunchedEffect(appDatabase) {
-        if (!appDatabase.checkIntegrity()) {
-            DatabaseChangeNotifier.notifyChange(
-                DatabaseChangeNotifier.ChangeType.DATABASE_CORRUPTION_DETECTED,
-                "PRAGMA integrity_check a échoué au démarrage"
-            )
+    val verifierIntegrite = options.verifierIntegrite
+    if (verifierIntegrite != null) {
+        LaunchedEffect(Unit) {
+            if (!verifierIntegrite()) {
+                DatabaseChangeNotifier.notifyChange(
+                    DatabaseChangeNotifier.ChangeType.DATABASE_CORRUPTION_DETECTED,
+                    "PRAGMA integrity_check a échoué au démarrage"
+                )
+            }
         }
     }
     LaunchedEffect(examSession) {
@@ -279,6 +292,24 @@ fun App(appDatabase: AppDatabase) {
             Screen.FoodList -> foodListViewModel.loadFoods()
             Screen.EquationList -> equationViewModel.loadEquations()
             else -> {}
+        }
+    }
+    options.changements?.let { flux ->
+        val version by flux.collectAsState()
+        val versionInitiale = remember(flux) { flux.value }
+        LaunchedEffect(version) {
+            // Liste réactive des aliments (ajout d'un aliment à une ration) : relue quand les
+            // données ont changé ailleurs, sinon un aliment créé sur un autre poste n'y figure pas.
+            // Première composition : l'écran vient d'être chargé par LaunchedEffect(nav.screen).
+            if (version != versionInitiale) {
+                foodRepository.forceRefresh()
+                when (nav.screen) {
+                    Screen.List -> animalListViewModel.loadAnimals()
+                    Screen.FoodList -> foodListViewModel.loadFoods()
+                    Screen.EquationList -> equationViewModel.loadEquations()
+                    else -> {}
+                }
+            }
         }
     }
     LaunchedEffect(nav.selectedFoodUuid) {
@@ -321,10 +352,31 @@ fun App(appDatabase: AppDatabase) {
             foodRepository = settingsViewModel.foodRepository,
             animalRepository = settingsViewModel.animalRepository,
             referenceRepository = referenceRepository,
-            conseilRepository = settingsViewModel.conseilRepository
+            conseilRepository = settingsViewModel.conseilRepository,
+            synchronisation = appContainer.synchronisation
         )
     }
 
+    // Synchronisation : démarrée une fois la base prête (écran de démarrage passé), arrêtée à la
+    // fermeture. Sans compte, demarrer() ne fait que relire l'état local.
+    val synchronisation = appContainer.synchronisation
+    LaunchedEffect(synchronisation, showStartupScreen) {
+        if (!showStartupScreen) {
+            try {
+                synchronisation.demarrer()
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                AppLog.w("App", "Synchronisation non démarrée : ${e.message}")
+            }
+        }
+    }
+    DisposableEffect(synchronisation) { onDispose { synchronisation.arreter() } }
+
+    CompositionLocalProvider(
+        fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation provides synchronisation,
+        LocalModeEnLigne provides options.enLigne,
+        LocalCompteEnLigne provides options.compteEnLigne
+    ) {
     VetNutriTheme {
         Box(modifier = Modifier.fillMaxSize().imePadding()) {
             when {
@@ -363,5 +415,6 @@ fun App(appDatabase: AppDatabase) {
                 onDismissStartupBackup = { showStartupBackupDialog = false }
             )
         }
+    }
     }
 }

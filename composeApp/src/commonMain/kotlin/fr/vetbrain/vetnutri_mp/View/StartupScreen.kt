@@ -73,6 +73,8 @@ fun StartupScreen(
                 { Result.failure(IllegalStateException("Restauration indisponible")) },
         modifier: Modifier = Modifier
 ) {
+        // Appareil associé à un espace : la base partagée vient du serveur (StartupViewModel)
+        var catalogueDuServeur by remember { mutableStateOf(false) }
         val showStartupScreenState = remember { mutableStateOf(true) }
         var showStartupScreen by showStartupScreenState
         var isCheckingDatabase by remember { mutableStateOf(true) }
@@ -136,7 +138,7 @@ fun StartupScreen(
                         pendingAutoUpdate = true
                         return
                 }
-                if (isUpdatingDatabase || hasJustImported) return
+                if (isUpdatingDatabase || hasJustImported || catalogueDuServeur) return
                 showJsonUpdateDialog = false
                 showUpdateDialog = false
                 showUpdateButtonByDefault = false
@@ -180,6 +182,7 @@ fun StartupScreen(
         // Vérifier l'état de la base de données, des CGU et des versions au démarrage
         LaunchedEffect(Unit) {
                 try {
+                        catalogueDuServeur = startupViewModel.catalogueGereParLeServeur()
                         val foodCount = startupViewModel.countFoods()
                         val referenceCount = startupViewModel.countReferences()
 
@@ -254,7 +257,8 @@ fun StartupScreen(
                                                         ) > 0
                                         jsonUpdateAvailable = isUpdate
                                         // Ne pas afficher le dialogue si un import vient d'être fait ou si une mise à jour est en cours
-                                        if (jsonUpdateAvailable && !isUpdatingDatabase && !hasJustImported) {
+                                        // Appareil associé à un espace : le catalogue vient du serveur
+                                        if (jsonUpdateAvailable && !isUpdatingDatabase && !hasJustImported && !catalogueDuServeur) {
                                                 if (isWindowsPlatform) launchDatabaseUpdateAutomatically()
                                                 else showJsonUpdateDialog = true
                                                 val formattedIntegrated: String =
@@ -721,6 +725,7 @@ fun StartupScreen(
                                                 hasAcceptedTerms = hasAcceptedTerms,
                                                 isUpdatingDatabase = isUpdatingDatabase,
                                                 jsonUpdateAvailable = jsonUpdateAvailable,
+                                                catalogueDuServeur = catalogueDuServeur,
                                                 modifier = modifier,
                                                 onDatabaseReady = onDatabaseReady,
                                                 onShowBackupDialog = onShowBackupDialog,

@@ -397,6 +397,12 @@ internal fun TermsAndConditionsDialog(onAccept: () -> Unit, onDismiss: () -> Uni
                                         style = MaterialTheme.typography.body2,
                                         modifier = Modifier.padding(bottom = 16.dp)
                                 )
+                                // Service en ligne (compte, synchronisation, version web) : pages publiées
+                                LiensLegaux(
+                                        site = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current?.etat?.value?.adresseServeur,
+                                        avecIntro = true,
+                                        modifier = Modifier.padding(bottom = 16.dp)
+                                )
  
                                 Text(
                                         text =
@@ -477,7 +483,7 @@ internal fun TestersDialog(onDismiss: () -> Unit) {
 internal fun formatBackupDate(timestamp: Long): String =
         try {
                 val dateTime =
-                        kotlinx.datetime.Instant.fromEpochMilliseconds(timestamp)
+                        kotlin.time.Instant.fromEpochMilliseconds(timestamp)
                                 .toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
                 "${dateTime.dayOfMonth.toString().padStart(2, '0')}/" +
                         "${dateTime.monthNumber.toString().padStart(2, '0')}/${dateTime.year} " +

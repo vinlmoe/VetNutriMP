@@ -48,10 +48,36 @@ class SettingsViewModel(
         internal val conseilRepository: fr.vetbrain.vetnutri_mp.Repository.ConseilRepository? = null,
         // Instance partagée : une préférence enregistrée ici est vue par la fiche animal
         internal val preferencesRepository: fr.vetbrain.vetnutri_mp.Repository.PreferencesRepository? =
-                null
+                null,
+        /** Compte et synchronisation : appareil associé, la base partagée vient du serveur. */
+        private val synchronisation: fr.vetbrain.vetnutri_mp.Sync.SynchronisationService? = null
 ) : ViewModel() {
     // Instance statique de Json pour éviter la création redondante
     private val json = Json { ignoreUnknownKeys = true }
+
+    // --- Base partagée gérée par le serveur ---
+
+    /**
+     * Appareil associé à un espace : les aliments, référentiels, équations et références de la
+     * base partagée viennent du serveur (lecture seule). Les suppressions en masse et les imports
+     * dans la base standard sont alors refusés : réécrire une fiche partagée la convertirait en
+     * fiche personnelle, et toute suppression partirait vers l'espace.
+     */
+    suspend fun catalogueGereParLeServeur(): Boolean =
+            try {
+                synchronisation?.catalogueGereParLeServeur() == true
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                AppLog.w("SettingsViewModel", "État de la synchronisation illisible : ${e.message}")
+                false
+            }
+
+    /** Nom de l'espace associé (null : aucun). */
+    val espaceAssocie: String? get() = synchronisation?.etat?.value?.espace?.name
+
+    private suspend fun refuserSiCatalogueDuServeur() {
+        if (catalogueGereParLeServeur()) throw IllegalStateException(translate("catalogue.verrouille"))
+    }
 
     // --- Listes proposées par la sélection d'export (Paramètres > Import/Export) ---
 
@@ -347,6 +373,7 @@ class SettingsViewModel(
      * @return Le nombre d'aliments supprimés
      */
     suspend fun clearAllFoods(): Int {
+        refuserSiCatalogueDuServeur()
         return foodRepository.clearAllFoods()
     }
 
@@ -374,6 +401,7 @@ class SettingsViewModel(
             mergeNutrients: Boolean = importMergeNutrients,
             importOnlyIfNewer: Boolean = this.importOnlyIfNewer
     ): FoodImportResult {
+        refuserSiCatalogueDuServeur()
         val result =
                 foodRepository.importFoods(
                         foodsList,
@@ -399,6 +427,7 @@ class SettingsViewModel(
      * @return Le nombre de références supprimées
      */
     suspend fun clearAllReferences(): Int {
+        refuserSiCatalogueDuServeur()
 
         return if (referenceEvRepository != null) {
 
@@ -415,6 +444,7 @@ class SettingsViewModel(
      * @return Le nombre d'équations supprimées
      */
     suspend fun clearAllEquations(): Int {
+        refuserSiCatalogueDuServeur()
 
         return if (equationRepository != null) {
 
@@ -431,6 +461,7 @@ class SettingsViewModel(
      * @return Le nombre de références bibliographiques supprimées
      */
     suspend fun clearAllBiblioRefs(): Int {
+        refuserSiCatalogueDuServeur()
 
         return if (biblioRefRepository != null) {
 
@@ -448,6 +479,7 @@ class SettingsViewModel(
      * @return Le résultat de l'importation
      */
     suspend fun relaunchAutomaticImport(forceImport: Boolean = false): ImportResult {
+        if (catalogueGereParLeServeur()) return ImportResult.Error(translate("catalogue.verrouille"))
         val logMessages = mutableListOf<String>()
         fun log(message: String) {
             logMessages.add(message)

@@ -3,7 +3,7 @@ package fr.vetbrain.vetnutri_mp.DataBase
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 import okio.FileSystem
 import okio.Path.Companion.toPath
 import okio.SYSTEM

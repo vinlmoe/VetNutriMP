@@ -27,6 +27,7 @@ final class AdminBootstrapTest extends IntegrationTestCase
             'password' => self::MDP,
             'displayName' => 'Dr Premier',
             'profession' => 'veterinaire',
+            'acceptTerms' => true,
         ])->status());
 
         $outil = $this->app->adminBootstrap();

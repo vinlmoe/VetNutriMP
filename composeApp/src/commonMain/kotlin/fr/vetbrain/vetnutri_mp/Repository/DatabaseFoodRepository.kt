@@ -45,8 +45,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.Clock
-import kotlinx.datetime.Instant
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -208,7 +208,7 @@ class DatabaseFoodRepository(
             val cached = searchCacheMutex.withLock {
                 val cachedTime = searchCacheTime[cacheKey]
                 if (cachedTime != null) {
-                    val now = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+                    val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
                     if (now - cachedTime < cacheValidityDuration) {
                         searchCache[cacheKey]
                     } else {
@@ -257,7 +257,7 @@ class DatabaseFoodRepository(
         // Mettre en cache le résultat
         searchCacheMutex.withLock {
             searchCache[cacheKey] = filteredFoods
-            searchCacheTime[cacheKey] = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+            searchCacheTime[cacheKey] = kotlin.time.Clock.System.now().toEpochMilliseconds()
         }
         pruneSearchCacheIfNeeded()
 
@@ -1797,7 +1797,10 @@ class DatabaseFoodRepository(
      * Force le rechargement des données et notifie tous les observateurs Cette méthode est utile
      * après des opérations d'import en lot
      */
-    suspend fun forceRefresh() {
+    override val importParLots: Boolean
+        get() = true
+
+    override suspend fun forceRefresh() {
         clearCache()
         refreshFoodsFlow()
     }
@@ -1825,8 +1828,12 @@ class DatabaseFoodRepository(
                             return@withContext emptyMap()
                     }
                     
-                    val nutrientLabels = nutrients.map { it.label }
-                    val allNutrientValues = nutrientValueDao.getNutrientValuesForAliments(foodUuids)
+                    // Une lecture par nutriment demandé (et non toutes les valeurs de chaque aliment) :
+                    // le tri ou le filtre d'une longue liste ne lit que la colonne utile.
+                    val nutrientLabels = nutrients.map { it.label }.distinct()
+                    val allNutrientValues = nutrientLabels.flatMap { label ->
+                            nutrientValueDao.getNutrientValueForAliments(foodUuids, label)
+                    }
                     
                     // Grouper par aliment et filtrer par nutriments demandés
                     val result = mutableMapOf<String, MutableMap<fr.vetbrain.vetnutri_mp.Enumer.Nutrient, Double>>()

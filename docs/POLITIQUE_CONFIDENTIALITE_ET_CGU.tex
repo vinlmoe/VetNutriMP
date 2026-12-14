@@ -1,0 +1,288 @@
+% =============================================================================
+% À FAIRE RELIRE PAR UN JURISTE OU UN DÉLÉGUÉ À LA PROTECTION DES DONNÉES (DPO)
+% AVANT MISE EN LIGNE. Projet rédigé à partir de l'annexe « Projet de politique de
+% confidentialité » de docs/ETUDE_HEBERGEMENT_WEB_2026-12-13.tex (sec:politique) et
+% du fonctionnement réel de la version 3.4.0. Les éléments entre crochets sont à
+% compléter par l'éditeur.
+%
+% Source de rédaction unique. Versions publiées (à régénérer à la main après toute
+% modification, avec la même date de version) :
+%   server/public/confidentialite.html, server/public/cgu.html   (français)
+%   server/public/privacy.html,         server/public/terms.html (anglais)
+% Version : 2026-12-14 (VetNutri\Legal\Terms::VERSION côté serveur,
+% VERSION_CONDITIONS côté application) : changer les trois ensemble.
+% =============================================================================
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{enumitem,xcolor,hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\code}[1]{\texttt{#1}}
+\setlist{nosep,leftmargin=*}
+
+\title{VetNutri --- Politique de confidentialité\\et conditions générales d'utilisation}
+\author{Projet de l'éditeur, version du 14 décembre 2026}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\fbox{\parbox{0.9\linewidth}{\textbf{Projet à faire relire par un juriste ou un délégué à la
+protection des données avant mise en ligne.} Les éléments entre crochets sont à compléter.
+Points à faire trancher en priorité : statut de sous-traitant de l'éditeur pour les données
+des clients des vétérinaires (clauses de l'article~28 du RGPD, partie~\ref{sec:soustraitance}),
+durées de conservation, polices téléchargées chez Google par la version web
+(article~\ref{art:tiers}), partage par lien (jsonbin.io) des applications installées,
+analyse d'impact (AIPD) avant la première extraction pour la recherche.}}
+\end{center}
+
+\tableofcontents
+
+% -----------------------------------------------------------------------------
+\part{Politique de confidentialité}
+
+\section{Qui traite vos données}
+VetNutri est édité par [raison sociale, forme, adresse, SIREN], ci-après « l'éditeur ».
+Contact pour la protection des données : [adresse électronique dédiée].
+
+\begin{itemize}
+  \item Pour les données de \textbf{votre compte} (identité, connexion, sécurité) et pour la
+        \textbf{recherche sur données anonymisées} (section~\ref{art:recherche}), l'éditeur est
+        responsable du traitement.
+  \item Pour les données de \textbf{vos clients et de leurs animaux} saisies dans un espace
+        (personnel, cabinet ou école), vous --- le vétérinaire, le cabinet ou l'école --- êtes
+        responsable du traitement ; l'éditeur agit comme \textbf{sous-traitant}, selon les
+        clauses de la partie~\ref{sec:soustraitance}.
+\end{itemize}
+
+\section{Données traitées}
+\begin{description}
+  \item[Compte] nom affiché, adresse électronique, profession, numéro d'ordre (facultatif),
+        empreinte du mot de passe (jamais le mot de passe), secret de double authentification
+        et codes de secours (sous forme chiffrée ou d'empreinte), version des conditions
+        acceptée et date d'acceptation, dates d'inscription, de validation et de dernière
+        connexion.
+  \item[Sécurité] sessions ouvertes (dates de création, d'activité, d'expiration ; le jeton
+        de session n'est conservé que sous forme d'empreinte) ; tentatives de connexion
+        comptées par empreinte de l'adresse et de l'adresse réseau (IP), jamais en clair.
+  \item[Espaces] nom et coordonnées d'un cabinet ou d'une école, liste des membres et rôles,
+        clés d'invitation (empreinte seulement).
+  \item[Clients et animaux] nom du propriétaire, nom, espèce, race, sexe, date de naissance de
+        l'animal, pesées, consultations, rations, comptes rendus, textes libres, notes saisies
+        par vous.
+  \item[Base d'aliments et référentiels] fiches personnelles, propositions envoyées pour la
+        base partagée (justification, source, réponse de l'administrateur).
+  \item[Écoles] identité de l'étudiant inscrit (nom, adresse, numéro d'étudiant déclaré),
+        copies d'examen remises, notes publiées.
+  \item[Recherche] accord ou retrait de l'accord d'un espace, oppositions des clients pour leur
+        animal.
+\end{description}
+
+\section{Finalités et bases légales}
+\begin{itemize}
+  \item Fournir le service (comptes, espaces, synchronisation des applications installées,
+        version web, notation d'examen) : exécution du contrat (conditions d'utilisation).
+  \item Sécurité, prévention des abus et des intrusions (limitation des tentatives, journaux) :
+        intérêt légitime de l'éditeur.
+  \item Courriels de service (confirmation d'adresse, réinitialisation du mot de passe,
+        changement de sécurité, suppression du compte) : exécution du contrat.
+  \item Recherche sur données anonymisées : accord explicite et facultatif de l'espace
+        (section~\ref{art:recherche}).
+\end{itemize}
+Aucune donnée n'est vendue, louée ni utilisée à des fins publicitaires ou de profilage.
+
+\section{Hébergement et sécurité}
+Les données sont hébergées en France par OVHcloud (hébergement mutualisé, contrat de
+sous-traitance de l'hébergeur). Les échanges sont chiffrés (HTTPS). Les données personnelles
+(identité et coordonnées des comptes et des espaces, identité des clients, textes libres des
+consultations, identité des étudiants, copies d'examen) sont \textbf{chiffrées dans la base},
+avec une clé par espace ; les mots de passe sont stockés sous forme d'empreinte (Argon2id).
+La double authentification est proposée à tous les comptes et obligatoire pour les
+administrateurs.
+
+\section{Qui accède à vos données}
+Seuls vous et les membres de votre cabinet ou de votre école, selon leur rôle (responsable,
+vétérinaire, assistant, lecture), accèdent aux données d'un espace. Un étudiant ne voit que ses
+copies et ses notes publiées ; les enseignants de l'école voient les copies remises. Les
+administrateurs de l'éditeur n'accèdent aux données d'un espace que pour une demande
+d'assistance que vous formulez ou pour une obligation légale ; ils valident les inscriptions et
+examinent les propositions pour la base partagée.
+
+\section{Services tiers}\label{art:tiers}
+\begin{itemize}
+  \item \textbf{Version web} : le moteur d'affichage de la page télécharge chez Google
+        (\code{fonts.gstatic.com}) les polices des caractères absents de sa police de base
+        (chinois, exposants). Cette requête transmet l'adresse IP du navigateur à Google ;
+        aucune donnée du compte ni des espaces n'est envoyée. [À faire évaluer : transfert hors
+        de l'Union européenne ; alternative : héberger ces polices sur le site.]
+  \item \textbf{Applications installées} : la vérification des mises à jour lit un fichier sur
+        \code{www.vetbrain.fr} ; le partage d'une fiche par lien ou QR code, à votre seule
+        initiative, envoie le fichier partagé au service jsonbin.io. [À faire évaluer : contrat
+        et localisation de ce service.]
+\end{itemize}
+
+\section{Recherche sur données anonymisées}\label{art:recherche}
+Si le responsable de l'espace l'accepte (accord facultatif, distinct des présentes conditions,
+révocable à tout moment dans Paramètres), l'éditeur peut extraire des données
+\emph{anonymisées} pour des travaux de recherche en nutrition vétérinaire. Avant toute
+extraction sont supprimés : noms et coordonnées des propriétaires, nom des animaux, identité des
+vétérinaires et des cabinets, textes libres et identifiants ; les dates sont remplacées par des
+âges et des délais ; les combinaisons trop rares pour garantir l'anonymat sont regroupées ou
+exclues. Les animaux dont le propriétaire s'est opposé, les espaces des écoles et les copies
+d'examen sont exclus. Seuls les administrateurs de l'éditeur réalisent ces extractions et les
+transmettent, chiffrées, à des chercheurs liés par un engagement de confidentialité et de
+non-réidentification. Les résultats ne sont publiés que sous forme agrégée. Le retrait de
+l'accord vaut pour les extractions suivantes ; des données déjà anonymisées ne peuvent plus
+être rattachées à vous ni retirées. Vous informez vos clients de cette possibilité (mention type
+fournie dans Paramètres) et enregistrez leur opposition le cas échéant (« Exclure de la
+recherche » sur la fiche de l'animal).
+
+\section{Durées de conservation}
+\begin{itemize}
+  \item Compte et données des espaces : tant que le compte est ouvert ; effacement immédiat à
+        la suppression du compte (section~\ref{art:droits}), puis effacement des sauvegardes au
+        fil de leur rotation ([30 jours] glissants).
+  \item Inscription non validée : supprimée après 30 jours.
+  \item Sessions : 12 heures au plus ; tentatives de connexion : [24 heures].
+  \item Journal d'administration (sans donnée personnelle en clair) : [5 ans].
+  \item Copies d'examen et notes : tant que l'école les conserve dans son espace, ou jusqu'à la
+        suppression du compte de l'étudiant.
+\end{itemize}
+
+\section{Vos droits}\label{art:droits}
+Vous disposez des droits d'accès, de rectification, d'effacement, de limitation, de portabilité
+et d'opposition, et du droit de retirer l'accord de recherche. Depuis l'écran « Mon compte »
+(version web : Paramètres > Compte ; applications installées : Paramètres > Compte et
+synchronisation) :
+\begin{itemize}
+  \item \textbf{Exporter mes données} : fichier JSON avec votre profil, vos appartenances, les
+        espaces dont vous êtes le seul membre et toutes leurs lignes en clair, vos propositions,
+        vos décisions de recherche, vos inscriptions et copies d'examen ;
+  \item \textbf{Supprimer mon compte} : après confirmation par mot de passe (et code de double
+        authentification s'il est actif). Votre espace personnel et les espaces dont vous êtes
+        le seul membre sont effacés ; vous quittez les autres, qui gardent leurs données sans
+        votre nom comme auteur. Si vous êtes le seul responsable d'un cabinet ou d'une école qui
+        a d'autres membres, confiez d'abord ce rôle à un membre.
+\end{itemize}
+Pour les données de leurs animaux, vos clients exercent leurs droits auprès de vous ; l'éditeur
+vous aide à y répondre. Toute autre demande : [contact]. Réclamation possible auprès de la CNIL
+(\url{https://www.cnil.fr}).
+
+\section{Cookies et stockage local}
+Un seul cookie, strictement nécessaire à la session (\code{\_\_Host-vn\_session}) ; aucun
+traceur publicitaire ni mesure d'audience. La version web ne garde aucune donnée sur le poste
+(préférences en mémoire le temps de la page). Les applications installées gardent leurs
+données sur l'appareil ; associées à un compte, elles les synchronisent avec le serveur.
+
+\section{Modifications}
+Toute modification de cette politique ou des conditions d'utilisation change leur date de
+version ; elle est signalée à la connexion et doit être acceptée pour continuer. Une
+modification de la section~\ref{art:recherche} demande un nouvel accord de recherche.
+
+\paragraph{Mention type pour les clients du vétérinaire.} « Les informations concernant votre
+animal sont enregistrées dans le logiciel VetNutri, hébergé en France. Elles peuvent, sous forme
+anonymisée et sans votre nom ni celui de votre animal, contribuer à des travaux de recherche en
+nutrition vétérinaire. Vous pouvez vous y opposer en le signalant à votre vétérinaire. »
+
+% -----------------------------------------------------------------------------
+\part{Conditions générales d'utilisation}
+
+\section{Objet}
+Les présentes conditions régissent l'utilisation du service en ligne VetNutri (site web, API et
+synchronisation des applications installées), édité par [raison sociale]. Les applications
+installées restent utilisables sans compte, en local ; les présentes conditions s'appliquent
+dès qu'un compte est créé.
+
+\section{Compte}
+\begin{itemize}
+  \item L'inscription demande une adresse électronique valide et l'acceptation des présentes
+        conditions (version datée, enregistrée avec le compte). Elle est validée par un
+        administrateur, ou d'office avec une clé d'invitation d'un cabinet ou d'une école.
+  \item Le compte est personnel. Vous gardez votre mot de passe secret et signalez sans délai
+        toute utilisation non autorisée. La double authentification est recommandée.
+  \item Les informations de profil (nom, profession, numéro d'ordre) sont exactes.
+\end{itemize}
+
+\section{Espaces, rôles et invitations}
+Chaque compte a un espace personnel. Un compte peut créer un cabinet ou une école et en devient
+responsable ; le responsable invite des membres et choisit leur rôle, et répond des accès qu'il
+accorde. Un espace partagé garde toujours au moins un responsable.
+
+\section{Usage du service}
+\begin{itemize}
+  \item VetNutri est une aide au calcul de rations. Les résultats, équations, référentiels et
+        valeurs nutritionnelles sont fournis à titre indicatif et ne remplacent ni l'examen
+        clinique ni le jugement du vétérinaire, qui reste seul responsable de ses
+        prescriptions.
+  \item Vous ne saisissez que des données dont vous avez le droit de disposer, informez vos
+        clients du traitement de leurs données et n'utilisez pas le service à des fins
+        illicites, ni pour en perturber le fonctionnement.
+  \item La base partagée d'aliments et de référentiels est tenue par les administrateurs de
+        l'éditeur. En envoyant une proposition, vous autorisez l'éditeur à la publier, modifiée
+        ou non, dans la base partagée, au bénéfice de tous les utilisateurs.
+\end{itemize}
+
+\section{Écoles et examens}
+L'école organise ses examens sous sa responsabilité. L'étudiant remet sa copie avant la
+clôture ; les notes ne lui sont visibles qu'après leur publication par l'école.
+
+\section{Disponibilité}
+L'éditeur s'efforce d'assurer la disponibilité du service, sans garantie de continuité ; des
+interruptions pour maintenance ou mise à jour sont possibles. Les applications installées
+continuent de fonctionner hors ligne. Il vous appartient d'exporter les données que vous
+souhaitez conserver.
+
+\section{Suspension et fin}
+Vous pouvez supprimer votre compte à tout moment (« Mon compte »). L'éditeur peut suspendre ou
+désactiver un compte en cas de manquement grave aux présentes conditions, après avoir, sauf
+urgence, invité son titulaire à s'expliquer.
+
+\section{Responsabilité}
+La responsabilité de l'éditeur est limitée aux dommages directs et prévisibles résultant d'une
+faute prouvée, dans la limite de [montant]. [Clause à adapter selon la gratuité ou non du
+service.]
+
+\section{Propriété intellectuelle}
+Le logiciel, la base partagée et leur documentation restent la propriété de l'éditeur ou de
+leurs auteurs. Vous restez propriétaire des données que vous saisissez.
+
+\section{Modification des conditions}
+Les présentes conditions sont datées ; une nouvelle version est présentée à la connexion et doit
+être acceptée pour continuer à utiliser le service en ligne.
+
+\section{Droit applicable}
+Droit français. [Clause de juridiction à faire valider ; médiation de la consommation si des
+non-professionnels peuvent s'inscrire.]
+
+% -----------------------------------------------------------------------------
+\part{Clauses de sous-traitance (article 28 du RGPD)}\label{sec:soustraitance}
+Pour les données des clients et de leurs animaux, l'utilisateur (vétérinaire, cabinet, école)
+est responsable du traitement et l'éditeur sous-traitant. L'éditeur :
+\begin{enumerate}
+  \item ne traite ces données que pour fournir le service, sur instruction documentée de
+        l'utilisateur (les fonctions du logiciel), et l'informe si une instruction lui paraît
+        contraire au RGPD ;
+  \item veille à la confidentialité des personnes autorisées à y accéder (administrateurs liés
+        par une obligation de confidentialité) ;
+  \item met en œuvre les mesures de sécurité décrites à la section « Hébergement et sécurité »
+        (chiffrement des données personnelles par espace, HTTPS, double authentification des
+        administrateurs, journal des actions d'administration) ;
+  \item recourt à OVHcloud (hébergement en France) comme sous-traitant ultérieur et informe
+        l'utilisateur de tout changement, qui peut s'y opposer ;
+  \item aide l'utilisateur à répondre aux demandes d'exercice des droits (export et
+        suppression depuis l'application) et à réaliser une analyse d'impact si nécessaire ;
+  \item notifie à l'utilisateur toute violation de données dans les meilleurs délais après en
+        avoir pris connaissance [et au plus tard sous 48 heures] ;
+  \item supprime les données à la fin du service (suppression du compte ou de l'espace), après
+        export possible par l'utilisateur, sauf obligation légale de conservation ;
+  \item met à disposition les informations nécessaires pour démontrer le respect de ces
+        obligations et permettre des audits raisonnables.
+\end{enumerate}
+La réutilisation à des fins de recherche (section~\ref{art:recherche}) n'est pas une
+instruction de l'utilisateur : elle repose sur son accord explicite et porte uniquement sur des
+données anonymisées.
+
+\end{document}

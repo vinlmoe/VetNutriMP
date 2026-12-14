@@ -45,7 +45,7 @@ import fr.vetbrain.vetnutri_mp.Utils.isIosPlatform
  * @param viewModel ViewModel pour les opérations sur les références
  */
 @Composable
-fun ReferenceEvEquationsTab(viewModel: NewReferenceEvViewModel) {
+fun ReferenceEvEquationsTab(viewModel: NewReferenceEvViewModel, lectureSeule: Boolean = false) {
         val availableEquations by viewModel.availableEquations.collectAsState()
         val currentEquations by viewModel.currentEquations.collectAsState()
         val currentReference by viewModel.currentReference.collectAsState()
@@ -155,6 +155,7 @@ fun ReferenceEvEquationsTab(viewModel: NewReferenceEvViewModel) {
                                         Box(modifier = Modifier.fillMaxWidth()) {
                                                 OutlinedButton(
                                                         onClick = { expanded = true },
+                                                        enabled = !lectureSeule,
                                                         modifier = Modifier.fillMaxWidth()
                                                 ) {
                                                          Text(
@@ -221,6 +222,7 @@ fun ReferenceEvEquationsTab(viewModel: NewReferenceEvViewModel) {
                                         Box(modifier = Modifier.fillMaxWidth()) {
                                                 OutlinedButton(
                                                         onClick = { expandedBW = true },
+                                                        enabled = !lectureSeule,
                                                         modifier = Modifier.fillMaxWidth()
                                                 ) {
                                                          Text(
@@ -282,6 +284,7 @@ fun ReferenceEvEquationsTab(viewModel: NewReferenceEvViewModel) {
                                         Box(modifier = Modifier.fillMaxWidth()) {
                                                 OutlinedButton(
                                                         onClick = { expandedBEE = true },
+                                                        enabled = !lectureSeule,
                                                         modifier = Modifier.fillMaxWidth()
                                                 ) {
                                                          Text(
@@ -343,6 +346,7 @@ fun ReferenceEvEquationsTab(viewModel: NewReferenceEvViewModel) {
                                         Box(modifier = Modifier.fillMaxWidth()) {
                                                 OutlinedButton(
                                                         onClick = { expandedDEcom = true },
+                                                        enabled = !lectureSeule,
                                                         modifier = Modifier.fillMaxWidth()
                                                 ) {
                                                          Text(
@@ -408,6 +412,7 @@ fun ReferenceEvEquationsTab(viewModel: NewReferenceEvViewModel) {
                                         Box(modifier = Modifier.fillMaxWidth()) {
                                                 OutlinedButton(
                                                         onClick = { expandedDEraw = true },
+                                                        enabled = !lectureSeule,
                                                         modifier = Modifier.fillMaxWidth()
                                                 ) {
                                                          Text(
@@ -470,7 +475,7 @@ fun ReferenceEvEquationsTab(viewModel: NewReferenceEvViewModel) {
  * référence et inclut les équations de l'espèce générique CH.
  */
 @Composable
-fun ReferenceEvComplementaryTab(viewModel: NewReferenceEvViewModel) {
+fun ReferenceEvComplementaryTab(viewModel: NewReferenceEvViewModel, lectureSeule: Boolean = false) {
         val currentReference by viewModel.currentReference.collectAsState()
         val forceUpdate by viewModel.forceUpdate.collectAsState()
         val complementary =
@@ -552,6 +557,7 @@ fun ReferenceEvComplementaryTab(viewModel: NewReferenceEvViewModel) {
                                                         val isSelected =
                                                                 selectedUuidsState.contains(eq.uuid)
                                                         Button(
+                                                                enabled = !lectureSeule,
                                                                 onClick = {
                                                                         // Mise à jour optimiste
                                                                         selectedUuidsState =

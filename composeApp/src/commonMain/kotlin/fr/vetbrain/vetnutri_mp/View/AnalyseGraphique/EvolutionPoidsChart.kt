@@ -53,9 +53,8 @@ import io.github.koalaplot.core.style.LineStyle
 import io.github.koalaplot.core.util.ExperimentalKoalaPlotApi
 import io.github.koalaplot.core.xygraph.*
 import io.github.koalaplot.core.xygraph.Point
-import io.github.koalaplot.core.xygraph.XYGraph
 import io.github.koalaplot.core.xygraph.FloatLinearAxisModel
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.daysUntil
@@ -503,7 +502,7 @@ fun EvolutionPoidsChart(
                         sousTitre = sousTitreGraphique
                 ) {
                         Column {
-                                XYGraph(
+                                GrapheXY(
                                         xAxisLabels = { GraphFormattingUtils.formatAxisTick(it, xRangeFloat) },
                                         yAxisLabels = { GraphFormattingUtils.formatAxisTick(it, yRangeFloat) },
                                         xAxisModel =
@@ -569,7 +568,7 @@ fun EvolutionPoidsChart(
                                                                                 ),
                                                                         areaBaseline =
                                                                                 AreaBaseline
-                                                                                        .ConstantLine(
+                                                                                        .HorizontalLine(
                                                                                                 0.0f
                                                                                         )
                                                                 )
@@ -1091,7 +1090,7 @@ fun ConeZoomView(
             titre = translate(LocalizationKeys.Graph.ZOOM_CONE_TITLE),
             sousTitre = "${translate(LocalizationKeys.Graph.ZOOM_CONE_SUBTITLE)} (${coneState.startDate})"
         ) {
-            XYGraph(
+            GrapheXY(
                 xAxisLabels = { GraphFormattingUtils.formatAxisTick(it, xRange) },
                 yAxisLabels = { GraphFormattingUtils.formatAxisTick(it, yRange) },
                 xAxisModel = FloatLinearAxisModel(xRange, minimumMajorTickIncrement = 2f),
@@ -1481,7 +1480,7 @@ fun GrowthZoomView(
                 titre = translate(LocalizationKeys.Graph.GROWTH_ZOOM_TITLE),
                 sousTitre = translate(LocalizationKeys.Graph.GROWTH_ZOOM_SUBTITLE)
         ) {
-                XYGraph(
+                GrapheXY(
                         xAxisLabels = { GraphFormattingUtils.formatAxisTick(it, xRange) },
                         yAxisLabels = { GraphFormattingUtils.formatAxisTick(it, yRange) },
                         xAxisModel = FloatLinearAxisModel(

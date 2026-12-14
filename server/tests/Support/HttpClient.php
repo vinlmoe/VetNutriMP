@@ -92,6 +92,15 @@ final class HttpClient
      * @param array<string, mixed>|null $json
      * @param array<string, string> $headers
      */
+    public function put(string $chemin, ?array $json = null, array $headers = []): TestResponse
+    {
+        return $this->request('PUT', $chemin, $json, $headers);
+    }
+
+    /**
+     * @param array<string, mixed>|null $json
+     * @param array<string, string> $headers
+     */
     public function patch(string $chemin, ?array $json = null, array $headers = []): TestResponse
     {
         return $this->request('PATCH', $chemin, $json, $headers);
@@ -145,7 +154,7 @@ final class HttpClient
             $this->appliquerCookie($setCookie);
         }
         $contenu = $reponse->header('Content-Type');
-        if ($contenu !== null && str_starts_with($contenu, 'application/json')) {
+        if ($contenu !== null && str_starts_with($contenu, 'application/json') && $reponse->header('Content-Encoding') === null) {
             $json = $reponse->json();
             if (isset($json['csrfToken']) && is_string($json['csrfToken'])) {
                 $this->csrfToken = $json['csrfToken'];

@@ -181,6 +181,9 @@ interface ConsultationDao {
         @Query("SELECT uuid, keywordsJson FROM CONSULTATIONS WHERE keywordsJson IS NOT NULL AND keywordsJson != ''")
         suspend fun getConsultationKeywordLinks(): List<ConsultationKeywordLink>
 
+        @Query("SELECT uuid, idAnim, date, keywordsJson FROM CONSULTATIONS")
+        suspend fun getConsultationSummaries(): List<ConsultationSummaryRow>
+
         @Query("UPDATE CONSULTATIONS SET keywordsJson = :keywordsJson WHERE uuid = :consultationId")
         suspend fun updateConsultationKeywords(consultationId: String, keywordsJson: String)
 

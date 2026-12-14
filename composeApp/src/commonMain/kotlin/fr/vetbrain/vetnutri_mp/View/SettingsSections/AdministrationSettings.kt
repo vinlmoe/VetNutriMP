@@ -60,6 +60,10 @@ fun AdministrationSettings(
     var isAutoImporting by remember { mutableStateOf(false) }
     var autoImportResult by remember { mutableStateOf<String?>(null) }
 
+    // Appareil associé à un espace : la base partagée vient du serveur (mise à jour et
+    // suppressions en masse désactivées, suppression des animaux propagée à l'espace)
+    val catalogueDuServeur by produceState(false, viewModel) { value = viewModel.catalogueGereParLeServeur() }
+
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
         // Section d'administration
         SettingsSection(
@@ -71,6 +75,13 @@ fun AdministrationSettings(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
+                        if (catalogueDuServeur) {
+                            WarningSection(
+                                    title = translate("settings.tabSync"),
+                                    message = translate("admin.catalogueServeur")
+                            )
+                        }
+
                         // Bouton d'import automatique (en première place)
                         Button(
                                 onClick = {
@@ -100,7 +111,7 @@ fun AdministrationSettings(
                                         }
                                     }
                                 },
-                                enabled = !isAutoImporting,
+                                enabled = !isAutoImporting && !catalogueDuServeur,
                                 colors =
                                         ButtonDefaults.buttonColors(
                                                 backgroundColor = VetNutriColors.Primary,
@@ -128,36 +139,42 @@ fun AdministrationSettings(
                             )
                         }
 
-                        // Bouton de gestion des sauvegardes
-                        Button(
-                                onClick = onBackupClick,
-                                colors = ButtonDefaults.buttonColors(
-                                        backgroundColor = VetNutriColors.Secondary,
-                                        contentColor = Color.White
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(
-                                    imageVector = Icons.Default.Backup,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(translate(LocalizationKeys.Administration.MANAGE_BACKUPS))
-                        }
+                        // Sauvegardes de la base et reprise de VetNutri 2 : fichiers du poste,
+                        // sans objet dans la version web (données sur le serveur).
+                        if (fr.vetbrain.vetnutri_mp.LocalModeEnLigne.current) {
+                            Text(translate("web.admin.sansFichiers"), style = MaterialTheme.typography.caption)
+                        } else {
+                            // Bouton de gestion des sauvegardes
+                            Button(
+                                    onClick = onBackupClick,
+                                    colors = ButtonDefaults.buttonColors(
+                                            backgroundColor = VetNutriColors.Secondary,
+                                            contentColor = Color.White
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                        imageVector = Icons.Default.Backup,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(translate(LocalizationKeys.Administration.MANAGE_BACKUPS))
+                            }
 
-                        // Bouton migration VetNutri 2
-                        OutlinedButton(
-                                onClick = onLegacyMigrationClick,
-                                modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(
-                                    imageVector = Icons.Default.Upload,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(translate(LocalizationKeys.Administration.IMPORT_LEGACY))
+                            // Bouton migration VetNutri 2
+                            OutlinedButton(
+                                    onClick = onLegacyMigrationClick,
+                                    modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                        imageVector = Icons.Default.Upload,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(translate(LocalizationKeys.Administration.IMPORT_LEGACY))
+                            }
                         }
 
                         // Bouton d'ajout en masse de bibliographie aux aliments
@@ -220,6 +237,7 @@ fun AdministrationSettings(
                             // Supprimer les aliments
                             Button(
                                     onClick = { showFoodDeleteDialog = true },
+                                    enabled = !catalogueDuServeur,
                                     colors =
                                             ButtonDefaults.buttonColors(
                                                     backgroundColor = VetNutriColors.Error,
@@ -258,6 +276,7 @@ fun AdministrationSettings(
                             // Supprimer les références nutritionnelles
                             Button(
                                     onClick = { showReferenceDeleteDialog = true },
+                                    enabled = !catalogueDuServeur,
                                     colors =
                                             ButtonDefaults.buttonColors(
                                                     backgroundColor = VetNutriColors.Error,
@@ -277,6 +296,7 @@ fun AdministrationSettings(
                             // Supprimer les équations
                             Button(
                                     onClick = { showEquationDeleteDialog = true },
+                                    enabled = !catalogueDuServeur,
                                     colors =
                                             ButtonDefaults.buttonColors(
                                                     backgroundColor = VetNutriColors.Error,
@@ -296,6 +316,7 @@ fun AdministrationSettings(
                             // Supprimer les bibliographies
                             Button(
                                     onClick = { showBiblioDeleteDialog = true },
+                                    enabled = !catalogueDuServeur,
                                     colors =
                                             ButtonDefaults.buttonColors(
                                                     backgroundColor = VetNutriColors.Error,
@@ -344,6 +365,7 @@ fun AdministrationSettings(
     if (showAnimalDeleteDialog) {
         DatabaseClearConfirmationDialog(
                 entityName = translate(LocalizationKeys.Administration.ENTITY_ANIMALS),
+                avertissement = viewModel.espaceAssocie?.let { translate("admin.animauxEspace", it) },
                 onConfirm = {
                     showAnimalDeleteDialog = false
                     isProcessing = true

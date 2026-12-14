@@ -368,9 +368,13 @@ fun FoodEditView(
                                         }
 }
 
+        // Compte associé : fiche de la base partagée ou d'un groupe en lecture seule
+        val ficheSync = rememberFicheSync("FOOD", aliment.uuid)
+        val lectureSeule = ficheEnLectureSeule(ficheSync)
+
         Scaffold(
                 floatingActionButton = {
-                        FloatingActionButton(
+                        if (!lectureSeule) FloatingActionButton(
                                 onClick = enregistrer,
                                 backgroundColor = VetNutriColors.Primary,
                                 contentColor = VetNutriColors.OnPrimary
@@ -419,6 +423,7 @@ fun FoodEditView(
                 }
         ) { paddingValues ->
                 Column(modifier = Modifier.padding(paddingValues).fillMaxSize()) {
+                        BandeauFicheSynchronisee(ficheSync)
 
                         // Onglets
                         AdaptiveTabRow(

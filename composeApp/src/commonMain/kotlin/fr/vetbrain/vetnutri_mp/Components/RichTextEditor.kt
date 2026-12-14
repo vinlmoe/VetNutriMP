@@ -723,4 +723,4 @@ private fun TableBlockEditor(block: TextBlock.TableBlock, onBlockChange: (TextBl
 
 /** Génère un ID unique pour un bloc */
 private fun generateBlockId(): String =
-        "block_${kotlinx.datetime.Clock.System.now().toEpochMilliseconds()}_${kotlin.random.Random.nextInt(1000)}"
+        "block_${kotlin.time.Clock.System.now().toEpochMilliseconds()}_${kotlin.random.Random.nextInt(1000)}"

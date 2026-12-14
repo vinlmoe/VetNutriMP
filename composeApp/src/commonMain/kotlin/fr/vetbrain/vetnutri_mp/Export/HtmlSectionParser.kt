@@ -7,12 +7,12 @@ object HtmlSectionParser {
     fun parseSectionToHtml(section: HtmlSection): String {
         val contentHtml = parseContentToHtml(section.content)
         return """
-            <div class='html-section' data-section-id='${section.id}' data-category='${section.category}'>
+            <div class='html-section' data-section-id='${escapeHtml(section.id)}' data-category='${section.category}'>
                 <div class='section-title'>${escapeHtml(section.title)}</div>
                 <div class='section-content'>
                     $contentHtml
                 </div>
-                ${if (section.tags.isNotEmpty()) "<div class='section-tags'>${section.tags.joinToString(", ") { "#$it" }}</div>" else ""}
+                ${if (section.tags.isNotEmpty()) "<div class='section-tags'>${section.tags.joinToString(", ") { "#${escapeHtml(it)}" }}</div>" else ""}
             </div>
         """.trimIndent()
     }
@@ -21,7 +21,7 @@ object HtmlSectionParser {
     fun parseSectionToHtmlForExport(section: HtmlSection): String {
         val contentHtml = parseContentToHtml(section.content)
         return """
-            <div class='html-section' data-section-id='${section.id}' data-category='${section.category}'>
+            <div class='html-section' data-section-id='${escapeHtml(section.id)}' data-category='${section.category}'>
                 <div class='section-content'>
                     $contentHtml
                 </div>

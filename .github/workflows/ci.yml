@@ -83,6 +83,12 @@ jobs:
       - name: Tests desktop
         run: ./gradlew :composeApp:desktopTest --stacktrace
 
+      - name: Version web (wasmJs)
+        # Entités, DAO, Mappers, dépôts Database* et AppContainer sont en commonMain, donc
+        # compilés aussi en wasm : Dispatchers.IO, okio.FileSystem.SYSTEM ou le runtime Room y
+        # passent la JVM et Android mais cassent le site. siteWeb compile le code wasm.
+        run: ./gradlew :composeApp:compileTestKotlinWasmJs :composeApp:siteWeb --stacktrace
+
       - name: Vérifier que les schémas Room exportés sont à jour
         # 35 schémas sont versionnés dans composeApp/schemas/. Si une entité
         # change sans que le schéma régénéré soit commité, les migrations

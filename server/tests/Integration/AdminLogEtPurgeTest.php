@@ -39,7 +39,7 @@ final class AdminLogEtPurgeTest extends IntegrationTestCase
 
         $this->clock->advance(31 * 86400);
         self::assertSame(
-            ['sessions' => 1, 'tokens' => 1, 'loginAttempts' => 1, 'staleAccounts' => 1],
+            ['sessions' => 1, 'tokens' => 1, 'loginAttempts' => 1, 'staleAccounts' => 1, 'catalogHistory' => 0],
             $this->app->purger()->run()
         );
         self::assertNotNull($this->app->users()->findById($actif->id));

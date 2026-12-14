@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<!--
+  À FAIRE RELIRE PAR UN JURISTE OU UN DÉLÉGUÉ À LA PROTECTION DES DONNÉES (DPO) AVANT MISE EN LIGNE.
+  Version publiée de docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex (source de rédaction) ; version 2026-12-14
+  (VetNutri\Legal\Terms::VERSION, VERSION_CONDITIONS de l'application) : changer les trois ensemble.
+  Les éléments entre crochets sont à compléter par l'éditeur. Aucun script (CSP du site).
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Politique de confidentialité — VetNutri</title>
+<style>
+body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.55; color: #1f2933; margin: 0; background: #f7f9f8; }
+main { max-width: 46rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; background: #fff; }
+h1 { color: #2e7d32; font-size: 1.6rem; }
+h2 { color: #2e7d32; font-size: 1.15rem; margin-top: 1.8rem; }
+nav { font-size: .95rem; margin-bottom: 1rem; }
+nav a { margin-right: 1rem; }
+.version { color: #52606d; font-size: .9rem; }
+dt { font-weight: 600; margin-top: .5rem; }
+code { font-size: .9em; }
+</style>
+</head>
+<body>
+<main>
+<nav><a href="/">VetNutri</a> <a href="/confidentialite.html">Confidentialité</a> <a href="/cgu.html">Conditions d'utilisation</a> <a href="/privacy.html" hreflang="en">English</a></nav>
+<h1>Politique de confidentialité</h1>
+<p class="version">Version du 2026-12-14.</p>
+
+<h2>1. Qui traite vos données</h2>
+<p>VetNutri est édité par [raison sociale, forme, adresse, SIREN], ci-après « l'éditeur ». Contact pour la protection des données : [adresse électronique dédiée].</p>
+<ul>
+<li>Pour les données de <strong>votre compte</strong> et pour la <strong>recherche sur données anonymisées</strong> (article 7), l'éditeur est responsable du traitement.</li>
+<li>Pour les données de <strong>vos clients et de leurs animaux</strong> saisies dans un espace (personnel, cabinet ou école), vous êtes responsable du traitement ; l'éditeur agit comme <strong>sous-traitant</strong>, selon les clauses de sous-traitance des <a href="/cgu.html#sous-traitance">conditions d'utilisation</a>.</li>
+</ul>
+
+<h2>2. Données traitées</h2>
+<dl>
+<dt>Compte</dt><dd>Nom affiché, adresse électronique, profession, numéro d'ordre (facultatif), empreinte du mot de passe (jamais le mot de passe), secret de double authentification et codes de secours (chiffrés ou sous forme d'empreinte), version des conditions acceptée et date d'acceptation, dates d'inscription, de validation et de dernière connexion.</dd>
+<dt>Sécurité</dt><dd>Sessions ouvertes (dates ; le jeton n'est conservé que sous forme d'empreinte) ; tentatives de connexion comptées par empreinte de l'adresse et de l'adresse réseau, jamais en clair.</dd>
+<dt>Espaces</dt><dd>Nom et coordonnées d'un cabinet ou d'une école, membres et rôles, clés d'invitation (empreinte seulement).</dd>
+<dt>Clients et animaux</dt><dd>Nom du propriétaire, nom, espèce, race, sexe, date de naissance de l'animal, pesées, consultations, rations, comptes rendus et textes libres saisis par vous.</dd>
+<dt>Aliments et référentiels</dt><dd>Fiches personnelles, propositions envoyées pour la base partagée (justification, source, réponse).</dd>
+<dt>Écoles</dt><dd>Identité de l'étudiant inscrit (nom, adresse, numéro d'étudiant déclaré), copies d'examen remises, notes publiées.</dd>
+<dt>Recherche</dt><dd>Accord ou retrait de l'accord d'un espace, oppositions des clients pour leur animal.</dd>
+</dl>
+
+<h2>3. Finalités et bases légales</h2>
+<ul>
+<li>Fournir le service (comptes, espaces, synchronisation des applications installées, version web, notation d'examen, courriels de service) : exécution du contrat.</li>
+<li>Sécurité et prévention des abus (limitation des tentatives, journaux) : intérêt légitime de l'éditeur.</li>
+<li>Recherche sur données anonymisées : accord explicite et facultatif de l'espace (article 7).</li>
+</ul>
+<p>Aucune donnée n'est vendue, louée ni utilisée à des fins publicitaires ou de profilage.</p>
+
+<h2>4. Hébergement et sécurité</h2>
+<p>Les données sont hébergées en France par OVHcloud. Les échanges sont chiffrés (HTTPS). Les données personnelles (identité et coordonnées des comptes et des espaces, identité des clients, textes libres des consultations, identité des étudiants, copies d'examen) sont chiffrées dans la base, avec une clé par espace ; les mots de passe sont stockés sous forme d'empreinte (Argon2id). La double authentification est proposée à tous et obligatoire pour les administrateurs.</p>
+
+<h2>5. Qui accède à vos données</h2>
+<p>Seuls vous et les membres de votre cabinet ou de votre école, selon leur rôle (responsable, vétérinaire, assistant, lecture), accèdent aux données d'un espace. Un étudiant ne voit que ses copies et ses notes publiées ; les enseignants de l'école voient les copies remises. Les administrateurs de l'éditeur n'accèdent aux données d'un espace que pour une demande d'assistance que vous formulez ou pour une obligation légale.</p>
+
+<h2>6. Services tiers</h2>
+<ul>
+<li><strong>Version web</strong> : le moteur d'affichage télécharge chez Google (<code>fonts.gstatic.com</code>) les polices des caractères absents de sa police de base (chinois, exposants). Cette requête transmet l'adresse réseau du navigateur ; aucune donnée du compte ni des espaces n'est envoyée.</li>
+<li><strong>Applications installées</strong> : la vérification des mises à jour lit un fichier sur <code>www.vetbrain.fr</code> ; le partage d'une fiche par lien ou QR code, à votre seule initiative, envoie le fichier partagé au service jsonbin.io.</li>
+</ul>
+
+<h2>7. Recherche sur données anonymisées</h2>
+<p>Si le responsable de l'espace l'accepte (accord facultatif, distinct des conditions d'utilisation, révocable à tout moment dans Paramètres), l'éditeur peut extraire des données <em>anonymisées</em> pour des travaux de recherche en nutrition vétérinaire. Avant toute extraction sont supprimés : noms et coordonnées des propriétaires, nom des animaux, identité des vétérinaires et des cabinets, textes libres et identifiants ; les dates sont remplacées par des âges et des délais ; les combinaisons trop rares pour garantir l'anonymat sont regroupées ou exclues. Les animaux dont le propriétaire s'est opposé, les espaces des écoles et les copies d'examen sont exclus. Seuls les administrateurs de l'éditeur réalisent ces extractions et les transmettent, chiffrées, à des chercheurs liés par un engagement de confidentialité et de non-réidentification. Les résultats ne sont publiés que sous forme agrégée. Le retrait de l'accord vaut pour les extractions suivantes ; des données déjà anonymisées ne peuvent plus être rattachées à vous ni retirées. Vous informez vos clients de cette possibilité (mention type ci-dessous) et enregistrez leur opposition le cas échéant.</p>
+
+<h2>8. Durées de conservation</h2>
+<ul>
+<li>Compte et données des espaces : tant que le compte est ouvert ; effacement immédiat à la suppression du compte, puis des sauvegardes au fil de leur rotation ([30 jours] glissants).</li>
+<li>Inscription non validée : supprimée après 30 jours.</li>
+<li>Sessions : 12 heures au plus ; tentatives de connexion : [24 heures].</li>
+<li>Journal d'administration (sans donnée personnelle en clair) : [5 ans].</li>
+<li>Copies d'examen et notes : tant que l'école les conserve, ou jusqu'à la suppression du compte de l'étudiant.</li>
+</ul>
+
+<h2 id="droits">9. Vos droits</h2>
+<p>Vous disposez des droits d'accès, de rectification, d'effacement, de limitation, de portabilité et d'opposition, et du droit de retirer l'accord de recherche. Depuis « Mon compte » (version web : Paramètres &gt; Compte ; applications installées : Paramètres &gt; Compte et synchronisation) :</p>
+<ul>
+<li><strong>Exporter mes données</strong> : fichier JSON avec votre profil, vos appartenances, les espaces dont vous êtes le seul membre et toutes leurs données en clair, vos propositions, vos décisions de recherche, vos inscriptions et copies d'examen ;</li>
+<li><strong>Supprimer mon compte</strong>, après confirmation par mot de passe (et code de double authentification s'il est actif) : votre espace personnel et les espaces dont vous êtes le seul membre sont effacés ; vous quittez les autres, qui gardent leurs données sans votre nom comme auteur. Seul responsable d'un cabinet ou d'une école qui a d'autres membres, confiez d'abord ce rôle à un membre.</li>
+</ul>
+<p>Vos clients exercent leurs droits sur les données de leur animal auprès de vous ; l'éditeur vous aide à y répondre. Autre demande : [contact]. Réclamation possible auprès de la CNIL (<a href="https://www.cnil.fr">www.cnil.fr</a>).</p>
+
+<h2>10. Cookies et stockage local</h2>
+<p>Un seul cookie, strictement nécessaire à la session (<code>__Host-vn_session</code>) ; aucun traceur publicitaire ni mesure d'audience. La version web ne garde aucune donnée sur le poste. Les applications installées gardent leurs données sur l'appareil et, associées à un compte, les synchronisent avec le serveur.</p>
+
+<h2>11. Modifications</h2>
+<p>Toute modification de cette politique ou des conditions d'utilisation change leur date de version ; elle est signalée à la connexion et doit être acceptée pour continuer. Une modification de l'article 7 demande un nouvel accord de recherche.</p>
+
+<h2>Mention type pour les clients du vétérinaire</h2>
+<p>« Les informations concernant votre animal sont enregistrées dans le logiciel VetNutri, hébergé en France. Elles peuvent, sous forme anonymisée et sans votre nom ni celui de votre animal, contribuer à des travaux de recherche en nutrition vétérinaire. Vous pouvez vous y opposer en le signalant à votre vétérinaire. »</p>
+
+</main>
+</body>
+</html>

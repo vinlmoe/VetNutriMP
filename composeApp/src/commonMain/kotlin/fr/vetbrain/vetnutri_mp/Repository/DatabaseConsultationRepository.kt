@@ -196,6 +196,22 @@ class DatabaseConsultationRepository(
         }
     }
 
+    override suspend fun getConsultationSummaries(): Map<String, ResumeConsultations> {
+        return withContext(AppDispatchers.IO) {
+            consultationDao.getConsultationSummaries().groupBy { it.idAnim }.mapValues { (_, lignes) ->
+                ResumeConsultations(
+                        keywordIds = lignes.flatMap { it.keywordsJson.orEmpty().split(",") }.filter { it.isNotBlank() }.toSet(),
+                        derniereDate = lignes.mapNotNull { ligne ->
+                            // Même lecture que le mappeur : une date illisible est ignorée.
+                            ligne.date?.takeIf { it.isNotBlank() }?.let {
+                                try { kotlinx.datetime.LocalDate.parse(it) } catch (e: IllegalArgumentException) { null }
+                            }
+                        }.maxOrNull()
+                )
+            }
+        }
+    }
+
     override suspend fun saveKeyword(keyword: ConsultationKeyword) {
         withContext(AppDispatchers.IO) {
             consultationDao.insertConsultationKeyword(keyword.toEntity())

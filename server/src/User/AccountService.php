@@ -1,0 +1,453 @@
+<?php
+
+declare(strict_types=1);
+
+namespace VetNutri\User;
+
+use VetNutri\Admin\AdminLog;
+use VetNutri\Catalog\Proposals;
+use VetNutri\Crypto\FieldCipher;
+use VetNutri\Db\Database;
+use VetNutri\Exam\SchoolStudents;
+use VetNutri\Http\ApiException;
+use VetNutri\Legal\Terms;
+use VetNutri\Schema\RoomTables;
+use VetNutri\Support\Clock;
+use VetNutri\Support\Dates;
+use VetNutri\Sync\SyncService;
+use VetNutri\Workspace\Role;
+use VetNutri\Workspace\WorkspaceService;
+use VetNutri\Workspace\WorkspaceType;
+
+/**
+ * Droits RGPD du titulaire d'un compte : export de toutes ses données et suppression du compte.
+ *
+ * Espaces « détenus » : l'espace personnel et tout cabinet ou école dont le compte est le seul
+ * membre (sans étudiant inscrit). Ils sont exportés avec leurs lignes déchiffrées et effacés
+ * avec le compte. Les autres espaces appartiennent au cabinet ou à l'école (responsable du
+ * traitement) : le compte en sort, leurs données restent, et ses traces d'auteur
+ * (created_by / updated_by) y sont effacées.
+ *
+ * Suppression refusée (409) tant que le compte est le seul responsable actif d'un cabinet ou
+ * d'une école qui a d'autres membres ou des étudiants (transférer d'abord le rôle de
+ * responsable), ou s'il est le dernier administrateur actif. Même règle pour les groupes de
+ * partage du catalogue : un espace effacé qui est le seul responsable d'un groupe ayant d'autres
+ * membres acceptés bloque la suppression (409 sole_group_responsible, comme
+ * CatalogGroups::quitter) ; un groupe dont il est le seul membre accepté est supprimé ; dans les
+ * autres groupes, l'espace en sort et ses partages disparaissent (annoncés par deletionImpact).
+ * Le journal (admin_log, action account_deleted) ne garde aucune donnée personnelle : ni
+ * identifiant, ni adresse, ni nom, seulement des nombres ; les entrées antérieures qui visaient
+ * le compte (target_type 'user') perdent leur cible (target_id effacé).
+ */
+final class AccountService
+{
+    /** Format du fichier d'export (champ « format »). */
+    public const EXPORT_FORMAT = 'vetnutri-account-export';
+    public const EXPORT_VERSION = 1;
+
+    public function __construct(
+        private readonly Database $db,
+        private readonly FieldCipher $cipher,
+        private readonly UserRepository $users,
+        private readonly WorkspaceService $workspaces,
+        private readonly SyncService $sync,
+        private readonly Proposals $proposals,
+        private readonly AdminLog $adminLog,
+        private readonly Clock $clock,
+    ) {
+    }
+
+    // --- Ce que la suppression ferait -----------------------------------------
+
+    /**
+     * Conséquences d'une suppression, montrées avant la confirmation (GET /account/deletion).
+     *
+     * @return array<string, mixed>
+     */
+    public function deletionImpact(User $user): array
+    {
+        $detenus = [];
+        $quittes = [];
+        $obstacles = [];
+        foreach ($this->appartenances($user->id) as $a) {
+            $resume = ['id' => $a['id'], 'type' => $a['type'], 'name' => $a['name'], 'role' => $a['role']];
+            if ($a['obstacle']) {
+                $obstacles[] = $resume + ['otherMembers' => $a['autresMembres'], 'students' => $a['etudiants']];
+            } elseif ($a['detenu']) {
+                $detenus[] = $resume;
+            } else {
+                $quittes[] = $resume;
+            }
+        }
+        $groupes = $this->groupesCatalogue(array_column($detenus, 'id'));
+        $groupesObstacles = [];
+        $groupesSupprimes = [];
+        $groupesQuittes = [];
+        foreach ($groupes as $g) {
+            $resume = ['id' => $g['id'], 'name' => $g['name']];
+            if ($g['obstacle']) {
+                $groupesObstacles[] = $resume + ['otherMembers' => $g['autresMembres']];
+            } elseif ($g['supprime']) {
+                $groupesSupprimes[] = $resume;
+            } else {
+                $groupesQuittes[] = $resume + ['sharesRemoved' => $g['partages']];
+            }
+        }
+        $dernierAdmin = $this->estDernierAdministrateur($user);
+        $remises = (int) $this->db->fetchValue('SELECT COUNT(*) FROM exam_submissions WHERE student_user_id = ?', [$user->id]);
+        return [
+            'canDelete' => $obstacles === [] && $groupesObstacles === [] && !$dernierAdmin,
+            'blockers' => $obstacles,
+            'groupBlockers' => $groupesObstacles,
+            'groupsDeleted' => $groupesSupprimes,
+            'groupsLeft' => $groupesQuittes,
+            'lastAdmin' => $dernierAdmin,
+            'workspacesDeleted' => $detenus,
+            'workspacesLeft' => $quittes,
+            'examSubmissionsDeleted' => $remises,
+            'totpRequired' => $user->totpEnabled || $user->isAdmin(),
+        ];
+    }
+
+    // --- Export ----------------------------------------------------------------
+
+    /**
+     * Toutes les données du compte, déchiffrées (GET /account/export).
+     *
+     * @return array<string, mixed>
+     */
+    public function export(User $user): array
+    {
+        $appartenances = $this->appartenances($user->id);
+        $espaces = [];
+        foreach ($appartenances as $a) {
+            if (!$a['detenu']) {
+                continue;
+            }
+            $espace = $this->workspaces->get($a['id']);
+            $espaces[] = $espace + ['role' => $a['role'], 'rows' => $this->lignesEspace($a['id'])];
+        }
+        return [
+            'format' => self::EXPORT_FORMAT,
+            'formatVersion' => self::EXPORT_VERSION,
+            'exportedAt' => Dates::toIso($this->clock->now()),
+            'roomSchemaVersion' => RoomTables::ROOM_VERSION,
+            'profile' => $user->toArray(),
+            'terms' => Terms::status($user->termsVersion, Dates::dbToIso($user->termsAcceptedAt)),
+            'security' => [
+                'totpEnabled' => $user->totpEnabled,
+                'recoveryCodesLeft' => (int) $this->db->fetchValue(
+                    'SELECT COUNT(*) FROM recovery_codes WHERE user_id = ? AND used_at IS NULL',
+                    [$user->id]
+                ),
+                'sessions' => array_map(static fn (array $l): array => [
+                    'createdAt' => Dates::dbToIso((string) $l['created_at']),
+                    'lastSeenAt' => Dates::dbToIso((string) $l['last_seen_at']),
+                    'expiresAt' => Dates::dbToIso((string) $l['expires_at']),
+                ], $this->db->fetchAll('SELECT created_at, last_seen_at, expires_at FROM sessions WHERE user_id = ? ORDER BY created_at', [$user->id])),
+            ],
+            'memberships' => array_map(static fn (array $a): array => [
+                'workspaceId' => $a['id'],
+                'type' => $a['type'],
+                'name' => $a['name'],
+                'role' => $a['role'],
+                'joinedAt' => $a['joinedAt'],
+                'exportedBelow' => $a['detenu'],
+            ], $appartenances),
+            'workspaces' => $espaces,
+            'proposals' => $this->proposals->allForAuthor($user->id),
+            'researchDecisions' => $this->decisionsRecherche($user->id),
+            'schools' => $this->ecoles($user->id),
+            'examSubmissions' => $this->remises($user->id),
+        ];
+    }
+
+    /**
+     * Lignes non supprimées d'un espace, par table, au format des lignes Room (déchiffrées).
+     *
+     * @return array<string, list<array<string, mixed>>>
+     */
+    private function lignesEspace(string $workspaceId): array
+    {
+        $resultat = [];
+        foreach (RoomTables::ORDER as $table) {
+            $lignes = $this->db->fetchAll(
+                'SELECT * FROM `' . $table . '` WHERE workspace_id = ? AND deleted = 0',
+                [$workspaceId]
+            );
+            if ($lignes === []) {
+                continue;
+            }
+            $resultat[$table] = array_map(fn (array $l): array => $this->sync->changeOf($table, $l)['row'], $lignes);
+        }
+        return $resultat;
+    }
+
+    /** Accords de recherche donnés ou retirés, oppositions notées par le compte. */
+    private function decisionsRecherche(string $userId): array
+    {
+        $accords = $this->db->fetchAll(
+            'SELECT workspace_id, granted, policy_version, decided_at FROM research_consents WHERE decided_by = ? ORDER BY decided_at, id',
+            [$userId]
+        );
+        $oppositions = $this->db->fetchAll(
+            'SELECT workspace_id, animal_uuid, decided_at FROM research_opt_outs WHERE decided_by = ? ORDER BY decided_at',
+            [$userId]
+        );
+        return [
+            'consents' => array_map(static fn (array $l): array => [
+                'workspaceId' => (string) $l['workspace_id'],
+                'granted' => (int) $l['granted'] === 1,
+                'policyVersion' => (string) $l['policy_version'],
+                'decidedAt' => Dates::dbToIso((string) $l['decided_at']),
+            ], $accords),
+            'optOuts' => array_map(static fn (array $l): array => [
+                'workspaceId' => (string) $l['workspace_id'],
+                'animalId' => (string) $l['animal_uuid'],
+                'decidedAt' => Dates::dbToIso((string) $l['decided_at']),
+            ], $oppositions),
+        ];
+    }
+
+    /** @return list<array<string, mixed>> écoles où le compte est inscrit comme étudiant */
+    private function ecoles(string $userId): array
+    {
+        $lignes = $this->db->fetchAll(
+            'SELECT s.workspace_id, s.display_name_enc, s.email_enc, s.student_number_enc, s.created_at, w.name_enc
+             FROM school_students s JOIN workspaces w ON w.id = s.workspace_id
+             WHERE s.user_id = ? ORDER BY s.created_at',
+            [$userId]
+        );
+        return array_map(function (array $l) use ($userId): array {
+            $ecole = (string) $l['workspace_id'];
+            $cle = SchoolStudents::idLigne($ecole, $userId);
+            return [
+                'schoolId' => $ecole,
+                'schoolName' => $this->cipher->decrypt($ecole, 'workspaces', 'name_enc', $ecole, (string) $l['name_enc']),
+                'displayName' => $this->dechiffrerNullable($ecole, 'school_students', 'display_name_enc', $cle, $l['display_name_enc']),
+                'email' => $this->dechiffrerNullable($ecole, 'school_students', 'email_enc', $cle, $l['email_enc']),
+                'studentNumber' => $this->dechiffrerNullable($ecole, 'school_students', 'student_number_enc', $cle, $l['student_number_enc']),
+                'enrolledAt' => Dates::dbToIso((string) $l['created_at']),
+            ];
+        }, $lignes);
+    }
+
+    /** @return list<array<string, mixed>> copies remises (et notes publiées) */
+    private function remises(string $userId): array
+    {
+        $lignes = $this->db->fetchAll(
+            'SELECT s.*, e.title, e.exam_code, e.exercise_code, e.grades_published_at, w.name_enc,
+                    r.result_enc, r.graded_attempt
+             FROM exam_submissions s
+             JOIN exams e ON e.id = s.exam_id
+             JOIN workspaces w ON w.id = s.workspace_id
+             LEFT JOIN exam_results r ON r.submission_id = s.id
+             WHERE s.student_user_id = ? ORDER BY s.submitted_at, s.id',
+            [$userId]
+        );
+        return array_map(function (array $l): array {
+            $ecole = (string) $l['workspace_id'];
+            $id = (string) $l['id'];
+            $copie = $this->cipher->decrypt($ecole, 'exam_submissions', 'copy_enc', $id, (string) $l['copy_enc']);
+            $note = null;
+            if ($l['grades_published_at'] !== null && $l['result_enc'] !== null) {
+                $note = json_decode($this->cipher->decrypt($ecole, 'exam_results', 'result_enc', $id, (string) $l['result_enc']), true);
+            }
+            return [
+                'id' => $id,
+                'schoolId' => $ecole,
+                'schoolName' => $this->cipher->decrypt($ecole, 'workspaces', 'name_enc', $ecole, (string) $l['name_enc']),
+                'examTitle' => (string) $l['title'],
+                'examCode' => (string) $l['exam_code'],
+                'exerciseCode' => (string) $l['exercise_code'],
+                'attempt' => (int) $l['attempt'],
+                'firstSubmittedAt' => Dates::dbToIso((string) $l['first_submitted_at']),
+                'submittedAt' => Dates::dbToIso((string) $l['submitted_at']),
+                'copy' => json_decode($copie, true) ?? $copie,
+                'result' => $note,
+            ];
+        }, $lignes);
+    }
+
+    private function dechiffrerNullable(string $espace, string $table, string $colonne, string $ligne, mixed $valeur): ?string
+    {
+        return $this->cipher->decryptNullable($espace, $table, $colonne, $ligne, $valeur === null ? null : (string) $valeur);
+    }
+
+    // --- Suppression -------------------------------------------------------------
+
+    /**
+     * Supprime le compte (identité déjà vérifiée par le contrôleur). Une transaction : espaces
+     * détenus effacés (leurs lignes suivent par les clés étrangères), traces d'auteur effacées
+     * dans les espaces quittés, compte effacé (sessions, appartenances, jetons, codes de secours,
+     * inscriptions et copies d'examen suivent).
+     *
+     * @return array{workspacesDeleted: int, workspacesLeft: int}
+     */
+    public function delete(User $user): array
+    {
+        $resultat = $this->db->transaction(function () use ($user): array {
+            // Verrou du compte : deux suppressions simultanées ne se croisent pas.
+            $this->db->fetchOne('SELECT id FROM users WHERE id = ? FOR UPDATE', [$user->id])
+                ?? throw ApiException::notFound('account_not_found', 'Compte introuvable.');
+            if ($this->estDernierAdministrateur($user, true)) {
+                throw ApiException::conflict('last_admin', 'Vous êtes le dernier administrateur actif : nommez-en un autre avant de supprimer votre compte.');
+            }
+            $appartenances = $this->appartenances($user->id, true);
+            $obstacles = array_values(array_filter($appartenances, static fn (array $a): bool => $a['obstacle']));
+            if ($obstacles !== []) {
+                throw new ApiException(409, 'sole_responsible', 'Vous êtes le seul responsable d\'un cabinet ou d\'une école qui a d\'autres membres : confiez ce rôle à un autre membre (ou retirez les membres) avant de supprimer votre compte.', [
+                    'workspaces' => array_map(static fn (array $a): array => ['id' => $a['id'], 'type' => $a['type'], 'name' => $a['name']], $obstacles),
+                ]);
+            }
+            $detenus = array_values(array_filter($appartenances, static fn (array $a): bool => $a['detenu']));
+            $groupes = $this->groupesCatalogue(array_column($detenus, 'id'), true);
+            $groupesObstacles = array_values(array_filter($groupes, static fn (array $g): bool => $g['obstacle']));
+            if ($groupesObstacles !== []) {
+                throw new ApiException(409, 'sole_group_responsible', 'Un de vos espaces est le seul responsable d\'un groupe de partage qui a d\'autres membres : nommez un autre espace responsable avant de supprimer votre compte.', [
+                    'groups' => array_map(static fn (array $g): array => ['id' => $g['id'], 'name' => $g['name']], $groupesObstacles),
+                ]);
+            }
+            foreach ($groupes as $g) {
+                if ($g['supprime']) {
+                    $this->db->execute('DELETE FROM catalog_groups WHERE id = ?', [$g['id']]);
+                }
+            }
+            foreach ($detenus as $a) {
+                $this->db->execute('DELETE FROM workspaces WHERE id = ?', [$a['id']]);
+            }
+            // Traces d'auteur dans les espaces quittés et la base partagée.
+            foreach (RoomTables::ORDER as $table) {
+                foreach (['created_by', 'updated_by'] as $colonne) {
+                    $this->db->execute(
+                        'UPDATE `' . $table . '` SET `' . $colonne . '` = NULL WHERE `' . $colonne . '` = ?',
+                        [$user->id]
+                    );
+                }
+            }
+            $this->db->execute('UPDATE users SET validated_by = NULL WHERE validated_by = ?', [$user->id]);
+            // Anciennes entrées du journal qui visaient le compte : l'action reste, la cible part.
+            $this->db->execute("UPDATE admin_log SET target_id = NULL WHERE target_type = 'user' AND target_id = ?", [$user->id]);
+            $this->db->execute('DELETE FROM users WHERE id = ?', [$user->id]);
+            $compte = [
+                'workspacesDeleted' => count($detenus),
+                'workspacesLeft' => count($appartenances) - count($detenus),
+            ];
+            $this->adminLog->record(null, 'account_deleted', null, null, ['source' => 'self'] + $compte);
+            return $compte;
+        });
+        return $resultat;
+    }
+
+    // --- Outils ------------------------------------------------------------------
+
+    /**
+     * Espaces du compte, avec ce que la suppression en ferait.
+     *
+     * @return list<array{id: string, type: string, name: string, role: string, joinedAt: string|null,
+     *                    autresMembres: int, etudiants: int, detenu: bool, obstacle: bool}>
+     */
+    private function appartenances(string $userId, bool $verrouiller = false): array
+    {
+        $resultat = [];
+        foreach ($this->workspaces->listForUser($userId) as $espace) {
+            $id = (string) $espace['id'];
+            $type = (string) $espace['type'];
+            $role = (string) $espace['role'];
+            $autres = (int) $this->db->fetchValue(
+                'SELECT COUNT(*) FROM workspace_members WHERE workspace_id = ? AND user_id <> ?' . ($verrouiller ? ' FOR UPDATE' : ''),
+                [$id, $userId]
+            );
+            $etudiants = $type === WorkspaceType::PERSONAL ? 0 : (int) $this->db->fetchValue(
+                'SELECT COUNT(*) FROM school_students WHERE workspace_id = ? AND user_id <> ?',
+                [$id, $userId]
+            );
+            $autresResponsables = (int) $this->db->fetchValue(
+                "SELECT COUNT(*) FROM workspace_members m JOIN users u ON u.id = m.user_id
+                 WHERE m.workspace_id = ? AND m.user_id <> ? AND m.role = 'responsable' AND u.status = 'active'",
+                [$id, $userId]
+            );
+            $detenu = $type === WorkspaceType::PERSONAL || ($autres === 0 && $etudiants === 0);
+            $obstacle = !$detenu && $role === Role::RESPONSABLE && $autresResponsables === 0;
+            $resultat[] = [
+                'id' => $id,
+                'type' => $type,
+                'name' => (string) $espace['name'],
+                'role' => $role,
+                'joinedAt' => $this->dateAdhesion($id, $userId),
+                'autresMembres' => $autres,
+                'etudiants' => $etudiants,
+                'detenu' => $detenu,
+                'obstacle' => $obstacle,
+            ];
+        }
+        return $resultat;
+    }
+
+    /**
+     * Groupes de partage du catalogue où un des espaces effacés est membre accepté, avec ce que
+     * la suppression en ferait : groupe supprimé (aucun autre membre accepté), obstacle (seul
+     * responsable alors que d'autres membres restent) ou groupe quitté (partages retirés).
+     *
+     * @param list<string> $espaces
+     * @return list<array{id: string, name: string, autresMembres: int, partages: int, supprime: bool, obstacle: bool}>
+     */
+    private function groupesCatalogue(array $espaces, bool $verrouiller = false): array
+    {
+        if ($espaces === []) {
+            return [];
+        }
+        $marques = implode(',', array_fill(0, count($espaces), '?'));
+        $lignes = $this->db->fetchAll(
+            "SELECT group_id, MAX(role = 'responsable') AS responsable FROM catalog_group_members
+             WHERE workspace_id IN ($marques) AND status = 'accepted' GROUP BY group_id ORDER BY group_id",
+            $espaces
+        );
+        $resultat = [];
+        foreach ($lignes as $l) {
+            $groupe = (string) $l['group_id'];
+            $autres = (int) $this->db->fetchValue(
+                "SELECT COUNT(*) FROM catalog_group_members WHERE group_id = ? AND status = 'accepted' AND workspace_id NOT IN ($marques)"
+                    . ($verrouiller ? ' FOR UPDATE' : ''),
+                array_merge([$groupe], $espaces)
+            );
+            $autresResponsables = (int) $this->db->fetchValue(
+                "SELECT COUNT(*) FROM catalog_group_members WHERE group_id = ? AND status = 'accepted' AND role = 'responsable' AND workspace_id NOT IN ($marques)",
+                array_merge([$groupe], $espaces)
+            );
+            $partages = (int) $this->db->fetchValue(
+                "SELECT COUNT(*) FROM catalog_shares WHERE group_id = ? AND owner_workspace_id IN ($marques)",
+                array_merge([$groupe], $espaces)
+            );
+            $chiffre = $this->db->fetchValue('SELECT name_enc FROM catalog_groups WHERE id = ?', [$groupe]);
+            $supprime = $autres === 0;
+            $resultat[] = [
+                'id' => $groupe,
+                'name' => $chiffre === null ? '' : $this->cipher->decrypt(null, 'catalog_groups', 'name_enc', $groupe, (string) $chiffre),
+                'autresMembres' => $autres,
+                'partages' => $partages,
+                'supprime' => $supprime,
+                'obstacle' => !$supprime && (int) $l['responsable'] === 1 && $autresResponsables === 0,
+            ];
+        }
+        return $resultat;
+    }
+
+    private function dateAdhesion(string $workspaceId, string $userId): ?string
+    {
+        $date = $this->db->fetchValue('SELECT created_at FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [$workspaceId, $userId]);
+        return $date === null ? null : Dates::dbToIso((string) $date);
+    }
+
+    private function estDernierAdministrateur(User $user, bool $verrouiller = false): bool
+    {
+        if (!$user->isAdmin() || $user->status !== User::STATUS_ACTIVE) {
+            return false;
+        }
+        $autres = (int) $this->db->fetchValue(
+            "SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active' AND id <> ?" . ($verrouiller ? ' FOR UPDATE' : ''),
+            [$user->id]
+        );
+        return $autres === 0;
+    }
+}

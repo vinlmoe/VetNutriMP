@@ -70,8 +70,9 @@ final class DataSchemaTest extends IntegrationTestCase
         $attendues = [
             ...DataSchema::tables(),
             'catalog_proposals', 'catalog_history', 'catalog_versions', 'catalog_shares',
+            'catalog_pending_changes', 'catalog_transfers', 'catalog_share_grants',
             'catalog_groups', 'catalog_group_members',
-            'research_consents', 'research_exports', 'research_export_transmissions',
+            'research_consents', 'research_exports', 'research_export_transmissions', 'research_opt_outs',
         ];
         foreach ($attendues as $table) {
             self::assertArrayHasKey($table, $tables, "table $table absente");
@@ -287,7 +288,10 @@ final class DataSchemaTest extends IntegrationTestCase
         $stocke = (string) $this->db()->fetchValue('SELECT ownerName_enc FROM ANIMALS WHERE uuid = ?', [$uuid]);
         self::assertStringNotContainsString('Durand', $stocke);
         self::assertSame('Mme Durand', $this->app->cipher()->decrypt($this->espaceA, 'ANIMALS', 'ownerName', DataSchema::cipherRowId('ANIMALS', $ligne), $stocke));
-        self::assertSame(0, (int) $this->db()->fetchValue('SELECT research_opt_out FROM ANIMALS WHERE uuid = ?', [$uuid]));
+        // L'opposition à la recherche est dans research_opt_outs (migration 0010), plus sur ANIMALS.
+        self::assertSame(0, (int) $this->db()->fetchValue(
+            "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ANIMALS' AND COLUMN_NAME = 'research_opt_out'"
+        ));
     }
 
     public function testTablesDesBasesPartageesEtDeLaRecherche(): void
@@ -304,7 +308,7 @@ final class DataSchemaTest extends IntegrationTestCase
 
         $proposition = [
             'id' => Uuid::v4(), 'author_id' => $this->auteur, 'kind' => 'revision', 'target_table' => 'FOOD', 'target_id' => 'C49',
-            'content' => '{"uuid":"C49"}', 'justification' => 'Valeur de calcium corrigée', 'created_at' => $maintenant, 'updated_at' => $maintenant,
+            'content' => '{"uuid":"C49"}', 'justification_enc' => 'v1:1:chiffré', 'created_at' => $maintenant, 'updated_at' => $maintenant,
         ];
         $this->db()->insert('catalog_proposals', $proposition);
         $this->assertRefuse(fn () => $this->db()->insert('catalog_proposals', ['id' => Uuid::v4(), 'content' => 'pas du JSON'] + $proposition));

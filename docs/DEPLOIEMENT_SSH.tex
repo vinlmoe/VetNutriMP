@@ -1,0 +1,209 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{booktabs,array,xcolor,hyperref,enumitem,listings}
+\usepackage[htt]{hyphenat}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\code}[1]{\texttt{#1}}
+\setlist{nosep,leftmargin=*}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single,
+        framesep=4pt,xleftmargin=4pt,xrightmargin=4pt,showstringspaces=false,
+        literate={é}{{\'e}}1 {è}{{\`e}}1 {à}{{\`a}}1 {ê}{{\^e}}1 {ç}{{\c{c}}}1 {ù}{{\`u}}1 {î}{{\^i}}1 {ô}{{\^o}}1}
+
+\title{VetNutriMP 3.4.0 --- Note de déploiement par SSH (OVH mutualisé Pro)}
+\author{VetBrain}
+\date{14 décembre 2026}
+
+\begin{document}
+\maketitle
+
+\section{Objet et limites}
+Cette note donne les commandes pour installer puis mettre à jour le serveur (\code{server/}) et la
+version web sur un hébergement OVH mutualisé Pro \textbf{avec accès SSH}. Elle complète
+\code{server/README.md} (section « Déploiement OVH Pro »), qui décrit aussi la voie sans SSH
+(SFTP et tâches planifiées).
+
+\textbf{Limite :} la procédure a été exercée sur le serveur de test local (PHP 8, MariaDB), pas sur
+un hébergement OVH réel. Les noms d'hôte, de compte et de dossier ci-dessous sont des exemples à
+remplacer ; la présence de \code{rsync} et la version de \code{php} en ligne de commande sont à
+vérifier à la première connexion.
+
+\section{Conventions}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Élément & Valeur d'exemple \\
+\midrule
+Connexion SSH & \code{LOGIN@ssh.cluster0XX.hosting.ovh.net} (noté \code{\$OVH}) \\
+Dossier de l'application & \code{\textasciitilde/vetnutri} \\
+Racine web du domaine (Multisite) & \code{\textasciitilde/vetnutri/public} \\
+Dossier privé (clé maîtresse) & \code{\textasciitilde/vetnutri-prive} \\
+Domaine & \code{app.vetbrain.fr} \\
+\bottomrule
+\end{tabular}
+
+\medskip
+Sur le poste, à la racine du dépôt :
+\begin{lstlisting}
+export OVH=LOGIN@ssh.cluster0XX.hosting.ovh.net
+\end{lstlisting}
+
+\section{Préalables (espace client OVH, une seule fois)}
+\begin{enumerate}
+  \item Créer la base MySQL et noter hôte, nom, utilisateur, mot de passe.
+  \item Multisite : faire pointer \code{app.vetbrain.fr} sur \code{vetnutri/public} ; activer le
+        certificat SSL.
+  \item PHP 8.2 ou plus, environnement \code{production} (\code{.ovhconfig}).
+  \item Activer l'accès SSH de l'hébergement et déposer sa clé publique.
+\end{enumerate}
+
+\section{Première installation}
+\subsection{Fichiers du serveur}
+\begin{lstlisting}
+ssh $OVH 'mkdir -p vetnutri/config vetnutri-prive && chmod 700 vetnutri-prive'
+rsync -av --exclude vendor --exclude tests --exclude var --exclude 'composer.*' \
+      --exclude phpunit.xml.dist --exclude config/config.php \
+      server/ $OVH:vetnutri/
+\end{lstlisting}
+
+\subsection{Configuration et clé maîtresse}
+\begin{lstlisting}
+ssh $OVH
+cd ~/vetnutri
+php -v                                   # 8.2 ou plus
+cp config/config.sample.php config/config.php && chmod 600 config/config.php
+nano config/config.php                   # base, base_url, expéditeur, chemin de la clé
+php bin/genkey.php ~/vetnutri-prive/master-1.key
+chmod 600 ~/vetnutri-prive/master-1.key
+\end{lstlisting}
+Copier aussitôt la clé \textbf{hors ligne} (coffre, support chiffré), rangée à part des sauvegardes
+de la base : sans elle, les données chiffrées sont perdues.
+\begin{lstlisting}
+scp $OVH:vetnutri-prive/master-1.key /chemin/hors-ligne/
+\end{lstlisting}
+
+\subsection{Base de données}
+\begin{lstlisting}
+ssh $OVH 'cd vetnutri && php bin/migrate.php && php bin/migrate.php --status'
+\end{lstlisting}
+Les migrations \code{0001} à \code{0011} doivent toutes apparaître appliquées.
+
+\subsection{Base partagée (catalogue)}
+\begin{lstlisting}
+./gradlew :composeApp:exportCatalogRows          # composeApp/build/catalog/catalog-rows.json
+scp composeApp/build/catalog/catalog-rows.json $OVH:vetnutri-prive/
+ssh $OVH 'cd vetnutri && php bin/import-catalog.php ~/vetnutri-prive/catalog-rows.json \
+          --notes "Import du catalogue 3.4.0"'
+\end{lstlisting}
+L'import publie la version 1 et écrit deux instantanés dans le dossier \code{catalog.snapshot\_dir}
+de la configuration : \code{catalog-1.json.gz} (complet) et \code{catalog-1-light.json.gz} (allégé,
+lu par la version web).
+
+\subsection{Version web}
+\begin{lstlisting}
+./gradlew :composeApp:siteWeb
+rsync -av --exclude index.php --exclude .htaccess \
+      composeApp/build/siteWeb/ $OVH:vetnutri/public/
+\end{lstlisting}
+Ne jamais utiliser \code{--delete} vers \code{public/} : il supprimerait \code{index.php},
+\code{.htaccess} et les pages légales.
+
+\subsection{Premier administrateur}
+\begin{enumerate}
+  \item La personne s'inscrit sur \code{https://app.vetbrain.fr/} et ouvre le lien de confirmation.
+  \item \code{ssh \$OVH 'cd vetnutri \&\& php bin/make-admin.php son@adresse.fr'} : compte activé
+        (code de sortie 2 : double authentification à activer).
+  \item Elle se connecte et active la double authentification.
+  \item Relancer la même commande : « Rôle administrateur donné » (code 0).
+\end{enumerate}
+
+\subsection{Tâche planifiée}
+Espace client, Tâches planifiées : \code{vetnutri/bin/cron.php}, PHP 8.x, toutes les heures,
+journal activé. Essai immédiat :
+\begin{lstlisting}
+ssh $OVH 'cd vetnutri && php bin/cron.php'       # « Purge : ... »
+\end{lstlisting}
+
+\section{Mise à jour}
+\begin{enumerate}
+  \item \textbf{Sauvegarder la base} (voir section~\ref{sec:sauvegarde}).
+  \item Envoyer le code, sans la configuration, la clé ni les instantanés :
+\begin{lstlisting}
+rsync -av --exclude vendor --exclude tests --exclude var --exclude 'composer.*' \
+      --exclude phpunit.xml.dist --exclude config/config.php \
+      server/ $OVH:vetnutri/
+\end{lstlisting}
+  \item Appliquer les migrations nouvelles :
+\begin{lstlisting}
+ssh $OVH 'cd vetnutri && php bin/migrate.php && php bin/migrate.php --status'
+\end{lstlisting}
+  \item Régénérer les instantanés quand la mise à jour le demande (voir ci-dessous) :
+\begin{lstlisting}
+ssh $OVH 'cd vetnutri && php bin/import-catalog.php --rebuild-snapshot'
+\end{lstlisting}
+  \item Envoyer le site :
+\begin{lstlisting}
+./gradlew :composeApp:siteWeb
+rsync -av --exclude index.php --exclude .htaccess \
+      composeApp/build/siteWeb/ $OVH:vetnutri/public/
+\end{lstlisting}
+  \item Refaire les vérifications de la section~\ref{sec:verif}.
+\end{enumerate}
+
+\paragraph{Ordre.} Serveur d'abord, site ensuite : la page web nouvelle appelle des routes que
+l'ancien serveur n'a pas. La notation d'examen en ligne n'est pas compatible entre un ancien
+serveur et un nouveau client : les déployer ensemble.
+
+\paragraph{Instantané allégé (mise à jour vers cette version).} Un serveur installé avant
+l'ajout du chargement à la demande n'a que l'instantané complet. Lancer une fois
+\code{--rebuild-snapshot} pour écrire le fichier allégé ; sans lui, la version web lit
+l'instantané complet et l'ouverture d'un espace reste lente (elle fonctionne).
+
+\paragraph{Anciens fichiers \code{.wasm}.} Leur nom change à chaque construction. Les garder
+quelques jours (une page déjà ouverte peut encore les demander), puis :
+\begin{lstlisting}
+ssh $OVH 'cd vetnutri/public && ls -lt *.wasm'    # garder les deux plus récents
+\end{lstlisting}
+
+\section{Vérifications}\label{sec:verif}
+\begin{lstlisting}
+curl -s https://app.vetbrain.fr/api/v1/health            # {"status":"ok", ...}
+curl -s https://app.vetbrain.fr/api/v1/legal             # version des conditions
+curl -sI https://app.vetbrain.fr/ | grep -i -E 'strict-transport|content-security'
+curl -sI https://app.vetbrain.fr/api/v1/health | grep -i cache-control   # no-store
+ssh $OVH 'ls -l vetnutri/var/catalog/'                   # catalog-N.json.gz et -light
+\end{lstlisting}
+Puis, dans un navigateur : connexion, ouverture d'un espace, fiche d'un aliment de la base
+partagée (ses valeurs nutritionnelles s'affichent), création et suppression d'un animal d'essai.
+
+\section{Sauvegarde et retour arrière}\label{sec:sauvegarde}
+\begin{lstlisting}
+ssh $OVH 'mysqldump --single-transaction -h HOTE.mysql.db -u UTILISATEUR -p BASE \
+          | gzip > ~/vetnutri-prive/base-$(date +%F).sql.gz'
+scp $OVH:vetnutri-prive/base-$(date +%F).sql.gz /chemin/chiffre/hors-OVH/
+ssh $OVH 'tar czf ~/vetnutri-prive/code-$(date +%F).tgz -C ~ \
+          --exclude vetnutri/var vetnutri'
+\end{lstlisting}
+Retour arrière du code : restaurer l'archive \code{code-*.tgz}. Une migration appliquée ne se
+défait pas automatiquement : si la mise à jour en contenait, restaurer aussi la base
+(\code{gunzip -c base-*.sql.gz | mysql ...}), ce qui perd les saisies faites depuis la sauvegarde.
+Le dossier \code{var/catalog/} n'a pas besoin de sauvegarde (\code{--rebuild-snapshot} le refait).
+
+\section{En cas de problème}
+\begin{tabular}{@{}p{0.38\textwidth}p{0.56\textwidth}@{}}
+\toprule
+Symptôme & Piste \\
+\midrule
+\code{/api/v1/health} en erreur 500 & \code{config.php} (accès à la base), droits de la clé,
+journal d'erreurs PHP de l'hébergement \\
+503 \code{snapshot\_unavailable} & \code{php bin/import-catalog.php --rebuild-snapshot} \\
+Page blanche après mise à jour & cache du navigateur : \code{index.html} et \code{vetnutri.js}
+doivent répondre \code{no-cache} ; vérifier que \code{.htaccess} est bien en place \\
+Caractères en carrés & \code{connect-src} de la CSP doit admettre \code{https://fonts.gstatic.com} \\
+Connexion refusée pour tous & tâche \code{cron.php}, table des tentatives ; un administrateur
+doit avoir validé les comptes \\
+\bottomrule
+\end{tabular}
+
+\end{document}

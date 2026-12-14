@@ -9,6 +9,7 @@ use VetNutri\App;
 use VetNutri\Db\Migrator;
 use VetNutri\Schema\DataSchema;
 use VetNutri\Schema\RoomSchemaConverter;
+use VetNutri\Schema\RoomTables;
 
 /**
  * Migration 0003 générée depuis le schéma Room (sans base de données).
@@ -33,6 +34,55 @@ final class DataSchemaGenerationTest extends TestCase
             self::migration(),
             'migrations/' . DataSchema::MIGRATION . '.sql modifiée à la main ou règles changées : relancer php bin/generate-data-schema.php'
         );
+    }
+
+    public function testRoomTablesEstCeQueProduitLeGenerateur(): void
+    {
+        $php = RoomSchemaConverter::fromFile(self::dossierRoom() . '/' . DataSchema::ROOM_VERSION . '.json')->toRoomTablesPhp();
+        self::assertSame(
+            $php,
+            (string) file_get_contents(App::rootDir() . '/' . RoomSchemaConverter::ROOM_TABLES_FILE),
+            RoomSchemaConverter::ROOM_TABLES_FILE . ' modifié à la main ou règles changées : relancer php bin/generate-data-schema.php'
+        );
+    }
+
+    /**
+     * Métadonnées de synchronisation : toutes les tables, toutes les colonnes
+     * Room, parents avant enfants, clés cohérentes avec la migration.
+     */
+    public function testRoomTablesCoherent(): void
+    {
+        $convertisseur = RoomSchemaConverter::fromFile(self::dossierRoom() . '/' . DataSchema::ROOM_VERSION . '.json');
+        self::assertSame(DataSchema::ROOM_VERSION, RoomTables::ROOM_VERSION);
+        $ordre = RoomTables::ORDER;
+        self::assertEqualsCanonicalizing(DataSchema::tables(), $ordre);
+        self::assertSame($ordre, array_keys(RoomTables::TABLES));
+        $sql = self::migration();
+        foreach (RoomTables::TABLES as $table => $meta) {
+            self::assertSame($convertisseur->roomColumns()[$table], array_keys($meta['columns']));
+            self::assertSame(DataSchema::isCatalog($table), $meta['catalog']);
+            foreach ($meta['columns'] as $nom => $colonne) {
+                self::assertContains($colonne['type'], ['text', 'int', 'bigint', 'double', 'bool'], "$table.$nom");
+                self::assertSame(DataSchema::storedColumn($table, $nom), $colonne['stored']);
+            }
+            foreach ([...$meta['primaryKey'], ...$meta['syncKey']] as $colonne) {
+                self::assertArrayHasKey($colonne, $meta['columns']);
+                self::assertFalse(DataSchema::isEncrypted($table, $colonne) && !DataSchema::isBlindIndexed($table, $colonne), "clé chiffrée sans index aveugle : $table.$colonne");
+            }
+            self::assertStringContainsString(
+                'PRIMARY KEY (' . implode(', ', array_map(static fn (string $c): string => "`$c`", $meta['serverPrimaryKey'])) . ')',
+                (string) preg_replace('/^.*?CREATE TABLE `' . $table . '` \((.*?)\) ENGINE.*$/s', '$1', $sql)
+            );
+            foreach ($meta['foreignKeys'] as $fk) {
+                self::assertLessThan(array_search($table, $ordre, true), array_search($fk['table'], $ordre, true), "$table après {$fk['table']}");
+            }
+        }
+        self::assertSame(['studentId'], array_values(array_filter(
+            RoomTables::TABLES['EXAM_GRADES']['primaryKey'],
+            static fn (string $c): bool => DataSchema::isEncrypted('EXAM_GRADES', $c)
+        )));
+        self::assertSame(['refAliment', 'espece'], RoomTables::TABLES['ESPECES_ALIMENTS']['syncKey']);
+        self::assertSame(['workspace_id', 'examId', 'exerciseId', 'studentId_bidx'], RoomTables::TABLES['EXAM_GRADES']['serverPrimaryKey']);
     }
 
     public function testChaqueColonneRoomEstRepriseDansLaMigration(): void

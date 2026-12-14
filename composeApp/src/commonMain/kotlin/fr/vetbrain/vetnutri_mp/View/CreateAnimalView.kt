@@ -38,7 +38,7 @@ import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.ViewModel.CreateAnimalViewModel
 import fr.vetbrain.vetnutri_mp.Data.ExamSession
 import kotlin.uuid.ExperimentalUuidApi
-import kotlinx.datetime.Instant
+import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -56,7 +56,8 @@ fun CreateAnimalView(
         val animal = viewModel.animal.collectAsState().value
         val isSaving = viewModel.isSaving.collectAsState().value
         val saveSuccess = viewModel.saveSuccess.collectAsState().value
-        var dateText by remember { mutableStateOf(animal.birthdate?.enTexte() ?: "") }
+        // Relu si la fiche change (version web : version du serveur reprise après un conflit).
+        var dateText by remember(animal.uuid, animal.versionEnLigne) { mutableStateOf(animal.birthdate?.enTexte() ?: "") }
         var showDateError by remember { mutableStateOf(false) }
         var isDatePickerVisible by remember { mutableStateOf(false) }
         var availableRaces by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -253,7 +254,7 @@ fun CreateAnimalView(
                         // Race affichée dans la langue de l'interface au chargement de l'animal, puis
                         // telle que saisie (pas de traduction pendant la frappe) ; le texte enregistré
                         // ne change que si l'utilisateur la modifie
-                        var raceSaisie by remember(animal.uuid) {
+                        var raceSaisie by remember(animal.uuid, animal.versionEnLigne) {
                                 mutableStateOf(traduireRace(animal.race, animal.getEspece()))
                         }
                         ChampRace(
@@ -303,7 +304,7 @@ fun CreateAnimalView(
                                 TextButton(
                                         onClick = {
                                                 val today =
-                                                        kotlinx.datetime.Clock.System.now()
+                                                        kotlin.time.Clock.System.now()
                                                                 .toLocalDateTime(
                                                                         kotlinx.datetime.TimeZone
                                                                                 .currentSystemDefault()

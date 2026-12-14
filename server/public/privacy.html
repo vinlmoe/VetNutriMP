@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<!--
+  À FAIRE RELIRE PAR UN JURISTE OU UN DÉLÉGUÉ À LA PROTECTION DES DONNÉES (DPO) AVANT MISE EN LIGNE.
+  Version publiée de docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex (source de rédaction) ; version 2026-12-14
+  (VetNutri\Legal\Terms::VERSION, VERSION_CONDITIONS de l'application) : changer les trois ensemble.
+  Les éléments entre crochets sont à compléter par l'éditeur. Aucun script (CSP du site).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy — VetNutri</title>
+<style>
+body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.55; color: #1f2933; margin: 0; background: #f7f9f8; }
+main { max-width: 46rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; background: #fff; }
+h1 { color: #2e7d32; font-size: 1.6rem; }
+h2 { color: #2e7d32; font-size: 1.15rem; margin-top: 1.8rem; }
+nav { font-size: .95rem; margin-bottom: 1rem; }
+nav a { margin-right: 1rem; }
+.version { color: #52606d; font-size: .9rem; }
+dt { font-weight: 600; margin-top: .5rem; }
+code { font-size: .9em; }
+</style>
+</head>
+<body>
+<main>
+<nav><a href="/">VetNutri</a> <a href="/privacy.html">Privacy</a> <a href="/terms.html">Terms of use</a> <a href="/confidentialite.html" hreflang="fr">Français</a></nav>
+<h1>Privacy policy</h1>
+<p class="version">Version of 2026-12-14. The French version is the reference text.</p>
+
+<h2>1. Who processes your data</h2>
+<p>VetNutri is published by [company name, legal form, address, registration number] (“the publisher”). Data protection contact: [dedicated e-mail address].</p>
+<ul>
+<li>For the data of <strong>your account</strong> and for <strong>research on anonymised data</strong> (section 7), the publisher is the controller.</li>
+<li>For the data of <strong>your clients and their animals</strong> entered in a workspace (personal, practice or school), you are the controller; the publisher acts as <strong>processor</strong> under the data processing clauses of the <a href="/terms.html#processing">terms of use</a>.</li>
+</ul>
+
+<h2>2. Data processed</h2>
+<dl>
+<dt>Account</dt><dd>Display name, e-mail address, profession, registration number (optional), password hash (never the password), two-factor secret and recovery codes (encrypted or hashed), accepted terms version and acceptance date, sign-up, validation and last sign-in dates.</dd>
+<dt>Security</dt><dd>Open sessions (dates; the token is only stored as a hash); sign-in attempts counted by hashes of the address and network address, never in clear text.</dd>
+<dt>Workspaces</dt><dd>Name and contact details of a practice or school, members and roles, invitation keys (hash only).</dd>
+<dt>Clients and animals</dt><dd>Owner name, animal name, species, breed, sex, date of birth, weighings, consultations, rations, reports and free texts entered by you.</dd>
+<dt>Foods and references</dt><dd>Personal records, proposals sent for the shared database (justification, source, answer).</dd>
+<dt>Schools</dt><dd>Identity of enrolled students (name, address, declared student number), submitted exam copies, published grades.</dd>
+<dt>Research</dt><dd>Consent given or withdrawn by a workspace, clients' objections for their animal.</dd>
+</dl>
+
+<h2>3. Purposes and legal bases</h2>
+<ul>
+<li>Providing the service (accounts, workspaces, synchronisation of installed apps, web version, exam grading, service e-mails): performance of the contract.</li>
+<li>Security and abuse prevention (attempt limits, logs): legitimate interest of the publisher.</li>
+<li>Research on anonymised data: explicit, optional consent of the workspace (section 7).</li>
+</ul>
+<p>No data is sold, rented or used for advertising or profiling.</p>
+
+<h2>4. Hosting and security</h2>
+<p>Data is hosted in France by OVHcloud. Connections are encrypted (HTTPS). Personal data (identity and contact details of accounts and workspaces, client identity, free texts of consultations, student identity, exam copies) is encrypted in the database with one key per workspace; passwords are stored as hashes (Argon2id). Two-factor authentication is offered to everyone and mandatory for administrators.</p>
+
+<h2>5. Who can access your data</h2>
+<p>Only you and the members of your practice or school, according to their role (manager, veterinarian, assistant, read-only), can access a workspace's data. A student only sees their own copies and published grades; the school's teachers see submitted copies. The publisher's administrators only access a workspace's data for a support request you make or a legal obligation.</p>
+
+<h2>6. Third-party services</h2>
+<ul>
+<li><strong>Web version</strong>: the rendering engine downloads from Google (<code>fonts.gstatic.com</code>) the fonts for characters missing from its base font (Chinese, superscripts). This request discloses the browser's network address; no account or workspace data is sent.</li>
+<li><strong>Installed apps</strong>: the update check reads a file on <code>www.vetbrain.fr</code>; sharing a record by link or QR code, only at your request, sends the shared file to the jsonbin.io service.</li>
+</ul>
+
+<h2>7. Research on anonymised data</h2>
+<p>If the workspace manager agrees (optional consent, separate from the terms of use, revocable at any time in Settings), the publisher may extract <em>anonymised</em> data for veterinary nutrition research. Before any extraction, the following are removed: owners' names and contact details, animal names, identity of veterinarians and practices, free texts and identifiers; dates are replaced by ages and intervals; combinations too rare to guarantee anonymity are grouped or excluded. Animals whose owner objected, school workspaces and exam copies are excluded. Only the publisher's administrators perform these extractions and send them, encrypted, to researchers bound by a confidentiality and non-re-identification commitment. Results are only published in aggregate form. Withdrawing consent applies to subsequent extractions; data already anonymised can no longer be linked to you or withdrawn. You inform your clients of this possibility (template notice below) and record their objection where applicable.</p>
+
+<h2>8. Retention</h2>
+<ul>
+<li>Account and workspace data: while the account is open; erased immediately when the account is deleted, then from backups as they rotate ([30 days] rolling).</li>
+<li>Unvalidated sign-up: deleted after 30 days.</li>
+<li>Sessions: 12 hours at most; sign-in attempts: [24 hours].</li>
+<li>Administration log (no personal data in clear text): [5 years].</li>
+<li>Exam copies and grades: as long as the school keeps them, or until the student's account is deleted.</li>
+</ul>
+
+<h2 id="rights">9. Your rights</h2>
+<p>You have the rights of access, rectification, erasure, restriction, portability and objection, and the right to withdraw research consent. From “My account” (web version: Settings &gt; Account; installed apps: Settings &gt; Account and synchronisation):</p>
+<ul>
+<li><strong>Export my data</strong>: JSON file with your profile, memberships, the workspaces of which you are the only member with all their data in clear text, your proposals, research decisions, enrolments and exam copies;</li>
+<li><strong>Delete my account</strong>, confirmed by your password (and two-factor code if enabled): your personal workspace and the workspaces of which you are the only member are erased; you leave the others, which keep their data without your name as author. If you are the only manager of a practice or school with other members, first hand this role over to a member.</li>
+</ul>
+<p>Your clients exercise their rights over their animal's data with you; the publisher helps you answer. Other requests: [contact]. You may lodge a complaint with the CNIL (<a href="https://www.cnil.fr">www.cnil.fr</a>).</p>
+
+<h2>10. Cookies and local storage</h2>
+<p>A single cookie, strictly necessary for the session (<code>__Host-vn_session</code>); no advertising tracker or audience measurement. The web version keeps no data on the device. Installed apps keep their data on the device and, when linked to an account, synchronise it with the server.</p>
+
+<h2>11. Changes</h2>
+<p>Any change to this policy or to the terms of use changes their version date; it is shown at sign-in and must be accepted to continue. A change to section 7 requires a new research consent.</p>
+
+<h2>Template notice for the veterinarian's clients</h2>
+<p>“Information about your animal is recorded in the VetNutri software, hosted in France. In anonymised form, without your name or your animal's name, it may contribute to veterinary nutrition research. You may object by telling your veterinarian.”</p>
+
+</main>
+</body>
+</html>

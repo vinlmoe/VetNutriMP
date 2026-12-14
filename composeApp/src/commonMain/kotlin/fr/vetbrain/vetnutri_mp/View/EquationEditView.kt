@@ -106,10 +106,15 @@ fun EquationEditView(
     // Titre dynamique basé sur l'opération (création ou édition)
     val title = if (equationId == null) "Nouvelle équation" else "Modifier l'équation"
 
+    // Compte associé : équation de la base partagée ou d'un groupe en lecture seule
+    val ficheSync = rememberFicheSync("EQUATIONS", equationId)
+    val lectureSeule = ficheEnLectureSeule(ficheSync)
+
     Scaffold(topBar = { TopBarSimple(title = title, onNavigateBack = onNavigateBack) }) {
             paddingValues ->
         Box(modifier = modifier.fillMaxSize().padding(paddingValues)) {
             Column(modifier = Modifier.fillMaxSize()) {
+                BandeauFicheSynchronisee(ficheSync)
                 // Onglets
                 AdaptiveTabRow(
                         selectedTabIndex = selectedTabIndex,
@@ -133,7 +138,7 @@ fun EquationEditView(
 
                 // Contenu des onglets
                 when (selectedTabIndex) {
-                    0 -> EquationEditTab(viewModel = viewModel, currentEquation = currentEquation)
+                    0 -> EquationEditTab(viewModel = viewModel, currentEquation = currentEquation, lectureSeule = lectureSeule)
                     1 -> EquationTestTab(viewModel = viewModel, currentEquation = currentEquation)
                 }
             }
@@ -189,7 +194,8 @@ fun EquationEditView(
 @Composable
 private fun EquationEditTab(
         viewModel: EquationViewModel,
-        currentEquation: fr.vetbrain.vetnutri_mp.Data.Equation
+        currentEquation: fr.vetbrain.vetnutri_mp.Data.Equation,
+        lectureSeule: Boolean = false
 ) {
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         // Nom de l'équation
@@ -614,6 +620,7 @@ private fun EquationEditTab(
                         // Ne pas naviguer ici - la navigation se fera via LaunchedEffect si
                         // succès
                     },
+                    enabled = !lectureSeule,
                     modifier = Modifier.padding(8.dp)
             ) { Text(translate("auto.view.settingsview.enregistrer")) }
         }

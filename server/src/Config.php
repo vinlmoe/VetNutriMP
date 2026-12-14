@@ -36,6 +36,9 @@ final class Config
             'password_options' => [],
         ],
         'maintenance' => ['migrate_token_sha256' => null],
+        'catalog' => ['snapshot_dir' => null, 'import_file' => null, 'history_versions' => 10],
+        'sync' => ['max_row_bytes' => 8388608],
+        'http' => ['max_body_bytes' => 16777216],
     ];
 
     /** @var array<string, mixed> */

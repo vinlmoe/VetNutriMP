@@ -292,6 +292,11 @@ The main screen is the list of animals. Everything starts from here.
 \rep{11} & \ui{Cross analysis}: compare the consultations of several animals (section~\ref{sec:analyses-croisees}). \\
 \end{tabularx}
 
+\textbf{Searching a list.} Every search (animals, foods, references, equations, bibliography,
+recipes, advice) ignores case, accents and ligatures: ``oeuf'' finds ``Œuf'', ``age'' finds
+``âgé''. Each word typed must appear somewhere in the record, in any order: ``royal renal'' finds
+that brand's renal foods. An animal's breed is found in all three interface languages.
+
 % ================================================================== 4
 \section{Worked example: Filou's ration, step by step}
 \label{sec:cas}
@@ -1055,7 +1060,7 @@ example \texttt{130*BW\^{}0.75}) \\
 \section{Settings}
 \label{sec:parametres}
 
-The gear icon on the main screen opens the settings, in six tabs.
+The gear icon on the main screen opens the settings, in seven tabs.
 
 \begin{tabularx}{\linewidth}{@{}l X@{}}
 \toprule
@@ -1069,6 +1074,8 @@ requirements, by species \\
 \ui{Recipes} & recipes saved from rations \\
 \ui{Administration} & multi-ration, re-import of the initial data, backups, VetNutri~2 import,
 maintenance \\
+\ui{Account and sync} & server, sign-in, workspace, synchronisation status, conflicts, rejected
+changes, proposals, data from former workspaces \\
 \bottomrule
 \end{tabularx}
 
@@ -1086,7 +1093,7 @@ expressed (for example ``per 1000 kcal'').
   \repere{1300}{812}{5}}
 
 \begin{tabularx}{\linewidth}{@{}c X@{}}
-\rep{1} & The six settings tabs. \\
+\rep{1} & The settings tabs (the screenshot shows the first six). \\
 \rep{2} & The practitioner's details, printed on the prescription. \\
 \rep{3} & \ui{Save} the details. \\
 \rep{4} & \ui{Requirement expression by species}: the unit in which requirements are shown. \\
@@ -1142,6 +1149,12 @@ data before confirming the import.
 The red \ui{Clear \ldots{} database} buttons permanently delete the foods, animals, references,
 equations or bibliographies. Make a backup before using them.
 \end{attention}
+
+When the device is linked to a workspace (\ui{Account and sync} tab), the food, reference,
+equation and bibliography database is managed by the server: automatic import and clearing these
+tables are disabled, and deleted animals are also deleted in the workspace at the next
+synchronisation. After switching workspace, the records of the former workspace stay on the device
+without being sent to the new one; the \ui{Account and sync} tab offers to remove them.
 
 \subsection{Backups}
 \label{sec:sauvegardes}
@@ -1217,6 +1230,203 @@ saved there, and the \ui{Back to grading} button returns to the step you left, k
 calculated grades. \ui{Save grading} stores the marking scheme, its versions, the grades and the
 papers (animals, consultations, foods and references used) in a single file; \ui{Resume a
 grading…} restores that file, including on another computer.
+
+\subsection{Account and synchronisation}
+\label{sec:synchronisation}
+
+\textbf{Is it required?} No. Without an account, the application works as before, entirely on the
+device. An account lets you find your records on several devices and in the web version, work as a
+team in a practice or a school, hand in and grade exams online, and propose records for the shared
+database.
+
+\textbf{Creating an account.} From the web version (section~\ref{sec:web-version}),
+\ui{Create an account} on the sign-in screen: address, password, display name, profession,
+optional registration number and invitation key, and the box accepting the terms of use and the
+privacy policy (never ticked in advance; both texts open from the links under the form). Confirm
+your address with the link you receive; an administrator then approves the account, unless an
+invitation key from a practice or a school has already attached it.
+
+\textbf{Linking the device}, Settings > \ui{Account and sync}:
+\begin{enumerate}
+  \item \ui{Server}: enter the server address, then \ui{Save address}.
+  \item \ui{Sign in}: email address, password and, if asked, the two-factor code (or a recovery
+        code).
+  \item \ui{Synchronised workspace}: choose the workspace (personal, practice or school; your role
+        is shown). The first time, a window lists the device's data by table: \ui{Send} copies it
+        into the workspace, \ui{Don't send (stay local)} leaves the device as it was.
+\end{enumerate}
+Synchronisation then runs by itself; \ui{Synchronise now} starts it again. Offline, changes are
+kept and leave when the connection returns. The \ui{Status} section shows the last
+synchronisation, pending changes, rejected changes and the shared database version.
+
+\textbf{Conflicts.} If the same record was changed on the device and elsewhere, one version is kept
+and the other appears in \ui{Conflicts (discarded versions)} with the reason; check the record,
+then \ui{Mark as read}. A rejected change (read-only role, shared record edited on the
+device\dots) is listed in \ui{Rejected changes}, with \ui{Retry}.
+
+\textbf{Shared database and groups.} Records of the shared database, and those a group shares with
+your workspace, are read-only; a banner at the top of the record says so and offers
+\ui{Duplicate into my database} and \ui{Request a revision}. A record of your workspace can be
+submitted with \ui{Propose for the shared database}; follow them in \ui{My proposals for the shared
+database}. When a food used in a ration has a new version, the ration offers \ui{Update}.
+
+\textbf{Changing workspace or stopping.} Changing workspace asks for confirmation; the records of the
+former workspace stay on the device, are no longer sent and can be removed (\ui{Data from former
+workspaces}). \ui{Sign out} closes the session without unlinking the device; \ui{Unlink this
+device} stops synchronisation and keeps the data on the device.
+
+\subsection{My account: your data and privacy}
+\label{sec:my-account}
+
+The \ui{My account} section is at the top of Settings > \ui{Account and sync} (signed-in app) or
+Settings > \ui{Account} (web version). Without an account, it only says that you need to sign in:
+nothing then leaves the device, apart from the sharing features you use explicitly (sharing by
+link or QR code).
+
+\begin{description}
+  \item[\ui{Terms of use and privacy}] The version you accepted, and links to the \ui{Terms of use}
+        and the \ui{Privacy policy}. When a new version is published, read it, tick the box and
+        \ui{Accept} (the web version also offers it at sign-in; \ui{Later} postpones the decision).
+        If the server publishes a newer version than the one the application knows, update the
+        application first.
+  \item[\ui{Export my data}] A JSON file with everything the server keeps under your name:
+        profile, accepted terms, memberships and roles, workspaces of which you are the only member
+        with all their data in clear, proposals, research decisions, exam copies and published
+        grades. Data of practices and schools shared with other members is not in this file: ask
+        the workspace's manager.
+  \item[\ui{Delete my account}] The window first shows what will happen: workspaces erased with
+        their data (personal workspace, workspaces of which you are the only member), workspaces
+        you leave (their data remains, without your name), exam copies erased. Enter the password
+        and, if two-factor authentication is on, a code, then \ui{Delete permanently}. Deletion is
+        refused while you are the only manager of a practice or a school that has other members or
+        students: hand this role to another member first. It is also refused while one of the
+        erased workspaces is the only manager of a sharing group that has other members: appoint
+        another managing workspace first. The window lists the groups deleted (no other member) and
+        the groups left, whose members will no longer see your shared records. In the installed application, the data
+        stays on the device, which is no longer linked to any workspace; in the web version, the
+        page returns to sign-in.
+\end{description}
+
+\begin{attention}
+Deletion is permanent: export your data first if you want to keep it. Records of a deleted
+workspace that you shared with a group also disappear for the other members of the group.
+\end{attention}
+
+Links to the terms of use and the privacy policy are also in the terms
+window shown at first launch (\ui{Read and accept terms}) and on the web version's
+sign-in screen.
+
+\subsection{Online exams (schools)}
+\label{sec:online-exams}
+
+\textbf{When to use it?} To have an exam handed in and graded without exchanging files. It
+requires an account: the web version, or an installed app associated with an account (Settings >
+\ui{Account and sync}). The \ui{Online exams} screen opens with the school icon in the
+animal list bar.
+
+\textbf{Teacher} (veterinarian or manager of a school), \ui{Teacher} tab:
+\begin{enumerate}
+  \item \ui{Create a school} if needed, then \ui{Create an enrolment key (30 days)}: the key is
+        shown only once, give it to the students.
+  \item \ui{New exam}: title, exam and exercise identifiers (those of the grading), instructions,
+        opening and closing (local time), status. \ui{Draft}: hidden from students;
+        \ui{Published}: papers accepted between opening and closing; \ui{Closed}: no more papers.
+  \item After closing, open the school's workspace then \ui{Open grading}: at the \ui{Papers}
+        step, \ui{Papers handed in online} finds the exam and \ui{Load papers handed in} imports
+        them (a paper already loaded is not imported again, one from an earlier submission is
+        replaced). Papers are only loaded into the school's workspace: if another workspace is
+        open, the card says so. A paper never replaces any of your records: a reference or food you
+        do not have is imported separately, under an identifier specific to the paper. Each paper
+        carries the email of the student's account, preceded by the student number (which the
+        student enters themselves). Grade as usual.
+  \item At the \ui{Grades} step, \ui{Online grades} > \ui{Publish grades}: each student sees their
+        grade and the per-criterion detail, and only their own. Publication waits until the exam
+        is closed; before that, \ui{Save grades} sends them without showing them. A grade computed
+        before a new submission from the student is flagged as concerning an earlier submission:
+        reload the papers and recompute. \ui{Send updated grades} after a correction,
+        \ui{Unpublish} to hide them.
+\end{enumerate}
+
+\textbf{Student}, \ui{Student} tab: enter the school's key and \ui{Join} (or give it when creating
+the account), then your student number. The school only sees the papers you hand in, never the
+rest of your workspace. Work on the case in your workspace, open the animal record, menu
+\ui{Hand in my paper}: choose the exam and the consultation, then \ui{Hand in}. The paper (the
+animal, this consultation and its rations) is frozen when handed in. A new submission before the
+deadline replaces the previous one; after the deadline, it is refused. The grade appears in
+\ui{My exams} when the teacher publishes it.
+
+\subsection{Research on anonymised data}
+\label{sec:anonymised-research}
+
+\textbf{When to use it?} To let the data of your workspace contribute, if you wish, to veterinary
+nutrition research in anonymised form. An account is needed: web version, or installed application
+linked to a workspace (Settings > \ui{Account and sync}). Without an account, the section only shows
+its explanation.
+
+\textbf{Workspace consent}: Settings > \ui{Account and sync} (\ui{Account} in the web version),
+\ui{Research on anonymised data} section. Read the information, tick \ui{I have read the
+information\dots} (it is never ticked in advance) then \ui{Give consent}. Consent is optional and
+separate from the terms of use; only the workspace manager (the owner of a personal workspace) gives
+or withdraws it, other members see its status. \ui{Withdraw consent} applies to subsequent
+extractions. The history of decisions stays visible. If the privacy policy changes, consent given
+for the earlier version is no longer in force and the section offers to renew it. If the server
+announces a newer policy than the text shown by your application, the tick box is replaced by a
+message: update the application to read the new policy before giving consent. A school never takes
+part in research.
+
+\textbf{Informing clients}: the same section gives the \ui{Notice for clients}, to include in your
+display or terms. If a client objects, open the animal record, \ui{Identification} section, and tick
+\ui{Exclude from research}: the animal is never extracted. A herd never is. The read-only role sees
+the box but cannot change it. In an application that has changed workspace, the record of an animal
+from the former workspace does not show the box: its objection is managed from that workspace
+(link the device to it again, or use the web version).
+
+\textbf{What is extracted}: only an administrator of the service runs an extraction, for a stated
+purpose and criteria. Owners' names and contact details, animal names, the identity of
+veterinarians and clinics, free text (observations, reports, prescriptions\dots) and identifiers are
+removed; dates become intervals in days, with only the year and age class of the first
+consultation; combinations that are too rare (species, breed, sex, neutering, age, year) are grouped
+or excluded. The dataset is only sent, encrypted, to a researcher who undertakes in
+writing not to attempt re-identification; results are only published in aggregate form.
+
+\section{Web version}
+\label{sec:web-version}
+
+When the workspace's server publishes the web version, opening the server's address in a browser
+shows VetNutri with nothing to install (recent browsers: Chrome, Edge, Firefox, Safari). Without an
+account, \ui{Create an account} opens registration (section~\ref{sec:synchronisation}); links to
+the terms of use and the privacy policy are under the form. Sign in with the application account (and the two-factor
+code if asked), then choose the workspace from the list, which shows your role in each: a single
+workspace opens directly. You then get the same application as on installed computers: animals
+and herds, consultations, rations and nutritional analysis, charts, prescription, food list,
+references, equations, bibliography, recipes, advice, cross analyses and exam grading, multi-ration
+exploration. Fields accept accented letters and ligatures (é, â, œ\dots), whether typed directly,
+with a dead key, through the system's input method or pasted.
+
+Each save goes to the server immediately; nothing is kept in the browser apart from the sign-in
+cookie. The shared database is read once when the workspace opens (a few seconds); its records,
+like a group's, are read only: \ui{Duplicate into my database} makes an editable copy,
+\ui{Request a revision} submits a correction; a record of your own database can be submitted with\n\ui{Propose for the shared database}. A record of your own database that a
+ration already cites is not changed in place: your changes create a new version, and existing
+rations keep the old one.
+
+If the record was changed elsewhere since it was opened, nothing is overwritten, even if the screen
+was refreshed in between: a message says so, nothing of the entry is saved (neither the record nor
+the rations or lines added with it), the server's version is shown and the change must be made
+again. Ration lines added elsewhere while a consultation is open are kept. Signing out clears the
+preferences entered in the page (practitioner's name, registration number, contact details): the
+next practitioner does not see them, and they are entered again at each visit. \ui{Refresh} reloads the
+workspace; \ui{Change workspace} and \ui{Sign out} are in the top bar and in \ui{Settings} >
+\ui{Account and sync}. If the server cannot be reached, a message says so and the save can be
+retried without creating a duplicate. If the session has expired, the sign-in screen comes back. On
+a shared computer, check that signing out worked: if the server could not do it (network down), a
+message says so and the workspace stays open.
+
+Files go through the browser: an import (animals, foods, references, full export file, batch of exam
+papers, CSV) opens the file picker; a JSON, CSV or ZIP export is downloaded; a PDF document opens in
+the browser's print dialog, where \ui{Save as PDF} produces the file. Not available online: database
+backups and VetNutri~2 migration (the data is on the server), quick import and online sharing by
+link or QR code, importing or erasing the shared database (managed by the server).
 
 % ================================================================== Appendices
 \appendix

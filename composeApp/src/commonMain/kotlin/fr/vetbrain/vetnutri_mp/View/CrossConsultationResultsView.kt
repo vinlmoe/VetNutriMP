@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.GrapheXY
+import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.DefaultVerticalBar
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -54,12 +56,10 @@ import fr.vetbrain.vetnutri_mp.Utils.GraphFormattingUtils
 import fr.vetbrain.vetnutri_mp.Utils.NumberUtils
 import fr.vetbrain.vetnutri_mp.Utils.Recherche
 import fr.vetbrain.vetnutri_mp.ViewModel.CrossConsultationAnalysisViewModel
-import io.github.koalaplot.core.bar.DefaultVerticalBar
 import io.github.koalaplot.core.bar.VerticalBarPlot
 import io.github.koalaplot.core.util.ExperimentalKoalaPlotApi
 import io.github.koalaplot.core.xygraph.CategoryAxisModel
 import io.github.koalaplot.core.xygraph.FloatLinearAxisModel
-import io.github.koalaplot.core.xygraph.XYGraph
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -476,7 +476,7 @@ private fun ConsultationBarChart(
     val maxY = (values.maxOrNull() ?: 1f).let { if (it <= 0f) 1f else it * 1.2f }
     var selectedBarIndex by remember { mutableStateOf<Int?>(null) }
     Box(modifier = modifier.padding(horizontal = AppSizes.paddingMedium)) {
-        XYGraph(
+        GrapheXY(
                 yAxisLabels = { GraphFormattingUtils.formatAxisTick(it, 0f..maxY) },
                 xAxisModel = CategoryAxisModel(categories),
                 yAxisModel = FloatLinearAxisModel(0f..maxY),
@@ -486,7 +486,7 @@ private fun ConsultationBarChart(
             VerticalBarPlot(
                     xData = categories,
                     yData = values,
-                    bar = { index ->
+                    bar = { index, _, _ ->
                         val ration = items[index]
                         val color =
                                 if (ration.actual) couleurActuelle

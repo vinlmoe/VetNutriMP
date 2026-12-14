@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 /*
  * Génère la migration des tables de données (migrations/0003_donnees.sql)
- * à partir du schéma Room exporté par l'application :
+ * et les métadonnées des tables synchronisées (src/Schema/RoomTables.php,
+ * lues par l'API de synchronisation) à partir du schéma Room exporté par
+ * l'application :
  * composeApp/schemas/fr.vetbrain.vetnutri_mp.DataBase.AppDatabase/<version>.json
  * (version : DataSchema::ROOM_VERSION).
  *
- *   php bin/generate-data-schema.php           écrit la migration
- *   php bin/generate-data-schema.php --check   vérifie qu'elle est à jour (code 1 sinon)
+ *   php bin/generate-data-schema.php           écrit les deux fichiers
+ *   php bin/generate-data-schema.php --check   vérifie qu'ils sont à jour (code 1 sinon)
  *
  * Outil de développement : il lit le dépôt complet, pas l'hébergement.
  * Règles : src/Schema/DataSchema.php ; décisions : docs/schema-donnees.md.
@@ -30,22 +32,36 @@ use VetNutri\Schema\RoomSchemaConverter;
 
 try {
     $source = RoomSchemaConverter::roomSchemaDir(App::rootDir()) . '/' . DataSchema::ROOM_VERSION . '.json';
-    $cible = App::rootDir() . '/migrations/' . DataSchema::MIGRATION . '.sql';
-    $sql = RoomSchemaConverter::fromFile($source)->toSql();
+    $convertisseur = RoomSchemaConverter::fromFile($source);
+    /** @var array<string, string> $fichiers chemin relatif => contenu attendu */
+    $fichiers = [
+        'migrations/' . DataSchema::MIGRATION . '.sql' => $convertisseur->toSql(),
+        RoomSchemaConverter::ROOM_TABLES_FILE => $convertisseur->toRoomTablesPhp(),
+    ];
 
     if (in_array('--check', $argv, true)) {
-        if (!is_file($cible) || file_get_contents($cible) !== $sql) {
-            fwrite(STDERR, 'migrations/' . DataSchema::MIGRATION . ".sql n'est pas à jour : relancer php bin/generate-data-schema.php\n");
+        $perimes = [];
+        foreach ($fichiers as $relatif => $contenu) {
+            $cible = App::rootDir() . '/' . $relatif;
+            if (!is_file($cible) || file_get_contents($cible) !== $contenu) {
+                $perimes[] = $relatif;
+            }
+        }
+        if ($perimes !== []) {
+            fwrite(STDERR, implode(', ', $perimes) . " pas à jour : relancer php bin/generate-data-schema.php\n");
             exit(1);
         }
-        echo 'migrations/' . DataSchema::MIGRATION . ".sql est à jour.\n";
+        echo implode(' et ', array_keys($fichiers)) . " sont à jour.\n";
         exit(0);
     }
 
-    if (file_put_contents($cible, $sql) === false) {
-        throw new RuntimeException('Écriture impossible : ' . $cible);
+    foreach ($fichiers as $relatif => $contenu) {
+        $cible = App::rootDir() . '/' . $relatif;
+        if (file_put_contents($cible, $contenu) === false) {
+            throw new RuntimeException('Écriture impossible : ' . $cible);
+        }
+        echo 'Écrit : ' . $relatif . ' (schéma Room v' . DataSchema::ROOM_VERSION . ")\n";
     }
-    echo 'Écrit : migrations/' . DataSchema::MIGRATION . '.sql (schéma Room v' . DataSchema::ROOM_VERSION . ")\n";
     exit(0);
 } catch (Throwable $e) {
     fwrite(STDERR, 'Échec : ' . $e::class . ' : ' . $e->getMessage() . "\n");

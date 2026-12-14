@@ -1,6 +1,8 @@
 package fr.vetbrain.vetnutri_mp.Navigation
 
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material.icons.filled.School
 import androidx.compose.runtime.rememberCoroutineScope
 import fr.vetbrain.vetnutri_mp.ViewModel.ConseilsViewModel
 import androidx.compose.foundation.background
@@ -49,6 +51,19 @@ internal fun AppNavHost(
                     actions = {
                         // Outils qui portent sur tous les animaux, à côté des paramètres
                         if (examSession == null) {
+                            // Examens en ligne : seulement avec un compte connecté (version web, ou
+                            // application associée à un compte)
+                            val synchronisation = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
+                            val sessionOuverte = synchronisation?.etat?.collectAsState()?.value?.sessionOuverte == true
+                            if (sessionOuverte) {
+                                IconButtonWithTooltip(
+                                    imageVector = androidx.compose.material.icons.Icons.Default.School,
+                                    contentDescription = translate("examens.titre"),
+                                    tooltip = translate("examens.titre"),
+                                    onClick = { nav.navigate(Screen.ExamensEnLigne) },
+                                    tint = VetNutriColors.Primary
+                                )
+                            }
                             IconButtonWithTooltip(
                                 imageVector = AppIcons.GridOn,
                                 contentDescription = translate("multiration.titre"),
@@ -90,6 +105,8 @@ internal fun AppNavHost(
                     onShowFoodList = { nav.navigate(Screen.FoodList) },
                     onShowCalculationTabs = { nav.navigate(Screen.CalculationTabs) },
                     examSession = examSession,
+                    // Import rapide : lien jsonbin ou QR code, indisponibles dans la version web
+                    importRapide = !fr.vetbrain.vetnutri_mp.LocalModeEnLigne.current,
                     modifier = Modifier.fillMaxWidth().weight(1f)
                 )
             }
@@ -424,6 +441,22 @@ internal fun AppNavHost(
                 viewModel = models.multiRationViewModel,
                 onNavigateBack = { nav.navigate(Screen.List) },
                 modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        Screen.ExamensEnLigne -> {
+            val synchronisation = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
+            val examensViewModel = fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel(synchronisation) {
+                fr.vetbrain.vetnutri_mp.ViewModel.ExamensEnLigneViewModel({ synchronisation?.examens() })
+            }
+            ExamensEnLigneView(
+                viewModel = examensViewModel,
+                onNavigateBack = { nav.navigate(Screen.List) },
+                onOuvrirNotation = { examCode, exerciseCode ->
+                    models.examGradingViewModel.choisirExamen(examCode, exerciseCode)
+                    models.examGradingViewModel.choisirEtape(0)
+                    nav.navigate(Screen.CrossAnalysisGrading)
+                }
             )
         }
 

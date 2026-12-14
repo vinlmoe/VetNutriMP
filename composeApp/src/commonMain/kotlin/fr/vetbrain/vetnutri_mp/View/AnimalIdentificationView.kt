@@ -21,7 +21,7 @@ import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.General
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Localization.translateEnum
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
@@ -129,6 +129,9 @@ fun AnimalIdentificationView(
                     label = translate(Animal.STATUS),
                     value = if (animal.dead) translate(Animal.STATUS_DEAD) else translate(Animal.STATUS_ALIVE)
             )
+
+            // Opposition du client à la recherche (compte associé à un espace)
+            CaseExclusionRecherche(animal, lectureSeule)
 
             // Résumé
             if (animal.summary.isNotEmpty()) {

@@ -8,8 +8,8 @@ import fr.vetbrain.vetnutri_mp.DataBase.HtmlSectionEntity
 import fr.vetbrain.vetnutri_mp.Export.*
 import fr.vetbrain.vetnutri_mp.Utils.genUUID
 import fr.vetbrain.vetnutri_mp.Utils.isDebugBuild
-import kotlinx.datetime.Clock
-import kotlinx.datetime.Instant
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 

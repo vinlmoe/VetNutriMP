@@ -4,10 +4,320 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ## Non publié
 
+### Modifié
+
+- Version web : à l'ouverture d'un espace, la page lit un instantané allégé de la base partagée (sans les
+  500 000 valeurs nutritionnelles) ; les valeurs se lisent à la demande, par aliment ou par nutriment
+  (`POST` et `GET /catalog/nutrient-values`). Un serveur sans fichier allégé sert l'instantané complet.
+- Tri et filtre des aliments par nutriment : seule la colonne du nutriment est lue (applications installées
+  comprises).
+- Liste des animaux : mots-clés et date de la dernière consultation lus en une requête
+  (`ConsultationRepository.getConsultationSummaries`), sans charger les rations ni les aliments de chaque
+  consultation. Version web : fiches rattachées (pesées, consultations, rations…) retrouvées par un index
+  par fiche parente au lieu d'un parcours de toute la table, et liste chargée une seule fois à l'ouverture
+  (300 animaux : plusieurs secondes de blocage auparavant).
+- Exploration multiration : barre de progression (scénarios calculés, pourcentage, « Annuler ») affichée aussi
+  dans la zone des résultats, seule visible sur petit écran ; l'affichage reprend la main selon le temps écoulé
+  (toutes les 40 ms) et non à chaque scénario.
+- Liste des aliments : défilement allégé (largeur mesurée une fois pour la liste et non dans chaque ligne,
+  lignes identifiées par l'aliment).
+
+### Corrigé
+
+- Suppression de compte : refusée tant qu'un espace effacé est le seul responsable d'un groupe de partage
+  du catalogue qui garde d'autres membres (`sole_group_responsible`) ; les groupes supprimés et les partages
+  retirés sont annoncés avant la confirmation (`groupBlockers`, `groupsDeleted`, `groupsLeft`).
+- Suppression de compte : les anciennes entrées du journal d'administration qui visaient le compte perdent
+  leur cible (`target_id` effacé).
+
+## 3.4.0 — 2026-12-14
+
+Versions applicatives **3.4.0 (340)** pour Android, iOS et Desktop ; première version de la version web
+et du serveur. Le catalogue initial embarqué ne change pas (données 3.3.19).
+
+### Synthèse
+
+- **Serveur** (`server/`, PHP 8.2 sans dépendance d'exécution, MySQL 8 ou MariaDB, hébergement mutualisé) :
+  comptes validés par un administrateur, double authentification (obligatoire pour les administrateurs),
+  espaces personnels, cabinets et écoles avec rôles et clés d'invitation, données personnelles chiffrées
+  par espace ; synchronisation des espaces et base partagée versionnée (jalon 2) ; propositions,
+  publication versionnée et partage par groupes (jalon 3).
+- **Synchronisation des applications installées**, compte facultatif (jalon 4) : envoi initial, passages
+  automatiques, conflits, refus, fiches du catalogue partagé et des groupes en lecture seule.
+- **Version web** (jalon 5) : la même application dans le navigateur, entièrement en ligne (aucune donnée
+  sur le poste), écritures concurrentes contrôlées et envois tout ou rien.
+- **Notation d'examen en ligne** (jalon 6) : publication d'un examen par l'école, remise des copies par
+  les étudiants, notes publiées après la clôture.
+- **Recherche sur données anonymisées** (jalon 7) : accord facultatif de l'espace, opposition du client
+  par animal, extraction anonymisée réservée à un administrateur.
+- **Compte, confidentialité et conditions d'utilisation** (jalon 8) : export de ses données, suppression
+  du compte, politique de confidentialité et conditions générales d'utilisation publiées et acceptées à
+  l'inscription.
+
+### Compte, confidentialité et conditions d'utilisation (jalon 8)
+
+- « Mon compte » (version web : Paramètres > Compte ; applications installées : Paramètres > Compte et
+  synchronisation, une fois connecté) : « Exporter mes données » télécharge un fichier JSON (profil,
+  appartenances, espaces détenus seul avec toutes leurs lignes déchiffrées, propositions, accords et
+  oppositions de recherche, inscriptions d'étudiant, copies d'examen et notes publiées). « Supprimer mon
+  compte » montre d'abord les conséquences (espaces supprimés, espaces quittés, copies d'examen
+  supprimées), puis demande le mot de passe et, si la double authentification est active, un code.
+  Refusée tant que l'utilisateur est seul responsable d'un cabinet ou d'une école qui a d'autres membres
+  (la responsabilité se transfère d'abord) ou s'il est le dernier administrateur. Sans compte, la section
+  indique qu'il faut se connecter à un compte pour ces fonctions. Après la suppression, l'application
+  installée garde ses données locales et n'est plus associée à aucun espace.
+- Serveur : `GET /account/export`, `GET /account/deletion`, `POST /account/delete` (espaces personnels et
+  espaces détenus seul supprimés, sessions fermées, auteur des lignes partagées effacé, journal sans
+  donnée personnelle, courriel de confirmation), `GET /legal`, `POST /account/terms`. Migration
+  `0011_conditions_utilisation.sql` (version et date d'acceptation des conditions).
+- Politique de confidentialité et conditions générales d'utilisation (version 2026-12-14) : source
+  `docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex`, pages `confidentialite.html`, `cgu.html`, `privacy.html`,
+  `terms.html` du site. Liens sur l'écran de connexion de la version web, dans Paramètres (« Mon compte »)
+  et dans la fenêtre des conditions générales du démarrage (« Lire et accepter les conditions »). Inscription depuis la version web avec une case d'acceptation (jamais cochée d'avance) ; la
+  version acceptée est enregistrée sur le serveur. Un compte qui n'a pas accepté la version en vigueur
+  se la voit proposer à la connexion et dans « Mon compte ».
+- Recette : `docs/RECETTE_3.4.0.tex` (ce qui a été vérifié, ce qui reste à faire avant publication).
+
+### Détail des changements
+
+- Recherche sur données anonymisées : dans Paramètres (Compte et synchronisation, ou Compte dans la
+  version web), section « Recherche sur données anonymisées » avec le texte d'information, l'accord de
+  l'espace (facultatif, case jamais cochée d'avance, donné ou retiré par le responsable, lu par les
+  autres rôles, historique conservé ; une école n'est jamais extraite) et la mention à remettre aux
+  clients. Case « Exclure de la recherche » sur la fiche de l'animal (opposition du client, enregistrée
+  sur le serveur : version web et applications associées à un espace). Serveur : migration
+  `0010_recherche.sql` (table `research_opt_outs` à la place de la colonne `ANIMALS.research_opt_out` :
+  schéma Room et synchronisation inchangés), routes `/workspaces/{id}/research/…`, commande
+  `bin/research-export.php` réservée à un administrateur avec double authentification (finalité et
+  critères obligatoires ; identifiants et textes libres supprimés, nouveaux identifiants à chaque
+  extraction, âges et délais à la place des dates, k-anonymat k ≥ 5 avec races regroupées en classes,
+  exclusions comptées par motif ; jeu de données et rapport hors de la racine web, journal avec
+  empreinte SHA-256, journal des transmissions avec la référence de l'engagement signé). Note de
+  conception : `docs/RECHERCHE_DONNEES_ANONYMISEES.tex`. Après relecture : jeu de données au format 2
+  (ni année ni âge par consultation, qui permettaient de retrouver les dates de visite et de naissance :
+  délais en jours, année et classe d'âge de la première consultation seulement), k-anonymat sur tous
+  les quasi-identifiants publiés (statut stérilisé et année compris, généralisés pas à pas avant
+  exclusion), pesées limitées aux années demandées ; l'accord part avec la version du texte affiché par
+  l'application (une application ancienne face à une règle plus récente demande sa mise à jour) ; case
+  « Exclure de la recherche » désactivée pour le rôle lecture et masquée pour la fiche d'un espace quitté.
+- Notation d'examen en ligne (écoles) : un enseignant (vétérinaire ou responsable d'une école) publie
+  un examen (identifiants d'examen et d'exercice de la notation, consignes, ouverture, clôture) et
+  donne aux étudiants une clé d'inscription « étudiant ». L'étudiant, inscrit sans aucun accès aux
+  données de l'école, traite le cas dans son espace puis « Rendre ma copie » depuis la fiche de
+  l'animal : la copie (l'animal, la consultation choisie et ses rations) est figée et déposée sur le
+  serveur, chiffrée ; une nouvelle remise avant la clôture remplace la précédente, plus aucune après.
+  Dans la notation, « Copies remises en ligne » charge les copies sous des identifiants propres à
+  chaque remise ; « Notes en ligne » publie ou dépublie les notes et leur détail par critère : chaque
+  étudiant ne voit que la sienne, après publication. Écran « Examens en ligne » (icône école de la
+  liste des animaux) pour les deux rôles ; version web et applications installées associées à un
+  compte. Serveur : migration `0008_examens.sql`, routes `/workspaces/{id}/exams…` et `/student/…`.
+- Notation d'examen en ligne, corrections : une copie remise ne réécrit plus aucune fiche de
+  l'enseignant (équations, références bibliographiques et conseils de la copie ignorés ; référentiel
+  inconnu importé sous un identifiant propre à la copie, avec ses K et ses équations) ; une copie dont
+  l'import est partiel est retirée et réessayée au chargement suivant. Chaque note envoyée porte la
+  remise réellement notée : une note calculée avant une nouvelle remise de l'étudiant reste signalée
+  « porte sur une remise précédente ». Les notes ne se publient qu'après la clôture de l'examen (et
+  redeviennent invisibles si l'examen est rouvert). L'identité de l'étudiant est figée sur chaque remise
+  (migration `0009_identite_remises.sql`) : la copie garde son auteur après son départ de l'école. Dans
+  la notation, l'étudiant est identifié par le courriel de son compte (« numéro (courriel) ») et non par
+  le seul numéro qu'il déclare. Les copies ne se chargent que dans l'espace de l'école de l'examen.
+  Une clé « étudiant » ne renvoie plus les coordonnées de l'école.
+- Version web : « Changer d'espace » et « Actualiser » relisent la liste des espaces du compte (une école
+  créée ou rejointe depuis la connexion y apparaît sans se reconnecter).
+
+- Version web complète : après la connexion et le choix de l'espace (liste des espaces avec le rôle,
+  changement d'espace), le navigateur ouvre la même application que les versions installées : animaux
+  et troupeaux, consultations, rations et analyse, graphiques, ordonnance, aliments, référentiels,
+  équations, bibliographie, recettes, conseils, analyses croisées et notation d'examen, exploration
+  multiration. Chaque enregistrement part aussitôt sur le serveur. Les fiches de la base partagée et
+  des groupes sont en lecture seule (« Dupliquer dans ma base », « Proposer pour la base partagée ») ;
+  une fiche personnelle citée par une ration devient une nouvelle version. Fichiers : import JSON et
+  CSV choisis dans le navigateur (lot de copies d'examen compris), exports téléchargés, PDF par la
+  boîte d'impression du navigateur. Paramètres > « Compte » : session, espace et déconnexion. Non
+  proposés en ligne : sauvegardes de la base, reprise de VetNutri 2, import rapide et partage par
+  jsonbin ou QR code.
+- Base partagée dans le navigateur : lue une seule fois, en index compacts (le texte de l'instantané
+  est libéré après lecture).
+- Graphiques : Koala Plot 0.12.0 (Compose 1.11 ; la 0.8.0, construite pour Compose 1.7, empêchait
+  l'affichage des graphiques dans la version web ; la 0.13.0 exige le SDK Android 37.2).
+
+- Version web : la saisie de texte accentué fonctionne (« Embonpoint léger » n'est plus enregistré
+  « Embonpoint lger »), au clavier, avec les touches mortes, les méthodes de saisie et le collage.
+  Montée de Compose Multiplatform 1.13.0, Kotlin 2.5.0, Gradle 9.8.1, AGP 9.4.1 (compileSdk 37.1),
+  Room 2.8.5, Ktor 3.6.2, lifecycle 2.11.0, kotlinx-serialization 1.13.0, kotlinx-datetime 0.7.1.
+  La cible iOS x86_64 (simulateur sur Mac Intel) n'est plus construite : Compose ne la publie plus.
+- Version web plus sûre : une modification faite sur une fiche ouverte avant un changement fait
+  ailleurs est refusée (conflit) au lieu de l'écraser, même après « Actualiser » ; le formulaire de
+  la consultation reprend alors la version du serveur. Modifier l'identité d'un animal ne renvoie
+  plus ses consultations ni ses pesées. « Actualiser » relit aussi la fiche ouverte. Un serveur
+  injoignable est signalé (la connexion ne reste plus bloquée sur « Connexion… ») et un nouvel essai
+  ne crée pas de doublon. Une session expirée ramène à l'écran de connexion. La déconnexion n'est
+  affichée que si le serveur l'a faite ; sinon un message prévient que la session reste ouverte.
+- Version web, essai complet dans le navigateur : enregistrer deux fois de suite la fiche d'un animal
+  ne signale plus de faux conflit ; un aliment personnel s'enregistre avec ses espèces (refus du
+  serveur auparavant) et apparaît aussitôt dans l'ajout d'aliments d'une ration, y compris s'il a été
+  créé sur un autre poste ; importer des copies d'examen qui citent des aliments de la base partagée
+  n'échoue plus ; une erreur n'ouvre plus deux boîtes de message ; un champ de texte ne se bloque plus
+  après une sélection (« There is no child at offset ») ; les rôles s'affichent traduits
+  (« vétérinaire ») ; l'import par DOI (CrossRef) et l'import du CSV Moodle (liens jsonbin),
+  impossibles depuis le navigateur, ne sont plus proposés. Le site autorise `fonts.gstatic.com` :
+  les caractères absents de la police de base (chinois, « kg⁰·⁷⁵ ») ne s'affichent plus en carrés.
+- Référentiels : l'onglet « Informations » défile (le bouton « Sauvegarder » sortait de l'écran sur
+  une fenêtre basse) ; enregistrer un référentiel ouvert depuis « Données de calcul » revient à la
+  liste au lieu d'afficher un formulaire « Nouvelle référence » vide. Recettes (Paramètres) :
+  quantités affichées sans bruit de calcul (« 104.6 g » au lieu de « 104.60000000000001 g ») et sans
+  perdre les petites quantités (« 0.04 g », et non « 0.0 g »).
+- Version web, écritures concurrentes : un aliment, un référentiel, une recette, un conseil… ouvert
+  avant une modification faite ailleurs est refusé (conflit) à l'enregistrement, même si l'écran a été
+  relu entre-temps (auparavant, la modification faite ailleurs était écrasée sans message). Les lignes
+  de ration ajoutées ou modifiées ailleurs pendant qu'une consultation est ouverte ne sont plus
+  supprimées ni écrasées. Un enregistrement refusé n'enregistre plus rien (avant, une partie de la
+  saisie pouvait l'être : refaire la modification créait des rations en double) ; le message le dit.
+- Version web : la déconnexion (ou une session expirée, ou la connexion d'un autre compte) oublie les
+  préférences de la page : le praticien suivant ne voit plus le nom, le numéro d'ordre ni les
+  coordonnées du précédent sur ses ordonnances. L'impression (PDF) se fait dans un cadre isolé où
+  aucun script ne s'exécute, et le site porte sa politique de sécurité (CSP) aussi dans la page.
+- Serveur : `POST …/sync` accepte `"atomic": true` (tout ou rien, utilisé par la version web). La
+  liste des fiches de groupe (`…/catalog/visible`) n'est plus renvoyée en entier à chaque écriture du
+  propriétaire sans rapport avec ses fiches partagées (empreinte calculée sur les seules fiches
+  visibles) et n'est envoyée qu'après la fin de la transaction de lecture (fichier temporaire : un
+  client lent ne retient plus de connexion ni de vue de lecture). `--rebuild-snapshot` prend le verrou
+  du catalogue (refusé pendant une publication). La CI compile aussi la version web.
+- Un assistant peut créer une consultation (sur le web comme dans les applications) : les listes
+  vides de la prescription ne sont plus prises pour une prescription.
+- Site web : politique de sécurité du contenu (CSP) compatible wasm, cache adapté (une mise à jour
+  n'est plus bloquée par un ancien script gardé en cache, revalidation sans nouveau téléchargement),
+  JavaScript compressé quel que soit son type ; procédure de mise à jour précisée (ne pas toucher à
+  `index.php` ni à `.htaccess`, garder les anciens `.wasm` quelques jours).
+
+- Version web (premier socle, à servir à côté de l'API du serveur) : connexion avec le code de
+  double authentification, choix de l'espace, liste des animaux, création et modification d'un
+  animal, fiche (identité, consultations simples, pesées), enregistrées aussitôt sur le serveur, et
+  consultation de la base partagée (liste, recherche et valeurs nutritionnelles des aliments). Rien
+  n'est gardé sur le poste : tout est relu sur le serveur à chaque ouverture. Construction :
+  `./gradlew :composeApp:siteWeb`.
+- Enregistrement d'un animal refusé : un message l'indique au lieu d'un échec silencieux.
+- Code des applications installées regroupé (base de données, moteur de synchronisation) à part du
+  code commun à toutes les cibles ; dépendances inutilisées retirées.
+- Paramètres > « Compte et synchronisation » : adresse du serveur, connexion (avec le code de double
+  authentification si le serveur le demande), choix de l'espace (changement confirmé), état (compte,
+  dernière synchronisation, modifications en attente, erreur), « Synchroniser maintenant »,
+  « Se déconnecter », « Dissocier cet appareil », listes des conflits et des envois refusés avec leur
+  motif, et suivi de « Mes propositions ». Avant le premier envoi, une fenêtre détaille le nombre de
+  fiches par table, annonce la conversion des fiches standard modifiées et permet de rester local.
+- Fiches de la base partagée ou d'un groupe (aliments, référentiels, équations, références
+  bibliographiques) en lecture seule : bandeau avec la version, « Dupliquer dans ma base »,
+  « Demander une révision » ou « Proposer pour la base partagée » (justification obligatoire, source
+  facultative) ; suppression refusée avec un message. Dans les rations, « Nouvelle version
+  disponible » avec « Mettre à jour » par aliment ou pour toute la ration. Associé à un espace,
+  l'application ne propose plus au démarrage la mise à jour du catalogue embarqué.
+- Synchronisation des applications installées : un appareil
+  associé à un espace du serveur web suit ses modifications locales (base de données en version 44),
+  les envoie par lots et reçoit celles des autres appareils, au démarrage, sur demande et 30 secondes
+  après chaque modification. Les conflits sont réglés fiche par fiche, la plus récente l'emporte et
+  la version écartée est gardée. À la première association, les aliments et référentiels standard
+  modifiés deviennent des fiches personnelles et la base partagée est téléchargée. Une fiche
+  personnelle déjà utilisée dans une ration et modifiée devient une nouvelle version. Sans compte,
+  rien ne change.
+- Synchronisation plus robuste : une ligne reçue qui ne peut pas encore être appliquée (fiche
+  rattachée arrivée avant son parent, doublon) est gardée et réessayée au lieu d'interrompre la
+  réception ; un doublon d'index unique (même aliment ajouté deux fois à la même ration sur deux
+  appareils) garde la ligne du serveur et note la ligne locale dans les conflits ; une suppression
+  reçue n'efface plus une consultation ou une ration modifiée ici, ni une fiche encore citée ; un
+  serveur restauré d'une sauvegarde ne remplace plus une version plus récente de l'appareil ; la
+  version de la base partagée n'est retenue que si toutes ses lignes ont été appliquées, et une
+  conversion de fiche standard interrompue n'est pas refaite. Un rôle en lecture seule écarte les
+  modifications de l'appareil (gardées dans les conflits) au lieu de les refuser à chaque passage.
+- Changement d'espace ou dissociation : les données de l'espace quitté (et ses modifications pas
+  encore envoyées) ne partent plus vers le nouvel espace ; elles repartent si l'appareil est de
+  nouveau associé à cet espace, et Paramètres > « Compte et synchronisation » propose de les retirer
+  de l'appareil. Le champ du code de double authentification accepte un code de secours. Le fichier
+  de session est créé lisible par le seul utilisateur.
+- Associé à un espace, la base partagée (aliments, référentiels, équations, références
+  bibliographiques) est gérée par le serveur : l'import automatique et l'effacement de ces tables
+  (Administration, « Vider la base et importer ») sont désactivés, et la suppression d'animaux
+  prévient qu'elle sera aussi faite dans l'espace. Un référentiel partagé ouvert en lecture seule ne
+  peut plus être modifié depuis aucun de ses onglets.
 - Serveur web (`server/`, préparation de la 3.4.0) : API PHP pour l'hébergement OVH avec comptes
   validés par un administrateur, double authentification des administrateurs, espaces personnels,
   cabinets et écoles avec rôles et clés d'invitation, chiffrement des données personnelles et schéma
   SQL des données généré depuis la base de l'application. Pas encore relié à l'application.
+- Serveur web : transport de courriel `file` pour les serveurs de test (un fichier par courriel) et
+  procédure de serveur de test dans `server/README.md`.
+- Serveur web : API de synchronisation des données d'un espace (`GET` et `POST
+  /workspaces/{id}/sync`) : réception des modifications depuis une révision, par pages qui ne
+  coupent jamais une révision ; envoi par lots de 500 modifications au plus, une révision par envoi,
+  verrou optimiste par ligne (conflit renvoyé avec la ligne du serveur), droits par rôle (compte
+  rendu et prescription réservés aux vétérinaires), suppression logique en cascade et restauration,
+  contrôle des clés étrangères, chiffrement des données personnelles. Lignes de la base partagée en
+  lecture seule. Métadonnées des tables générées depuis le schéma de l'application.
+- Serveur web : base partagée. `bin/import-catalog.php` importe le catalogue exporté par
+  l'application (`exportCatalogRows`) et publie une version : lignes validées comme pour la
+  synchronisation, historique par fiche (créée, modifiée, dépréciée ou supprimée, lignes liées
+  regroupées sous leur fiche, gardé pour les 10 dernières versions), réimport du même fichier
+  reconnu à son empreinte sans rien verrouiller ni écrire, fiches retirées dépréciées (jamais
+  supprimées), refus d'un retrait massif, lecture en flux (catalogue complet : 38 s, 58 Mo de
+  mémoire ; même fichier : 1 s). Identifiants du catalogue réservés avant publication
+  (`--reserve`) ; une fiche personnelle créée sous un identifiant du catalogue est reprise par la
+  base partagée, avec ses lignes liées, et l'opération est journalisée. Verrou d'import propre à
+  chaque base. Instantané gzip
+  produit à chaque publication et servi par `GET /catalog/snapshot` (ETag, réponse 304,
+  décompression à la volée si le client n'accepte pas gzip), version courante par
+  `GET /catalog/version`.
+- Serveur web, synchronisation : une clé composée ne peut plus viser la fiche d'un autre espace ; un
+  identifiant réservé au catalogue ou déjà porté par une ligne partagée est refusé
+  (`id_unavailable`), y compris quand deux envois le créent en même temps ; les index uniques ne
+  comptent plus les lignes supprimées (migration 0004) ; une même ligne envoyée deux fois dans un lot
+  est refusée (`duplicate_change`) ; les suppressions d'un lot s'appliquent enfants d'abord et les
+  modifications refusées pour un ordre défavorable sont rejouées ; la suppression d'une ligne
+  supprime aussi les lignes qui la citent en cascade ; la version renvoyée est celle de la ligne
+  après tout le lot ; une clé qui finit par une espace est refusée ; écritures en READ COMMITTED,
+  nouvel essai sur interblocage et réponse 503 `server_busy` (`Retry-After`) si le serveur reste
+  occupé ; ligne (8 Mo) et corps de requête (16 Mo, réponse 413) bornés. `ESPECES_ALIMENTS.id`
+  est toujours échangé à `null`.
+- Serveur web : propositions pour la base partagée et publication versionnée. Un compte propose la
+  révision d'une fiche partagée, une fiche de son espace ou une fiche nouvelle (justification
+  obligatoire, chiffrée), la suit, la modifie ou la retire ; les administrateurs (double
+  authentification) comparent valeur par valeur, acceptent (avec ou sans retouche), refusent ou
+  demandent un complément, créent, modifient ou retirent des fiches, puis publient toutes les
+  décisions ensemble en une version (historique, instantané régénéré, courriel aux auteurs ; une
+  publication à la fois, jamais pendant un import). Une fiche publiée ne change jamais : la
+  modifier crée une nouvelle fiche (`version + 1`), l'ancienne est dépréciée et pointe vers elle,
+  les anciennes rations gardent leurs valeurs. Même règle pour les fiches personnelles (route
+  `new-version`) : une fiche citée ne se modifie plus en place par la synchronisation
+  (`versioned_row_in_use`). Une fiche personnelle acceptée telle quelle passe dans la base partagée
+  sous le même identifiant (signalée par `movedToShared` à son espace). Migration 0005.
+- Serveur web : partage des bases personnelles par des groupes. Un espace (personnel, cabinet ou
+  école) crée un groupe et invite d'autres espaces, par l'adresse d'un compte (réponse identique que
+  l'adresse ait un compte ou non) ou parmi ses propres espaces ; l'invité accepte ou refuse ; rôles
+  responsable et membre, jamais sans responsable, départ à tout moment. Un espace partage une fiche
+  ou toute sa base avec ses groupes ; les membres la voient en lecture seule
+  (`GET /workspaces/{id}/catalog/visible`, liste complète avec empreinte, réponse 304), la citent
+  dans leurs rations et leurs fiches, ou la dupliquent dans leur base. Après l'arrêt du partage ou un
+  départ, une fiche déjà citée reste lisible à travers ces citations ; une fiche citée par un membre
+  ne se modifie plus en place et ne se supprime pas ; une nouvelle version reste partagée. Migration
+  `0006_visibilite_groupes`.
+- Serveur web, corrections de la base partagée et des groupes : une fiche de groupe retirée n'est
+  plus rouverte par une nouvelle citation dans une consultation (l'accès noté s'efface avec la
+  dernière citation) ; la citation d'un référentiel par un espace qui ne l'a jamais lu ne fige plus
+  et ne bloque plus la suppression de la fiche de son propriétaire ; l'étiquette d'un nouveau
+  nutriment personnalisé ne dépend plus des bases des autres espaces ; une fiche remplacée ne se
+  modifie plus par la synchronisation (`fiche_replaced`) ; un nutriment passé dans la base partagée
+  répond `read_only` à son auteur. Décisions des administrateurs : `rowVersion` obligatoire pour
+  accepter, refuser ou demander un complément (409 `row_version_mismatch` si l'auteur a modifié la
+  proposition entre-temps) ; une fiche d'un cabinet ne passe plus dans la base partagée si son
+  auteur a quitté le cabinet (`author_no_longer_member`). Import du catalogue : un retrait décidé
+  par un administrateur et les fiches qu'il a publiées tiennent face à un nouveau fichier ; un
+  fichier qui modifierait en place une fiche remplacée ou utilisée par des espaces est refusé (option
+  `--allow-in-place-update`). Performances et robustesse : citations comptées une fois par fiche et
+  par envoi, avec de nouveaux index (migration `0007_index_citations`) ; empreinte des fiches de
+  groupe calculée sans lire les lignes (réponse « inchangée » et 304 bon marché) ; verrous pris dans
+  le même ordre par la publication et la synchronisation ; citation et suppression simultanées d'une
+  fiche de groupe sérialisées ; fichiers temporaires d'instantané abandonnés supprimés.
+- Application desktop : la tâche `exportCatalogRows` est compatible avec le cache de configuration de
+  Gradle et l'outil d'export construit ses repositories comme l'application (`RoomRepositories`).
+- Serveur web : les nombres à virgule sont écrits en base sans arrondi (ils perdaient leurs
+  derniers chiffres au-delà de 14 chiffres significatifs).
 - Code : les écrans et ViewModels dépendent des interfaces de repository, plus de Room directement ;
   identifiants UUID pour les nouveaux conseils et sections HTML.
 - Saisie de la race : suggestions hors ligne de 384 races de chiens (nomenclature FCI, variétés

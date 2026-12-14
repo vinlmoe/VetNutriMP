@@ -9,6 +9,7 @@ declare(strict_types=1);
  *   GET    /workspaces/{id}/invitations                           clés de l'espace, sans la clé brute (responsable)
  *   DELETE /workspaces/{id}/invitations/{invitationId}            révoque (responsable)
  *   POST   /invitations/redeem {key}                              un compte actif rejoint l'espace émetteur
+ *                                                                  (clé « etudiant » : inscription dans l'école, pas membre)
  *
  * La clé brute n'est renvoyée qu'une fois, à la création : la base n'en garde
  * que l'empreinte. Une clé expirée, révoquée ou épuisée est refusée par le
@@ -32,7 +33,8 @@ return static function (Router $r): void {
 
     $r->post('/workspaces/{id}/invitations', static function (Request $req, App $app): Response {
         $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
-        $role = (string) $req->enum('role', Role::ALL);
+        // « etudiant » (école) : inscription sans accès à l'espace (voir routes exams.php).
+        $role = (string) $req->enum('role', Role::INVITATION_ROLES);
         $expiration = Dates::parseIso((string) $req->string('expiresAt', true, 64))
             ?? throw ApiException::validation('Date d\'expiration invalide (ISO 8601 attendu).', 'expiresAt');
         $maxUses = (int) $req->int('maxUses', true, 1, InvitationService::MAX_USES_LIMIT);
@@ -66,6 +68,12 @@ return static function (Router $r): void {
             }
             throw $e;
         }
-        return ['workspace' => $app->workspaces()->get($membre->workspaceId) + ['role' => $membre->role]];
+        $espace = $app->workspaces()->get($membre->workspaceId);
+        if ($membre->role === Role::STUDENT) {
+            // Étudiant : inscrit, pas membre ; il ne reçoit que le nom de l'école (comme
+            // /student/schools), jamais ses coordonnées ni rien d'autre de l'espace.
+            $espace = ['id' => $espace['id'], 'type' => $espace['type'], 'name' => $espace['name']];
+        }
+        return ['workspace' => $espace + ['role' => $membre->role]];
     });
 };

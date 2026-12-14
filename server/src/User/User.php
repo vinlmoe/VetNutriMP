@@ -38,6 +38,9 @@ final class User
         public readonly ?string $emailVerifiedAt,
         public readonly ?string $validatedAt,
         public readonly ?string $lastLoginAt,
+        /** Version des conditions d'utilisation acceptée (null : jamais, compte antérieur à la 3.4.0). */
+        public readonly ?string $termsVersion = null,
+        public readonly ?string $termsAcceptedAt = null,
     ) {
     }
 
@@ -82,6 +85,8 @@ final class User
             'emailVerifiedAt' => Dates::dbToIso($this->emailVerifiedAt),
             'validatedAt' => Dates::dbToIso($this->validatedAt),
             'lastLoginAt' => Dates::dbToIso($this->lastLoginAt),
+            'termsVersion' => $this->termsVersion,
+            'termsAcceptedAt' => Dates::dbToIso($this->termsAcceptedAt),
         ];
     }
 }
