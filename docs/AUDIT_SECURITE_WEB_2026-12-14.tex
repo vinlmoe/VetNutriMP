@@ -369,7 +369,7 @@ fermées, arrondir les poids et regrouper les délais.
   \item Clés de données enveloppées sans donnée associée ; jeton CSRF en clair en base. Sans
         effet sans accès en écriture à la base.
   \item Applications installées : \code{allowBackup="true"} sur Android (la base part dans les
-        sauvegardes), jeton de session hors trousseau sur iOS.
+        sauvegardes ; corrigé, voir section~\ref{sec:second-passage}), jeton de session hors trousseau sur iOS.
   \item Une clé d'invitation réutilisée par un compte retiré donne une erreur 500 au lieu d'un
         refus propre.
 \end{itemize}
@@ -489,9 +489,10 @@ Divulgation d'erreurs & Rien trouvé : erreur 500 sans détail, \code{debug} ign
 \bottomrule
 \end{longtable}
 
-\paragraph{Hors version web.} \code{android:allowBackup="true"} dans le manifeste Android : la
-base locale (fiches des clients) peut partir dans la sauvegarde du compte Google de l'appareil.
-À décider (désactiver, ou exclure la base par des règles de sauvegarde).
+\paragraph{Hors version web.} Le manifeste Android avait \code{android:allowBackup="true"} : la
+base locale (fiches des clients) pouvait partir dans la sauvegarde du compte Google de l'appareil.
+Corrigé : \code{allowBackup="false"}. Le transfert direct d'un appareil à un autre (Android 12 et
+suivants) reste possible ; il ne passe pas par un service en ligne.
 
 \paragraph{Non couvert.} Versions des dépendances (pas d'accès aux bases d'avis de sécurité depuis
 l'environnement de l'audit) et test d'intrusion sur une installation réelle.
