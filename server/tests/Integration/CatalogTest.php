@@ -253,6 +253,34 @@ final class CatalogTest extends IntegrationTestCase
         self::assertFileDoesNotExist($this->dossier . '/instantanes/catalog-1.json.gz', 'instantanés antérieurs à la version précédente supprimés');
     }
 
+    public function testAlimentVideAbsentDuFichierEstSupprime(): void
+    {
+        $v1 = $this->catalogue();
+        // Ligne vide d'un ancien tableur : ni nom, ni valeur nutritionnelle.
+        $v1['FOOD'][] = $this->ligne('FOOD', ['uuid' => 'vide-1', 'version' => 1]);
+        // Sans nom mais avec une valeur : ce n'est pas une fiche vide.
+        $v1['FOOD'][] = $this->ligne('FOOD', ['uuid' => 'sans-nom-1', 'version' => 1]);
+        $v1['NUTRIENT_VALUES'][] = $this->ligne('NUTRIENT_VALUES', ['refAliment' => 'sans-nom-1', 'nutrientLabel' => 'Calcium', 'value' => 1.0]);
+        $this->importer($this->fichier($v1));
+        $this->clock->advance(86400);
+
+        $v2 = $this->catalogue();
+        $resultat = $this->importer($this->fichier($v2));
+        self::assertSame(CatalogImporter::STATUS_PUBLISHED, $resultat['status']);
+        self::assertSame(['deprecated' => 1, 'deleted' => 1], array_intersect_key($resultat['tables']['FOOD'], ['deprecated' => 0, 'deleted' => 0]));
+
+        $vide = $this->db()->fetchOne('SELECT * FROM FOOD WHERE uuid = ?', ['vide-1']);
+        self::assertSame(1, (int) $vide['deleted'], 'aliment vide : supprimé');
+        self::assertSame(2, (int) $vide['server_revision'], 'la suppression part vers les appareils');
+        $sansNom = $this->db()->fetchOne('SELECT * FROM FOOD WHERE uuid = ?', ['sans-nom-1']);
+        self::assertSame(0, (int) $sansNom['deleted'], 'aliment avec des valeurs : gardé, déprécié');
+        self::assertSame(1, (int) $sansNom['deprecated']);
+
+        // Réimport du même contenu : rien à publier, l'aliment vide ne revient pas.
+        $this->clock->advance(86400);
+        self::assertSame(CatalogImporter::STATUS_UNCHANGED, $this->importer($this->fichier($v2, ['sourceVersion' => '3.3.20']))['status']);
+    }
+
     public function testRetraitMassifRefuseSaufOption(): void
     {
         $v1 = $this->catalogue();

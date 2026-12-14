@@ -43,7 +43,9 @@ use VetNutri\Sync\RowCodec;
  *    deprecated = 1 pour une fiche versionnée (VERSIONED_TABLES), sinon
  *    deleted = 1, sauf si elle appartient (lien d'appartenance) à une fiche
  *    versionnée elle aussi absente : elle reste alors telle quelle avec sa
- *    fiche dépréciée (valeurs nutritionnelles d'un aliment retiré…) ;
+ *    fiche dépréciée (valeurs nutritionnelles d'un aliment retiré…) ; un
+ *    aliment VIDE absent du fichier (ni nom, ni valeur, ni remplaçant, cité
+ *    par aucun espace) est supprimé logiquement, pas déprécié ;
  *  - décisions des administrateurs (publications) respectées : une fiche
  *    remplacée (remplacePar) ou retirée du marché (catalog_history « retire »)
  *    reste dépréciée même si le fichier la contient encore ; une fiche créée
@@ -817,7 +819,12 @@ final class CatalogImporter
     private function sortAbsente(string $table, bool $versionnee, ?array $proprietaire, array $ligne): string
     {
         if ($versionnee) {
-            return $this->publieeParDecision($table, (string) $ligne[Fiches::idColumn($table)]) ? 'keep_published' : 'deprecate';
+            $id = (string) $ligne[Fiches::idColumn($table)];
+            if ($this->publieeParDecision($table, $id)) {
+                return 'keep_published';
+            }
+            // Aliment vide (ligne vide d'un ancien tableur) : rien à garder, il est supprimé.
+            return $table === 'FOOD' && $this->alimentVide($id) ? 'delete' : 'deprecate';
         }
         if ($proprietaire === null) {
             return 'delete';
@@ -835,6 +842,27 @@ final class CatalogImporter
         }
         // Propriétaire déjà déprécié (import précédent) ou supprimé.
         return in_array($parent, DataSchema::VERSIONED_TABLES, true) ? 'keep' : 'delete';
+    }
+
+    /**
+     * Aliment partagé sans contenu : ni nom, ni valeur nutritionnelle, jamais remplacé ni cité
+     * par un espace. Absent du fichier, il est supprimé logiquement au lieu d'être déprécié :
+     * le garder « retiré du marché » laisserait une fiche sans nom dans toutes les listes.
+     */
+    private function alimentVide(string $id): bool
+    {
+        $ligne = $this->db->fetchOne(
+            "SELECT `nameDef`, `name`, `remplacePar` FROM `FOOD` WHERE `uuid` = ? AND `workspace_scope` = ''",
+            [$id]
+        );
+        if ($ligne === null || trim((string) $ligne['nameDef']) !== '' || trim((string) ($ligne['name'] ?? '')) !== '' || $ligne['remplacePar'] !== null) {
+            return false;
+        }
+        $valeurs = $this->db->fetchOne(
+            "SELECT 1 FROM `NUTRIENT_VALUES` WHERE `refAliment` = ? AND `workspace_scope` = '' AND `deleted` = 0 LIMIT 1",
+            [$id]
+        );
+        return $valeurs === null && $this->citations->countFromWorkspaces('FOOD', $id) === 0;
     }
 
     /** @param array<string, mixed> $ligne colonnes de clé de la ligne absente */
