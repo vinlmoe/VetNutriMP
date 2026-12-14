@@ -108,7 +108,31 @@ server/
   empreinte seule ; il ne donne aucun accès par lui-même), et un compte à double
   authentification (bon mot de passe et bon code, depuis une IP sans échec récent). Un
   tiers ne tient donc pas un compte hors ligne avec de mauvais mots de passe. Les
-  applications installées ne renvoient pas ce cookie : elles restent soumises au plafond.
+  applications installées gardent ce jeton à côté de la session (`sync_session.json.appareil`)
+  et le présentent à la connexion. Compte à double authentification sous attaque, depuis une
+  IP sans échec : un mauvais mot de passe reçoit la même réponse qu'un bon (`totp_required`,
+  ou `invalid_totp` avec un code), pour que le mot de passe ne se cherche pas en ligne.
+  Les limites se **réservent avant** la vérification (code de double authentification, mot
+  de passe redemandé, clé d'invitation) : des essais simultanés ne dépassent pas le plafond.
+- **Courriels** : `POST /auth/forgot-password` envoie son courriel après la réponse (même
+  durée que l'adresse ait un compte ou non). Invitations d'un groupe par adresse : 20 par
+  compte et par heure (429), 3 par adresse invitée et par jour (même réponse 202, sans envoi).
+- **Plafonds par compte** (409) : 20 espaces créés (`too_many_workspaces`), 20 groupes
+  (`too_many_groups`), 50 propositions en cours (`too_many_proposals`), 200 oppositions à la
+  recherche sans fiche synchronisée (`too_many_pending_opt_outs`) ; 200 fiches citées par
+  ligne envoyée (`too_many_citations`). Corps d'une route publique : 64 Kio au plus (413).
+- **Clé d'invitation** : un compte qui a déjà utilisé une clé ne peut plus s'en resservir
+  après son retrait de l'espace (`invalid_invitation`).
+- **Lignes supprimées** : une suppression vide le contenu de la ligne (colonnes chiffrées et
+  textes ; il reste la clé, la version et le marqueur, nécessaires aux autres appareils). La
+  tâche planifiée vide de même les lignes supprimées avant cette règle (`deletedRows`).
+  Hors tables du catalogue, dont l'ancienne version peut être citée.
+- **Suppression d'un compte** : refusée (409 `cited_by_other_workspaces`, liste `citedRows`,
+  aussi dans `GET /account/deletion-impact` : `citedByOtherWorkspaces`) tant qu'une fiche
+  vivante d'un autre espace cite une fiche de l'espace à effacer ; les liens facultatifs
+  (bibliographie d'une équation…) sont vidés avec une nouvelle révision de l'espace touché.
+- **Assistant** : ne peut pas rattacher à un autre animal une consultation dont le compte
+  rendu ou la prescription est rempli, ou qui a une ration.
   5 codes de double authentification faux par compte bloquent la saisie du code, à la
   connexion comme à l'activation (`/auth/totp/confirm`). Activer ou désactiver la double
   authentification ferme les autres sessions du compte.
@@ -554,7 +578,8 @@ jour, voir « Mise à jour » plus bas.
 9. **Tâche planifiée de maintenance** (Hébergement → Tâches planifiées - Cron) :
    `vetnutri/bin/cron.php`, langage PHP 8.x, toutes les heures, journal activé. Purge
    les sessions expirées, les jetons, les anciennes tentatives de connexion, les comptes
-   non validés depuis 30 jours et l'historique ancien du catalogue. Vérifier son journal
+   non validés depuis 30 jours et l'historique ancien du catalogue ; vide le contenu des
+   anciennes lignes supprimées (`deletedRows`). Vérifier son journal
    après le premier passage (« Purge : … »).
 10. **Base partagée** : premier import du catalogue (voir « Catalogue partagé : import et
     instantané ») : `exportCatalogRows` sur un poste, envoi du fichier, puis
@@ -1398,15 +1423,17 @@ Code : `--totp 123456`, variable `VETNUTRI_TOTP`, sinon demandé au clavier. Cod
 1 erreur (paramètres), 3 refus (compte non administrateur, double authentification absente, code
 faux ; un code faux est noté `research_auth_failed` dans `admin_log`). `k` vaut 5 par défaut et
 jamais moins. Sorties dans `research.export_dir` (`var/research` par défaut ; refusé dans
-`public/`) : `research-<id>.json` (jeu de données, format 2 : délais en jours, année et classe d'âge de la
-première consultation seulement, ni année ni âge par consultation ; pesées limitées aux années des critères) et
+`public/`) : `research-<id>.json` (jeu de données, format 3 : délais ramenés à la semaine, poids arrondis, année et classe
+d'âge de la première consultation seulement, ni année ni âge par consultation ; type de consultation et stade
+physiologique pris dans des listes fermées ; pesées limitées aux années des critères) et
 `research-<id>-rapport.json` (animaux, exclusions par motif, `k`, généralisations : races regroupées, années et
 statuts stérilisés retirés, SHA-256), journal `research_exports` et `admin_log`
 (`research_export`). Une transmission vérifie que le fichier est intact (même empreinte) puis note
 destinataire (chiffré), référence et date de l'engagement signé dans
 `research_export_transmissions`. Seules des colonnes en clair sont lues (rien n'est déchiffré). Le
 k-anonymat porte sur tous les quasi-identifiants publiés de l'animal (espèce, race, sexe, statut stérilisé,
-classe d'âge, année de la première consultation).
+classe d'âge, année de la première consultation) ; chaque groupe doit réunir des animaux d'au moins deux
+espaces (`Anonymizer::MIN_ESPACES`), sinon il est généralisé puis exclu.
 Règles d'anonymisation : section « Règles » de la note de conception. Le code TOTP change toutes les
 30 s : lancer la commande par SSH (offre Pro), pas par une tâche planifiée.
 

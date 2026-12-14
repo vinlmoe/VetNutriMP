@@ -60,7 +60,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # Indispensable : les PNG/ICO sont suivis par Git LFS (.gitattributes).
           # Sans ceci, composeApp/src/desktopMain/resources/icon.png arrive sous
@@ -108,7 +108,7 @@ jobs:
 
       - name: Archiver les rapports de test
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: rapports-tests-jvm
           path: |
@@ -128,7 +128,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # Les mipmap/ic_launcher.png sont dans Git LFS : sans résolution,
           # AAPT2 échoue en lisant un pointeur texte à la place d'un PNG.
@@ -147,7 +147,7 @@ jobs:
 
       - name: Archiver les rapports de test
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: rapports-tests-android
           path: |
@@ -157,7 +157,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Archiver l'APK debug
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: VetNutriMP-debug-apk
           path: composeApp/build/outputs/apk/debug/*.apk
@@ -214,10 +214,10 @@ jobs:
     steps:
       - name: Checkout
         # Pas de LFS : le serveur ne contient aucun binaire suivi par LFS.
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Installer PHP 8.2
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
           php-version: '8.2'
           extensions: pdo_mysql, sodium, mbstring, openssl
@@ -244,7 +244,7 @@ jobs:
       contains(github.event.pull_request.labels.*.name, 'ci:ios')
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           lfs: true
 
@@ -274,7 +274,7 @@ jobs:
       contains(fromJSON('["main", "master", "revetBackUp"]'), github.ref_name)
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           lfs: true
 
@@ -293,7 +293,7 @@ jobs:
         run: bash scripts/check_deb_runtime.sh
 
       - name: Archiver le .deb
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: VetNutriMP-deb
           path: composeApp/build/compose/binaries/main*/deb/*.deb

@@ -71,6 +71,14 @@ private fun telechargerBase64Js(base64: String, nomFichier: String, typeMime: St
     }"""
 )
 
+/** Retire le cadre d'impression s'il est encore là (fin de session). */
+fun retirerCadreImpression(): Unit = js(
+        """{
+        const cadre = document.getElementById('vetnutri-impression');
+        if (cadre) { cadre.remove(); }
+    }"""
+)
+
 /** Fait télécharger des octets (archive, image) sous le nom [nomFichier]. */
 @OptIn(ExperimentalEncodingApi::class)
 fun telechargerOctets(contenu: ByteArray, nomFichier: String, typeMime: String) =
@@ -99,10 +107,24 @@ fun imprimerHtml(html: String): Unit = js(
         cadre.style.border = '0';
         cadre.onload = () => {
             setTimeout(() => {
-                try { cadre.contentWindow.focus(); cadre.contentWindow.print(); } catch (e) { console.warn(e); }
+                try {
+                    // Le compte rendu (données de l'animal et du client) ne reste pas dans la
+                    // page après l'impression : cadre retiré à la fermeture de la boîte.
+                    cadre.contentWindow.addEventListener('afterprint', () => cadre.remove());
+                    cadre.contentWindow.focus();
+                    cadre.contentWindow.print();
+                } catch (e) { console.warn(e); cadre.remove(); }
             }, 200);
         };
         cadre.srcdoc = html;
         document.body.appendChild(cadre);
+    }"""
+)
+
+/** Retire le cadre d'impression s'il est encore là (fin de session). */
+fun retirerCadreImpression(): Unit = js(
+        """{
+        const cadre = document.getElementById('vetnutri-impression');
+        if (cadre) { cadre.remove(); }
     }"""
 )

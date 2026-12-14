@@ -137,6 +137,12 @@ final class InvitationService
                 ? ($this->students ?? throw new \LogicException('Inscription des étudiants non configurée.'))
                     ->enroll((string) $ligne['workspace_id'], $userId, $invitationId)
                 : $this->workspaces->addMember((string) $ligne['workspace_id'], $userId, (string) $ligne['role']);
+            // Une clé sert une fois par compte : un membre retiré de l'espace ne revient
+            // pas avec la clé qui l'y avait fait entrer (refus net, et non une erreur 500 ;
+            // la transaction annule l'ajout ci-dessus). Déjà membre : already_member, plus haut.
+            if ($this->db->fetchValue('SELECT 1 FROM invitation_key_uses WHERE invitation_id = ? AND user_id = ?', [$invitationId, $userId]) !== null) {
+                throw self::invalide();
+            }
             $this->db->execute('UPDATE invitation_keys SET uses = uses + 1 WHERE id = ?', [$invitationId]);
             $this->db->insert('invitation_key_uses', [
                 'invitation_id' => $invitationId,

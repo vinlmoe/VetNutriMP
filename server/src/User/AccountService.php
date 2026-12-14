@@ -16,6 +16,7 @@ use VetNutri\Schema\RoomTables;
 use VetNutri\Support\Clock;
 use VetNutri\Support\Dates;
 use VetNutri\Sync\SyncService;
+use VetNutri\Workspace\Revisions;
 use VetNutri\Workspace\Role;
 use VetNutri\Workspace\WorkspaceService;
 use VetNutri\Workspace\WorkspaceType;
@@ -46,6 +47,8 @@ final class AccountService
     public const EXPORT_FORMAT = 'vetnutri-account-export';
     public const EXPORT_VERSION = 1;
 
+    private const MESSAGE_FICHES_CITEES = 'Des fiches que vous avez partagées (aliments, équations ou références) sont encore citées par d\'autres espaces : votre compte ne peut pas être supprimé tant que ces citations existent. Demandez aux espaces concernés de les remplacer, ou écrivez à l\'administrateur.';
+
     public function __construct(
         private readonly Database $db,
         private readonly FieldCipher $cipher,
@@ -55,7 +58,103 @@ final class AccountService
         private readonly Proposals $proposals,
         private readonly AdminLog $adminLog,
         private readonly Clock $clock,
+        private readonly ?Revisions $revisions = null,
     ) {
+    }
+
+    /**
+     * Liens d'une ligne vers une fiche qui peut appartenir à un AUTRE espace (fiche partagée
+     * dans un groupe, puis citée) : [table qui cite, colonne, table citée, action de la clé
+     * étrangère à la suppression]. Ce sont les clés étrangères à une colonne, sans portée, de
+     * migrations/0003_donnees.sql (vérifié par un test).
+     */
+    public const LIENS_ENTRE_ESPACES = [
+        ['FOOD', 'RefRation', 'RATIONS', 'SET NULL'],
+        ['FOOD', 'remplacePar', 'FOOD', 'RESTRICT'],
+        ['ALIMENTS', 'refAlimUnif', 'FOOD', 'RESTRICT'],
+        ['ALIMENTS_RECETTES', 'refAlimUnif', 'FOOD', 'RESTRICT'],
+        ['BIBLIO_REFS', 'remplacePar', 'BIBLIO_REFS', 'RESTRICT'],
+        ['ALIMENT_BIBLIO_REFS', 'biblioRefUuid', 'BIBLIO_REFS', 'CASCADE'],
+        ['EQUATIONS', 'bibRef', 'BIBLIO_REFS', 'SET NULL'],
+        ['EQUATIONS', 'remplacePar', 'EQUATIONS', 'RESTRICT'],
+        ['REFERENCE_EV', 'remplacePar', 'REFERENCE_EV', 'RESTRICT'],
+        ['REFERENCE_EV_EQUATIONS', 'equationId', 'EQUATIONS', 'CASCADE'],
+        ['REFERENCE_EV_NUTRIENTS', 'biblioRefId', 'BIBLIO_REFS', 'SET NULL'],
+    ];
+
+    /**
+     * Fiches des espaces à effacer que des lignes VIVANTES d'autres espaces citent par un lien
+     * que l'effacement casserait (refus de la base, ou lignes de l'autre espace effacées sans
+     * que ses appareils l'apprennent) : nombre de lignes qui citent, par table citée.
+     *
+     * @param list<string> $espaces espaces qui seraient effacés
+     * @return array<string, int> table citée => lignes d'autres espaces qui la citent
+     */
+    private function citationsDAutresEspaces(array $espaces): array
+    {
+        if ($espaces === []) {
+            return [];
+        }
+        $dedans = implode(', ', array_fill(0, count($espaces), '?'));
+        $resultat = [];
+        foreach (self::LIENS_ENTRE_ESPACES as [$citante, $colonne, $citee, $action]) {
+            if ($action === 'SET NULL') {
+                continue; // traité à l'effacement (lien vidé, avec une révision)
+            }
+            $n = (int) $this->db->fetchValue(
+                'SELECT COUNT(*) FROM `' . $citante . '` c JOIN `' . $citee . '` p ON p.`uuid` = c.`' . $colonne . '`'
+                . ' WHERE p.`workspace_id` IN (' . $dedans . ') AND c.`deleted` = 0'
+                . ' AND (c.`workspace_id` IS NULL OR c.`workspace_id` NOT IN (' . $dedans . '))',
+                [...$espaces, ...$espaces]
+            );
+            if ($n > 0) {
+                $resultat[$citee] = ($resultat[$citee] ?? 0) + $n;
+            }
+        }
+        return $resultat;
+    }
+
+    /**
+     * Juste avant l'effacement des espaces : les liens d'autres espaces qui peuvent être vidés
+     * le sont ici, avec une nouvelle version et une révision de l'espace touché (ses appareils
+     * l'apprennent), au lieu d'être vidés en silence par la base ; les marques de suppression
+     * d'autres espaces qui retiendraient encore une fiche sont retirées.
+     *
+     * @param list<string> $espaces
+     */
+    private function detacherLesAutresEspaces(array $espaces): void
+    {
+        if ($espaces === []) {
+            return;
+        }
+        $dedans = implode(', ', array_fill(0, count($espaces), '?'));
+        $ailleurs = '(c.`workspace_id` IS NULL OR c.`workspace_id` NOT IN (' . $dedans . '))';
+        $maintenant = $this->clock->now()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s.v');
+        foreach (self::LIENS_ENTRE_ESPACES as [$citante, $colonne, $citee, $action]) {
+            $jointure = '`' . $citante . '` c JOIN `' . $citee . '` p ON p.`uuid` = c.`' . $colonne . '`';
+            if ($action === 'SET NULL') {
+                $touches = $this->db->fetchAll(
+                    'SELECT DISTINCT c.`workspace_id` AS w FROM ' . $jointure . ' WHERE p.`workspace_id` IN (' . $dedans . ') AND ' . $ailleurs . ' AND c.`workspace_id` IS NOT NULL',
+                    [...$espaces, ...$espaces]
+                );
+                foreach ($touches as $l) {
+                    $espace = (string) $l['w'];
+                    $revision = $this->revisions?->next($espace) ?? 0;
+                    $this->db->execute(
+                        'UPDATE ' . $jointure . ' SET c.`' . $colonne . '` = NULL, c.`row_version` = c.`row_version` + 1, c.`updated_by` = NULL, c.`updated_at` = ?, c.`server_revision` = ?'
+                        . ' WHERE p.`workspace_id` IN (' . $dedans . ') AND c.`workspace_id` = ?',
+                        [$maintenant, $revision, ...$espaces, $espace]
+                    );
+                }
+            } elseif ($action === 'RESTRICT') {
+                // Marques de suppression d'autres espaces : elles n'ont plus de contenu, mais
+                // leur lien empêcherait l'effacement de la fiche.
+                $this->db->execute(
+                    'DELETE c FROM ' . $jointure . ' WHERE p.`workspace_id` IN (' . $dedans . ') AND c.`deleted` = 1 AND ' . $ailleurs,
+                    [...$espaces, ...$espaces]
+                );
+            }
+        }
     }
 
     // --- Ce que la suppression ferait -----------------------------------------
@@ -95,9 +194,12 @@ final class AccountService
             }
         }
         $dernierAdmin = $this->estDernierAdministrateur($user);
+        $cites = $this->citationsDAutresEspaces(array_column($detenus, 'id'));
         $remises = (int) $this->db->fetchValue('SELECT COUNT(*) FROM exam_submissions WHERE student_user_id = ?', [$user->id]);
         return [
-            'canDelete' => $obstacles === [] && $groupesObstacles === [] && !$dernierAdmin,
+            'canDelete' => $obstacles === [] && $groupesObstacles === [] && !$dernierAdmin && $cites === [],
+            // Fiches partagées que d'autres espaces citent encore (table citée => lignes qui citent).
+            'citedByOtherWorkspaces' => $cites,
             'blockers' => $obstacles,
             'groupBlockers' => $groupesObstacles,
             'groupsDeleted' => $groupesSupprimes,
@@ -309,11 +411,16 @@ final class AccountService
                     'groups' => array_map(static fn (array $g): array => ['id' => $g['id'], 'name' => $g['name']], $groupesObstacles),
                 ]);
             }
+            $cites = $this->citationsDAutresEspaces(array_column($detenus, 'id'));
+            if ($cites !== []) {
+                throw new ApiException(409, 'cited_by_other_workspaces', self::MESSAGE_FICHES_CITEES, ['citedRows' => $cites]);
+            }
             foreach ($groupes as $g) {
                 if ($g['supprime']) {
                     $this->db->execute('DELETE FROM catalog_groups WHERE id = ?', [$g['id']]);
                 }
             }
+            $this->detacherLesAutresEspaces(array_column($detenus, 'id'));
             foreach ($detenus as $a) {
                 $this->db->execute('DELETE FROM workspaces WHERE id = ?', [$a['id']]);
             }

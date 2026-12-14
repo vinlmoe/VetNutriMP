@@ -684,6 +684,71 @@ final class CatalogGroupsTest extends IntegrationTestCase
         self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM catalog_groups WHERE id = ?', [$seul]));
     }
 
+    public function testSuppressionDuCompteEtFichesCiteesParDAutresEspaces(): void
+    {
+        $id = $this->groupe($this->a, [$this->bruno]);
+        $aliment = $this->aliment($this->a, $this->wsA, 'Pâtée Alice');
+        $biblio = $this->ligne('BIBLIO_REFS', ['uuid' => Uuid::v4(), 'firstAuthor' => 'Durand', 'completeRef' => 'Durand 2026', 'version' => 1]);
+        $this->sync($this->a, $this->wsA, [$this->creation('BIBLIO_REFS', $biblio)]);
+        $this->a->post("/workspaces/{$this->wsA}/catalog/shares", ['groupId' => $id]);
+        // Bruno cite l'aliment d'Alice dans une ration, et sa référence dans une équation.
+        $ration = $this->ration($this->b, $this->wsB, $aliment['uuid']);
+        $equation = $this->ligne('EQUATIONS', ['uuid' => Uuid::v4(), 'name' => 'BEE', 'equationScript' => '70*P^0.75', 'bibRef' => $biblio['uuid'], 'version' => 1]);
+        $r = $this->sync($this->b, $this->wsB, [$this->creation('EQUATIONS', $equation)]);
+        self::assertSame('applied', $r['results'][0]['status'], json_encode($r, JSON_THROW_ON_ERROR));
+        self::assertSame(200, $this->a->patch("/catalog/groups/$id/members/{$this->wsB}", ['role' => 'responsable'])->status());
+
+        // L'effacement casserait la ration de Bruno : annoncé, puis refusé proprement (pas d'erreur 500).
+        $impact = $this->a->get('/account/deletion')->json();
+        self::assertFalse($impact['canDelete']);
+        self::assertSame(['FOOD' => 1], $impact['citedByOtherWorkspaces']);
+        $r = $this->a->post('/account/delete', ['password' => self::PASSWORD]);
+        self::assertSame(409, $r->status(), $r->body());
+        self::assertSame('cited_by_other_workspaces', $r->error());
+        self::assertSame(['FOOD' => 1], $r->json()['citedRows']);
+        self::assertNotNull($this->app->users()->findById($this->alice->id), 'rien n\'est supprimé');
+
+        // Bruno retire sa ligne de ration : plus d'obstacle. Sa marque de suppression, qui retenait
+        // encore l'aliment, part avec lui ; le lien de son équation est vidé avec une révision.
+        $this->sync($this->b, $this->wsB, [['table' => 'ALIMENTS', 'row' => $ration['row'], 'baseRowVersion' => 1, 'deleted' => true]]);
+        self::assertTrue($this->a->get('/account/deletion')->json()['canDelete']);
+        $revisionAvant = (int) $this->db()->fetchValue('SELECT revision FROM workspace_revisions WHERE workspace_id = ?', [$this->wsB]);
+        $r = $this->a->post('/account/delete', ['password' => self::PASSWORD]);
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertNull($this->app->users()->findById($this->alice->id));
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM FOOD WHERE uuid = ?', [$aliment['uuid']]));
+        $ligne = $this->db()->fetchOne('SELECT bibRef, row_version, server_revision FROM EQUATIONS WHERE uuid = ?', [$equation['uuid']]);
+        self::assertNull($ligne['bibRef']);
+        self::assertSame(2, (int) $ligne['row_version']);
+        self::assertSame($revisionAvant + 1, (int) $ligne['server_revision']);
+        // Les appareils de Bruno l'apprennent à la prochaine synchronisation.
+        $recus = $this->b->get("/workspaces/{$this->wsB}/sync?since=$revisionAvant")->json()['changes'];
+        self::assertSame(['EQUATIONS'], array_column($recus, 'table'));
+        self::assertNull($recus[0]['row']['bibRef']);
+    }
+
+    /** La liste des liens entre espaces est celle des clés étrangères sans portée du schéma. */
+    public function testLiensEntreEspacesSuiventLeSchema(): void
+    {
+        $sql = (string) file_get_contents(dirname(__DIR__, 2) . '/migrations/0003_donnees.sql');
+        $attendus = [];
+        $table = null;
+        foreach (explode("\n", $sql) as $ligne) {
+            if (preg_match('/^CREATE TABLE `([A-Z_]+)`/', $ligne, $m)) {
+                $table = $m[1];
+            }
+            if ($table !== null && preg_match('/FOREIGN KEY \(`(\w+)`\) REFERENCES `([A-Z_]+)` \(`uuid`\) ON DELETE (SET NULL|RESTRICT|CASCADE)/', $ligne, $m)) {
+                $attendus[] = [$table, $m[1], $m[2], $m[3]];
+            }
+        }
+        $tri = static function (array $l): array {
+            usort($l, static fn (array $a, array $b): int => $a <=> $b);
+            return $l;
+        };
+        self::assertNotSame([], $attendus);
+        self::assertSame($tri($attendus), $tri(\VetNutri\User\AccountService::LIENS_ENTRE_ESPACES));
+    }
+
     // --- Outils -----------------------------------------------------------------
 
     /**

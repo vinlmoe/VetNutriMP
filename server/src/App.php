@@ -442,6 +442,7 @@ final class App
             $this->proposals(),
             $this->adminLog(),
             $this->clock(),
+            $this->revisions(),
         ));
     }
 

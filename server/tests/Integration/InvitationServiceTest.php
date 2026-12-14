@@ -143,6 +143,23 @@ final class InvitationServiceTest extends IntegrationTestCase
         self::assertSame(User::STATUS_PENDING_ADMIN, $users->confirmEmail($etudiant->id)->status, 'sans effet une seconde fois');
     }
 
+    public function testCleDejaUtiliseeParUnMembreRetire(): void
+    {
+        $invitations = $this->app->invitations();
+        $membre = $this->createUser('membre@example.org');
+        $cle = $invitations->create($this->ecole, $this->responsable->id, Role::LECTURE, $this->clock->now()->modify('+30 days'), 50)['key'];
+        $invitations->redeem($cle, $membre->id);
+        $this->app->workspaces()->removeMember($this->ecole, $membre->id);
+        // La même clé ne le fait pas revenir : refus net (auparavant une erreur 500).
+        try {
+            $invitations->redeem($cle, $membre->id);
+            self::fail('clé déjà utilisée par ce compte');
+        } catch (ApiException $e) {
+            self::assertSame('invalid_invitation', $e->errorCode());
+        }
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [$this->ecole, $membre->id]));
+    }
+
     public function testClesDUnResponsableRetireOuRetrogradeSontRevoquees(): void
     {
         $invitations = $this->app->invitations();

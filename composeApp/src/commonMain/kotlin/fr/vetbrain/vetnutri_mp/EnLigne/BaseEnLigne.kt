@@ -91,6 +91,13 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
      */
     private val successeurs = HashMap<String, HashMap<String, HashMap<Long, Long>>>()
 
+    /** Fin de session : plus aucune trace des fiches lues ou créées par le compte précédent. */
+    suspend fun oublier() = verrouEcriture.withLock {
+        versionsLues.clear()
+        creesIci.clear()
+        successeurs.clear()
+    }
+
     private fun versionSuivie(table: String, cle: String, version: Long): Long {
         val chaine = successeurs[table]?.get(cle) ?: return version
         var v = version

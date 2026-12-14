@@ -181,8 +181,18 @@ final class AuthController
         $sousAttaque = $limiteur->isAccountUnderAttack($email);
 
         $user = $app->users()->findByEmail($email);
+        $ipSansEchec = !$limiteur->hasRecentFailures($ip);
         if (!$app->passwords()->verify($motDePasse, $user?->passwordHash) || $user === null) {
             $limiteur->recordLoginFailure($email, $ip);
+            // Compte à double authentification sous attaque, depuis une IP sans échec : un bon
+            // mot de passe y recevrait « totp_required » (ou « invalid_totp » avec un code faux).
+            // Même réponse pour un mauvais : sinon le mot de passe se chercherait en ligne,
+            // une IP neuve par essai, le second facteur restant seul rempart.
+            if ($sousAttaque && $ipSansEchec && $user !== null && ($user->isAdmin() || $user->totpEnabled)) {
+                throw $code === null
+                    ? ApiException::unauthorized('totp_required', 'Saisissez le code de votre application d\'authentification ou un code de secours.')
+                    : ApiException::unauthorized('invalid_totp', 'Code de double authentification incorrect.');
+            }
             throw $sousAttaque
                 ? $limiteur->tooManyAttempts()
                 : ApiException::unauthorized('invalid_credentials', 'Adresse ou mot de passe incorrect.');

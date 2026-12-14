@@ -195,7 +195,8 @@ final class AuthConnexionTest extends IntegrationTestCase
         $this->clock->advance(30);
         $admin = $this->client($app);
         $admin->ip = '198.51.100.60';
-        self::assertSame(429, $this->connexion($admin, 'admin@example.org', 'x')->status());
+        // Mauvais mot de passe depuis une IP propre : même réponse qu'un bon (aucun indice).
+        self::assertSame('totp_required', $this->connexion($admin, 'admin@example.org', 'x')->error());
         $admin->ip = '198.51.100.61';
         $r = $this->connexion($admin, 'admin@example.org', self::PASSWORD, ['totp' => $this->codeTotp($secret)]);
         self::assertSame(200, $r->status());
@@ -241,6 +242,43 @@ final class AuthConnexionTest extends IntegrationTestCase
         // Le jeton d'un appareil ne vaut que pour son compte, et ne donne aucun accès seul.
         self::assertFalse($app->knownDevices()->isKnown($autre->id, $appareil));
         self::assertSame(401, $this->client($app)->setCookie(KnownDevices::COOKIE_NAME, $appareil)->get('/auth/me')->status());
+    }
+
+    /** Compte à double authentification sous attaque : la réponse ne dit pas si le mot de passe est bon. */
+    public function testCompteADoubleAuthentificationSousAttaqueSansOracle(): void
+    {
+        $app = $this->createApp(['security' => ['login_account_max_failures' => 10]]);
+        [, $secret] = $this->createAdmin();
+        $attaquant = $this->client($app);
+        for ($i = 0; $i < 10; $i++) {
+            $attaquant->ip = '192.0.2.' . $i;
+            self::assertSame('invalid_credentials', $this->connexion($attaquant, 'admin@example.org', 'x')->error());
+        }
+        // IP neuve à chaque essai : bon et mauvais mot de passe reçoivent la même réponse.
+        $bon = $this->client($app);
+        $bon->ip = '198.51.100.1';
+        $mauvais = $this->client($app);
+        $mauvais->ip = '198.51.100.2';
+        $rBon = $this->connexion($bon, 'admin@example.org');
+        $rMauvais = $this->connexion($mauvais, 'admin@example.org', 'x');
+        self::assertSame([401, 'totp_required'], [$rBon->status(), $rBon->error()]);
+        self::assertSame([401, 'totp_required'], [$rMauvais->status(), $rMauvais->error()]);
+        // Avec un code : pareil (code faux, ou mot de passe faux).
+        $faux = '000000' === $this->codeTotp($secret) ? '111111' : '000000';
+        $mauvais2 = $this->client($app);
+        $mauvais2->ip = '198.51.100.3';
+        $r = $this->connexion($mauvais2, 'admin@example.org', 'x', ['totp' => $this->codeTotp($secret)]);
+        self::assertSame([401, 'invalid_totp'], [$r->status(), $r->error()]);
+        $bon2 = $this->client($app);
+        $bon2->ip = '198.51.100.4';
+        $r = $this->connexion($bon2, 'admin@example.org', self::PASSWORD, ['totp' => $faux]);
+        self::assertSame([401, 'invalid_totp'], [$r->status(), $r->error()]);
+        // Le titulaire, bon mot de passe et bon code depuis une IP sans échec, entre toujours.
+        $titulaire = $this->client($app);
+        $titulaire->ip = '198.51.100.5';
+        $this->clock->advance(30); // le code de l'activation ne se rejoue pas
+        $r = $this->connexion($titulaire, 'admin@example.org', self::PASSWORD, ['totp' => $this->codeTotp($secret)]);
+        self::assertSame(200, $r->status(), $r->body());
     }
 
     public function testLimitationParIp(): void

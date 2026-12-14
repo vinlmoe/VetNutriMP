@@ -429,8 +429,7 @@ ne l'a pas validé (\code{POST /admin/accounts/\{id\}/validate}). Il garde son e
 \ref{m:verrouillage} & Appareil connu (cookie \code{\_\_Host-vn\_device}, table \code{known\_devices}) :
 avec le bon mot de passe, il passe le plafond global d'échecs du compte. IPv6 comptée par réseau /64.
 Seuil par IP porté à 30 (5 par couple adresse--IP inchangé). Trois inscriptions par adresse et par
-heure. \textbf{Non traité} : la réponse distincte d'un compte à double authentification sous attaque ;
-les applications installées ne renvoient pas le cookie d'appareil. \\
+heure. Les deux points laissés de côté sont traités depuis (voir \ref{sec:restants}). \\
 \ref{m:csv} & \code{Utils/Csv} : toute cellule de texte qui commence comme une formule est précédée
 d'une apostrophe, dans tous les exports (notes, aliments, exploration multiration, statistiques,
 référentiels). Numéro d'étudiant restreint côté serveur (lettres, chiffres, séparateurs simples). \\
@@ -454,6 +453,72 @@ PHP ; \code{display\_errors} coupé dans le contrôleur frontal. \\
 \paragraph{Vérification du client.} Les corrections Kotlin (CSV, HTML, clés, lecture des copies par
 pages) ont leurs tests (\code{CsvTest}, \code{AssainisseurHtmlTest}). La compilation iOS de
 l'aperçu (\path{HtmlPreviewDialog.ios.kt}) n'est vérifiée que par l'intégration continue.
+
+\section{Constats restants}\label{sec:restants}
+
+Troisième lot, après les corrections précédentes et le second passage. Les tests du serveur passent (365, sur
+MariaDB 10.11) ; chaque correction du serveur a son test. Le jeu de données pour la recherche
+passe au format~3.
+
+\begin{longtable}{@{}l p{12.6cm}@{}}
+\toprule
+Réf. & Correction \\
+\midrule
+\endhead
+\ref{m:suppression-logique} & Une suppression vide le contenu de la ligne (colonnes chiffrées et
+textes) : il ne reste que la clé, la version et le marqueur, dont les autres appareils ont besoin.
+La tâche planifiée vide de même les lignes supprimées auparavant
+(\code{Sync/DeletedRowScrubber}). Hors tables du catalogue, dont une ancienne version peut être
+citée. \textbf{Non traité} : l'effacement physique des marqueurs après un délai (il faudrait
+savoir que tous les appareils les ont reçus). \\
+\ref{m:suppression-compte} & La suppression d'un compte est refusée (409
+\code{cited\_by\_other\_workspaces}, fiches listées, aussi dans l'aperçu des conséquences) tant
+qu'une fiche vivante d'un autre espace cite une fiche de l'espace à effacer ; les liens
+facultatifs sont vidés avec une nouvelle révision de l'espace touché. \textbf{Choix à confirmer} :
+le transfert de la fiche citée à l'espace qui la cite n'est pas fait ; l'obstacle le remplace. \\
+\ref{m:verrouillage} & Compte à double authentification sous attaque, depuis une IP sans échec :
+un mauvais mot de passe reçoit la même réponse qu'un bon (\code{totp\_required}, ou
+\code{invalid\_totp} avec un code). Les applications installées gardent le jeton d'appareil connu
+à côté de la session et le présentent à la connexion. \\
+\ref{m:courriels} & Invitations d'un groupe par adresse : 20 par compte et par heure, 3 par adresse
+et par jour ; nom de groupe sur une ligne, sans caractère de contrôle ni de direction ; courriel
+de mot de passe oublié envoyé après la réponse. \textbf{Non traité} : l'envoi après la réponse
+pour les invitations de groupe. \\
+\ref{m:dos} (quotas) & Plafonds par compte : 20 espaces créés, 20 groupes, 50 propositions en cours,
+200 oppositions sans fiche, 200 fiches citées par ligne ; corps d'une route publique borné à
+64~Kio. \textbf{Non traité} : budget en octets de la réception, export du compte en flux, quotas
+de volume et de fréquence par espace, réécriture de \code{Citations::compter}. \\
+\ref{f:limiteur} & Les limites se réservent avant la vérification
+(\code{RateLimiter::reserve}/\code{release}) : code de double authentification, mot de passe
+redemandé, clé d'invitation. \\
+\ref{f:export} & L'export du compte applique la règle de visibilité des notes de l'examen ; le
+contenu d'une proposition n'est plus rendu à un auteur qui a quitté l'espace. \\
+\ref{f:identifiants} & \textbf{Non traité.} Exiger un UUID~v4 refuserait des fiches existantes
+(identifiants hérités de VetNutri~2 et des imports) ; des clés par espace changent la clé primaire
+des 29 tables et le format de synchronisation. À décider avec une migration des données. \\
+\ref{f:assistant} & Un assistant ne peut plus rattacher à un autre animal une consultation dont une
+colonne protégée est remplie ou qui a une ration. \\
+\ref{f:anonymisation} & Chaque groupe du k-anonymat réunit des animaux d'au moins deux espaces ;
+poids arrondis, délais ramenés à la semaine, type de consultation et stade physiologique pris
+dans des listes fermées. \textbf{Non traité} : la race limitée au catalogue (le catalogue des
+races n'existe que dans l'application ; la règle des deux espaces écarte déjà un texte propre à
+un seul cabinet) ; les quantités d'aliments restent telles que saisies. \\
+\ref{f:poste} & Le cadre d'impression est retiré à la fermeture de la boîte d'impression et en fin
+de session ; les dépôts et le suivi des versions lues sont oubliés en fin de session. \\
+\ref{f:chaine} & Actions GitHub épinglées par empreinte de commit ; dépôt de développement de
+Compose limité aux groupes de JetBrains. \textbf{Non traité} : \code{distributionSha256Sum} du
+lanceur Gradle (empreinte officielle non consultable depuis l'environnement de travail ; à copier
+depuis \url{https://gradle.org/release-checksums/}). \\
+\ref{f:divers} & Une clé d'invitation déjà utilisée par un compte retiré de l'espace est refusée
+(\code{invalid\_invitation}) au lieu d'une erreur 500. Les autres points divers (colonnes en clair,
+jeton CSRF, jeton de session iOS hors trousseau, option \code{-{}-totp} en ligne de commande) ne
+sont pas traités. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Vérifications.} Tests du serveur, tests desktop de la synchronisation et de la version
+web, compilation wasmJs. Le site \code{siteWeb} et la cible iOS ne se construisent que dans
+l'intégration continue. Ce document n'a pas été recompilé.
 
 \section{Second passage : failles les plus courantes}\label{sec:second-passage}
 

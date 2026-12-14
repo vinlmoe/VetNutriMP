@@ -189,10 +189,17 @@ final class RechercheTest extends IntegrationTestCase
         $patee = $this->ligne('FOOD', ['uuid' => Uuid::v4(), 'nameDef' => 'Pâtée de la clinique Arnaud', 'groupAlim' => 3, 'version' => 1]);
         $this->envoyerOk($clientA, $wsA, [['FOOD', $patee]]);
 
-        // 6 labradors mâles adultes (gardés), puis des cas à exclure.
+        // 6 labradors mâles adultes (gardés) dans deux espaces, puis des cas à exclure.
+        $confrere = $this->createUser('confrere@example.org');
+        $wsD = $this->personnel($confrere);
+        $clientD = $this->client()->actingAs($confrere);
+        $this->accorder($clientD, $wsD);
         $gardes = [];
-        for ($i = 0; $i < 6; $i++) {
+        for ($i = 0; $i < 4; $i++) {
             $gardes[] = $this->dossier($clientA, $wsA, ['nom' => "Rex$i", 'ownerName' => "M. Dupont$i"], [$croquettes['uuid'], $patee['uuid']], $referentiel['uuid']);
+        }
+        for ($i = 4; $i < 6; $i++) {
+            $gardes[] = $this->dossier($clientD, $wsD, ['nom' => "Rex$i", 'ownerName' => "M. Dupont$i"], [$croquettes['uuid']], $referentiel['uuid']);
         }
         $oppose = $this->dossier($clientA, $wsA, ['nom' => 'Opposé']);
         $this->client()->actingAs($veto)->request('PUT', "/workspaces/$wsA/research/opt-outs/$oppose");
@@ -219,7 +226,7 @@ final class RechercheTest extends IntegrationTestCase
         $r = $this->app->researchExporter()->export($this->authentifier($admin, $secret), 'Étude du rationnement des chiens adultes', ['species' => ['DOG'], 'yearFrom' => 2024], 5);
         $rapport = $r['report'];
         self::assertSame(6, $rapport['animals']);
-        self::assertSame(1, $rapport['workspacesWithConsent']);
+        self::assertSame(2, $rapport['workspacesWithConsent']);
         self::assertSame([
             'espace_ecole' => 1, 'espace_sans_accord' => 2, 'supprime' => 1, 'opposition' => 1, 'troupeau' => 1, 'copie_examen' => 1,
             'hors_criteres' => 2, 'sans_consultation_datee' => 0, 'k_anonymat' => 1,
@@ -241,12 +248,14 @@ final class RechercheTest extends IntegrationTestCase
         $contenu = (string) file_get_contents($r['file']);
         $jeu = json_decode($contenu, true);
         self::assertSame('vetnutri-research-dataset', $jeu['format']);
+        self::assertSame([3, 2], [$jeu['formatVersion'], $jeu['minWorkspacesPerGroup']]);
         self::assertCount(6, $jeu['animals']);
-        foreach (['Rex', 'Dupont', 'Arnaud', 'Jeanne', 'clinique', 'Insuffisance', 'Abattement', 'Ration du soir', 'E-17', $wsA, $veto->id, $admin->id, 'veto@clinique.test', $patee['uuid'], ...$gardes] as $interdit) {
+        foreach (['Rex', 'Dupont', 'Arnaud', 'Jeanne', 'clinique', 'Insuffisance', 'Abattement', 'Ration du soir', 'E-17', $wsA, $wsD, $veto->id, $admin->id, 'veto@clinique.test', $patee['uuid'], ...$gardes] as $interdit) {
             self::assertStringNotContainsString($interdit, $contenu, "« $interdit » ne doit pas figurer dans le jeu de données");
         }
         self::assertDoesNotMatchRegularExpression('/"\d{4}-\d{2}-\d{2}/', str_replace('"createdOn":"2026-12-13"', '', $contenu), 'aucune date');
-        $animal = $jeu['animals'][0];
+        // Un animal du premier espace (ration à deux aliments, dont un personnel).
+        $animal = array_values(array_filter($jeu['animals'], static fn (array $a): bool => count($a['consultations'][0]['rations'][0]['foods']) === 2))[0];
         self::assertSame('DOG', $animal['species']);
         self::assertSame('labrador retriever', $animal['breed']);
         self::assertSame(['M', false], [$animal['sex'], $animal['neutered']]);
@@ -265,7 +274,9 @@ final class RechercheTest extends IntegrationTestCase
             ['catalogFoodId' => 'C49', 'version' => 2, 'quantity' => 150.0, 'target' => 1],
             ['personalFood' => true, 'foodGroup' => 3, 'foodType' => 0, 'quantity' => 150.0, 'target' => 1],
         ], $aliments);
-        self::assertSame([['day' => -12, 'weightKg' => 12.1]], $animal['weights']);
+        self::assertSame('STANDARD', $c['type']);
+        // Pesée du 1er janvier (12 jours avant, 12,1 kg) : semaine la plus proche, poids à 0,5 kg.
+        self::assertSame([['day' => -14, 'weightKg' => 12.0]], $animal['weights']);
 
         // Le rapport à côté du jeu.
         $rapportFichier = json_decode((string) file_get_contents($r['reportFile']), true);
@@ -279,6 +290,22 @@ final class RechercheTest extends IntegrationTestCase
         self::assertNotSame($r['sha256'], $r2['sha256']);
     }
 
+    /** Audit F7 : cinq animaux d'un seul espace (un élevage) ne forment pas une classe. */
+    public function testUnSeulEspaceNeSuffitPasAUneClasse(): void
+    {
+        [$admin, $secret] = $this->createAdmin();
+        $veto = $this->createUser('veto@example.org');
+        $ws = $this->personnel($veto);
+        $client = $this->client()->actingAs($veto);
+        $this->accorder($client, $ws);
+        for ($i = 0; $i < 6; $i++) {
+            $this->dossier($client, $ws);
+        }
+        $r = $this->app->researchExporter()->export($this->authentifier($admin, $secret), 'Étude du rationnement des chiens adultes', ['species' => ['DOG']], 5);
+        self::assertSame(0, $r['report']['animals']);
+        self::assertSame(6, $r['report']['excluded']['k_anonymat']);
+    }
+
     /** Relecture J7 : les pesées suivent les critères d'années, comme les consultations. */
     public function testPeseesLimiteesAuxAnneesDesCriteres(): void
     {
@@ -287,7 +314,12 @@ final class RechercheTest extends IntegrationTestCase
         $ws = $this->personnel($veto);
         $client = $this->client()->actingAs($veto);
         $this->accorder($client, $ws);
+        $confrere = $this->createUser('confrere@example.org');
+        $wsD = $this->personnel($confrere);
+        $clientD = $this->client()->actingAs($confrere);
+        $this->accorder($clientD, $wsD);
         for ($i = 0; $i < 5; $i++) {
+            [$client, $ws] = $i < 3 ? [$client, $ws] : [$clientD, $wsD];
             $animal = $this->dossier($client, $ws);
             $this->envoyerOk($client, $ws, array_map(
                 fn (string $date): array => ['WEIGHT', $this->ligne('WEIGHT', ['uuid' => Uuid::v4(), 'refAnimal' => $animal, 'date' => $date, 'value' => 11.0])],
@@ -298,7 +330,7 @@ final class RechercheTest extends IntegrationTestCase
         $jeu = json_decode((string) file_get_contents($r['file']), true);
         self::assertCount(5, $jeu['animals']);
         foreach ($jeu['animals'] as $animal) {
-            self::assertSame([-12, 139], array_column($animal['weights'], 'day'), 'seules les pesées de 2025 sortent');
+            self::assertSame([-14, 140], array_column($animal['weights'], 'day'), 'seules les pesées de 2025 sortent');
         }
 
         // Sans critère d'années : toutes les pesées.

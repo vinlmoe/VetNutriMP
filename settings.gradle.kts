@@ -25,7 +25,15 @@ dependencyResolutionManagement {
             }
         }
          mavenCentral()
-        maven("https://maven.pkg.jetbrains.space/public/p/compose/dev")
+        // Dépôt de développement de Compose : limité aux groupes de JetBrains, pour qu'un
+        // paquet d'un autre groupe ne puisse jamais en venir (confusion de dépendances).
+        maven("https://maven.pkg.jetbrains.space/public/p/compose/dev") {
+            mavenContent {
+                includeGroupAndSubgroups("org.jetbrains.compose")
+                includeGroupAndSubgroups("org.jetbrains.androidx")
+                includeGroupAndSubgroups("org.jetbrains.skiko")
+            }
+        }
     }
 }
 
