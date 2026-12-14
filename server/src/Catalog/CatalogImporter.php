@@ -44,8 +44,9 @@ use VetNutri\Sync\RowCodec;
  *    deleted = 1, sauf si elle appartient (lien d'appartenance) à une fiche
  *    versionnée elle aussi absente : elle reste alors telle quelle avec sa
  *    fiche dépréciée (valeurs nutritionnelles d'un aliment retiré…) ; un
- *    aliment VIDE absent du fichier (ni nom, ni valeur, ni remplaçant, cité
- *    par aucun espace) est supprimé logiquement, pas déprécié ;
+ *    aliment SANS CONTENU absent du fichier (aucune valeur nutritionnelle,
+ *    ni remplaçant, cité nulle part) est supprimé logiquement, pas déprécié,
+ *    même s'il avait été déprécié par un import précédent ;
  *  - décisions des administrateurs (publications) respectées : une fiche
  *    remplacée (remplacePar) ou retirée du marché (catalog_history « retire »)
  *    reste dépréciée même si le fichier la contient encore ; une fiche créée
@@ -184,7 +185,7 @@ final class CatalogImporter
      *   dernière version publiée, 0 si aucune)
      * @throws CatalogImportException fichier refusé ; rien n'est écrit
      */
-    public function import(string $chemin, ?string $notes = null, bool $retraitMassifPermis = false, bool $miseAJourEnPlacePermise = false): array
+    public function import(string $chemin, ?string $notes = null, bool $retraitMassifPermis = false, bool $miseAJourEnPlacePermise = false, bool $recomparer = false): array
     {
         $this->reinitialiser();
         $this->enPlacePermis = $miseAJourEnPlacePermise;
@@ -198,7 +199,9 @@ final class CatalogImporter
         }
         try {
             $derniere = $this->db->fetchOne('SELECT version, source_sha256 FROM catalog_versions ORDER BY version DESC LIMIT 1');
-            if ($derniere !== null && $derniere['source_sha256'] === $empreinte) {
+            // $recomparer (--recheck) : compare quand même le fichier à la base (règle d'import
+            // changée depuis la dernière version, base retouchée).
+            if (!$recomparer && $derniere !== null && $derniere['source_sha256'] === $empreinte) {
                 // Même fichier que la dernière version publiée : rien à lire ni à verrouiller.
                 return [
                     'status' => self::STATUS_UNCHANGED,
@@ -810,6 +813,57 @@ final class CatalogImporter
         foreach ($aTraiter as [$table, $sort, $ligne]) {
             $this->retirer($table, $sort, $ligne);
         }
+        $this->retirerAlimentsDepreciesSansContenu();
+    }
+
+    /**
+     * Aliments partagés déjà dépréciés (absents d'un import précédent), toujours absents du
+     * fichier et sans contenu (alimentVide) : supprimés logiquement avec leurs lignes
+     * rattachées. Une fiche retirée ou publiée par un administrateur n'est pas touchée.
+     */
+    private function retirerAlimentsDepreciesSansContenu(): void
+    {
+        $meta = RowCodec::meta('FOOD');
+        $candidats = $this->db->fetchAll(
+            "SELECT * FROM `FOOD` f WHERE f.`workspace_id` IS NULL AND f.`deleted` = 0 AND f.`deprecated` = 1 AND f.`remplacePar` IS NULL
+             AND NOT EXISTS (SELECT 1 FROM `NUTRIENT_VALUES` v WHERE v.`refAliment` = f.`uuid` AND v.`workspace_scope` = '' AND v.`deleted` = 0)"
+        );
+        foreach ($candidats as $ligne) {
+            $id = (string) $ligne['uuid'];
+            $empreinte = self::empreinte(array_map(static fn (string $c): mixed => $ligne[$c], $meta['syncKey']));
+            if (isset($this->vues['FOOD'][$empreinte])
+                || $this->retireeParDecision('FOOD', $ligne)
+                || $this->publieeParDecision('FOOD', $id)
+                || !$this->alimentVide($id)) {
+                continue;
+            }
+            // Lignes rattachées d'abord (espèces, indications, énergie…), puis la fiche.
+            foreach (Fiches::childTables('FOOD') as $enfant) {
+                $metaEnfant = RowCodec::meta($enfant);
+                $lien = null;
+                foreach ($metaEnfant['foreignKeys'] as $fk) {
+                    if ($fk['ownership'] && $fk['table'] === 'FOOD') {
+                        $lien = $fk;
+                        break;
+                    }
+                }
+                if ($lien === null || count($lien['columns']) !== 1) {
+                    continue;
+                }
+                $this->tableCourante = $enfant;
+                $lignes = $this->db->fetchAll(
+                    'SELECT ' . implode(', ', array_map(static fn (string $c): string => self::q($c), $metaEnfant['serverPrimaryKey']))
+                    . ' FROM ' . self::q($enfant) . ' WHERE ' . self::q($lien['columns'][0]) . ' = ? AND `workspace_id` IS NULL AND `deleted` = 0',
+                    [$id]
+                );
+                foreach ($lignes as $l) {
+                    $this->retirer($enfant, 'delete', $l);
+                }
+            }
+            $this->tableCourante = 'FOOD';
+            $this->retirer('FOOD', 'delete', $ligne);
+        }
+        $this->tableCourante = '';
     }
 
     /**
@@ -845,9 +899,10 @@ final class CatalogImporter
     }
 
     /**
-     * Aliment partagé sans contenu : ni nom, ni valeur nutritionnelle, jamais remplacé ni cité
-     * par un espace. Absent du fichier, il est supprimé logiquement au lieu d'être déprécié :
-     * le garder « retiré du marché » laisserait une fiche sans nom dans toutes les listes.
+     * Aliment partagé sans contenu : aucune valeur nutritionnelle, jamais remplacé, remplaçant
+     * d'aucun autre, cité par aucune ration ni recette. Absent du fichier, il est supprimé
+     * logiquement au lieu d'être déprécié : le garder « retiré du marché » laisserait une
+     * fiche inutilisable (ligne vide d'un tableur, essai) dans la base de tous.
      */
     private function alimentVide(string $id): bool
     {
@@ -855,8 +910,15 @@ final class CatalogImporter
             "SELECT `nameDef`, `name`, `remplacePar` FROM `FOOD` WHERE `uuid` = ? AND `workspace_scope` = ''",
             [$id]
         );
-        if ($ligne === null || trim((string) $ligne['nameDef']) !== '' || trim((string) ($ligne['name'] ?? '')) !== '' || $ligne['remplacePar'] !== null) {
+        if ($ligne === null || $ligne['remplacePar'] !== null) {
             return false;
+        }
+        foreach (["SELECT 1 FROM `FOOD` WHERE `remplacePar` = ? AND `deleted` = 0 LIMIT 1",
+                  "SELECT 1 FROM `ALIMENTS_RECETTES` WHERE `refAlimUnif` = ? AND `deleted` = 0 LIMIT 1",
+                  "SELECT 1 FROM `ALIMENTS` WHERE `refAlimUnif` = ? AND `deleted` = 0 LIMIT 1"] as $citation) {
+            if ($this->db->fetchOne($citation, [$id]) !== null) {
+                return false;
+            }
         }
         $valeurs = $this->db->fetchOne(
             "SELECT 1 FROM `NUTRIENT_VALUES` WHERE `refAliment` = ? AND `workspace_scope` = '' AND `deleted` = 0 LIMIT 1",

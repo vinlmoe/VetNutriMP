@@ -258,6 +258,8 @@ final class CatalogTest extends IntegrationTestCase
         $v1 = $this->catalogue();
         // Ligne vide d'un ancien tableur : ni nom, ni valeur nutritionnelle.
         $v1['FOOD'][] = $this->ligne('FOOD', ['uuid' => 'vide-1', 'version' => 1]);
+        // Nommé mais sans aucune valeur (essai) : sans contenu lui aussi.
+        $v1['FOOD'][] = $this->ligne('FOOD', ['uuid' => 'essai-1', 'nameDef' => 'new alim', 'name' => 'new alim', 'version' => 1]);
         // Sans nom mais avec une valeur : ce n'est pas une fiche vide.
         $v1['FOOD'][] = $this->ligne('FOOD', ['uuid' => 'sans-nom-1', 'version' => 1]);
         $v1['NUTRIENT_VALUES'][] = $this->ligne('NUTRIENT_VALUES', ['refAliment' => 'sans-nom-1', 'nutrientLabel' => 'Calcium', 'value' => 1.0]);
@@ -265,9 +267,11 @@ final class CatalogTest extends IntegrationTestCase
         $this->clock->advance(86400);
 
         $v2 = $this->catalogue();
-        $resultat = $this->importer($this->fichier($v2));
+        $fichierV2 = $this->fichier($v2);
+        $resultat = $this->importer($fichierV2);
         self::assertSame(CatalogImporter::STATUS_PUBLISHED, $resultat['status']);
-        self::assertSame(['deprecated' => 1, 'deleted' => 1], array_intersect_key($resultat['tables']['FOOD'], ['deprecated' => 0, 'deleted' => 0]));
+        self::assertSame(['deprecated' => 1, 'deleted' => 2], array_intersect_key($resultat['tables']['FOOD'], ['deprecated' => 0, 'deleted' => 0]));
+        self::assertSame(1, (int) $this->db()->fetchValue('SELECT deleted FROM FOOD WHERE uuid = ?', ['essai-1']), 'aliment nommé sans valeur : supprimé');
 
         $vide = $this->db()->fetchOne('SELECT * FROM FOOD WHERE uuid = ?', ['vide-1']);
         self::assertSame(1, (int) $vide['deleted'], 'aliment vide : supprimé');
@@ -279,6 +283,20 @@ final class CatalogTest extends IntegrationTestCase
         // Réimport du même contenu : rien à publier, l'aliment vide ne revient pas.
         $this->clock->advance(86400);
         self::assertSame(CatalogImporter::STATUS_UNCHANGED, $this->importer($this->fichier($v2, ['sourceVersion' => '3.3.20']))['status']);
+
+        // Aliment déjà déprécié qui n'a plus aucune valeur : supprimé par une recomparaison du
+        // même fichier (--recheck), que l'import ordinaire ne relit pas.
+        $this->db()->execute("UPDATE NUTRIENT_VALUES SET deleted = 1 WHERE refAliment = 'sans-nom-1'");
+        self::assertTrue($this->importer($fichierV2)['sameFile'] ?? false);
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT deleted FROM FOOD WHERE uuid = ?', ['sans-nom-1']));
+        $this->clock->advance(86400);
+        $resultat = $this->app->catalogImporter()->import($fichierV2, null, false, false, true);
+        self::assertSame(CatalogImporter::STATUS_PUBLISHED, $resultat['status']);
+        self::assertSame(1, $resultat['tables']['FOOD']['deleted']);
+        self::assertSame(1, (int) $this->db()->fetchValue('SELECT deleted FROM FOOD WHERE uuid = ?', ['sans-nom-1']));
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT SUM(deleted) FROM FOOD WHERE uuid IN (?, ?, ?)', [self::FOOD_A, self::FOOD_B, self::FOOD_C]));
+        // Rien d'autre à retirer : une nouvelle recomparaison ne publie rien.
+        self::assertSame(CatalogImporter::STATUS_UNCHANGED, $this->app->catalogImporter()->import($fichierV2, null, false, false, true)['status']);
     }
 
     public function testRetraitMassifRefuseSaufOption(): void
