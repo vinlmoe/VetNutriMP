@@ -313,7 +313,7 @@ class MultiRationViewModel(
                                             )
                                     val explorateur = ExplorateurMultiration(equationRepository)
                                     val initial = explorateur.explorer(config) { faits, total ->
-                                        if (faits % 10 == 0 || faits == total) _progression.value = Progression(faits, total)
+                                        _progression.value = Progression(faits, total)
                                     }
                                     val signature = p.versJson().versJson()
                                     val actives = correctionsDuCalcul.filter { it.configuration == signature }

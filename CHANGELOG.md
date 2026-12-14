@@ -16,6 +16,11 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
   consultation. Version web : fiches rattachées (pesées, consultations, rations…) retrouvées par un index
   par fiche parente au lieu d'un parcours de toute la table, et liste chargée une seule fois à l'ouverture
   (300 animaux : plusieurs secondes de blocage auparavant).
+- Exploration multiration : barre de progression (scénarios calculés, pourcentage, « Annuler ») affichée aussi
+  dans la zone des résultats, seule visible sur petit écran ; l'affichage reprend la main selon le temps écoulé
+  (toutes les 40 ms) et non à chaque scénario.
+- Liste des aliments : défilement allégé (largeur mesurée une fois pour la liste et non dans chaque ligne,
+  lignes identifiées par l'aliment).
 
 ### Corrigé
 

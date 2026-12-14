@@ -10,7 +10,12 @@ import fr.vetbrain.vetnutri_mp.Enumer.UnitReqEnum
 import fr.vetbrain.vetnutri_mp.Utils.genUUID
 import kotlin.math.abs
 import fr.vetbrain.vetnutri_mp.Utils.NumberUtils
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.yield
+
+/** Durée de calcul entre deux mises à jour de la barre de progression (et deux annulations possibles). */
+private val PAUSE_AFFICHAGE = 40.milliseconds
 
 /**
  * Exploration multiration : pour une grille de profils (référentiel × poids × K), construit toutes
@@ -287,6 +292,9 @@ class ExplorateurMultiration(private val equationRepository: EquationSource) {
         val combinaisons = config.nombreCombinaisons.toInt()
         val scenarios = mutableListOf<ScenarioExploration>()
         var index = 0
+        // Main rendue à l'affichage selon le temps écoulé, pas à chaque scénario : dans le navigateur
+        // (un seul fil), une reprise par scénario coûtait plus que le calcul lui-même.
+        var dernierePause = TimeSource.Monotonic.markNow()
         for (reference in config.references) {
             val nutrimentsEvalues = nutrimentsReference(reference)
             for (k in config.coefficientsK) for (poids in config.poids) {
@@ -311,8 +319,11 @@ class ExplorateurMultiration(private val equationRepository: EquationSource) {
                                     config = config,
                                     nutrimentsEvalues = nutrimentsEvalues
                             )
-                    progression(index, total.toInt())
-                    yield()
+                    if (index == total.toInt() || dernierePause.elapsedNow() >= PAUSE_AFFICHAGE) {
+                        progression(index, total.toInt())
+                        yield()
+                        dernierePause = TimeSource.Monotonic.markNow()
+                    }
                 }
             }
         }

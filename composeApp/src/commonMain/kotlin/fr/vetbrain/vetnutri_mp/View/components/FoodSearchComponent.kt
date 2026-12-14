@@ -101,7 +101,8 @@ fun FoodSearchComponent(
         }
         
         // Charger les nutriments nécessaires depuis la base de données si on a des filtres par nutriments, un tri par nutriment ou le filtre AA
-        LaunchedEffect(filters.nutrientFilters, filters.sortCriteria, filters.aminoOnly, foods.map { it.uuid }) {
+        // Clé : la liste elle-même (comparer ses identifiants recopiait 11 000 chaînes à chaque recomposition).
+        LaunchedEffect(filters.nutrientFilters, filters.sortCriteria, filters.aminoOnly, foods) {
                 val nutrientsForFilters = filters.nutrientFilters.mapNotNull { it.nutrient }
                 val nutrientForSort = when (filters.sortCriteria) {
                         SortCriteria.PROTEIN -> listOf(NutrientMain.PROTEINE)
@@ -886,17 +887,27 @@ private fun FoodSearchResults(
                         Text(translate("auto.view.components.foodsearchcomponent.aucun_aliment_trouve_avec_ces_criteres"))
                 }
         } else {
-                LazyColumn(
-                        state = listState,
-                        modifier = modifier,
-                        verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
-                ) {
-                        items(foods) { aliment ->
-                                FoodListItem(
-                                        aliment = aliment,
-                                        config = config,
-                                        onClick = { config.onFoodSelected?.invoke(aliment) }
-                                )
+                // Largeur mesurée une fois pour la liste, et non dans chaque ligne (une sous-composition
+                // par ligne ralentissait le défilement).
+                BoxWithConstraints(modifier = modifier) {
+                        val largeurActions =
+                                if (config.availableActions.isNotEmpty() && config.onFoodAction != null)
+                                        48.dp * config.availableActions.size + AppSizes.paddingXSmall + AppSizes.paddingSmall
+                                else 0.dp
+                        val deuxColonnes = maxWidth - largeurActions - AppSizes.paddingSmall * 2 >= 360.dp
+                        LazyColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
+                        ) {
+                                items(foods, key = { it.uuid }, contentType = { "aliment" }) { aliment ->
+                                        FoodListItem(
+                                                aliment = aliment,
+                                                config = config,
+                                                deuxColonnes = deuxColonnes,
+                                                onClick = { config.onFoodSelected?.invoke(aliment) }
+                                        )
+                                }
                         }
                 }
         }
@@ -909,6 +920,7 @@ private fun FoodSearchResults(
 private fun FoodListItem(
         aliment: AlimentEv,
         config: FoodSearchConfig,
+        deuxColonnes: Boolean,
         onClick: () -> Unit,
         modifier: Modifier = Modifier
 ) {
@@ -926,16 +938,9 @@ private fun FoodListItem(
                         horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
                 ) {
                         // Deux colonnes lorsque la largeur permet de garder les textes lisibles.
-                        BoxWithConstraints(modifier = Modifier.weight(1f).padding(AppSizes.paddingSmall)) {
-                            val spacing = AppSizes.paddingMedium
-                            val twoColumns = maxWidth >= 360.dp
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(spacing),
-                                verticalArrangement = Arrangement.spacedBy(AppSizes.paddingXSmall),
-                                maxItemsInEachRow = if (twoColumns) 2 else 1
-                            ) {
-                              Column(modifier = Modifier.weight(0.55f)) {
+                        Box(modifier = Modifier.weight(1f).padding(AppSizes.paddingSmall)) {
+                            val identite: @Composable (Modifier) -> Unit = { m ->
+                              Column(modifier = m) {
                                 Text(
                                         text = aliment.nom ?: "Sans nom",
                                         style = MaterialTheme.typography.subtitle1,
@@ -967,7 +972,9 @@ private fun FoodListItem(
                                 }
 
                               }
-                              Column(modifier = Modifier.weight(0.45f)) {
+                            }
+                            val caracteristiques: @Composable (Modifier) -> Unit = { m ->
+                              Column(modifier = m) {
                                 // Afficher quelques infos clés (type et groupe) en ignorant les
                                 // valeurs ALL
                                 FlowRow(
@@ -1041,6 +1048,23 @@ private fun FoodListItem(
                                         }
                                 }
                               }
+                            }
+                            if (deuxColonnes) {
+                                Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingMedium)
+                                ) {
+                                        identite(Modifier.weight(0.55f))
+                                        caracteristiques(Modifier.weight(0.45f))
+                                }
+                            } else {
+                                Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(AppSizes.paddingXSmall)
+                                ) {
+                                        identite(Modifier.fillMaxWidth())
+                                        caracteristiques(Modifier.fillMaxWidth())
+                                }
                             }
                         }
                         // Actions à droite, en ligne, comme dans les autres listes
