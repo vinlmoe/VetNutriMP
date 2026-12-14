@@ -78,6 +78,12 @@ class AlimentExcelService {
             var errorCount = 0
 
             dataLines.forEachIndexed { index, line ->
+                // Un tableur exporte ses lignes vides en « ;;;;… » : sans ce contrôle, chacune devenait
+                // un aliment sans nom, avec un identifiant généré et la date du jour.
+                if (parseCsvValues(line).all { it.isBlank() }) {
+                    logInfo("Ligne ${index + 2} vide, ignorée")
+                    return@forEachIndexed
+                }
                 try {
                     logInfo("--- Traitement ligne ${index + 2} ---")
                     logInfo("Contenu ligne: ${line.take(100)}${if (line.length > 100) "..." else ""}")

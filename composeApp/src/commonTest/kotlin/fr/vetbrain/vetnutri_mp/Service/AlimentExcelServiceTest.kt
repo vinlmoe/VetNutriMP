@@ -98,6 +98,32 @@ class AlimentExcelServiceTest {
     }
 
     @Test
+    fun importFromCsv_ignoreLesLignesVidesDuTableur() {
+        // Un tableur exporte ses lignes vides avec leurs séparateurs : elles ne sont pas des aliments.
+        val csv =
+            "UUID;Nom;Marque;Données Base\n" +
+                ";;;\n" +
+                "food-1;Aliment test;Marque;VF2026\n" +
+                " ; ;\"\";\n" +
+                ";;;\n"
+
+        val result = service.importFromCsv(csv)
+
+        assertEquals(emptyList(), result.errors)
+        assertEquals(listOf("food-1"), result.aliments.map { it.uuid })
+    }
+
+    @Test
+    fun importFromCsv_garde_une_ligne_sans_identifiant_mais_nommee() {
+        val csv = "UUID;Nom;Marque;Données Base\n;Aliment sans identifiant;;"
+
+        val result = service.importFromCsv(csv)
+
+        assertEquals(emptyList(), result.errors)
+        assertEquals("Aliment sans identifiant", result.aliments.single().nom)
+    }
+
+    @Test
     fun importFromCsv_toleratesExcelHeadersForBrandAndDatabase() {
         val csv =
             "\uFEFFUUID;Nom;MARQUE ;Base-de-données\n" +
