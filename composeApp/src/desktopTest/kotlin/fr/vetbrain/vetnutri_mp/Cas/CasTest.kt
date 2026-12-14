@@ -33,7 +33,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * duplication, et parcours envoi → lien → commentaires contre un faux serveur.
  */
 class CasTest {
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
 
     private fun ration(id: String, consultation: String, numero: Int) = RationApi(
             uuid = id, consultationId = consultation, name = "Ration $numero", coef = 1.0, isCurrent = numero == 1, number = numero,

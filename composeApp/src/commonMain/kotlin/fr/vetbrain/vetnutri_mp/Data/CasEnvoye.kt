@@ -1,13 +1,14 @@
 package fr.vetbrain.vetnutri_mp.Data
 
 import fr.vetbrain.vetnutri_mp.Examens.CopieRemise
-import fr.vetbrain.vetnutri_mp.Utils.anonymizeExportJson
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
 
 private val jsonCas = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true
+    // Comme les copies d'examen : un champ nul peut être absent
+    explicitNulls = false
 }
 
 /**
@@ -25,8 +26,10 @@ fun preparerCasAEnvoyer(exportJson: String, consultationId: String, anonymiser: 
             exam = false, examStudentId = null, examStudentNumber = null, examExerciseId = null,
             consultations = listOf(consultation)
     )
-    val texte = jsonCas.encodeToString(ApiEnvelope.serializer(), envelope.copy(animals = listOf(reduit)))
-    return if (anonymiser) anonymizeExportJson(texte) else texte
+    // Anonymisation faite ici, sur l'objet : `anonymizeExportJson` rend le texte inchangé quand
+    // elle ne sait pas le relire, ce qui enverrait le nom du propriétaire sans le dire.
+    val envoye = if (anonymiser) reduit.copy(externalId = "anonyme", ownerName = "anonyme") else reduit
+    return jsonCas.encodeToString(ApiEnvelope.serializer(), envelope.copy(animals = listOf(envoye)))
 }
 
 /** Ligne d'une ration d'un cas, pour l'affichage et l'accroche d'un commentaire. */
