@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Service
 
+import fr.vetbrain.vetnutri_mp.Utils.Csv
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Data.AlimentExcelRow
@@ -471,7 +472,8 @@ class AlimentExcelService {
     }
 
     /**
-     * Parse les valeurs CSV en tenant compte des guillemets et des points-virgules
+     * Parse les valeurs CSV en tenant compte des guillemets et des points-virgules. L'apostrophe
+     * posée à l'export devant un texte qui commence comme une formule ([Csv.neutraliser]) est retirée.
      */
     private fun parseCsvValues(line: String): List<String> {
         val values = mutableListOf<String>()
@@ -493,7 +495,7 @@ class AlimentExcelService {
                     }
                 }
                 char == ';' && !inQuotes -> {
-                    values.add(currentValue.toString().trim())
+                    values.add(Csv.retirerNeutralisation(currentValue.toString().trim()))
                     currentValue = StringBuilder()
                 }
                 else -> {
@@ -504,7 +506,7 @@ class AlimentExcelService {
         }
 
         // Ajouter la dernière valeur
-        values.add(currentValue.toString().trim())
+        values.add(Csv.retirerNeutralisation(currentValue.toString().trim()))
 
         return values
     }
@@ -557,13 +559,7 @@ class AlimentExcelService {
     /**
      * Échappe les valeurs CSV qui contiennent des caractères spéciaux
      */
-    private fun escapeCsvValue(value: String): String {
-        return if (value.contains(";") || value.contains("\"") || value.contains("\n") || value.contains("\r")) {
-            "\"${value.replace("\"", "\"\"")}\""
-        } else {
-            value
-        }
-    }
+    private fun escapeCsvValue(value: String): String = Csv.champ(value)
 
     /**
      * Vérifie si une colonne est vraiment un nutriment

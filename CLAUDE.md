@@ -452,6 +452,23 @@ compilé en wasmJs : `compileTestKotlinWasmJs`).
   `EnLigne/EnLigneConcurrenceTest`, `SyncTest::testAssistantEtListesDePrescriptionVides`,
   `SyncTest::testEnvoiToutOuRienAnnuleLeLotEnConflit`.
 
+### Sécurité (audit du 14 décembre 2026)
+Rapport et suivi des corrections : `docs/AUDIT_SECURITE_WEB_2026-12-14.tex`.
+- **CSV** : toute cellule de texte d'un export passe par `Utils/Csv` (`Csv.champ`, `Csv.neutraliser`) : un texte
+  qui commence par `=`, `+`, `-` ou `@` est précédé d'une apostrophe (les nombres restent des nombres) ;
+  `AlimentExcelService` la retire à la relecture. Ne pas écrire de cellule à la main.
+- **HTML brut** : un `TextBlock.RawHtml` (conseil partagé, groupe, import) n'entre dans un compte rendu que par
+  `Export/AssainisseurHtml.assainir` (liste fermée de balises et d'attributs, SVG des graphiques compris ; ni
+  script ni adresse externe) ; la couleur d'un texte passe par `AssainisseurHtml.couleurSure`. Une nouvelle
+  balise produite par l'application s'ajoute à la liste, avec un test (`AssainisseurHtmlTest`).
+- **Secrets** : `AppSecrets` et `JsonShareServiceHelper` sont dans `localMain` (les clés jsonbin générées par
+  `generateSecrets` aussi) : rien de secret en `commonMain`, compilé dans le `.wasm` public. `siteWeb` échoue
+  si une clé figure dans un fichier du site.
+- **Serveur** (migration 0012) : compte entré par une clé d'invitation (`invitedOnly`) sans création d'espace
+  avant validation par un administrateur ; clés d'un membre révoquées à son retrait ; appareil connu
+  (`Auth/KnownDevices`, cookie `__Host-vn_device`) qui passe le plafond global d'échecs ; IPv6 comptée par /64 ;
+  copies d'examen lues par pages (`nextOffset`, `ServiceExamens.copiesRemises`) ; numéro d'étudiant restreint.
+
 ### Erreurs et journalisation
 - Jamais de `println` ni de `printStackTrace` : passer par `Utils/AppLog` (`d` = debug uniquement, `w`, `e`).
 - Tout `catch (e: Exception)` / `catch (e: Throwable)` commence par `e.rethrowIfCancellation()` :

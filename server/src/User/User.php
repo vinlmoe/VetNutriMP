@@ -41,6 +41,11 @@ final class User
         /** Version des conditions d'utilisation acceptée (null : jamais, compte antérieur à la 3.4.0). */
         public readonly ?string $termsVersion = null,
         public readonly ?string $termsAcceptedAt = null,
+        /**
+         * Compte activé par une clé d'invitation, jamais validé par un
+         * administrateur : il ne peut pas créer d'espace.
+         */
+        public readonly bool $invitedOnly = false,
     ) {
     }
 
@@ -87,6 +92,7 @@ final class User
             'lastLoginAt' => Dates::dbToIso($this->lastLoginAt),
             'termsVersion' => $this->termsVersion,
             'termsAcceptedAt' => Dates::dbToIso($this->termsAcceptedAt),
+            'invitedOnly' => $this->invitedOnly,
         ];
     }
 }

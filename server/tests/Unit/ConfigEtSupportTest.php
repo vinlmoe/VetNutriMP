@@ -25,6 +25,13 @@ final class ConfigEtSupportTest extends TestCase
         self::assertNull($config->get('absent.cle'));
     }
 
+    public function testDebugIgnoreEnProduction(): void
+    {
+        self::assertFalse((new Config(['env' => 'production', 'debug' => true]))->isDebug());
+        self::assertFalse((new Config(['debug' => true]))->isDebug(), 'production par défaut');
+        self::assertTrue((new Config(['env' => 'development', 'debug' => true]))->isDebug());
+    }
+
     public function testModeleDeConfigurationValide(): void
     {
         $config = Config::fromFile(dirname(__DIR__, 2) . '/config/config.sample.php');

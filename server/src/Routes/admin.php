@@ -85,6 +85,17 @@ return static function (Router $r): void {
         $cibleId = $req->param('id');
         $compte = $app->db()->transaction(static function () use ($app, $adminId, $cibleId, $statutVerrouille): User {
             $avant = $statutVerrouille($app, $cibleId);
+            // Compte actif entré par une clé d'invitation : la validation lève
+            // la restriction (création d'espace), sans changer le statut.
+            if ($avant === User::STATUS_ACTIVE && $app->users()->requireById($cibleId)->invitedOnly) {
+                $compte = $app->users()->validateInvited($cibleId, $adminId);
+                $app->adminLog()->record($adminId, 'account_validate', 'user', $cibleId, [
+                    'from' => $avant,
+                    'to' => User::STATUS_ACTIVE,
+                    'invitedOnly' => false,
+                ]);
+                return $compte;
+            }
             // Un compte qui n'a pas confirmé son adresse n'est pas validable :
             // l'adresse servirait sans preuve qu'elle appartient au demandeur.
             if ($avant !== User::STATUS_PENDING_ADMIN && $avant !== User::STATUS_DISABLED) {

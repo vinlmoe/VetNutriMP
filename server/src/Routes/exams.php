@@ -11,7 +11,7 @@ declare(strict_types=1);
  *   GET    /workspaces/{id}/exams/{examId}              un examen (tout membre)
  *   PATCH  /workspaces/{id}/exams/{examId}              modifie, publie, clôt (rowVersion facultatif)
  *   DELETE /workspaces/{id}/exams/{examId}              supprime un examen sans copie
- *   GET    /workspaces/{id}/exams/{examId}/submissions[?withCopies=1]
+ *   GET    /workspaces/{id}/exams/{examId}/submissions[?withCopies=1[&offset=n]] (nextOffset : page suivante)
  *                                                      copies rendues, identité des étudiants (et copies)
  *   PUT    /workspaces/{id}/exams/{examId}/results {results}   notes des copies (non publiées), chacune avec la
  *                                                      remise notée (attempt) → {saved, outdated, exam}
@@ -82,7 +82,11 @@ return static function (Router $r): void {
     $r->get('/workspaces/{id}/exams/{examId}/submissions', static function (Request $req, App $app): array {
         $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::VETERINARIANS);
         $avecCopies = in_array($req->query('withCopies'), ['1', 'true'], true);
-        return ['submissions' => $app->exams()->submissions($membre->workspaceId, $req->param('examId'), $avecCopies)];
+        $offset = $req->query('offset');
+        if ($offset !== null && !preg_match('/^\d{1,6}$/', $offset)) {
+            throw ApiException::validation('Le paramètre « offset » doit être un entier.', 'offset');
+        }
+        return $app->exams()->submissions($membre->workspaceId, $req->param('examId'), $avecCopies, (int) $offset);
     });
 
     $r->put('/workspaces/{id}/exams/{examId}/results', static function (Request $req, App $app): array {

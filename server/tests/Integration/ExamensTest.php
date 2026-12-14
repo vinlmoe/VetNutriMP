@@ -355,6 +355,61 @@ final class ExamensTest extends IntegrationTestCase
         self::assertSame(['userId', 'displayName', 'email', 'studentNumber', 'enrolledAt'], array_keys($etudiants[0]));
     }
 
+    public function testCopiesRenduesParPages(): void
+    {
+        $cle = $this->cleEtudiants();
+        $this->inscrire($this->eleve, $cle);
+        $examen = $this->examen();
+        $this->rendre($examen['id'], nom: 'Premier');
+        foreach (['deux', 'trois'] as $i => $nom) {
+            $this->clock->advance(60);
+            $client = $this->client()->actingAs($this->createUser("$nom@example.org", User::STATUS_ACTIVE, "Élève $nom", 'etudiant'));
+            $this->inscrire($client, $cle);
+            self::assertSame(200, $this->rendre($examen['id'], $client, nom: "Copie $nom", numero: 'E' . $i)->status());
+        }
+        $taille = (int) $this->db()->fetchValue('SELECT MAX(copy_bytes) FROM exam_submissions');
+        $examens = $this->app->exams();
+
+        // Sans les copies : toutes les remises, sans leur contenu.
+        $liste = $examens->submissions($this->ecoleId, $examen['id'], false);
+        self::assertCount(3, $liste['submissions']);
+        self::assertNull($liste['nextOffset']);
+        self::assertArrayNotHasKey('copy', $liste['submissions'][0]);
+
+        // Avec les copies : pages bornées en volume, au moins une copie par page.
+        $page = $examens->submissions($this->ecoleId, $examen['id'], true, 0, 2 * $taille);
+        self::assertSame(['Premier', 'Copie deux'], array_column($page['submissions'], 'animalName'));
+        self::assertSame(2, $page['nextOffset']);
+        self::assertStringContainsString('Premier', $page['submissions'][0]['copy']);
+        $page = $examens->submissions($this->ecoleId, $examen['id'], true, 2, 2 * $taille);
+        self::assertSame(['Copie trois'], array_column($page['submissions'], 'animalName'));
+        self::assertNull($page['nextOffset']);
+        $page = $examens->submissions($this->ecoleId, $examen['id'], true, 0, 1);
+        self::assertCount(1, $page['submissions'], 'une copie au moins, même plus grosse que la page');
+        self::assertSame(1, $page['nextOffset']);
+
+        // Par la route : offset et nextOffset.
+        $r = $this->prof->get("/workspaces/{$this->ecoleId}/exams/{$examen['id']}/submissions?withCopies=1&offset=1");
+        self::assertSame(200, $r->status());
+        self::assertCount(2, $r->json()['submissions']);
+        self::assertNull($r->json()['nextOffset']);
+        self::assertSame(422, $this->prof->get("/workspaces/{$this->ecoleId}/exams/{$examen['id']}/submissions?offset=x")->status());
+    }
+
+    public function testNumeroDEtudiantSansFormuleDeTableur(): void
+    {
+        $this->inscrire($this->eleve, $this->cleEtudiants());
+        $examen = $this->examen();
+        foreach (['=HYPERLINK("https://exemple.test";"voir")', '+33123', '-1', '@SUM(A1)', "E1\t2"] as $numero) {
+            $r = $this->rendre($examen['id'], numero: $numero);
+            self::assertSame(422, $r->status(), $numero);
+            self::assertSame('studentNumber', $r->json()['field']);
+        }
+        foreach (['E-2026-042', '2026/17', 'M2 VET.3', 'Élève 12'] as $numero) {
+            self::assertSame(200, $this->rendre($examen['id'], numero: $numero)->status(), $numero);
+        }
+    }
+
     public function testCopiesEtIdentitesChiffrees(): void
     {
         $this->inscrire($this->eleve, $this->cleEtudiants());

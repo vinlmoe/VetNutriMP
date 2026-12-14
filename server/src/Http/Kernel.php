@@ -27,6 +27,10 @@ final class Kernel
         'Referrer-Policy' => 'no-referrer',
         'Content-Security-Policy' => "default-src 'none'; frame-ancestors 'none'",
         'X-Frame-Options' => 'DENY',
+        // Aussi posés par public/.htaccess : ils restent là si mod_headers manque.
+        'Strict-Transport-Security' => 'max-age=31536000; includeSubDomains',
+        'Cross-Origin-Opener-Policy' => 'same-origin',
+        'Permissions-Policy' => 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
     ];
 
     /** Taille maximale d'un corps de requête par défaut (http.max_body_bytes). */

@@ -70,6 +70,7 @@ final class WorkspaceService
         $nom = self::validerNom($nom);
         return $this->db->transaction(function () use ($createurId, $type, $nom, $coordonnees): array {
             $this->exigerCompteActif($createurId);
+            $this->exigerCompteValide($createurId);
             $id = $this->inserer($type, $nom, $coordonnees, null, $createurId);
             $this->insererMembre($id, $createurId, Role::RESPONSABLE);
             return $this->get($id) + ['role' => Role::RESPONSABLE];
@@ -214,6 +215,7 @@ final class WorkspaceService
                 ?? throw ApiException::notFound('member_not_found', 'Ce compte n\'est pas membre de cet espace.');
             if ($actuel->role === Role::RESPONSABLE && $role !== Role::RESPONSABLE) {
                 $this->exigerAutreResponsable($workspaceId, $userId);
+                $this->revoquerClesDe($workspaceId, $userId);
             }
             $this->db->execute(
                 'UPDATE workspace_members SET role = ?, updated_at = ? WHERE workspace_id = ? AND user_id = ?',
@@ -224,7 +226,8 @@ final class WorkspaceService
     }
 
     /**
-     * Retire un membre (ou départ volontaire). Ses données restent à l'espace.
+     * Retire un membre (ou départ volontaire). Ses données restent à l'espace ;
+     * les clés d'invitation qu'il a créées sont révoquées.
      * Refuse de retirer le dernier responsable et de vider l'espace personnel.
      */
     public function removeMember(string $workspaceId, string $userId): void
@@ -240,7 +243,21 @@ final class WorkspaceService
                 $this->exigerAutreResponsable($workspaceId, $userId);
             }
             $this->db->execute('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [$workspaceId, $userId]);
+            $this->revoquerClesDe($workspaceId, $userId);
         });
+    }
+
+    /**
+     * Révoque les clés d'invitation de l'espace créées par ce compte : qui
+     * quitte l'espace, en est retiré ou n'en est plus responsable ne doit pas
+     * pouvoir y revenir (ni y faire entrer quelqu'un) avec une clé qu'il a gardée.
+     */
+    private function revoquerClesDe(string $workspaceId, string $userId): void
+    {
+        $this->db->execute(
+            'UPDATE invitation_keys SET revoked_at = ? WHERE workspace_id = ? AND created_by = ? AND revoked_at IS NULL',
+            [Dates::toDb($this->clock->now()), $workspaceId, $userId]
+        );
     }
 
     /**
@@ -350,6 +367,22 @@ final class WorkspaceService
         $statut = $this->db->fetchValue('SELECT status FROM users WHERE id = ?', [$userId]);
         if ($statut !== 'active') {
             throw ApiException::forbidden('account_not_active', 'Le compte n\'est pas actif.');
+        }
+    }
+
+    /**
+     * Créer un cabinet ou une école est réservé aux comptes validés par un
+     * administrateur : un compte entré par une clé d'invitation (une clé
+     * d'étudiant sert à toute une promotion) ne peut pas ouvrir d'espace ni,
+     * de là, émettre ses propres clés.
+     */
+    private function exigerCompteValide(string $userId): void
+    {
+        if ((int) $this->db->fetchValue('SELECT invited_only FROM users WHERE id = ?', [$userId]) === 1) {
+            throw ApiException::forbidden(
+                'account_not_validated',
+                'La création d\'un espace est réservée aux comptes validés par un administrateur.'
+            );
         }
     }
 

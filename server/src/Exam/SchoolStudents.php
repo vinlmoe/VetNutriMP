@@ -191,8 +191,15 @@ final class SchoolStudents
     public static function validerNumero(string $numero): string
     {
         $numero = trim($numero);
-        if (mb_strlen($numero) > self::NUMERO_MAX || preg_match('/[\x00-\x1F\x7F]/u', $numero)) {
-            throw ApiException::validation('Numéro d\'étudiant invalide (une ligne, 64 caractères au plus).', 'studentNumber');
+        // Lettres, chiffres et séparateurs simples, en commençant par une lettre ou un chiffre :
+        // le numéro part dans le CSV des notes, qu'un tableur ne doit pas lire comme une formule
+        // (=, +, -, @ en tête de cellule).
+        if (mb_strlen($numero) > self::NUMERO_MAX
+            || ($numero !== '' && preg_match('/^[\p{L}\p{N}][\p{L}\p{N} ._\/-]*$/u', $numero) !== 1)) {
+            throw ApiException::validation(
+                'Numéro d\'étudiant invalide (64 caractères au plus : lettres, chiffres, espace, point, tiret, barre oblique).',
+                'studentNumber'
+            );
         }
         return $numero;
     }

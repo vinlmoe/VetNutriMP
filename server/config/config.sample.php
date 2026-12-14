@@ -65,14 +65,18 @@ return [
         // Exemple : 'X-Forwarded-For' et ['10.0.0.0/8', '2001:db8::/32'].
         'trusted_proxy_header' => null,
         'trusted_proxies' => [],
-        // Connexion : échecs tolérés dans la fenêtre (secondes) par IP et par
-        // couple (adresse de compte, IP)…
+        // Connexion : échecs tolérés dans la fenêtre (secondes) par couple
+        // (adresse de compte, IP)…
         'login_max_failures' => 5,
         'login_window' => 900,
+        // …par IP, tous comptes confondus (plus haut : une école ou un cabinet
+        // sort par une seule adresse ; une IPv6 est comptée par réseau /64)…
+        'login_ip_max_failures' => 30,
         // …et plafond global par compte, toutes IP confondues (attaque
-        // répartie). Au-delà, seul un compte à double authentification qui
-        // présente le bon mot de passe et le bon code, depuis une IP sans
-        // échec récent, peut encore se connecter.
+        // répartie). Au-delà, se connectent encore : un appareil déjà connu du
+        // compte (cookie __Host-vn_device) avec le bon mot de passe, et un
+        // compte à double authentification qui présente le bon mot de passe
+        // et le bon code depuis une IP sans échec récent.
         'login_account_max_failures' => 50,
     ],
 

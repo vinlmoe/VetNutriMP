@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Service
 
+import fr.vetbrain.vetnutri_mp.Utils.Csv
 import fr.vetbrain.vetnutri_mp.Data.ExamGrade
 
 class ExamGradingCsvService {
@@ -72,8 +73,6 @@ class ExamGradingCsvService {
         return lines.joinToString("\n")
     }
 
-    private fun escapeCsv(value: String): String {
-        val escaped = value.replace("\"", "\"\"")
-        return "\"$escaped\""
-    }
+    /** Cellule entre guillemets ; un texte qui commence comme une formule est neutralisé ([Csv]). */
+    private fun escapeCsv(value: String): String = Csv.champ(value, separateur = ',', toujoursEntreGuillemets = true)
 }

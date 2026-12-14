@@ -38,6 +38,8 @@ final class AuthController
 {
     /** Inscriptions par IP et par heure (courriels envoyés à des tiers). */
     private const REGISTER_MAX_PAR_IP = 10;
+    /** Inscriptions par adresse de courriel et par heure (courriels envoyés à cette adresse). */
+    private const REGISTER_MAX_PAR_ADRESSE = 3;
     /** Demandes de réinitialisation : par adresse et par IP, par heure. */
     private const FORGOT_MAX_PAR_ADRESSE = 3;
     private const FORGOT_MAX_PAR_IP = 20;
@@ -87,6 +89,19 @@ final class AuthController
         }
         $limiteur->hit('register_ip', $req->ip());
 
+        $reponse = Response::json([
+            'status' => User::STATUS_PENDING_EMAIL,
+            'message' => 'Si cette adresse peut être utilisée, un courriel de confirmation vient d\'y être envoyé. Ouvrez le lien qu\'il contient (valable 48 heures).',
+        ], 201);
+        // Au plus 3 inscriptions par adresse et par heure : au-delà, même
+        // réponse mais plus aucun courriel (un tiers ne peut pas faire écrire
+        // en boucle à une adresse qui n'est pas la sienne).
+        $adresse = BlindIndex::normalizeEmail($email);
+        if ($limiteur->isLimited('register_account', $adresse, self::REGISTER_MAX_PAR_ADRESSE, self::HEURE)) {
+            return $reponse;
+        }
+        $limiteur->hit('register_account', $adresse);
+
         $existant = $app->users()->findByEmail($email);
         if ($existant === null) {
             try {
@@ -117,10 +132,7 @@ final class AuthController
             self::envoyer($app, $app->mailTemplates()->accountAlreadyExists($existant->email, self::nomPourCourriel($existant)));
         }
 
-        return Response::json([
-            'status' => User::STATUS_PENDING_EMAIL,
-            'message' => 'Si cette adresse peut être utilisée, un courriel de confirmation vient d\'y être envoyé. Ouvrez le lien qu\'il contient (valable 48 heures).',
-        ], 201);
+        return $reponse;
     }
 
     /**
@@ -176,7 +188,12 @@ final class AuthController
                 : ApiException::unauthorized('invalid_credentials', 'Adresse ou mot de passe incorrect.');
         }
         $doubleAuthentification = $user->isAdmin() || $user->totpEnabled;
-        if ($sousAttaque && (!$doubleAuthentification || $limiteur->hasRecentFailures($ip))) {
+        // Compte sous attaque : passent encore un appareil déjà connu de ce
+        // compte (le bon mot de passe vient d'être vérifié) et un compte à
+        // double authentification depuis une IP sans échec récent.
+        $jetonAppareil = $req->cookie(KnownDevices::COOKIE_NAME);
+        $appareilConnu = $app->knownDevices()->isKnown($user->id, $jetonAppareil);
+        if ($sousAttaque && !$appareilConnu && (!$doubleAuthentification || $limiteur->hasRecentFailures($ip))) {
             throw $limiteur->tooManyAttempts();
         }
 
@@ -208,8 +225,10 @@ final class AuthController
         [$session, $jeton] = $app->sessions()->start($user->id, $totpVerifie, $req->cookie(SessionManager::COOKIE_NAME));
         $user = $app->users()->requireById($user->id);
 
+        $appareils = $app->knownDevices();
         return Response::json(self::profil($app, $user, $session))
-            ->withCookie($app->sessions()->cookieHeader($jeton));
+            ->withCookie($app->sessions()->cookieHeader($jeton))
+            ->withCookie($appareils->cookieHeader($appareils->remember($user->id, $jetonAppareil)));
     }
 
     /** POST /auth/logout : ferme la session courante et efface le cookie. */
@@ -320,8 +339,26 @@ final class AuthController
     public static function totpConfirm(Request $req, App $app): array
     {
         $user = $req->requireUser();
-        $codes = $app->twoFactor()->confirm($user->id, (string) $req->string('code', true, 64));
-        $app->sessions()->markTotpVerified($req->requireSession());
+        $code = (string) $req->string('code', true, 64);
+        // Essais limités comme à la connexion : sur une session laissée
+        // ouverte, le code ne doit pas pouvoir être cherché par essais.
+        $limiteur = $app->rateLimiter();
+        if ($limiteur->isLimited('totp_confirm', $user->id, self::REAUTH_MAX, self::REAUTH_FENETRE)) {
+            throw ApiException::tooManyRequests(self::REAUTH_FENETRE);
+        }
+        try {
+            $codes = $app->twoFactor()->confirm($user->id, $code);
+        } catch (ApiException $e) {
+            if ($e->errorCode() === 'validation_error') {
+                $limiteur->hit('totp_confirm', $user->id);
+            }
+            throw $e;
+        }
+        $limiteur->clear('totp_confirm', $user->id);
+        $session = $req->requireSession();
+        $app->sessions()->markTotpVerified($session);
+        // Les autres sessions du compte (ouvertes avant l'activation) sont fermées.
+        $app->sessions()->destroyAllForUser($user->id, $session->id);
         self::envoyer($app, $app->mailTemplates()->totpEnabled($user->email, self::nomPourCourriel($user)));
         return [
             'enabled' => true,
@@ -342,6 +379,7 @@ final class AuthController
         }
         self::exigerMotDePasse($req, $app, $user);
         $app->twoFactor()->disable($user->id);
+        $app->sessions()->destroyAllForUser($user->id, $req->requireSession()->id);
         self::envoyer($app, $app->mailTemplates()->totpDisabled($user->email, self::nomPourCourriel($user)));
         return null;
     }

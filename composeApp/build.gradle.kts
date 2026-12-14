@@ -192,9 +192,11 @@ kotlin {
     }
 }
 
-// Génère AppSecretsGenerated.kt dans build/ (ignoré par git) depuis local.properties
+// Génère AppSecretsGenerated.kt dans build/ (ignoré par git) depuis local.properties.
+// Dans localMain (applications installées) et jamais dans commonMain : commonMain est aussi compilé
+// pour la version web, dont le .wasm est public (les clés jsonbin y seraient lisibles par tous).
 val generateSecrets = tasks.register("generateSecrets") {
-    val outputDir = layout.buildDirectory.dir("generated/secrets/commonMain/fr/vetbrain/vetnutri_mp/Utils")
+    val outputDir = layout.buildDirectory.dir("generated/secrets/localMain/fr/vetbrain/vetnutri_mp/Utils")
     outputs.dir(outputDir)
     inputs.property("createKey", jsonbinCreateKey)
     inputs.property("readKey", jsonbinReadKey)
@@ -221,7 +223,7 @@ val generateSecrets = tasks.register("generateSecrets") {
         )
     }
 }
-kotlin.sourceSets["commonMain"].kotlin
+kotlin.sourceSets["localMain"].kotlin
     .srcDir(generateSecrets.map { it.outputs.files })
 
 // ---------------------------------------------------------------------------
@@ -285,6 +287,28 @@ tasks.register<Sync>("siteWeb") {
     filesMatching("index.html") {
         filter { ligne ->
             ligne.replace("<!-- csp-site -->", "<meta http-equiv=\"Content-Security-Policy\" content=\"$csp\">")
+        }
+    }
+    // Garde-fou : aucune clé jsonbin dans un fichier du site (le .wasm est public). Les clés ne
+    // sont compilées que pour les applications installées (localMain) ; si une modification les
+    // ramenait dans le code commun, la construction du site échoue ici.
+    val cles = listOf(jsonbinCreateKey, jsonbinReadKey).filter { it.length >= 8 }
+    val dossierSite = layout.buildDirectory.dir("siteWeb")
+    doLast {
+        val octetsCles = cles.map { it.toByteArray(Charsets.UTF_8) }
+        dossierSite.get().asFile.walkTopDown().filter { it.isFile }.forEach { fichier ->
+            val contenu = fichier.readBytes()
+            octetsCles.forEach { cle ->
+                var i = 0
+                while (i <= contenu.size - cle.size) {
+                    var j = 0
+                    while (j < cle.size && contenu[i + j] == cle[j]) j++
+                    if (j == cle.size) {
+                        throw GradleException("Une clé jsonbin figure dans ${fichier.name} : le site ne doit contenir aucun secret.")
+                    }
+                    i++
+                }
+            }
         }
     }
 }

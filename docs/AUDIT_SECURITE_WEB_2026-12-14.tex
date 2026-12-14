@@ -410,6 +410,51 @@ fermées, arrondir les poids et regrouper les délais.
         venant de copies du dépôt, aucun déploiement automatique.
 \end{itemize}
 
+\section{Corrections apportées}\label{sec:corrections}
+
+Les constats à traiter avant l'ouverture sont corrigés (migration \code{0012\_durcissement.sql}).
+Les tests du serveur passent (351, sur MariaDB 10.11) ; chaque correction du serveur a son test.
+
+\begin{longtable}{@{}l p{12.6cm}@{}}
+\toprule
+Réf. & Correction \\
+\midrule
+\endhead
+\ref{m:cles-retrait} & Les clés créées par un membre sont révoquées quand il quitte l'espace, en est
+retiré ou n'en est plus responsable (\code{WorkspaceService::revoquerClesDe}). Le plafond des clés
+\code{responsable} n'est pas changé. \\
+\ref{m:cles-validation} & Un compte activé par une clé d'invitation porte \code{invited\_only} : il
+ne peut pas créer de cabinet ni d'école (403 \code{account\_not\_validated}) tant qu'un administrateur
+ne l'a pas validé (\code{POST /admin/accounts/\{id\}/validate}). Il garde son espace personnel. \\
+\ref{m:verrouillage} & Appareil connu (cookie \code{\_\_Host-vn\_device}, table \code{known\_devices}) :
+avec le bon mot de passe, il passe le plafond global d'échecs du compte. IPv6 comptée par réseau /64.
+Seuil par IP porté à 30 (5 par couple adresse--IP inchangé). Trois inscriptions par adresse et par
+heure. \textbf{Non traité} : la réponse distincte d'un compte à double authentification sous attaque ;
+les applications installées ne renvoient pas le cookie d'appareil. \\
+\ref{m:csv} & \code{Utils/Csv} : toute cellule de texte qui commence comme une formule est précédée
+d'une apostrophe, dans tous les exports (notes, aliments, exploration multiration, statistiques,
+référentiels). Numéro d'étudiant restreint côté serveur (lettres, chiffres, séparateurs simples). \\
+\ref{m:html} & \code{Export/AssainisseurHtml} : le HTML brut d'un conseil passe par une liste fermée
+de balises et d'attributs (ni script, ni style, ni adresse externe) ; couleur d'un texte contrôlée ;
+JavaScript désactivé dans l'aperçu iOS. \\
+\ref{m:jsonbin} & Les clés jsonbin sont générées et utilisées dans \code{localMain} seulement ;
+\code{siteWeb} échoue si une clé figure dans un fichier du site. \\
+\ref{m:dos} (copies) & La liste des remises ne lit plus le contenu des copies ; avec les copies, le
+serveur répond par pages bornées en volume (\code{nextOffset}), que le client lit l'une après
+l'autre. Les autres points de \ref{m:dos} restent à traiter. \\
+\ref{f:totp} & \code{/auth/totp/confirm} limité à cinq codes faux par quart d'heure ; activer ou
+désactiver la double authentification ferme les autres sessions. \\
+\ref{f:deploiement} & \code{.htaccess} du dossier parent ajouté à la liste des fichiers à envoyer ;
+transport \code{file} refusé en production et sous \code{public/} ; \code{debug} ignoré en
+production ; HSTS, \code{Cross-Origin-Opener-Policy} et \code{Permissions-Policy} posés aussi par
+PHP ; \code{display\_errors} coupé dans le contrôleur frontal. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Vérification du client.} Les corrections Kotlin (CSV, HTML, clés, lecture des copies par
+pages) ont leurs tests (\code{CsvTest}, \code{AssainisseurHtmlTest}). La compilation iOS de
+l'aperçu (\path{HtmlPreviewDialog.ios.kt}) n'est vérifiée que par l'intégration continue.
+
 \section{Ordre de traitement proposé}
 
 \begin{enumerate}

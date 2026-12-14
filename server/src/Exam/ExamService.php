@@ -32,6 +32,11 @@ final class ExamService
 
     /** Taille maximale d'une copie (JSON de l'export de l'application). */
     public const MAX_COPY_BYTES = 4 * 1024 * 1024;
+    /**
+     * Volume de copies renvoyé par page avec withCopies (au moins une copie par page) : la
+     * liste ne tient jamais toutes les copies d'un examen en mémoire.
+     */
+    public const PAGE_COPY_BYTES = 12 * 1024 * 1024;
     private const CODE_MAX = 100;
     private const TITRE_MAX = 200;
     private const CONSIGNES_MAX = 20000;
@@ -155,17 +160,39 @@ final class ExamService
      * Copies rendues pour l'examen, avec l'identité de l'étudiant (déchiffrée) et, avec
      * $avecCopies, le texte JSON de chaque copie.
      *
-     * @return list<array<string, mixed>>
+     * Sans $avecCopies : toutes les remises, sans lire le contenu des copies. Avec : une page
+     * à partir de $offset, arrêtée quand le volume des copies atteint PAGE_COPY_BYTES ;
+     * « nextOffset » donne la suite (null : fin). Une copie ne se lit que par sa propre requête.
+     *
+     * @return array{submissions: list<array<string, mixed>>, nextOffset: int|null}
      */
-    public function submissions(string $workspaceId, string $examId, bool $avecCopies): array
+    public function submissions(string $workspaceId, string $examId, bool $avecCopies, int $offset = 0, int $volumePage = self::PAGE_COPY_BYTES): array
     {
         $this->get($workspaceId, $examId);
+        // Tout sauf copy_enc (jusqu'à 4 Mo par remise).
         $lignes = $this->db->fetchAll(
-            'SELECT s.*, r.result_enc, r.graded_attempt, r.updated_at AS result_updated_at
+            'SELECT s.id, s.student_user_id, s.student_name_enc, s.student_email_enc, s.student_number_enc,
+                    s.attempt, s.first_submitted_at, s.submitted_at, s.copy_bytes, s.copy_sha256, s.animal_name_enc,
+                    r.result_enc, r.graded_attempt, r.updated_at AS result_updated_at
              FROM exam_submissions s LEFT JOIN exam_results r ON r.submission_id = s.id
              WHERE s.exam_id = ? ORDER BY s.first_submitted_at, s.id',
             [$examId]
         );
+        $suite = null;
+        if ($avecCopies) {
+            $offset = max(0, $offset);
+            $page = [];
+            $volume = 0;
+            foreach (array_slice($lignes, $offset) as $i => $l) {
+                if ($page !== [] && $volume + (int) $l['copy_bytes'] > $volumePage) {
+                    $suite = $offset + $i;
+                    break;
+                }
+                $volume += (int) $l['copy_bytes'];
+                $page[] = $l;
+            }
+            $lignes = $page;
+        }
         $liste = [];
         foreach ($lignes as $l) {
             $id = (string) $l['id'];
@@ -194,11 +221,12 @@ final class ExamService
                 'result' => $l['result_enc'] === null ? null : $this->resultat($workspaceId, $id, $l),
             ];
             if ($avecCopies) {
-                $copie['copy'] = $this->cipher->decrypt($workspaceId, 'exam_submissions', 'copy_enc', $id, (string) $l['copy_enc']);
+                $chiffre = (string) $this->db->fetchValue('SELECT copy_enc FROM exam_submissions WHERE id = ?', [$id]);
+                $copie['copy'] = $this->cipher->decrypt($workspaceId, 'exam_submissions', 'copy_enc', $id, $chiffre);
             }
             $liste[] = $copie;
         }
-        return $liste;
+        return ['submissions' => $liste, 'nextOffset' => $suite];
     }
 
     /**

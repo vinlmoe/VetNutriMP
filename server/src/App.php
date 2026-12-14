@@ -6,6 +6,7 @@ namespace VetNutri;
 
 use VetNutri\Admin\AdminBootstrap;
 use VetNutri\Admin\AdminLog;
+use VetNutri\Auth\KnownDevices;
 use VetNutri\Auth\OneTimeTokens;
 use VetNutri\Auth\PasswordHasher;
 use VetNutri\Auth\RateLimiter;
@@ -170,7 +171,13 @@ final class App
             $this->config->int('security.login_max_failures', 5),
             $this->config->int('security.login_window', 900),
             $this->config->int('security.login_account_max_failures', 50),
+            $this->config->int('security.login_ip_max_failures', 30),
         ));
+    }
+
+    public function knownDevices(): KnownDevices
+    {
+        return $this->service('knownDevices', fn (): KnownDevices => new KnownDevices($this->db(), $this->clock()));
     }
 
     public function tokens(): OneTimeTokens
@@ -452,7 +459,11 @@ final class App
     {
         return $this->service('mailer', fn (): Mailer => match ($this->config->string('mail.transport', 'mail')) {
             'memory' => new MemoryMailer(),
-            'file' => new FileMailer($this->config->string('mail.directory')),
+            'file' => new FileMailer(
+                $this->config->string('mail.directory'),
+                dirname(__DIR__) . '/public',
+                $this->config->isProduction(),
+            ),
             default => new PhpMailer($this->config->string('mail.from'), $this->config->string('mail.from_name', 'VetNutri')),
         });
     }
@@ -471,6 +482,7 @@ final class App
             $this->users(),
             $this->db(),
             $this->config->int('catalog.history_versions', Purger::CATALOG_HISTORY_VERSIONS),
+            $this->knownDevices(),
         ));
     }
 

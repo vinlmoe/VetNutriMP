@@ -142,4 +142,32 @@ final class InvitationServiceTest extends IntegrationTestCase
         self::assertNull($this->app->workspaces()->membership($this->ecole, $etudiant->id));
         self::assertSame(User::STATUS_PENDING_ADMIN, $users->confirmEmail($etudiant->id)->status, 'sans effet une seconde fois');
     }
+
+    public function testClesDUnResponsableRetireOuRetrogradeSontRevoquees(): void
+    {
+        $invitations = $this->app->invitations();
+        $espaces = $this->app->workspaces();
+        $second = $this->createUser('second@example.org');
+        $espaces->addMember($this->ecole, $second->id, Role::RESPONSABLE);
+        $cleDuSecond = $invitations->create($this->ecole, $second->id, Role::RESPONSABLE, $this->clock->now()->modify('+30 days'), 50)['key'];
+        $cleDuPremier = $invitations->create($this->ecole, $this->responsable->id, Role::LECTURE, $this->clock->now()->modify('+30 days'), 50)['key'];
+
+        // Retiré de l'espace : sa clé ne le fait pas revenir.
+        $espaces->removeMember($this->ecole, $second->id);
+        try {
+            $invitations->redeem($cleDuSecond, $second->id);
+            self::fail('clé d\'un membre retiré');
+        } catch (ApiException $e) {
+            self::assertSame('invalid_invitation', $e->errorCode());
+        }
+        self::assertNull($espaces->membership($this->ecole, $second->id));
+        // Les clés des autres membres restent valables.
+        self::assertNotNull($invitations->findValid($cleDuPremier));
+
+        // Rétrogradé : ses clés de responsable sont révoquées aussi.
+        $espaces->addMember($this->ecole, $second->id, Role::RESPONSABLE);
+        $nouvelle = $invitations->create($this->ecole, $second->id, Role::RESPONSABLE, $this->clock->now()->modify('+30 days'), 50)['key'];
+        $espaces->changeRole($this->ecole, $second->id, Role::LECTURE);
+        self::assertNull($invitations->findValid($nouvelle));
+    }
 }

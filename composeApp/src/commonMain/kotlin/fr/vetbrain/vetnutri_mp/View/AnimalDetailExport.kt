@@ -289,7 +289,8 @@ internal fun buildCompteRenduHtml(
                                         }
                                         "<table><thead>$headers</thead><tbody>$rows</tbody></table>"
                                 }
-                                is fr.vetbrain.vetnutri_mp.Export.TextBlock.RawHtml -> block.html
+                                is fr.vetbrain.vetnutri_mp.Export.TextBlock.RawHtml ->
+                                        fr.vetbrain.vetnutri_mp.Export.AssainisseurHtml.assainir(block.html)
                         }
                 }
                 return if (lines.isEmpty()) "<p class='muted'>-</p>" else lines.joinToString("\n")

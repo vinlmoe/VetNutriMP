@@ -49,7 +49,7 @@ server/
 │   ├── Schema/          DataSchema (règles), RoomSchemaConverter (schéma Room → SQL),
 │   │                    RoomTables (métadonnées des tables synchronisées, générées)
 │   └── Support/         Clock, Dates, Uuid, Tokens, Log
-├── migrations/          NNNN_nom.sql (0003 : générée depuis le schéma Room ; 0004 à 0011 : à la main)
+├── migrations/          NNNN_nom.sql (0003 : générée depuis le schéma Room ; 0004 à 0012 : à la main)
 ├── bin/                 ligne de commande : migrate.php, cron.php, genkey.php,
 │                        make-admin.php, import-catalog.php, research-export.php,
 │                        generate-data-schema.php (développement)
@@ -90,13 +90,28 @@ server/
   l'adresse d'un confrère avant lui ne récupère pas le compte que ce dernier confirme.
   Nom et numéro d'ordre : une seule ligne, sans caractère de contrôle. Le courriel de
   confirmation n'affiche pas le nom saisi (« Bonjour, »), et aucun courriel n'en affiche
-  tant que l'adresse n'est pas confirmée.
-- **Limitation des connexions** (fenêtre de 15 min) : 5 échecs par IP, 5 par couple
-  (adresse, IP), plafond global de 50 par adresse (`security.login_account_max_failures`).
-  Le plafond global atteint, la réponse est 429 que le mot de passe soit juste ou non ;
-  seul un compte à double authentification passe encore (bon mot de passe et bon code,
-  depuis une IP sans échec récent) : un administrateur ne peut pas être tenu hors
-  ligne. 5 codes de double authentification faux par compte bloquent la saisie du code.
+  tant que l'adresse n'est pas confirmée. Au plus 3 inscriptions par adresse et par heure :
+  au-delà, même réponse mais plus aucun courriel.
+- **Compte entré par une clé d'invitation** (`invitedOnly`, migration 0012) : actif sans
+  validation par un administrateur, il ne peut pas créer de cabinet ni d'école
+  (`POST /workspaces` : 403 `account_not_validated`), donc pas non plus émettre ses propres
+  clés. Un administrateur lève la restriction par `POST /admin/accounts/{id}/validate`.
+- **Clés d'invitation d'un membre qui part** : quand un membre quitte un espace, en est
+  retiré ou n'en est plus responsable, les clés qu'il y avait créées sont révoquées.
+- **Limitation des connexions** (fenêtre de 15 min) : 5 échecs par couple (adresse, IP),
+  30 par IP tous comptes confondus (`security.login_ip_max_failures` : une école ou un
+  cabinet sort par une seule adresse), plafond global de 50 par adresse
+  (`security.login_account_max_failures`). Une adresse IPv6 est comptée par réseau /64.
+  Le plafond global atteint, la réponse est 429 que le mot de passe soit juste ou non.
+  Passent encore : un **appareil connu** du compte avec le bon mot de passe (cookie
+  `__Host-vn_device`, posé à chaque connexion réussie, 180 jours ; table `known_devices`,
+  empreinte seule ; il ne donne aucun accès par lui-même), et un compte à double
+  authentification (bon mot de passe et bon code, depuis une IP sans échec récent). Un
+  tiers ne tient donc pas un compte hors ligne avec de mauvais mots de passe. Les
+  applications installées ne renvoient pas ce cookie : elles restent soumises au plafond.
+  5 codes de double authentification faux par compte bloquent la saisie du code, à la
+  connexion comme à l'activation (`/auth/totp/confirm`). Activer ou désactiver la double
+  authentification ferme les autres sessions du compte.
 - **Connexion d'une adresse inconnue** : une seule vérification de mot de passe, contre
   une empreinte factice aux mêmes paramètres (même durée qu'un compte existant).
 - **IP derrière un mandataire** : `security.trusted_proxy_header` n'est lu que si
@@ -137,7 +152,8 @@ GRANT ALL ON vetnutri_test.* TO 'vetnutri'@'127.0.0.1';
 
 En développement, `'mail' => ['transport' => 'memory']` évite tout envoi (`'file'` les écrit
 dans un dossier, voir « Serveur de test ») et
-`'debug' => true` ajoute le détail des erreurs 500 dans la réponse (jamais en production).
+`'debug' => true` ajoute le détail des erreurs 500 dans la réponse (ignoré quand `'env'` vaut
+`'production'`).
 Le cookie `__Host-` étant `Secure`, un navigateur ne le renvoie qu'en HTTPS (ou sur
 `localhost` pour certains navigateurs).
 
@@ -151,7 +167,8 @@ la production) :
 - `'mail' => ['transport' => 'file', 'directory' => '/chemin/hors/public/courriels', …]` :
   chaque courriel (confirmation d'adresse, réinitialisation, validation) devient un fichier
   texte ; le jeton est dans le lien (`#jeton=…`). Ces fichiers contiennent des jetons
-  valides : dossier hors de la racine web, et jamais ce transport en production ;
+  valides : dossier hors de la racine web, et jamais ce transport en production (le serveur
+  refuse les deux : dossier sous `public/`, ou `'env' => 'production'`) ;
 - configuration hors du dépôt possible avec la variable `VETNUTRI_CONFIG`.
 
 Parcours vérifié (inscription → confirmation → `make-admin.php` → double authentification
@@ -509,7 +526,8 @@ jour, voir « Mise à jour » plus bas.
    données), noter hôte, nom, utilisateur, mot de passe. Encodage par défaut :
    le serveur crée ses tables en `utf8mb4`.
 2. **Fichiers** (SFTP) : envoyer `public/`, `src/`, `bootstrap.php`, `migrations/`,
-   `bin/`, `config/config.sample.php` dans un dossier, par exemple `~/vetnutri/`. Ne pas
+   `bin/`, `config/config.sample.php` **et `.htaccess`** (celui de `server/`, fichier caché :
+   vérifier qu'il est bien arrivé) dans un dossier, par exemple `~/vetnutri/`. Ne pas
    envoyer `vendor/`, `tests/`, `composer.*`, `phpunit.xml.dist`. `public/` contient
    déjà les pages légales (`cgu.html`, `confidentialite.html`, `terms.html`,
    `privacy.html`) : les faire relire avant la mise en ligne (voir « Compte et
@@ -529,7 +547,7 @@ jour, voir « Mise à jour » plus bas.
    localement avec `php bin/genkey.php` puis envoyée par SFTP), droits 0600. Copier le
    fichier **hors ligne** (coffre, support chiffré) avant toute mise en service : sans
    elle, les données chiffrées de la base sont perdues.
-7. **Migrations** (voir ci-dessous) : `0001` à `0011` ; `php bin/migrate.php --status`
+7. **Migrations** (voir ci-dessous) : `0001` à `0012` ; `php bin/migrate.php --status`
    doit les montrer toutes appliquées.
 8. **Premier administrateur** (voir ci-dessous) : sans lui, personne ne peut valider
    les inscriptions.
@@ -1335,7 +1353,7 @@ chaque remise) ; tests : `tests/Integration/ExamensTest.php`.
 | `POST /api/v1/workspaces/{id}/exams` `{examCode, exerciseCode, title, instructions, opensAt, closesAt, status}` | crée (vétérinaire, responsable) → **201** ; hors école : 403 `not_a_school` ; identifiants pris : 409 `exam_code_taken` |
 | `PATCH …/exams/{examId}` `{…, rowVersion}` | modifie, clôt (`status: "clos"`), rouvre ; version périmée : 409 `exam_version_mismatch` |
 | `DELETE …/exams/{examId}` | supprime un examen sans remise (sinon 409 `exam_has_submissions`) → 204 |
-| `GET …/exams/{examId}/submissions[?withCopies=1]` | copies remises : identité (figée à la remise, sinon celle de l'inscription ; `enrolled`), remise (`attempt`), note enregistrée, copie si demandée |
+| `GET …/exams/{examId}/submissions[?withCopies=1[&offset=n]]` | copies remises : identité (figée à la remise, sinon celle de l'inscription ; `enrolled`), remise (`attempt`), note enregistrée. Sans `withCopies` : toutes les remises, sans leur contenu. Avec : une page de copies bornée en volume (12 Mo, une copie au moins) à partir de `offset` ; `nextOffset` donne la page suivante (null : fin) |
 | `PUT …/exams/{examId}/results` `{results: [{submissionId, attempt, score, maxScore, detail: [{label, points, maxPoints, ok}], comment}]}` | enregistre des notes ; `attempt` = remise notée (obligatoire, 422 au-delà de la remise actuelle) → `{saved, outdated, exam}` |
 | `POST` / `DELETE …/exams/{examId}/results/publish` | publie (examen clos ou clôture passée, sinon 409 `exam_still_open`) / dépublie les notes → examen |
 | `GET /api/v1/workspaces/{id}/students` | étudiants inscrits (vétérinaire, responsable) |

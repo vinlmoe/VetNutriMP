@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace VetNutri\Maintenance;
 
+use VetNutri\Auth\KnownDevices;
 use VetNutri\Auth\OneTimeTokens;
 use VetNutri\Auth\RateLimiter;
 use VetNutri\Auth\SessionManager;
@@ -32,10 +33,11 @@ final class Purger
         private readonly UserRepository $users,
         private readonly Database $db,
         private readonly int $versionsHistorique = self::CATALOG_HISTORY_VERSIONS,
+        private readonly ?KnownDevices $knownDevices = null,
     ) {
     }
 
-    /** @return array{sessions: int, tokens: int, loginAttempts: int, staleAccounts: int, catalogHistory: int} */
+    /** @return array{sessions: int, tokens: int, loginAttempts: int, staleAccounts: int, catalogHistory: int, knownDevices: int} */
     public function run(): array
     {
         return [
@@ -44,6 +46,7 @@ final class Purger
             'loginAttempts' => $this->rateLimiter->purge(),
             'staleAccounts' => $this->users->deleteStaleUnvalidated(self::STALE_ACCOUNT_DAYS),
             'catalogHistory' => $this->purgeCatalogHistory(),
+            'knownDevices' => $this->knownDevices?->purge() ?? 0,
         ];
     }
 

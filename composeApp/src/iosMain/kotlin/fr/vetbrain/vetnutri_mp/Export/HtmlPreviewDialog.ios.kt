@@ -10,7 +10,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.interop.UIKitView
 import androidx.compose.ui.unit.dp
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.readValue
+import platform.CoreGraphics.CGRectZero
 import platform.WebKit.WKWebView
+import platform.WebKit.WKWebViewConfiguration
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
@@ -27,7 +30,11 @@ actual fun HtmlPreviewDialog(
                 text = {
                         UIKitView(
                                 factory = {
-                                        val webView = WKWebView()
+                                        // Aperçu d'un document : aucun script n'a à s'y exécuter (le
+                                        // compte rendu peut contenir un conseil écrit par quelqu'un d'autre).
+                                        val configuration = WKWebViewConfiguration()
+                                        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+                                        val webView = WKWebView(frame = CGRectZero.readValue(), configuration = configuration)
                                         webView.loadHTMLString(html, baseURL = null)
                                         webView
                                 },
