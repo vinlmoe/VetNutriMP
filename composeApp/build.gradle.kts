@@ -29,8 +29,9 @@ plugins {
 
 kotlin {
     // Source set intermédiaire « local » : code des applications installées (Room, SQLite,
-    // fichiers, moteur de synchronisation), partagé par Android, iOS et desktop. commonMain reste
-    // sans Room pour compiler aussi la version web (wasmJs), entièrement en ligne.
+    // fichiers, moteur de synchronisation), partagé par Android, iOS et desktop. commonMain n'a
+    // que les annotations Room (entités, DAO) pour compiler aussi la version web (wasmJs),
+    // entièrement en ligne.
     @OptIn(ExperimentalKotlinGradlePluginApi::class)
     applyDefaultHierarchyTemplate {
         common {
@@ -119,6 +120,9 @@ kotlin {
             implementation(libs.kotlinx.serialization.core)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.serialization.kotlinx.json)
+            // Annotations Room seulement (publiées aussi en wasmJs) : entités, DAO et dépôts sont
+            // communs ; la version web les sert depuis l'espace en ligne (EnLigne/DaosEnLigne).
+            implementation(libs.androidx.room.common)
         }
 
         // Applications installées seulement (voir applyDefaultHierarchyTemplate) : Room et SQLite
@@ -263,11 +267,26 @@ tasks.named<ProcessResources>("wasmJsProcessResources") {
     exclude("data/**", "icons/**")
 }
 
+// Politique de sécurité du site (même texte que server/public/.htaccess, sans frame-ancestors que
+// la balise meta ne prend pas) : posée aussi dans la page, elle reste active si l'hébergement
+// n'envoie pas l'en-tête (mod_headers absent, autre serveur). Seulement dans le site construit :
+// le serveur de développement de webpack en a besoin d'une plus large.
+val cspSiteWeb = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; " +
+    "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://fonts.gstatic.com; " +
+    "object-src 'none'; base-uri 'none'; form-action 'none'"
+
 tasks.register<Sync>("siteWeb") {
     group = "vetnutri"
     description = "Construit la version web (wasmJs, production) dans composeApp/build/siteWeb."
     from(tasks.named("wasmJsBrowserDistribution")) { exclude("**/*.map") }
     into(layout.buildDirectory.dir("siteWeb"))
+    val csp = cspSiteWeb
+    inputs.property("csp", csp)
+    filesMatching("index.html") {
+        filter { ligne ->
+            ligne.replace("<!-- csp-site -->", "<meta http-equiv=\"Content-Security-Policy\" content=\"$csp\">")
+        }
+    }
 }
 
 // Lignes Room du catalogue partagé (format des tables, pour la base du serveur) :

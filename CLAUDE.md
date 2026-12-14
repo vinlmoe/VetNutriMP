@@ -48,8 +48,10 @@ Règles à respecter :
   repository. Hors `DataBase/`, `Repository/` et le code propre aux plateformes (`main.kt` et
   `Service/LegacyV2Migration.kt` desktop, `MainActivity.kt` et `Database/AndroidDatabase.kt` Android,
   `MainViewController.kt` iOS, outil desktop `Outils/ExportLignesCatalogue.kt`), seuls `App.kt`,
-  `AppContainer.kt` et `AppWithDatabase.kt` connaissent Room (`AppDatabase`, DAO, implémentations
-  `DatabaseXxxRepository`). Les dépôts Room se construisent par `RoomRepositories` (`AppContainer.kt`).
+  `AppContainer.kt`, `AppContainerRoom.kt`, `AppWithDatabase.kt` et `EnLigne/` (version web)
+  connaissent les DAO et les implémentations `DatabaseXxxRepository`. Les dépôts se construisent par
+  `DepotsDonnees(daos)` (`AppContainer.kt`) : `RoomRepositories` (`AppContainerRoom.kt`, `AppDatabase`)
+  dans les applications installées, `DaosEnLigne` dans la version web.
 - La logique métier (calculs, équations) appartient au ViewModel, jamais au Composable.
 
 ---
@@ -102,7 +104,8 @@ Ne pas tenter d'uniformiser rétrospectivement — risque de cassure élevé, va
 
 ```
 composeApp/src/commonMain/kotlin/fr/vetbrain/vetnutri_mp/
-├── App.kt                    # Orchestrateur principal (ViewModels + AppContainer)
+├── AppPrincipale.kt          # Orchestrateur principal (ViewModels + AppContainer), commun à la version web
+├── App.kt                    # Entrée des applications installées (localMain : conteneur Room)
 ├── Navigation/               # Routing manuel (Screen, NavController, NavHost)
 ├── View/                     # Écrans Composable
 ├── ViewModel/                # Logique de présentation (StateFlow)
@@ -135,7 +138,7 @@ doit figurer dans au moins un champ. Pour une longue liste, pré-calculer `Reche
 élément et comparer avec `Recherche.mots(requete)`.
 
 ### AppContainer (DI manuel)
-`AppContainer` est un data class avec 16 dépendances construit dans `rememberAppContainer(appDatabase)`. Il n'est pas lazy. Pour ajouter une dépendance, l'ajouter dans `AppContainer.kt` **et** dans `rememberAppContainer`.
+`AppContainer` est un data class avec 16 dépendances construit dans `rememberAppContainer(appDatabase)` (`AppContainerRoom.kt`) et, pour la version web, dans `ConteneurWeb.application`. Il n'est pas lazy. Pour ajouter une dépendance, l'ajouter dans `AppContainer.kt` **et** dans ces deux constructeurs (un nouveau dépôt de données : dans `DepotsDonnees` et, s'il écrit, enveloppé dans `EnLigne/DepotsEnLigne.kt`).
 
 ### Résolveur de nutriments
 `NutrientResolver.AllNutrientResolver(label)` est le point d'entrée unique pour résoudre un label textuel vers un `Nutrient`. Ne pas appeler `getByLabel()` directement sur les enums individuels depuis les couches Repository/Service — passer par `NutrientResolver`.
@@ -263,58 +266,118 @@ plus la mise à jour du catalogue embarqué (`StartupViewModel.catalogueGereParL
   le précédent ; un passage ordinaire sans espace associé ne fait rien. Tests : `SyncEngineRobustesseTest`.
 
 ### Version web (wasmJs) et source set `localMain`
-Source sets : `commonMain` (sans Room, compilé aussi en wasmJs) ← `localMain` (applications installées :
-Android, iOS, desktop ; `applyDefaultHierarchyTemplate` de `build.gradle.kts`) et `wasmJsMain`. `localMain`
-reçoit Room et SQLite (dépendances comprises) : `App.kt`, `AppContainer.kt`, `AppWithDatabase.kt`, `DataBase/`,
-`Repository/Database*Repository`, le moteur `Sync/` (`SyncApiClient`, `SyncEngine`, `SyncManager`,
-`CatalogueSync`, `SessionSync`) et `Utils/Dispatchers.local.kt` (`Dispatchers.IO` ; `Default` en wasm).
-Rien qui importe `androidx.room`, `androidx.sqlite`, `okio.FileSystem.SYSTEM` ou `Dispatchers.IO` en
-`commonMain` (vérifié par `compileKotlinWasmJs`, que construit `siteWeb`).
+Source sets : `commonMain` (compilé aussi en wasmJs) ← `localMain` (applications installées : Android, iOS,
+desktop ; `applyDefaultHierarchyTemplate` de `build.gradle.kts`) et `wasmJsMain`. `commonMain` n'a de Room que
+les annotations (`androidx.room:room-common`, publié pour wasmJs) : entités (`DataBase/Entity.kt`), interfaces
+DAO (`CommonDao.kt`, `ReferenceDao.kt`), `Mappers`, `Converters` et tous les `Repository/Database*Repository`
+y sont, pour être réutilisés tels quels par la version web. `localMain` reçoit Room et SQLite (runtime,
+driver, KSP) : `App.kt`, `AppContainerRoom.kt` (`RoomRepositories`, `rememberAppContainer`),
+`AppWithDatabase.kt`, `DataBase/AppDatabase` et les classes qui ouvrent la base, le moteur `Sync/`
+(`SyncApiClient`, `SyncEngine`, `SyncManager`, `CatalogueSync`, `SessionSync`) et `Utils/Dispatchers.local.kt`
+(`Dispatchers.IO` ; `Default` en wasm). Rien en `commonMain` qui importe `androidx.room` hors des annotations
+et de `OnConflictStrategy`, ni `androidx.sqlite`, `okio.FileSystem.SYSTEM` ou `Dispatchers.IO` (vérifié par
+`compileKotlinWasmJs`, que construit `siteWeb` ; la CI lance `compileTestKotlinWasmJs` et `siteWeb` dans le
+job des tests desktop).
+
+Application commune : `AppPrincipale(appContainer, OptionsApplication)` (`AppPrincipale.kt`, commonMain) ;
+`App(appDatabase)` (localMain) l'appelle avec le conteneur Room, `View/AppWeb.kt` avec celui de l'espace
+ouvert (`enLigne = true` : pas d'écran de démarrage ni d'import initial ; `changements` =
+`MagasinEnLigne.version` relit les listes ; `compteEnLigne` remplace « Compte et synchronisation » dans
+Paramètres). `LocalModeEnLigne` / `LocalCompteEnLigne` permettent à un écran de masquer ce qui n'a pas de sens
+en ligne (sauvegardes `.bak` et reprise de VetNutri 2 dans Administration).
+
 La version web est entièrement en ligne (étude, « Aucune donnée sur le poste ») : `EnLigne/` (commonMain) —
-`ClientApiEnLigne` (API `/api/v1` sur la même origine ; le navigateur gère le cookie `__Host-`, le jeton CSRF
-reste en mémoire), `MagasinEnLigne` (espace lu en entier par `GET …/sync` au choix de l'espace, en mémoire ;
-chaque enregistrement part aussitôt par `POST …/sync` puis relit les révisions ; conflit ou refus :
-`SyncException` au message pour l'utilisateur), `LignesEnLigne` (lignes de l'API ↔ objets domaine, mêmes
-règles que `DataBase/Mappers`, vérifié par `LignesEnLigneTest`), dépôts `AnimalRepositoryEnLigne`,
-`ConsultationRepositoryEnLigne`, `FoodRepositoryEnLigne` (base partagée en lecture seule, lue dans
-l'instantané : `SourceInstantane`, une ligne de table par ligne de texte ; en wasm `InstantaneNavigateur`
-garde le texte côté JavaScript), `ConteneurWeb` (pendant d'`AppContainer`). Interface : `View/AppWeb.kt`
-(`SessionWebViewModel` : connexion avec TOTP, choix de l'espace ; liste et saisie d'un animal et liste des
-aliments réutilisées avec `importRapide = false`, `onShowCalculationTabs = null`, `lectureSeule = true` ;
-fiche web `FicheAnimalWebViewModel` : identité, consultations simples, pesées). Entrée
-`wasmJsMain/.../main.kt` (textes `strings_*.json` lus par `fetch`, `RessourcesWeb`), page
+- `ClientApiEnLigne` : API `/api/v1` sur la même origine (le navigateur gère le cookie `__Host-`, le jeton
+  CSRF reste en mémoire) ; espaces, fiches de groupe visibles, nouvelle version, duplication, propositions.
+- `MagasinEnLigne` : espace lu en entier par `GET …/sync` au choix de l'espace, plus les fiches de groupe
+  (`catalog/visible`, lecture seule), en mémoire ; chaque écriture part aussitôt par `POST …/sync` puis relit
+  les révisions (`ConflitEnLigneException`, `RefusEnLigneException`).
+- `CatalogueEnLigne` : base partagée lue une fois par page dans l'instantané (`SourceInstantane` ; en wasm
+  `InstantaneNavigateur` garde le texte côté JavaScript et le passe par morceaux d'environ 1 Mo), décodée en
+  entités indexées par clé et par fiche parente ; `NUTRIENT_VALUES` (500 000 lignes) en tableaux compacts par
+  aliment (`ValeursNutritivesCompactes`, libellés partagés) ; le texte est libéré après lecture.
+- `CodecLigne` / `CodecsEnLigne` : entité Room ↔ ligne de l'API par le descripteur de sérialisation (booléens en
+  0/1 comme SQLite, colonnes ignorées de `TablesSynchronisees`) ; vérifié contre `RoomSyncLocalStore` par
+  `CodecLigneTest`.
+- `BaseEnLigne` + `DaosEnLigne` : les 15 DAO (`DaosApplication`) servis en mémoire (base partagée, groupe,
+  espace) ; les écritures se font dans une écriture (`EcritureEnLigne`, élément du contexte de coroutine) dont
+  le différentiel part en un seul envoi. Les dépôts en ligne (`DepotsEnLigne.kt`) enveloppent les dépôts
+  communs pour grouper chaque opération (`base.ecrire`). Une ligne de la base partagée ou d'un groupe modifiée
+  fait refuser l'écriture (« Dupliquer dans ma base ») ; `versioned_row_in_use` (fiche personnelle citée) :
+  `POST …/catalog/{table}/{id}/new-version` avec le contenu saisi, l'ancienne fiche reste citée.
+- `SynchronisationEnLigne` : `SynchronisationService` de la version web (portée et version des fiches,
+  remplacements, dupliquer, proposer, mes propositions ; `catalogueGereParLeServeur()` vrai : imports et
+  effacements du catalogue refusés comme dans un appareil associé).
+- `ConteneurWeb` (pendant de `rememberAppContainer`) : dépôts créés après l'ouverture de l'espace et recréés
+  au changement d'espace (les dépôts communs lisent leurs tables dès leur création).
+
+Interface : `View/AppWeb.kt` (`SessionWebViewModel` : connexion avec TOTP, liste des espaces et rôle,
+changement d'espace, puis `AppPrincipale`). Fichiers en wasm (`Utils/FichiersNavigateur.kt`) : ouverture par
+`<input type="file">` (imports JSON, lot de copies d'examen, CSV), téléchargement (JSON, CSV, ZIP), PDF par la
+boîte d'impression du navigateur (`imprimerHtml`, cadre caché). Non porté : sauvegardes `.bak` et migration de
+VetNutri 2 (pas de base sur le poste), partage jsonbin et QR code (les clés jsonbin seraient publiées dans le
+`.wasm` : l'envoi est refusé avec un message), lecture du presse-papiers, images JPEG des graphiques.
+Entrée `wasmJsMain/.../main.kt` (textes `strings_*.json` lus par `fetch`, `RessourcesWeb`), page
 `wasmJsMain/resources/index.html`. Construction : `./gradlew :composeApp:siteWeb` → `composeApp/build/siteWeb/`
 (les données initiales et icônes de bureau sont exclues) ; déploiement : `server/README.md`, « Version web ».
-Tests : `EnLigne/DepotsEnLigneTest` (faux serveur), `LignesEnLigneTest`. Pas de stockage local en web :
-`PreferencesStorage` y est en mémoire, fichiers et partage jsonbin indisponibles. Les tests qui utilisent
-les entités Room ou `DataBase/Mappers` vont dans `localTest` (`commonTest` est aussi compilé en wasmJs :
-`compileTestKotlinWasmJs`).
+Tests (desktopTest, faux serveur) : `EnLigne/DepotsEnLigneTest`, `ApplicationEnLigneTest` (chaque dépôt :
+lecture, écriture, conflit, lecture seule, nouvelle version, dupliquer / proposer), `EnLigneConcurrenceTest`,
+`CodecLigneTest`. Pas de stockage local en web : `PreferencesStorage` y est en mémoire. Les tests qui
+utilisent Room (`AppDatabase`, `BaseDeTest`) vont dans `localTest` ou `desktopTest` (`commonTest` est aussi
+compilé en wasmJs : `compileTestKotlinWasmJs`).
 
 ### Version web : écritures concurrentes et pannes
 - Contrôle de version : `ModificationEnLigne.versionDeBase` est la version **lue à l'ouverture** de la
-  fiche ou du formulaire (`AnimalEv.versionEnLigne`, `ConsultationEv.versionEnLigne`, remplies par les
-  dépôts en ligne, null dans les applications installées ; `BrouillonConsultation.versionEnLigne`), jamais
-  la version que `MagasinEnLigne` connaît à l'envoi (relue entre-temps, elle écraserait sans conflit ce qui
-  a été écrit ailleurs). Conflit : `ConflitEnLigneException` ; `FicheAnimalWebViewModel` reprend le
-  formulaire sur la version du serveur (`surConflit`), `CreateAnimalViewModel` relit l'animal.
-- `AnimalRepositoryEnLigne.saveAnimal` n'envoie que la ligne ANIMALS et les consultations / pesées
-  **nouvelles** de l'agrégat (inconnues du magasin et jamais vues supprimées, `estSupprimee`) ; les
-  consultations s'enregistrent par `ConsultationRepositoryEnLigne`. `modificationSiChangee` garde la
-  valeur exacte du serveur pour les colonnes inchangées.
-- La fiche web relit sur `MagasinEnLigne.version` (« Actualiser », autre enregistrement).
-- Brouillons (`BrouillonConsultation`, `BrouillonPesee`) : uuid donné à l'ouverture et gardé à chaque
-  essai ; après une réponse perdue, le renvoi est « inchangé » côté serveur (pas de doublon) et le
-  magasin relit l'espace avant l'envoi suivant.
+  fiche ou du formulaire (`AnimalEv.versionEnLigne`, `ConsultationEv.versionEnLigne`, et
+  `versionsLignesEnLigne` : pesées d'un animal ; rations, lignes de ration et variables d'une
+  consultation ; remplies par les dépôts en ligne, null dans les applications installées ; imposées par
+  `base.ecrire(versionsImposees)`). Une table imposée est **couverte** : une de ses lignes absente de la
+  carte (ajoutée ailleurs après l'ouverture) n'est jamais supprimée, sauf si la page l'a créée
+  (`creesIci`). Sans version imposée (aliments, référentiels, recettes, conseils, notation…) : la version
+  de la **première lecture** par la page (`BaseEnLigne.versionsLues`) ; une relecture (liste,
+  `forceRefresh`, « Actualiser ») ne la remplace jamais, seuls les enregistrements de la page la font
+  avancer (`successeurs`, `versionSuivie` : une fiche gardée à l'écran s'enregistre plusieurs fois sans faux
+  conflit) et, après un conflit, la version du serveur (la saisie suivante est faite en connaissance de
+  cause). Jamais la version que `MagasinEnLigne` connaît à l'envoi. Une fiche modifiée ailleurs après la
+  première lecture donne donc un conflit à sa première modification, même relue entre-temps : sûr, au prix
+  d'un faux conflit. Conflit : `ConflitEnLigneException`, montrée par `UserErrorDialog` ;
+  `CreateAnimalViewModel` relit l'animal.
+- Envoi **tout ou rien** (`POST …/sync` avec `atomic: true`, `SyncService::push`) : un conflit ou un refus
+  annule tout le lot (les autres lignes reviennent `not_applied`) ; le message dit que rien n'a été
+  enregistré. Fiche citée (`versioned_row_in_use`) : nouvelle version de la fiche, puis le reste du lot
+  repart. Les applications installées envoient sans `atomic` (ligne à ligne).
+- `AnimalRepositoryEnLigne.saveAnimal` n'envoie que la ligne ANIMALS, les pesées modifiées et les
+  consultations (avec rations) **nouvelles** de l'agrégat ; les consultations connues s'enregistrent par
+  `ConsultationRepositoryEnLigne`. Une ligne jamais lue par la page (ajoutée ailleurs) n'est pas supprimée,
+  une ligne vue supprimée n'est pas recréée. Colonnes inchangées : valeur exacte du serveur (une liste vide
+  `null`, `""` ou `"[]"` d'une colonne `…Json` n'est pas une modification).
+- Les listes relisent sur `MagasinEnLigne.version` (« Actualiser », autre enregistrement), ainsi que la
+  liste réactive des aliments (`FoodRepository.forceRefresh`, ajout d'aliments à une ration).
+- Valeurs nutritionnelles de la base partagée (index compact, hors `contenu.table`) : une réécriture
+  identique (import d'une copie qui cite l'aliment) ne part pas, une valeur différente est refusée sur le
+  poste. Navigateur (`wasmJsMain/Utils/Navigateur.kt`, appelés par `main`) : `corrigerSelectionDesChamps`
+  (Compose suppose un seul nœud texte dans le champ caché : « There is no child at offset » bloquait la
+  saisie) et `noterErreursDejaSignalees` (refus déjà montrés par `UserErrorDialog` : avertissement en console,
+  pas d'erreur non interceptée). Écrans masqués en ligne (`LocalModeEnLigne`) : import par DOI, CSV Moodle.
+- Réponse perdue : le renvoi porte les mêmes identifiants, le serveur répond « inchangé » (pas de doublon)
+  et le magasin relit l'espace avant l'envoi suivant.
 - `ClientApiEnLigne.appel` attrape `Throwable` autour du transport : dans le navigateur, Ktor signale
   l'échec de fetch par un `kotlin.Error` (« Fail to fetch »), converti en `ReseauException`.
 - Session : `ClientApiEnLigne.sessionPerdue` (401 hors connexion) ramène `SessionWebViewModel` à la
-  connexion et vide le magasin. `deconnecter()` renvoie vrai seulement si le serveur a fermé la session
+  connexion et vide le magasin. Déconnexion, session perdue ou connexion d'un autre compte :
+  `finDeSession` (`ConteneurWeb.oublierPreferences`, `PreferencesRepository.effacer`) oublie les préférences
+  de la page (praticien, numéro d'ordre, coordonnées). `deconnecter()` renvoie vrai seulement si le serveur a fermé la session
   (2xx ou 401) ; sinon la page reste dans l'espace et le signale (`web.deconnexion.impossible`).
 - Serveur : un assistant peut écrire une liste de prescription vide sous n'importe quelle forme (`null`,
   `''`, `'[]'`, `SyncService::protegeeVide`). Site statique : `server/public/.htaccess` pose la CSP du
   site et le cache (`.wasm` immuables, fichiers à nom fixe en `no-cache`) hors API (condition sur
-  `THE_REQUEST`, car `REQUEST_URI` vaut `/index.php` après la réécriture). Tests :
-  `EnLigne/EnLigneConcurrenceTest`, `SyncTest::testAssistantEtListesDePrescriptionVides`.
+  `THE_REQUEST`, car `REQUEST_URI` vaut `/index.php` après la réécriture) ; `connect-src` admet
+  `https://fonts.gstatic.com`, où le moteur de Compose télécharge les polices Noto des caractères absents
+  (chinois, exposants), sinon affichés en carrés. `siteWeb` pose la même CSP dans `index.html` (balise
+  meta, repère `<!-- csp-site -->`) : elle reste active sans `mod_headers`. Impression / PDF
+  (`imprimerHtml`) : cadre `sandbox` sans `allow-scripts` (HTML de conseils écrit par d'autres). Tests :
+  `EnLigne/EnLigneConcurrenceTest`, `SyncTest::testAssistantEtListesDePrescriptionVides`,
+  `SyncTest::testEnvoiToutOuRienAnnuleLeLotEnConflit`.
 
 ### Erreurs et journalisation
 - Jamais de `println` ni de `printStackTrace` : passer par `Utils/AppLog` (`d` = debug uniquement, `w`, `e`).

@@ -4,6 +4,22 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ## Non publié
 
+- Version web complète : après la connexion et le choix de l'espace (liste des espaces avec le rôle,
+  changement d'espace), le navigateur ouvre la même application que les versions installées : animaux
+  et troupeaux, consultations, rations et analyse, graphiques, ordonnance, aliments, référentiels,
+  équations, bibliographie, recettes, conseils, analyses croisées et notation d'examen, exploration
+  multiration. Chaque enregistrement part aussitôt sur le serveur. Les fiches de la base partagée et
+  des groupes sont en lecture seule (« Dupliquer dans ma base », « Proposer pour la base partagée ») ;
+  une fiche personnelle citée par une ration devient une nouvelle version. Fichiers : import JSON et
+  CSV choisis dans le navigateur (lot de copies d'examen compris), exports téléchargés, PDF par la
+  boîte d'impression du navigateur. Paramètres > « Compte » : session, espace et déconnexion. Non
+  proposés en ligne : sauvegardes de la base, reprise de VetNutri 2, import rapide et partage par
+  jsonbin ou QR code.
+- Base partagée dans le navigateur : lue une seule fois, en index compacts (le texte de l'instantané
+  est libéré après lecture).
+- Graphiques : Koala Plot 0.12.0 (Compose 1.11 ; la 0.8.0, construite pour Compose 1.7, empêchait
+  l'affichage des graphiques dans la version web ; la 0.13.0 exige le SDK Android 37.2).
+
 - Version web : la saisie de texte accentué fonctionne (« Embonpoint léger » n'est plus enregistré
   « Embonpoint lger »), au clavier, avec les touches mortes, les méthodes de saisie et le collage.
   Montée de Compose Multiplatform 1.13.0, Kotlin 2.5.0, Gradle 9.8.1, AGP 9.4.1 (compileSdk 37.1),
@@ -16,6 +32,36 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
   injoignable est signalé (la connexion ne reste plus bloquée sur « Connexion… ») et un nouvel essai
   ne crée pas de doublon. Une session expirée ramène à l'écran de connexion. La déconnexion n'est
   affichée que si le serveur l'a faite ; sinon un message prévient que la session reste ouverte.
+- Version web, essai complet dans le navigateur : enregistrer deux fois de suite la fiche d'un animal
+  ne signale plus de faux conflit ; un aliment personnel s'enregistre avec ses espèces (refus du
+  serveur auparavant) et apparaît aussitôt dans l'ajout d'aliments d'une ration, y compris s'il a été
+  créé sur un autre poste ; importer des copies d'examen qui citent des aliments de la base partagée
+  n'échoue plus ; une erreur n'ouvre plus deux boîtes de message ; un champ de texte ne se bloque plus
+  après une sélection (« There is no child at offset ») ; les rôles s'affichent traduits
+  (« vétérinaire ») ; l'import par DOI (CrossRef) et l'import du CSV Moodle (liens jsonbin),
+  impossibles depuis le navigateur, ne sont plus proposés. Le site autorise `fonts.gstatic.com` :
+  les caractères absents de la police de base (chinois, « kg⁰·⁷⁵ ») ne s'affichent plus en carrés.
+- Référentiels : l'onglet « Informations » défile (le bouton « Sauvegarder » sortait de l'écran sur
+  une fenêtre basse) ; enregistrer un référentiel ouvert depuis « Données de calcul » revient à la
+  liste au lieu d'afficher un formulaire « Nouvelle référence » vide. Recettes (Paramètres) :
+  quantités affichées sans bruit de calcul (« 104.6 g » au lieu de « 104.60000000000001 g ») et sans
+  perdre les petites quantités (« 0.04 g », et non « 0.0 g »).
+- Version web, écritures concurrentes : un aliment, un référentiel, une recette, un conseil… ouvert
+  avant une modification faite ailleurs est refusé (conflit) à l'enregistrement, même si l'écran a été
+  relu entre-temps (auparavant, la modification faite ailleurs était écrasée sans message). Les lignes
+  de ration ajoutées ou modifiées ailleurs pendant qu'une consultation est ouverte ne sont plus
+  supprimées ni écrasées. Un enregistrement refusé n'enregistre plus rien (avant, une partie de la
+  saisie pouvait l'être : refaire la modification créait des rations en double) ; le message le dit.
+- Version web : la déconnexion (ou une session expirée, ou la connexion d'un autre compte) oublie les
+  préférences de la page : le praticien suivant ne voit plus le nom, le numéro d'ordre ni les
+  coordonnées du précédent sur ses ordonnances. L'impression (PDF) se fait dans un cadre isolé où
+  aucun script ne s'exécute, et le site porte sa politique de sécurité (CSP) aussi dans la page.
+- Serveur : `POST …/sync` accepte `"atomic": true` (tout ou rien, utilisé par la version web). La
+  liste des fiches de groupe (`…/catalog/visible`) n'est plus renvoyée en entier à chaque écriture du
+  propriétaire sans rapport avec ses fiches partagées (empreinte calculée sur les seules fiches
+  visibles) et n'est envoyée qu'après la fin de la transaction de lecture (fichier temporaire : un
+  client lent ne retient plus de connexion ni de vue de lecture). `--rebuild-snapshot` prend le verrou
+  du catalogue (refusé pendant une publication). La CI compile aussi la version web.
 - Un assistant peut créer une consultation (sur le web comme dans les applications) : les listes
   vides de la prescription ne sont plus prises pour une prescription.
 - Site web : politique de sécurité du contenu (CSP) compatible wasm, cache adapté (une mise à jour

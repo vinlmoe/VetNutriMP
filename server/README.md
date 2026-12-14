@@ -371,6 +371,12 @@ Réponse 200 :
 ]}
 ```
 
+- **Tout ou rien** sur demande : `{"atomic": true, "changes": […]}` (version web : une saisie n'est
+  jamais enregistrée à moitié). Si une modification n'est pas appliquée (conflit, refus), tout le lot
+  est annulé, aucune révision n'est consommée et les modifications valables reviennent
+  `{"status": "not_applied", "error": {"code": "batch_rolled_back"}}` à côté de la vraie cause.
+  `atomic` absent ou `false` (applications installées) : chaque ligne est appliquée ou refusée
+  seule, comme ci-dessous. `atomic` qui n'est pas un booléen : 422.
 - Au plus **500 modifications** (au-delà : 413 `too_many_changes`, rien n'est traité) ;
   `changes` absent ou qui n'est pas une liste : 422. Corps de requête ≤ `http.max_body_bytes`
   (16 Mo par défaut ; `post_max_size` de PHP doit le permettre) : au-delà, **413 `too_large`** avant
@@ -580,8 +586,10 @@ envoyé aussitôt (`POST …/sync`), base partagée lue dans l'instantané (`/ca
    (hors API, qui envoie les siens) :
    - `Content-Security-Policy` compatible wasm : `default-src 'self'; script-src 'self'
      'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'` (le `<style>` de `index.html`),
-     images `self data: blob:`, `connect-src 'self'` (API sur la même origine), ni objet, ni
-     cadre, ni formulaire ;
+     images `self data: blob:`, `connect-src 'self' https://fonts.gstatic.com` (API sur la même
+     origine ; le moteur de rendu de Compose télécharge chez Google les polices Noto des
+     caractères absents de sa police de base : chinois, exposants de « kg⁰·⁷⁵ », sans quoi ils
+     s'affichent en carrés vides), ni objet, ni cadre, ni formulaire ;
    - cache : les `.wasm`, au nom tiré de leur contenu, sont gardés un an (`immutable`) ;
      `index.html`, `vetnutri.js`, `strings_*.json` et `composeResources/` gardent leur nom et
      sont revalidés à chaque ouverture (`no-cache`, réponse 304 s'ils n'ont pas changé : le
@@ -795,7 +803,9 @@ enregistrée en dernier rend la version visible (`GET /catalog/version` ne donne
 version dont l'instantané est en place). Les instantanés antérieurs à la version précédente sont
 supprimés (un client peut être en train de télécharger la précédente). Fichier perdu, nouveau
 dossier ou publication interrompue avant son instantané : `--rebuild-snapshot` (régénère celui de
-la dernière version et l'annonce).
+la dernière version et l'annonce, sous le verrou nommé du catalogue : refusé pendant une
+publication, qui pourrait sinon valider la version suivante entre la lecture du numéro et celle
+des lignes).
 
 ```json
 {"format": "vetnutri-catalog-snapshot", "version": 3, "publishedAt": "2026-12-13T12:00:00Z",
@@ -1177,22 +1187,28 @@ lecture seule :
   plusieurs espaces propriétaires (chacun sa suite de révisions) et change aussi sans écriture de
   ligne (partage ajouté ou arrêté, invitation acceptée, départ). `fingerprint` est calculée **sans
   lire les lignes** : sha256 de la liste des fiches lisibles (propriétaire, table, identifiant,
-  accès, groupes), de la révision courante de chaque propriétaire (toute écriture d'une de ses
-  fiches la fait avancer) et des noms affichés ; elle change dès que le contenu change, parfois
-  sans lui (écriture d'une autre donnée du propriétaire). C'est aussi l'`ETag` (`If-None-Match`
+  accès, groupes), des agrégats de leurs lignes (pour chaque table de fiche et ses tables enfants
+  et chaque propriétaire : nombre de lignes, de lignes supprimées, `server_revision` la plus haute)
+  et des noms affichés. Elle change quand le contenu renvoyé peut changer, et **pas** quand le
+  propriétaire écrit ailleurs (consultation, pesée) : chaque écriture d'un membre ne fait plus
+  relire toute la liste aux autres. C'est aussi l'`ETag` (`If-None-Match`
   correspondant : **304**) et la valeur de `since` : liste inchangée →
   `{"fingerprint": "…", "unchanged": true}` sans les lignes, **sans les lire ni les encoder**. Le
   client remplace sinon sa copie des fiches de groupe par la liste reçue (une fiche absente de la
   liste n'est plus lisible).
 - **Réponse en flux** : liste changée, les lignes sont lues table par table, par paquets de
-  500 fiches (requêtes non tamponnées), encodées et écrites aussitôt ; `changes` vient en premier,
-  puis `fiches`, `owners`, `groups`. Mémoire du serveur bornée (mesuré : 150 000 lignes, réponse de
-  49 Mo, 1,3 s et 6 Mo de mémoire ; avant : 90 000 lignes, 2,1 s et 190 Mo). Le `fingerprint` du
-  corps est celui de l'état lu, que le client retient ; l'`ETag` est calculé juste avant (au pire
-  plus ancien : la liste est relue une fois de plus). Pas de pagination : une base entière partagée
-  avec un groupe se lit en une fois, mais sans limite de mémoire côté serveur. Une erreur pendant
-  l'écriture laisse un corps incomplet (JSON invalide, journalisé) : le client recommence au passage
-  suivant.
+  500 fiches (requêtes non tamponnées), encodées et écrites dans un **fichier temporaire**
+  (`php://temp` : en mémoire jusqu'à 2 Mo, puis sur disque) pendant la transaction de lecture, puis
+  envoyées après sa fin : un client lent ne garde ni la vue de lecture (purge InnoDB) ni un curseur
+  ouvert (`net_write_timeout`), et une erreur de lecture donne encore une vraie réponse d'erreur.
+  `changes` vient en premier, puis `fiches`, `owners`, `groups`. Mémoire du serveur bornée (mesuré
+  sur MariaDB locale : 90 000 lignes, réponse de 29,4 Mo en 0,8 à 0,9 s et 5 Mo ; 150 000 lignes,
+  49 Mo en 1,8 à 2,1 s et 7 Mo ; liste inchangée, `since` ou `If-None-Match` : 0,12 s pour 90 000
+  lignes, 0,2 s pour 150 000, même juste après une écriture du propriétaire hors de ses fiches,
+  qui coûtait avant une relecture complète). Le `fingerprint` du corps et l'`ETag` sont ceux de
+  l'état lu. Pas de pagination : une base entière partagée avec un groupe se lit en une fois, mais
+  sans limite de mémoire côté serveur. Une erreur pendant l'envoi laisse un corps incomplet (JSON
+  invalide, journalisé) : le client recommence au passage suivant.
 - Ces lignes ne passent **jamais** par `GET …/sync` de l'espace qui les voit.
 
 ### `POST /api/v1/workspaces/{id}/catalog/duplicate` `{table, rowId}`

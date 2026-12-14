@@ -39,11 +39,13 @@ DirectoryIndex index.html index.php
 
     # Site de l'application web (hors API) : CSP compatible wasm (« wasm-unsafe-eval » pour
     # compiler les .wasm, « unsafe-inline » pour le <style> de index.html ; aucun autre script,
-    # appels vers la même origine seulement). La condition porte sur la ligne de requête
+    # appels vers la même origine, plus fonts.gstatic.com : le moteur de rendu y télécharge les
+    # polices Noto des caractères absents de la police de base (chinois, exposants « kg⁰·⁷⁵ »),
+    # sinon affichés en carrés vides). La condition porte sur la ligne de requête
     # (THE_REQUEST) : après la réécriture vers index.php, REQUEST_URI ne commence plus par /api/,
     # et les en-têtes posés par l'API (no-store, CSP « none ») ne doivent pas être remplacés.
     <If "! (%{THE_REQUEST} =~ m#^\S+ (https?://[^/ ]+)?/(api|index\.php)([/? ]|$)#)">
-        Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://fonts.gstatic.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     </If>
     # Cache : les .wasm ont un nom tiré de leur contenu (jamais modifiés, gardés un an) ; les
     # fichiers à nom fixe (index.html, vetnutri.js, strings_*.json, composeResources/) sont

@@ -559,7 +559,8 @@ private fun AnimalDetailLayout(
                                 Text(text = translate(AnimalDetail.EXPORT_ANIMAL))
                         }
                         
-                        // Bouton partager en ligne
+                        // Bouton partager en ligne (jsonbin : indisponible dans la version web)
+                        if (!fr.vetbrain.vetnutri_mp.LocalModeEnLigne.current) {
                         Spacer(modifier = Modifier.height(AppSizes.paddingSmall))
                         Button(
                                 onClick = {
@@ -578,6 +579,7 @@ private fun AnimalDetailLayout(
                                 )
                                 Spacer(modifier = Modifier.width(AppSizes.paddingSmall))
                                 Text(text = translate(AnimalDetail.SHARE_ONLINE))
+                        }
                         }
 
                         // Bouton retour

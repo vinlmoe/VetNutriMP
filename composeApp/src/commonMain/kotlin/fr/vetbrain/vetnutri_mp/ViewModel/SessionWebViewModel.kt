@@ -47,8 +47,23 @@ sealed class EtatSessionWeb {
 class SessionWebViewModel(
         private val api: ClientApiEnLigne,
         private val magasin: MagasinEnLigne,
-        dispatcher: CoroutineDispatcher = AppDispatchers.Main
+        dispatcher: CoroutineDispatcher = AppDispatchers.Main,
+        /** Oubli de ce qui appartient au compte (préférences du praticien), en fin de session. */
+        private val finDeSession: suspend () -> Unit = {}
 ) : ViewModel() {
+
+    /** Compte de la session ouverte (une connexion par un autre compte oublie celle d'avant). */
+    private var compte: String? = null
+
+    private suspend fun terminerSession() {
+        compte = null
+        try {
+            finDeSession()
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            AppLog.w("SessionWebViewModel", "Fin de session incomplète : ${e.message}")
+        }
+    }
 
     private val scope = CoroutineScope(dispatcher + SupervisorJob())
 
@@ -63,6 +78,7 @@ class SessionWebViewModel(
                 val courant = _etat.value
                 if (perdue && (courant is EtatSessionWeb.EspaceOuvert || courant is EtatSessionWeb.ChoixEspace)) {
                     magasin.vider()
+                    terminerSession()
                     _etat.value = EtatSessionWeb.Connexion(erreur = translate("web.session.expiree"))
                 }
             }
@@ -108,6 +124,8 @@ class SessionWebViewModel(
 
     /** Un seul espace : ouvert directement ; sinon l'utilisateur choisit. */
     private suspend fun apresConnexion(profil: ProfilApi): EtatSessionWeb {
+        if (compte != null && compte != profil.user.id) terminerSession()
+        compte = profil.user.id
         val seul = profil.workspaces.singleOrNull() ?: return EtatSessionWeb.ChoixEspace(profil)
         return ouvrir(profil, seul)
     }
@@ -157,6 +175,7 @@ class SessionWebViewModel(
         scope.launch {
             if (api.deconnecter()) {
                 magasin.vider()
+                terminerSession()
                 _etat.value = EtatSessionWeb.Connexion()
             } else {
                 fr.vetbrain.vetnutri_mp.Utils.UserErrors.report(translate("web.deconnexion.impossible"))

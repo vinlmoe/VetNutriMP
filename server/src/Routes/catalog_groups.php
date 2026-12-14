@@ -36,6 +36,7 @@ declare(strict_types=1);
  */
 
 use VetNutri\App;
+use VetNutri\Catalog\GroupCatalog;
 use VetNutri\Catalog\Proposals;
 use VetNutri\Http\ApiException;
 use VetNutri\Http\Negotiation;
@@ -145,28 +146,35 @@ return static function (Router $r): void {
 
     $r->get('/workspaces/{id}/catalog/visible', static function (Request $req, App $app): Response {
         $membre = $app->access()->requireForRequest($req, $req->param('id'));
-        // Empreinte d'abord (sans lire les lignes) : une liste inchangée ne coûte
-        // ni la lecture des fiches ni leur encodage.
-        $empreinte = $app->groupCatalog()->fingerprint($membre);
-        $etag = '"' . $empreinte . '"';
-        $entetes = ['ETag' => $etag, 'Cache-Control' => 'private, no-cache'];
-        if (Negotiation::etagMatches($req->header('If-None-Match'), $etag)) {
-            return new Response(304, '', $entetes);
-        }
         $depuis = $req->query('since');
-        if ($depuis !== null && hash_equals($empreinte, $depuis)) {
-            $reponse = Response::json(['fingerprint' => $empreinte, 'unchanged' => true]);
-            foreach ($entetes as $nom => $valeur) {
-                $reponse = $reponse->withHeader($nom, $valeur);
+        $siDifferent = $req->header('If-None-Match');
+        if ($depuis !== null || $siDifferent !== null) {
+            // Empreinte d'abord (sans lire les lignes) : une liste inchangée ne
+            // coûte ni la lecture des fiches ni leur encodage.
+            $empreinte = $app->groupCatalog()->fingerprint($membre);
+            $entetes = ['ETag' => '"' . $empreinte . '"', 'Cache-Control' => 'private, no-cache'];
+            if (Negotiation::etagMatches($siDifferent, $entetes['ETag'])) {
+                return new Response(304, '', $entetes);
             }
-            return $reponse;
+            if ($depuis !== null && hash_equals($empreinte, $depuis)) {
+                $reponse = Response::json(['fingerprint' => $empreinte, 'unchanged' => true]);
+                foreach ($entetes as $nom => $valeur) {
+                    $reponse = $reponse->withHeader($nom, $valeur);
+                }
+                return $reponse;
+            }
         }
-        // Contenu écrit en flux (une école peut voir des dizaines de milliers de
-        // lignes) ; son « fingerprint » est celui de l'instantané lu, qui peut
-        // être plus récent que l'ETag : le client retient celui du corps.
-        return Response::stream(200, static function () use ($app, $membre): void {
+        // Contenu écrit dans un fichier temporaire pendant la transaction de
+        // lecture (une école peut voir des dizaines de milliers de lignes), puis
+        // envoyé en flux après sa fin : une erreur de lecture donne encore une
+        // vraie réponse d'erreur, un client lent ne retient aucune ressource de
+        // la base. L'ETag est l'empreinte de l'instantané lu (celle du corps).
+        $empreinte = '';
+        $fichier = $app->groupCatalog()->visibleFile($membre, $empreinte);
+        $entetes = ['ETag' => '"' . $empreinte . '"', 'Cache-Control' => 'private, no-cache'];
+        return Response::stream(200, static function () use ($fichier): void {
             try {
-                $app->groupCatalog()->writeVisible($membre, static function (string $morceau): void {
+                GroupCatalog::envoyerFichier($fichier, static function (string $morceau): void {
                     echo $morceau;
                 });
             } catch (\Throwable $e) {
@@ -174,6 +182,7 @@ return static function (Router $r): void {
                 // le client recommence au passage suivant.
                 Log::error('fiches de groupe : réponse interrompue : ' . $e::class . ' : ' . $e->getMessage());
             }
+            // Fichier temporaire libéré (et effacé) avec la réponse.
         }, $entetes + ['Content-Type' => 'application/json; charset=utf-8']);
     });
 

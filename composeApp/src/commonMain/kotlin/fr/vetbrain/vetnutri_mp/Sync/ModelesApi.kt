@@ -158,7 +158,15 @@ internal data class ReponsePropositions(val proposals: List<PropositionApi> = em
 internal data class ReponseEspaces(val workspaces: List<EspaceApi> = emptyList())
 
 @Serializable
-internal data class CorpsEnvoi(val changes: List<ChangementEnvoye>)
+internal data class CorpsEnvoi(
+        val changes: List<ChangementEnvoye>,
+        /**
+         * Tout ou rien (version web) : si une modification n'est pas appliquée, le serveur annule
+         * tout le lot (les autres reviennent `not_applied`). Les applications installées envoient
+         * ligne à ligne (faux : non transmis).
+         */
+        val atomic: Boolean = false
+)
 
 // --- Erreurs ---------------------------------------------------------------------------------
 

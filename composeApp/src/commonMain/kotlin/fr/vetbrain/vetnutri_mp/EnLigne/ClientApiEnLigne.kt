@@ -3,7 +3,15 @@ package fr.vetbrain.vetnutri_mp.EnLigne
 import fr.vetbrain.vetnutri_mp.Sync.ApiException
 import fr.vetbrain.vetnutri_mp.Sync.ChangementEnvoye
 import fr.vetbrain.vetnutri_mp.Sync.CorpsEnvoi
+import fr.vetbrain.vetnutri_mp.Sync.EspaceApi
 import fr.vetbrain.vetnutri_mp.Sync.ProfilApi
+import fr.vetbrain.vetnutri_mp.Sync.PropositionApi
+import fr.vetbrain.vetnutri_mp.Sync.ReponseDuplication
+import fr.vetbrain.vetnutri_mp.Sync.ReponseEspaces
+import fr.vetbrain.vetnutri_mp.Sync.ReponseNouvelleVersion
+import fr.vetbrain.vetnutri_mp.Sync.ReponseProposition
+import fr.vetbrain.vetnutri_mp.Sync.ReponsePropositions
+import fr.vetbrain.vetnutri_mp.Sync.ReponseVisible
 import fr.vetbrain.vetnutri_mp.Sync.ReponseEnvoi
 import fr.vetbrain.vetnutri_mp.Sync.ReponseReception
 import fr.vetbrain.vetnutri_mp.Sync.ReseauException
@@ -29,6 +37,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -109,9 +118,10 @@ class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) {
             appel(HttpMethod.Get, "/workspaces/${segment(espace)}/sync?since=$depuis&limit=$limite", null,
                     ReponseReception.serializer())
 
+    /** Envoi tout ou rien (`atomic`) : une saisie web n'est jamais enregistrée à moitié. */
     suspend fun envoyer(espace: String, changements: List<ChangementEnvoye>): ReponseEnvoi = appel(
             HttpMethod.Post, "/workspaces/${segment(espace)}/sync",
-            json.encodeToString(CorpsEnvoi.serializer(), CorpsEnvoi(changements)), ReponseEnvoi.serializer()
+            json.encodeToString(CorpsEnvoi.serializer(), CorpsEnvoi(changements, atomic = true)), ReponseEnvoi.serializer()
     )
 
     suspend fun versionCatalogue(): VersionCatalogue? = try {
@@ -119,6 +129,39 @@ class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) {
     } catch (e: ApiException) {
         if (e.status == 404) null else throw e
     }
+
+    suspend fun espaces(): List<EspaceApi> =
+            appel(HttpMethod.Get, "/workspaces", null, ReponseEspaces.serializer()).workspaces
+
+    /** Fiches de groupe visibles par l'espace ([empreinte] connue : `unchanged` si rien n'a changé). */
+    suspend fun fichesVisibles(espace: String, empreinte: String?): ReponseVisible = appel(
+            HttpMethod.Get,
+            "/workspaces/${segment(espace)}/catalog/visible" + (empreinte?.let { "?since=" + segment(it) } ?: ""),
+            null, ReponseVisible.serializer()
+    )
+
+    /** Nouvelle version d'une fiche personnelle citée (`content` au format fiche : `{table, rowId, rows}`). */
+    suspend fun nouvelleVersion(espace: String, table: String, rowId: String, contenu: JsonObject): ReponseNouvelleVersion =
+            appel(
+                    HttpMethod.Post,
+                    "/workspaces/${segment(espace)}/catalog/${segment(table)}/${segment(rowId)}/new-version",
+                    buildJsonObject { put("content", contenu) }.toString(),
+                    ReponseNouvelleVersion.serializer()
+            )
+
+    /** Nouvelle proposition (révision d'une fiche partagée ou fiche personnelle à partager). */
+    suspend fun proposer(corps: JsonObject): PropositionApi =
+            appel(HttpMethod.Post, "/catalog/proposals", corps.toString(), ReponseProposition.serializer()).proposal
+
+    suspend fun mesPropositions(limite: Int = 100): List<PropositionApi> =
+            appel(HttpMethod.Get, "/catalog/proposals?mine=1&limit=$limite", null, ReponsePropositions.serializer()).proposals
+
+    /** « Dupliquer dans ma base » : la copie arrive ensuite par la réception. */
+    suspend fun dupliquer(espace: String, table: String, rowId: String): ReponseDuplication = appel(
+            HttpMethod.Post, "/workspaces/${segment(espace)}/catalog/duplicate",
+            buildJsonObject { put("table", table); put("rowId", rowId) }.toString(),
+            ReponseDuplication.serializer()
+    )
 
     /** Instantané complet de la base partagée, en texte (tests ; le navigateur le lit lui-même). */
     suspend fun instantaneTexte(): String = appel(HttpMethod.Get, "/catalog/snapshot", null, null, texteBrut = true)

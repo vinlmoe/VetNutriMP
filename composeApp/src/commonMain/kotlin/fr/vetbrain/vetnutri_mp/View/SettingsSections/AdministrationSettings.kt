@@ -139,36 +139,42 @@ fun AdministrationSettings(
                             )
                         }
 
-                        // Bouton de gestion des sauvegardes
-                        Button(
-                                onClick = onBackupClick,
-                                colors = ButtonDefaults.buttonColors(
-                                        backgroundColor = VetNutriColors.Secondary,
-                                        contentColor = Color.White
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(
-                                    imageVector = Icons.Default.Backup,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(translate(LocalizationKeys.Administration.MANAGE_BACKUPS))
-                        }
+                        // Sauvegardes de la base et reprise de VetNutri 2 : fichiers du poste,
+                        // sans objet dans la version web (données sur le serveur).
+                        if (fr.vetbrain.vetnutri_mp.LocalModeEnLigne.current) {
+                            Text(translate("web.admin.sansFichiers"), style = MaterialTheme.typography.caption)
+                        } else {
+                            // Bouton de gestion des sauvegardes
+                            Button(
+                                    onClick = onBackupClick,
+                                    colors = ButtonDefaults.buttonColors(
+                                            backgroundColor = VetNutriColors.Secondary,
+                                            contentColor = Color.White
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                        imageVector = Icons.Default.Backup,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(translate(LocalizationKeys.Administration.MANAGE_BACKUPS))
+                            }
 
-                        // Bouton migration VetNutri 2
-                        OutlinedButton(
-                                onClick = onLegacyMigrationClick,
-                                modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(
-                                    imageVector = Icons.Default.Upload,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(translate(LocalizationKeys.Administration.IMPORT_LEGACY))
+                            // Bouton migration VetNutri 2
+                            OutlinedButton(
+                                    onClick = onLegacyMigrationClick,
+                                    modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                        imageVector = Icons.Default.Upload,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(translate(LocalizationKeys.Administration.IMPORT_LEGACY))
+                            }
                         }
 
                         // Bouton d'ajout en masse de bibliographie aux aliments

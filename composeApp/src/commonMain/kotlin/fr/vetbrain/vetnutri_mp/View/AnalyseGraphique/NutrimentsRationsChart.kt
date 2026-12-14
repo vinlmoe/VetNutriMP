@@ -35,7 +35,6 @@ import fr.vetbrain.vetnutri_mp.Utils.KoalaPlotExtensions
 import fr.vetbrain.vetnutri_mp.ViewModel.AnimalDetailViewModel
 import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import io.github.koalaplot.core.*
-import io.github.koalaplot.core.bar.DefaultVerticalBar
 import io.github.koalaplot.core.bar.VerticalBarPlot
 import io.github.koalaplot.core.line.LinePlot
 import io.github.koalaplot.core.util.ExperimentalKoalaPlotApi
@@ -251,7 +250,7 @@ fun NutrimentsRationsChart(
                                         // Box wrapper : permet l'overlay des labels directement
                                         // sur le graphique avec maxHeight contraint à 400dp
                                         Box(modifier = Modifier.height(LocalHauteurGraphique.current)) {
-                                                XYGraph(
+                                                GrapheXY(
                                                         yAxisLabels = { GraphFormattingUtils.formatAxisTick(it, yRange) },
                                                         xAxisModel = remember(categories) { CategoryAxisModel(categories) },
                                                         xAxisLabels = { category ->
@@ -268,7 +267,7 @@ fun NutrimentsRationsChart(
                                                                 xData = categories,
                                                                 barWidth = largeurBarres(categories.size),
                                                                 yData = valeurs,
-                                                                bar = { index ->
+                                                                bar = { index, _, _ ->
                                                                         val ration = rationsNutrimentData[index]
                                                                         val couleur = when {
                                                                                 ration.rationId == rationSelectionnee -> Color(0xFF9C27B0)
@@ -459,7 +458,7 @@ fun NutrimentsRationsChart(
 
                                         // Box wrapper : overlay des labels avec maxHeight contraint à 400dp
                                         Box(modifier = Modifier.height(LocalHauteurGraphique.current)) {
-                                                XYGraph(
+                                                GrapheXY(
                                                         xAxisLabels = { GraphFormattingUtils.formatAxisTick(it, xRange) },
                                                         yAxisLabels = { GraphFormattingUtils.formatAxisTick(it, yRange) },
                                                         xAxisModel = KoalaPlotExtensions.createSmartXAxisModel(xRange),

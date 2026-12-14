@@ -1231,22 +1231,37 @@ grading…} restores that file, including on another computer.
 
 When the workspace's server publishes the web version, opening the server's address in a browser
 shows VetNutri with nothing to install. Sign in with the application account (and the two-factor
-code if asked), then choose the workspace: a single workspace opens directly. The web version shows
-the workspace's animal list, an animal's record (identity, consultations, weighings), creating and
-editing an animal, adding a simple consultation (date, reason, weight, ideal weight, BCS, notes) or
-a weighing, and the shared database's food list with its search, read only. Fields accept accented
-letters and ligatures (é, â, œ\dots), whether typed directly, with a dead key, through the system's
-input method or pasted.
+code if asked), then choose the workspace from the list, which shows your role in each: a single
+workspace opens directly. You then get the same application as on installed computers: animals
+and herds, consultations, rations and nutritional analysis, charts, prescription, food list,
+references, equations, bibliography, recipes, advice, cross analyses and exam grading, multi-ration
+exploration. Fields accept accented letters and ligatures (é, â, œ\dots), whether typed directly,
+with a dead key, through the system's input method or pasted.
 
 Each save goes to the server immediately; nothing is kept in the browser apart from the sign-in
-cookie. If the record was changed elsewhere since it was opened, nothing is overwritten: the
-server's version is shown (the consultation form picks it up) and the change must be made again.
-\ui{Refresh} reloads the workspace and the open record; \ui{Change workspace} and \ui{Sign out}
-are in the top bar. If the server cannot be reached, a message says so and the save can be retried
-without creating a duplicate. If the session has expired, the sign-in screen comes back. On a
-shared computer, check that signing out worked: if the server could not do it (network down), a
-message says so and the workspace stays open. Rations, nutritional analysis, references, equations and exports
-are for now only available in the installed applications.
+cookie. The shared database is read once when the workspace opens (a few seconds); its records,
+like a group's, are read only: \ui{Duplicate into my database} makes an editable copy,
+\ui{Request a revision} submits a correction; a record of your own database can be submitted with\n\ui{Propose for the shared database}. A record of your own database that a
+ration already cites is not changed in place: your changes create a new version, and existing
+rations keep the old one.
+
+If the record was changed elsewhere since it was opened, nothing is overwritten, even if the screen
+was refreshed in between: a message says so, nothing of the entry is saved (neither the record nor
+the rations or lines added with it), the server's version is shown and the change must be made
+again. Ration lines added elsewhere while a consultation is open are kept. Signing out clears the
+preferences entered in the page (practitioner's name, registration number, contact details): the
+next practitioner does not see them, and they are entered again at each visit. \ui{Refresh} reloads the
+workspace; \ui{Change workspace} and \ui{Sign out} are in the top bar and in \ui{Settings} >
+\ui{Account and sync}. If the server cannot be reached, a message says so and the save can be
+retried without creating a duplicate. If the session has expired, the sign-in screen comes back. On
+a shared computer, check that signing out worked: if the server could not do it (network down), a
+message says so and the workspace stays open.
+
+Files go through the browser: an import (animals, foods, references, full export file, batch of exam
+papers, CSV) opens the file picker; a JSON, CSV or ZIP export is downloaded; a PDF document opens in
+the browser's print dialog, where \ui{Save as PDF} produces the file. Not available online: database
+backups and VetNutri~2 migration (the data is on the server), quick import and online sharing by
+link or QR code, importing or erasing the shared database (managed by the server).
 
 % ================================================================== Appendices
 \appendix

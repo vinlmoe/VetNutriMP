@@ -23,11 +23,14 @@ use VetNutri\Workspace\Revisions;
  * propriétaires (chacun sa suite de révisions), et elle change aussi sans
  * aucune écriture de ligne (partage ajouté ou arrêté, invitation acceptée,
  * départ d'un groupe). Son empreinte (fingerprint()) se calcule sans lire
- * les lignes des fiches et sert d'ETag et de paramètre « since » : liste
- * inchangée, rien n'est lu ni renvoyé. Liste changée : les lignes sont
- * écrites en flux (writeVisible()), mémoire bornée quelle que soit la taille
- * des bases partagées avec l'espace (une école : des dizaines de milliers de
- * lignes).
+ * les lignes des fiches, à partir de leurs seuls agrégats (nombre de lignes,
+ * révision la plus haute), et sert d'ETag et de paramètre « since » : liste
+ * inchangée, rien n'est lu ni renvoyé ; une écriture du propriétaire hors de
+ * ses fiches partagées (consultation, pesée) ne la change pas. Liste changée :
+ * les lignes sont écrites dans un fichier temporaire pendant la transaction de
+ * lecture (mémoire bornée quelle que soit la taille des bases partagées avec
+ * l'espace : une école, des dizaines de milliers de lignes), puis envoyées
+ * après sa fin : un client lent ne tient ni la vue de lecture ni le curseur.
  */
 final class GroupCatalog
 {
@@ -36,6 +39,9 @@ final class GroupCatalog
 
     /** Taille des morceaux de la réponse en flux (octets). */
     private const TAILLE_MORCEAU = 65536;
+
+    /** Au-delà, le fichier temporaire de la réponse passe de la mémoire au disque (octets). */
+    private const MEMOIRE_TEMPORAIRE = 2097152;
 
     public function __construct(
         private readonly Database $db,
@@ -51,10 +57,12 @@ final class GroupCatalog
     /**
      * Empreinte de ce que writeVisible() écrirait, calculée sans lire les lignes
      * des fiches : liste des fiches lisibles (propriétaire, table, accès,
-     * groupes), révision courante de chaque propriétaire (toute écriture de
-     * ses fiches la fait avancer), nom affiché des propriétaires et des
-     * groupes. Elle change dès que le contenu change (parfois sans qu'il
-     * change : écriture d'une autre donnée du propriétaire).
+     * groupes), pour chaque table de ces fiches (lignes enfants comprises) et
+     * chaque propriétaire le nombre de lignes, de lignes supprimées et la
+     * révision la plus haute (toute écriture d'une ligne d'une fiche la fait
+     * avancer), nom affiché des propriétaires et des groupes. Elle ne change
+     * que si le contenu renvoyé peut changer : une écriture du propriétaire
+     * hors de ses fiches visibles (consultation, pesée) ne la touche pas.
      */
     public function fingerprint(Membership $membre): string
     {
@@ -62,9 +70,46 @@ final class GroupCatalog
     }
 
     /**
+     * Fiches d'autres espaces lisibles par l'espace (voir visibleFile()),
+     * envoyées par morceaux à $ecrire une fois la transaction de lecture finie.
+     *
+     * @param callable(string): void $ecrire
+     */
+    public function writeVisible(Membership $membre, callable $ecrire): void
+    {
+        $fichier = $this->visibleFile($membre);
+        try {
+            self::envoyerFichier($fichier, $ecrire);
+        } finally {
+            fclose($fichier);
+        }
+    }
+
+    /**
+     * Envoie le contenu de $fichier (depuis le début) par morceaux.
+     *
+     * @param resource $fichier
+     * @param callable(string): void $ecrire
+     */
+    public static function envoyerFichier($fichier, callable $ecrire): void
+    {
+        rewind($fichier);
+        while (!feof($fichier)) {
+            $morceau = fread($fichier, self::TAILLE_MORCEAU);
+            if ($morceau === false) {
+                throw new \RuntimeException('Lecture du fichier temporaire impossible.');
+            }
+            if ($morceau !== '') {
+                $ecrire($morceau);
+            }
+        }
+    }
+
+    /**
      * Fiches d'autres espaces lisibles par l'espace, au format des lignes de
-     * la synchronisation (lecture seule), avec leur propriétaire, écrites EN
-     * FLUX par $ecrire (morceaux de JSON d'environ 64 Ko) :
+     * la synchronisation (lecture seule), avec leur propriétaire, écrites dans
+     * un fichier temporaire (php://temp : en mémoire jusqu'à 2 Mo, puis sur
+     * disque) que l'appelant envoie puis ferme :
      *
      *   {"unchanged": false, "fingerprint": "…", "changes": [ … ],
      *    "fiches": [ … ], "owners": [ … ], "groups": [ … ]}
@@ -73,11 +118,37 @@ final class GroupCatalog
      * sont lues table par table dans l'ordre topologique (RoomTables::ORDER :
      * la ligne principale d'une fiche avant ses lignes enfants), par paquets
      * d'identifiants et requête non tamponnée, encodées et écrites aussitôt.
-     * Une transaction : toutes les lectures voient le même instantané.
+     * Une transaction : toutes les lectures voient le même instantané ; elle se
+     * termine avant l'envoi (un client lent ne garde ni la vue de lecture, qui
+     * retarde la purge InnoDB, ni le curseur, coupé par net_write_timeout).
      *
-     * @param callable(string): void $ecrire
+     * @param string $empreinte reçoit l'empreinte du contenu écrit (ETag)
+     * @return resource
      */
-    public function writeVisible(Membership $membre, callable $ecrire): void
+    public function visibleFile(Membership $membre, string &$empreinte = '')
+    {
+        $fichier = fopen('php://temp/maxmemory:' . self::MEMOIRE_TEMPORAIRE, 'w+b');
+        if ($fichier === false) {
+            throw new \RuntimeException('Fichier temporaire impossible à créer.');
+        }
+        try {
+            $empreinte = $this->ecrireVisible($membre, static function (string $texte) use ($fichier): void {
+                if (fwrite($fichier, $texte) !== strlen($texte)) {
+                    throw new \RuntimeException('Écriture du fichier temporaire impossible (disque plein ?).');
+                }
+            });
+        } catch (\Throwable $e) {
+            fclose($fichier);
+            throw $e;
+        }
+        return $fichier;
+    }
+
+    /**
+     * @param callable(string): void $ecrire
+     * @return string empreinte du contenu écrit
+     */
+    private function ecrireVisible(Membership $membre, callable $ecrire): string
     {
         $tampon = '';
         $sortie = static function (string $texte, bool $vider = false) use (&$tampon, $ecrire): void {
@@ -89,23 +160,12 @@ final class GroupCatalog
                 $tampon = '';
             }
         };
-        $this->db->transaction(function () use ($membre, $sortie): void {
+        return $this->db->transaction(function () use ($membre, $sortie): string {
             $lisibles = $this->visibility->readableFiches($membre->workspaceId);
-            $sortie('{"unchanged": false, "fingerprint": ' . CatalogSnapshots::json($this->empreinte($lisibles)) . ', "changes": [');
+            $empreinte = $this->empreinte($lisibles);
+            $sortie('{"unchanged": false, "fingerprint": ' . CatalogSnapshots::json($empreinte) . ', "changes": [');
 
-            /** @var array<string, array<string, list<string>>> $parTable table de la fiche => propriétaire => identifiants triés */
-            $parTable = [];
-            foreach ($lisibles as $f) {
-                $parTable[$f['table']][$f['owner']][] = $f['id'];
-            }
-            foreach ($parTable as &$parProprietaire) {
-                ksort($parProprietaire, SORT_STRING);
-                foreach ($parProprietaire as &$ids) {
-                    sort($ids, SORT_STRING);
-                }
-                unset($ids);
-            }
-            unset($parProprietaire);
+            $parTable = self::parTable($lisibles);
 
             $proprietaires = [];
             foreach ($lisibles as $f) {
@@ -162,7 +222,32 @@ final class GroupCatalog
             ksort($groupes, SORT_STRING);
             $sortie('], "owners": ' . CatalogSnapshots::json(array_values($proprietaires))
                 . ', "groups": ' . CatalogSnapshots::json(array_values($groupes)) . "}\n", true);
+            return $empreinte;
         });
+    }
+
+    /**
+     * Identifiants des fiches lisibles par table de fiche et propriétaire, triés.
+     *
+     * @param array<string, array{table: string, id: string, owner: string, access: string, groups: list<string>}> $lisibles
+     * @return array<string, array<string, list<string>>>
+     */
+    private static function parTable(array $lisibles): array
+    {
+        $parTable = [];
+        foreach ($lisibles as $f) {
+            $parTable[$f['table']][$f['owner']][] = $f['id'];
+        }
+        foreach ($parTable as &$parProprietaire) {
+            ksort($parProprietaire, SORT_STRING);
+            foreach ($parProprietaire as &$ids) {
+                sort($ids, SORT_STRING);
+            }
+            unset($ids);
+        }
+        unset($parProprietaire);
+        ksort($parTable, SORT_STRING);
+        return $parTable;
     }
 
     /** @param array<string, array{table: string, id: string, owner: string, access: string, groups: list<string>}> $lisibles */
@@ -178,9 +263,30 @@ final class GroupCatalog
         }
         ksort($proprietaires, SORT_STRING);
         ksort($groupes, SORT_STRING);
-        $etat = ['format' => 1, 'fiches' => array_values($lisibles), 'owners' => [], 'groups' => []];
+        $etat = ['format' => 2, 'fiches' => array_values($lisibles), 'rows' => [], 'owners' => [], 'groups' => []];
+        // Agrégats des lignes des seules fiches visibles (suppressions logiques
+        // comprises : une ligne supprimée avance la révision) ; aucune ligne lue.
+        foreach (self::parTable($lisibles) as $tableFiche => $parProprietaire) {
+            foreach ([$tableFiche, ...Fiches::childTables($tableFiche)] as $t) {
+                $lien = $this->sources($t, [$tableFiche])[0][1] ?? null;
+                if ($lien === null) {
+                    continue;
+                }
+                foreach ($parProprietaire as $proprietaire => $ids) {
+                    foreach (array_chunk($ids, self::PAQUET) as $paquet) {
+                        $a = $this->db->fetchOne(
+                            'SELECT COUNT(*) AS n, COALESCE(SUM(`deleted`), 0) AS supprimees, COALESCE(MAX(`server_revision`), 0) AS revision FROM '
+                            . self::q($t) . ' WHERE `workspace_scope` = ? AND ' . self::q($lien)
+                            . ' IN (' . implode(', ', array_fill(0, count($paquet), '?')) . ')',
+                            [(string) $proprietaire, ...$paquet]
+                        ) ?? ['n' => 0, 'supprimees' => 0, 'revision' => 0];
+                        $etat['rows'][] = [$tableFiche, $t, (string) $proprietaire, (int) $a['n'], (int) $a['supprimees'], (int) $a['revision']];
+                    }
+                }
+            }
+        }
         foreach (array_keys($proprietaires) as $p) {
-            $etat['owners'][] = [$p, $this->revisions->current((string) $p), $this->groups->espaceAffiche((string) $p)];
+            $etat['owners'][] = [$p, $this->groups->espaceAffiche((string) $p)];
         }
         foreach (array_keys($groupes) as $g) {
             $etat['groups'][] = [$g, $this->groups->nom((string) $g)];

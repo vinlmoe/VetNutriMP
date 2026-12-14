@@ -1,8 +1,18 @@
 package fr.vetbrain.vetnutri_mp.ExcelPlatform
 
-// Version web : pas d'import ni d'export CSV pour l'instant.
+import fr.vetbrain.vetnutri_mp.Utils.choisirFichiers
+import fr.vetbrain.vetnutri_mp.Utils.telechargerTexte
 
-actual suspend fun openCsvFileForImport(): String? = null
-actual suspend fun saveCsvFileForExport(csvContent: String, defaultFileName: String): Boolean = false
-actual suspend fun openCsvFileWithPreview(): String? = null
-actual fun isCsvFileOperationsSupported(): Boolean = false
+// Version web : CSV choisi dans le navigateur, export téléchargé.
+
+actual suspend fun openCsvFileForImport(): String? =
+        choisirFichiers(".csv,text/csv", plusieurs = false)?.firstOrNull()?.contenu
+
+actual suspend fun saveCsvFileForExport(csvContent: String, defaultFileName: String): Boolean {
+    telechargerTexte(csvContent, defaultFileName, "text/csv;charset=utf-8")
+    return true
+}
+
+actual suspend fun openCsvFileWithPreview(): String? = openCsvFileForImport()
+
+actual fun isCsvFileOperationsSupported(): Boolean = true

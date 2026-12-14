@@ -87,7 +87,7 @@ $mo = static fn (int $octets): string => number_format($octets / 1048576, 1, ','
 try {
     $app = App::fromConfigFile();
     if ($regenerer) {
-        $r = $app->catalogSnapshots()->rebuildLatest();
+        $r = $app->catalogImporter()->rebuildSnapshot();
         printf(
             "Instantané de la version %d régénéré : %d lignes, %s (%s compressé), sha256 %s%s.\n",
             $r['version'],

@@ -40,6 +40,8 @@ final class SyncService
 
     public const STATUS_APPLIED = 'applied';
     public const STATUS_CONFLICT = 'conflict';
+    /** Envoi tout ou rien refusé ailleurs : cette modification, valable, a été annulée avec le lot. */
+    public const STATUS_NOT_APPLIED = 'not_applied';
 
     /**
      * Refus qu'une autre modification du même lot peut lever (suppression
@@ -214,10 +216,15 @@ final class SyncService
      * s'interbloquent donc pas sur leurs créations ; un interblocage restant
      * relance le lot entier (Database::transactionWithRetry).
      *
+     * Envoi tout ou rien ($atomique, version web) : si une modification n'est
+     * pas appliquée (conflit, refus), tout le lot est annulé ; les autres
+     * reviennent « not_applied » (code batch_rolled_back). Une saisie n'est
+     * ainsi jamais enregistrée à moitié.
+     *
      * @param mixed $changes valeur « changes » du corps JSON
      * @return array{revision: int, results: list<array<string, mixed>>}
      */
-    public function push(Membership $membre, mixed $changes): array
+    public function push(Membership $membre, mixed $changes, bool $atomique = false): array
     {
         if (!is_array($changes) || !array_is_list($changes)) {
             throw ApiException::validation('« changes » doit être une liste de modifications.', 'changes');
@@ -276,7 +283,7 @@ final class SyncService
         usort($aSupprimer, static fn (array $a, array $b): int => [-$rangs[$a['table']], $a['index']] <=> [-$rangs[$b['table']], $b['index']]);
 
         try {
-            return $this->db->transactionWithRetry(function () use ($membre, $aEcrire, $aSupprimer, $refus): array {
+            return $this->db->transactionWithRetry(function () use ($membre, $aEcrire, $aSupprimer, $refus, $atomique): array {
                 $contexte = new SyncContext(
                     $membre->workspaceId,
                     $membre->userId,
@@ -309,6 +316,9 @@ final class SyncService
                     $this->etatFinal($resultats, $lignes);
                 }
                 ksort($resultats);
+                if ($atomique && self::refusDansLeLot($resultats)) {
+                    throw new NothingWritten(self::annulerLot($resultats));
+                }
                 if ($contexte->writes === 0) {
                     throw new NothingWritten(array_values($resultats));
                 }
@@ -1110,6 +1120,39 @@ final class SyncService
             ];
         }
         return $change;
+    }
+
+    /** @param array<int, array<string, mixed>> $resultats */
+    private static function refusDansLeLot(array $resultats): bool
+    {
+        foreach ($resultats as $r) {
+            if (($r['status'] ?? null) !== self::STATUS_APPLIED) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Résultats d'un lot tout ou rien annulé : les refus et conflits restent,
+     * les modifications appliquées deviennent « not_applied ».
+     *
+     * @param array<int, array<string, mixed>> $resultats
+     * @return list<array<string, mixed>>
+     */
+    private static function annulerLot(array $resultats): array
+    {
+        $annules = [];
+        foreach ($resultats as $index => $r) {
+            $annules[] = ($r['status'] ?? null) === self::STATUS_APPLIED
+                ? [
+                    'index' => $index,
+                    'status' => self::STATUS_NOT_APPLIED,
+                    'error' => ['code' => 'batch_rolled_back', 'message' => 'Envoi tout ou rien : modification annulée avec le lot.'],
+                ]
+                : $r;
+        }
+        return $annules;
     }
 
     /** @return array<string, mixed> */

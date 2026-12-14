@@ -146,6 +146,29 @@ final class CatalogImporter
     }
 
     /**
+     * Régénère l'instantané de la dernière version publiée (bin/import-catalog.php
+     * --rebuild-snapshot), sous le verrou nommé du catalogue : une publication
+     * (import, proposition acceptée) ne peut pas valider une version N+1 entre
+     * la lecture de la dernière version et la lecture de ses lignes (l'instantané
+     * de N contiendrait N+1), et deux régénérations ne s'écrasent pas.
+     *
+     * @return array{version: int, sha256: string, bytes: int, compressedBytes: int, rows: int, sha256Changed: bool}
+     * @throws CatalogImportException publication en cours, ou aucune version publiée
+     */
+    public function rebuildSnapshot(): array
+    {
+        $verrou = $this->lockName();
+        if ((int) $this->db->fetchValue('SELECT GET_LOCK(?, 0)', [$verrou]) !== 1) {
+            throw new CatalogImportException('Une publication du catalogue est en cours sur cette base : réessayez plus tard.');
+        }
+        try {
+            return $this->snapshots->rebuildLatest();
+        } finally {
+            $this->db->fetchValue('SELECT RELEASE_LOCK(?)', [$verrou]);
+        }
+    }
+
+    /**
      * Importe le fichier et publie une version s'il change la base partagée.
      *
      * @return array{

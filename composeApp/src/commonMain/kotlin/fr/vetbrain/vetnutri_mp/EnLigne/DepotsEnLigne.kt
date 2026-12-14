@@ -2,255 +2,249 @@ package fr.vetbrain.vetnutri_mp.EnLigne
 
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Data.AlimentEvJson
-import fr.vetbrain.vetnutri_mp.Data.AlimentEvLight
+import fr.vetbrain.vetnutri_mp.Data.AlimentRation
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
 import fr.vetbrain.vetnutri_mp.Data.AnimalEvJson
+import fr.vetbrain.vetnutri_mp.Data.BiblioRef
 import fr.vetbrain.vetnutri_mp.Data.ConsultationEv
 import fr.vetbrain.vetnutri_mp.Data.ConsultationKeyword
+import fr.vetbrain.vetnutri_mp.Data.Equation
+import fr.vetbrain.vetnutri_mp.Data.ExamGrade
+import fr.vetbrain.vetnutri_mp.Data.ExamGradingRuleSet
+import fr.vetbrain.vetnutri_mp.Data.ExplorationEnregistree
 import fr.vetbrain.vetnutri_mp.Data.Ration
-import fr.vetbrain.vetnutri_mp.Data.WeightDate
+import fr.vetbrain.vetnutri_mp.Data.Recette
+import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
+import fr.vetbrain.vetnutri_mp.DataBase.Mappers.toEntity
+import fr.vetbrain.vetnutri_mp.Export.HtmlSection
 import fr.vetbrain.vetnutri_mp.Repository.AnimalImportResult
 import fr.vetbrain.vetnutri_mp.Repository.AnimalRepository
+import fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository
+import fr.vetbrain.vetnutri_mp.Repository.CalculPrevisionJournalise
+import fr.vetbrain.vetnutri_mp.Repository.ConseilRepository
 import fr.vetbrain.vetnutri_mp.Repository.ConsultationRepository
+import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
+import fr.vetbrain.vetnutri_mp.Repository.ExamGradingRepository
 import fr.vetbrain.vetnutri_mp.Repository.FoodImportResult
 import fr.vetbrain.vetnutri_mp.Repository.FoodRepository
+import fr.vetbrain.vetnutri_mp.Repository.MultiRationExplorationRepository
+import fr.vetbrain.vetnutri_mp.Repository.PrevisionPoidsRepository
+import fr.vetbrain.vetnutri_mp.Repository.RecipeRepository
+import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
-import fr.vetbrain.vetnutri_mp.Utils.AppLog
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.put
-
-/** Action que la version web ne propose pas encore (message destiné à l'utilisateur). */
-class IndisponibleEnLigneException(message: String) : UnsupportedOperationException(message)
-
-private fun JsonObject.texte(nom: String): String? = (this[nom] as? JsonPrimitive)?.contentOrNull
 
 /**
- * Modification de [table] si [nouvelle] diffère de la ligne connue, relue par [canonique] (même
- * conversion des deux côtés : un `12` du serveur égale le `12.0` envoyé, sans envoi inutile).
- * Les colonnes dont le sens n'a pas changé gardent la valeur exacte du serveur (`"[]"` écrit par
- * une application installée n'est pas remplacé par une autre écriture de la liste vide).
- * [versionDeBase] : version sur laquelle la saisie a été faite (null : création).
+ * Dépôts de la version web : les dépôts communs (`Repository/Database*Repository`) sur
+ * [DaosEnLigne], enveloppés pour que chaque opération d'écriture parte en un seul envoi
+ * ([BaseEnLigne.ecrire]) et sur la version où la saisie a été faite.
  */
-private fun MagasinEnLigne.modificationSiChangee(
-        table: String,
-        nouvelle: JsonObject,
-        versionDeBase: Long?,
-        canonique: (JsonObject) -> JsonObject
-): ModificationEnLigne? {
-    val connue = ligne(table, MagasinEnLigne.cleDeLigne(table, nouvelle))?.row
-            ?: return ModificationEnLigne(table, nouvelle, versionDeBase)
-    val relue = canonique(connue)
-    if (relue == nouvelle) return null
-    val envoyee = JsonObject(nouvelle.mapValues { (colonne, valeur) ->
-        if (relue[colonne] == valeur) connue[colonne] ?: valeur else valeur
-    })
-    return ModificationEnLigne(table, envoyee, versionDeBase)
-}
 
-/** Ligne absente de l'espace et jamais vue supprimée : une création à envoyer. */
-private fun MagasinEnLigne.estNouvelle(table: String, row: JsonObject): Boolean {
-    val cle = MagasinEnLigne.cleDeLigne(table, row)
-    return ligne(table, cle) == null && !estSupprimee(table, cle)
-}
+/** Tables que l'enregistrement d'un animal ne crée que (lignes d'une consultation déjà connue : jamais renvoyées). */
+private val LIGNES_DE_CONSULTATION = setOf(
+        "CONSULTATIONS", "RATIONS", "ALIMENTS", "SUPPLEMENTAL_VARIABLES", "RATION_SUPPLEMENTAL_VARIABLES"
+)
 
-private fun suppression(table: String, uuid: String, versionDeBase: Long?) =
-        ModificationEnLigne(table, buildJsonObject { put("uuid", uuid) }, versionDeBase, supprimer = true)
+/** Lignes rattachées à une consultation dont la version est gardée à l'ouverture. */
+private val LIGNES_RATTACHEES_CONSULTATION = setOf("RATIONS", "ALIMENTS", "SUPPLEMENTAL_VARIABLES", "RATION_SUPPLEMENTAL_VARIABLES")
+
+/** Lignes rattachées à un animal dont la version est gardée à l'ouverture (les consultations ont la leur). */
+private val LIGNES_RATTACHEES_ANIMAL = setOf("WEIGHT")
+
+private fun versionsAnimal(animal: AnimalEv): Map<String, Map<String, Long?>> =
+        animal.versionEnLigne?.let { mapOf("ANIMALS" to mapOf(MagasinEnLigne.cleSimple(animal.uuid) to it)) }.orEmpty() +
+                animal.versionsLignesEnLigne.orEmpty()
+
+private fun versionsConsultation(c: ConsultationEv): Map<String, Map<String, Long?>> =
+        c.versionEnLigne?.let { mapOf("CONSULTATIONS" to mapOf(MagasinEnLigne.cleSimple(c.uuid) to it)) }.orEmpty() +
+                c.versionsLignesEnLigne.orEmpty()
+
+/** Version de la consultation et de ses lignes rattachées, telles que connues maintenant (ouverture). */
+private fun BaseEnLigne.noterVersions(c: ConsultationEv): ConsultationEv = c.also {
+    it.versionEnLigne = magasin.ligne("CONSULTATIONS", MagasinEnLigne.cleSimple(it.uuid))?.rowVersion
+    it.versionsLignesEnLigne = if (it.versionEnLigne == null) null
+    else versionsDesLignes("CONSULTATIONS", it.uuid, LIGNES_RATTACHEES_CONSULTATION)
+}
 
 /**
- * Animaux de l'espace ouvert (version web) : lus en mémoire, enregistrés aussitôt sur le serveur.
- *
- * [saveAnimal] n'envoie que la ligne ANIMALS (sur la version lue, [AnimalEv.versionEnLigne]) et les
- * consultations et pesées **nouvelles** de l'agrégat. Les consultations et pesées déjà connues ne
- * partent jamais d'ici : l'agrégat a été lu à l'ouverture de la fiche et les renvoyer effacerait ce
- * qui a été écrit ailleurs depuis (les consultations s'enregistrent par [ConsultationRepositoryEnLigne]).
+ * Animaux : l'identité part sur la version lue à l'ouverture ([AnimalEv.versionEnLigne]) ; les
+ * consultations et pesées **nouvelles** de l'agrégat sont créées ; les consultations déjà connues
+ * ne partent jamais d'ici (elles s'enregistrent par [ConsultationRepositoryEnLigne] : l'agrégat lu
+ * à l'ouverture effacerait ce qui a été écrit ailleurs depuis). Pesées : créées, modifiées ou
+ * supprimées comme dans l'agrégat (une pesée ajoutée ailleurs, jamais lue ici, est gardée).
  */
 class AnimalRepositoryEnLigne(
-        private val magasin: MagasinEnLigne,
-        private val aliments: FoodRepository? = null
-) : AnimalRepository {
+        private val interne: AnimalRepository,
+        private val base: BaseEnLigne,
+        private val daos: DaosEnLigne
+) : AnimalRepository by interne {
 
-    private fun consultationsDe(id: String): List<ConsultationEv> =
-            magasin.lignes("CONSULTATIONS").filter { it.texte("idAnim") == id }.map { row ->
-                LignesEnLigne.consultation(row, versionDe("CONSULTATIONS", row))
-            }
+    private val filtre: (String, NatureModification) -> Boolean = { table, nature ->
+        table !in LIGNES_DE_CONSULTATION || nature == NatureModification.CREATION
+    }
 
-    private fun poidsDe(id: String): List<WeightDate> =
-            magasin.lignes("WEIGHT").filter { it.texte("refAnimal") == id }.map { LignesEnLigne.poids(it) }.sortedBy { it.date }
+    private fun versionDe(table: String, uuid: String): Long? = base.magasin.ligne(table, MagasinEnLigne.cleSimple(uuid))?.rowVersion
 
-    private fun versionDe(table: String, row: JsonObject): Long? =
-            magasin.ligne(table, MagasinEnLigne.cleDeLigne(table, row))?.rowVersion
+    private fun avecVersions(animal: AnimalEv): AnimalEv = animal.also { a ->
+        a.versionEnLigne = versionDe("ANIMALS", a.uuid)
+        a.versionsLignesEnLigne = if (a.versionEnLigne == null) null
+        else base.versionsDesLignes("ANIMALS", a.uuid, LIGNES_RATTACHEES_ANIMAL)
+        a.consultations.forEach { base.noterVersions(it) }
+    }
 
     override suspend fun saveAnimal(animal: AnimalEv) = withContext(AppDispatchers.IO) {
-        val modifications = mutableListOf<ModificationEnLigne>()
-        magasin.modificationSiChangee("ANIMALS", LignesEnLigne.ligneAnimal(animal), animal.versionEnLigne) {
-            LignesEnLigne.ligneAnimal(LignesEnLigne.animal(it))
-        }?.let { modifications += it }
-        animal.consultations.forEach { c ->
-            c.idAnim = animal.uuid
-            val ligne = LignesEnLigne.ligneConsultation(c)
-            if (magasin.estNouvelle("CONSULTATIONS", ligne)) modifications += ModificationEnLigne("CONSULTATIONS", ligne, null)
+        base.ecrire(versionsAnimal(animal), filtre) {
+            if (daos.animalDao().getAnimalById(animal.uuid) == null) {
+                interne.saveAnimal(animal)
+            } else {
+                interne.updateAnimal(animal)
+                for (c in animal.consultations) {
+                    c.idAnim = animal.uuid
+                    if (daos.consultationDao().getConsultationById(c.uuid) == null) {
+                        daos.animalDao().insertConsultation(c.toEntity(includeRelations = false))
+                    }
+                }
+            }
         }
-        animal.weightHistory.forEach { p ->
-            p.refAnimal = animal.uuid
-            val ligne = LignesEnLigne.lignePoids(p)
-            if (magasin.estNouvelle("WEIGHT", ligne)) modifications += ModificationEnLigne("WEIGHT", ligne, null)
-        }
-        magasin.enregistrer(modifications)
-    }
-
-    override suspend fun getAllAnimals(): List<AnimalEv> = withContext(AppDispatchers.IO) {
-        magasin.lignes("ANIMALS").map { row ->
-            LignesEnLigne.animal(row, poids = poidsDe(row.texte("uuid").orEmpty()), version = versionDe("ANIMALS", row))
-        }
-    }
-
-    override suspend fun deleteAnimal(animal: AnimalEv) = withContext(AppDispatchers.IO) {
-        // Le serveur supprime en cascade les consultations, pesées, rations… de l'animal.
-        magasin.enregistrer(listOf(suppression("ANIMALS", animal.uuid,
-                animal.versionEnLigne ?: magasin.ligne("ANIMALS", MagasinEnLigne.cleSimple(animal.uuid))?.rowVersion)))
     }
 
     override suspend fun updateAnimal(animal: AnimalEv) = saveAnimal(animal)
 
-    override suspend fun getAnimalById(id: String): AnimalEv? = withContext(AppDispatchers.IO) {
-        magasin.ligne("ANIMALS", MagasinEnLigne.cleSimple(id))?.let { l ->
-            LignesEnLigne.animal(l.row, consultationsDe(id), poidsDe(id), l.rowVersion)
-        }
+    override suspend fun deleteAnimal(animal: AnimalEv) = withContext(AppDispatchers.IO) {
+        base.ecrire(versionsAnimal(animal)) { interne.deleteAnimal(animal) }
     }
 
-    override suspend fun importAnimals(animalsJson: List<AnimalEvJson>): AnimalImportResult {
-        AppLog.w("AnimalRepositoryEnLigne", "Import de fichiers non proposé dans la version web.")
-        return AnimalImportResult(0, 0, animalsJson.size, animalsJson.size, 0)
-    }
+    override suspend fun getAllAnimals(): List<AnimalEv> = interne.getAllAnimals().map { avecVersions(it) }
 
-    override fun getFoodRepository(): FoodRepository? = aliments
+    override suspend fun getAnimalById(id: String): AnimalEv? = interne.getAnimalById(id)?.let { avecVersions(it) }
 
-    override suspend fun getRacesBySpecies(specieId: String): List<String> = withContext(AppDispatchers.IO) {
-        magasin.lignes("ANIMALS").filter { it.texte("specieId") == specieId }
-                .mapNotNull { it.texte("race")?.trim()?.takeIf { r -> r.isNotEmpty() } }.distinct().sorted()
-    }
+    override suspend fun importAnimals(animalsJson: List<AnimalEvJson>): AnimalImportResult =
+            base.ecrire { interne.importAnimals(animalsJson) }
 }
 
 /**
- * Consultations de l'espace ouvert (version web) ; les rations ne sont pas encore éditables. Une
- * consultation s'enregistre sur la version où elle a été lue ([ConsultationEv.versionEnLigne]).
+ * Consultations : enregistrées sur la version où elles ont été lues ([ConsultationEv.versionEnLigne])
+ * et, pour les rations, lignes de ration et variables, sur celles lues à l'ouverture
+ * ([ConsultationEv.versionsLignesEnLigne]) : une ligne ajoutée ailleurs depuis n'est pas supprimée,
+ * une ligne modifiée ailleurs fait refuser tout l'enregistrement (conflit).
  */
-class ConsultationRepositoryEnLigne(private val magasin: MagasinEnLigne) : ConsultationRepository {
+class ConsultationRepositoryEnLigne(
+        private val interne: ConsultationRepository,
+        private val base: BaseEnLigne
+) : ConsultationRepository by interne {
 
-    private fun lue(row: JsonObject): ConsultationEv =
-            LignesEnLigne.consultation(row, magasin.ligne("CONSULTATIONS", MagasinEnLigne.cleDeLigne("CONSULTATIONS", row))?.rowVersion)
+    private fun avecVersion(c: ConsultationEv): ConsultationEv = base.noterVersions(c)
 
-    override suspend fun saveConsultation(consultation: ConsultationEv) = withContext(AppDispatchers.IO) {
-        magasin.enregistrer(listOfNotNull(
-                magasin.modificationSiChangee(
-                        "CONSULTATIONS", LignesEnLigne.ligneConsultation(consultation), consultation.versionEnLigne
-                ) { LignesEnLigne.ligneConsultation(LignesEnLigne.consultation(it)) }
-        ))
-    }
+    override suspend fun saveConsultation(consultation: ConsultationEv) =
+            base.ecrire(versionsConsultation(consultation)) { interne.saveConsultation(consultation) }
 
-    override suspend fun getConsultationsForAnimal(animalId: String): List<ConsultationEv> = withContext(AppDispatchers.IO) {
-        magasin.lignes("CONSULTATIONS").filter { it.texte("idAnim") == animalId }.map { lue(it) }
-    }
+    override suspend fun getConsultationsForAnimal(animalId: String): List<ConsultationEv> =
+            interne.getConsultationsForAnimal(animalId).map { avecVersion(it) }
 
-    override suspend fun getConsultationById(id: String): ConsultationEv? = withContext(AppDispatchers.IO) {
-        magasin.ligne("CONSULTATIONS", MagasinEnLigne.cleSimple(id))?.let { LignesEnLigne.consultation(it.row, it.rowVersion) }
-    }
+    override suspend fun getConsultationById(id: String): ConsultationEv? = interne.getConsultationById(id)?.let { avecVersion(it) }
 
-    override suspend fun deleteConsultation(consultation: ConsultationEv) = withContext(AppDispatchers.IO) {
-        magasin.enregistrer(listOf(suppression("CONSULTATIONS", consultation.uuid,
-                consultation.versionEnLigne ?: magasin.ligne("CONSULTATIONS", MagasinEnLigne.cleSimple(consultation.uuid))?.rowVersion)))
-    }
+    override suspend fun deleteConsultation(consultation: ConsultationEv) =
+            base.ecrire(versionsConsultation(consultation)) { interne.deleteConsultation(consultation) }
 
-    override suspend fun applyRecipeToRation(recipe: Ration, rationId: String) {
-        throw IndisponibleEnLigneException("Les rations ne sont pas encore modifiables dans la version web.")
-    }
+    override suspend fun applyRecipeToRation(recipe: Ration, rationId: String) =
+            base.ecrire { interne.applyRecipeToRation(recipe, rationId) }
 
-    override suspend fun getAllKeywords(): List<ConsultationKeyword> = withContext(AppDispatchers.IO) {
-        magasin.lignes("CONSULTATION_KEYWORDS").map { LignesEnLigne.motCle(it) }.sortedBy { it.label.lowercase() }
-    }
+    override suspend fun saveKeyword(keyword: ConsultationKeyword) = base.ecrire { interne.saveKeyword(keyword) }
 
-    override suspend fun saveKeyword(keyword: ConsultationKeyword) = withContext(AppDispatchers.IO) {
-        val cle = MagasinEnLigne.cleDeLigne("CONSULTATION_KEYWORDS", LignesEnLigne.ligneMotCle(keyword))
-        val version = magasin.ligne("CONSULTATION_KEYWORDS", cle)?.rowVersion
-        magasin.enregistrer(listOfNotNull(magasin.modificationSiChangee("CONSULTATION_KEYWORDS", LignesEnLigne.ligneMotCle(keyword), version) {
-            LignesEnLigne.ligneMotCle(LignesEnLigne.motCle(it))
-        }))
-    }
-
-    override suspend fun mergeDuplicateKeywords(): Int = 0
+    override suspend fun mergeDuplicateKeywords(): Int = base.ecrire { interne.mergeDuplicateKeywords() }
 }
 
-/** Valeur nutritionnelle d'un aliment de la base partagée, telle que l'instantané la donne. */
-data class ValeurNutritionnelle(val libelle: String, val valeur: Double)
+class FoodRepositoryEnLigne(private val interne: FoodRepository, private val base: BaseEnLigne) : FoodRepository by interne {
+    override suspend fun insert(food: AlimentEv) = base.ecrire { interne.insert(food) }
+    override suspend fun update(food: AlimentEv) = base.ecrire { interne.update(food) }
+    override suspend fun delete(food: AlimentEv) = base.ecrire { interne.delete(food) }
+    override suspend fun importFoods(foods: List<AlimentEvJson>, mergeNutrients: Boolean, importOnlyIfNewer: Boolean): FoodImportResult =
+            base.ecrire { interne.importFoods(foods, mergeNutrients, importOnlyIfNewer) }
+    override suspend fun insertFood(food: AlimentEv) = base.ecrire { interne.insertFood(food) }
+    override suspend fun deleteFood(uuid: String) = base.ecrire { interne.deleteFood(uuid) }
+    override suspend fun updateFood(food: AlimentEv) = base.ecrire { interne.updateFood(food) }
+    override suspend fun clearAllFoods(): Int = base.ecrire { interne.clearAllFoods() }
+    override suspend fun importFoodsDomain(aliments: List<AlimentEv>, mergeNutrients: Boolean, importOnlyIfNewer: Boolean): FoodImportResult =
+            base.ecrire { interne.importFoodsDomain(aliments, mergeNutrients, importOnlyIfNewer) }
+}
 
-/**
- * Base partagée en lecture seule (version web) : aliments lus dans l'instantané du catalogue,
- * une fois par page. Toute écriture lève [IndisponibleEnLigneException].
- */
-class FoodRepositoryEnLigne(private val source: suspend () -> SourceInstantane) : FoodRepository {
+class ReferenceRepositoryEnLigne(
+        private val interne: ReferenceEvRepositoryInterface,
+        private val base: BaseEnLigne
+) : ReferenceEvRepositoryInterface by interne {
+    override suspend fun saveReferenceEv(referenceEv: ReferenceEv): String = base.ecrire { interne.saveReferenceEv(referenceEv) }
+    override suspend fun updateReferenceEv(referenceEv: ReferenceEv) = base.ecrire { interne.updateReferenceEv(referenceEv) }
+    override suspend fun deleteReferenceEv(id: String) = base.ecrire { interne.deleteReferenceEv(id) }
+    override suspend fun saveReferenceEvForImport(referenceEv: ReferenceEv): String =
+            base.ecrire { interne.saveReferenceEvForImport(referenceEv) }
+    override suspend fun create(reference: ReferenceEv): Boolean = base.ecrire { interne.create(reference) }
+    override suspend fun update(reference: ReferenceEv): Boolean = base.ecrire { interne.update(reference) }
+    override suspend fun delete(id: String): Boolean = base.ecrire { interne.delete(id) }
+    override suspend fun clearAllReferences(): Int = base.ecrire { interne.clearAllReferences() }
+    override suspend fun updateEquationBW(referenceId: String, equation: Equation) = base.ecrire { interne.updateEquationBW(referenceId, equation) }
+    override suspend fun updateEquationBEE(referenceId: String, equation: Equation) = base.ecrire { interne.updateEquationBEE(referenceId, equation) }
+    override suspend fun updateEquationDEcom(referenceId: String, equation: Equation) =
+            base.ecrire { interne.updateEquationDEcom(referenceId, equation) }
+    override suspend fun updateEquationDEraw(referenceId: String, equation: Equation) =
+            base.ecrire { interne.updateEquationDEraw(referenceId, equation) }
+    override suspend fun updateEquationME(referenceId: String, equation: Equation) = base.ecrire { interne.updateEquationME(referenceId, equation) }
+}
 
-    private val verrou = Mutex()
-    private var aliments: List<AlimentEv>? = null
-    private val flux = MutableStateFlow<List<AlimentEv>>(emptyList())
+class EquationRepositoryEnLigne(private val interne: EquationRepository, private val base: BaseEnLigne) : EquationRepository by interne {
+    override suspend fun saveEquation(equation: Equation) = base.ecrire { interne.saveEquation(equation) }
+    override suspend fun updateEquation(equation: Equation) = base.ecrire { interne.updateEquation(equation) }
+    override suspend fun deleteEquation(uuid: String) = base.ecrire { interne.deleteEquation(uuid) }
+    override suspend fun clearAllEquations(): Int = base.ecrire { interne.clearAllEquations() }
+}
 
-    private suspend fun tous(): List<AlimentEv> = verrou.withLock {
-        aliments ?: withContext(AppDispatchers.IO) {
-            source().lignes("FOOD").map { LignesEnLigne.alimentLeger(it) }
-        }.also {
-            aliments = it
-            flux.value = it
-        }
-    }
+class BiblioRefRepositoryEnLigne(private val interne: BiblioRefRepository, private val base: BaseEnLigne) : BiblioRefRepository by interne {
+    override suspend fun insertBiblioRef(biblioRef: BiblioRef) = base.ecrire { interne.insertBiblioRef(biblioRef) }
+    override suspend fun updateBiblioRef(biblioRef: BiblioRef) = base.ecrire { interne.updateBiblioRef(biblioRef) }
+    override suspend fun deleteBiblioRef(biblioRef: BiblioRef) = base.ecrire { interne.deleteBiblioRef(biblioRef) }
+    override suspend fun clearAllBiblioRefs(): Int = base.ecrire { interne.clearAllBiblioRefs() }
+}
 
-    private fun lectureSeule(): Nothing =
-            throw IndisponibleEnLigneException("La base partagée est en lecture seule dans la version web.")
+class RecipeRepositoryEnLigne(private val interne: RecipeRepository, private val base: BaseEnLigne) : RecipeRepository by interne {
+    override suspend fun importRecipe(recipe: Recette) = base.ecrire { interne.importRecipe(recipe) }
+    override suspend fun createRecipe(name: String, espece: String?, description: String?): Ration =
+            base.ecrire { interne.createRecipe(name, espece, description) }
+    override suspend fun createRecipeWithUuid(uuid: String, name: String, espece: String?, description: String?, number: Int): Ration =
+            base.ecrire { interne.createRecipeWithUuid(uuid, name, espece, description, number) }
+    override suspend fun addAliments(recipeId: String, aliments: List<AlimentRation>) = base.ecrire { interne.addAliments(recipeId, aliments) }
+    override suspend fun replaceAliments(recipeId: String, aliments: List<AlimentRation>) =
+            base.ecrire { interne.replaceAliments(recipeId, aliments) }
+    override suspend fun renameRecipe(recipeId: String, newName: String) = base.ecrire { interne.renameRecipe(recipeId, newName) }
+    override suspend fun cloneRecipe(recipeId: String): Ration? = base.ecrire { interne.cloneRecipe(recipeId) }
+    override suspend fun deleteRecipe(recipeId: String) = base.ecrire { interne.deleteRecipe(recipeId) }
+}
 
-    /** Valeurs nutritionnelles d'un aliment (lignes NUTRIENT_VALUES de l'instantané). */
-    suspend fun valeursNutritionnelles(uuid: String): List<ValeurNutritionnelle> = withContext(AppDispatchers.IO) {
-        source().lignesContenant("NUTRIENT_VALUES", "\"refAliment\":\"$uuid\"")
-                .filter { it.texte("refAliment") == uuid }
-                .mapNotNull { row ->
-                    val libelle = row.texte("nutrientLabel") ?: return@mapNotNull null
-                    val valeur = row.texte("value")?.toDoubleOrNull() ?: return@mapNotNull null
-                    ValeurNutritionnelle(libelle, valeur)
-                }
-                .sortedBy { it.libelle.lowercase() }
-    }
+class ConseilRepositoryEnLigne(private val interne: ConseilRepository, private val base: BaseEnLigne) : ConseilRepository by interne {
+    override suspend fun incrementerUsage(conseilId: String): Result<Unit> = base.ecrire { interne.incrementerUsage(conseilId) }
+    override suspend fun creerConseilDepuisTemplate(templateId: String, titre: String, modifications: Map<String, String>): Result<HtmlSection> =
+            base.ecrire { interne.creerConseilDepuisTemplate(templateId, titre, modifications) }
+    override suspend fun saveConseil(conseil: HtmlSection): Result<Unit> = base.ecrire { interne.saveConseil(conseil) }
+    override suspend fun sauvegarderCommeTemplate(conseilId: String, nomTemplate: String): Result<HtmlSection> =
+            base.ecrire { interne.sauvegarderCommeTemplate(conseilId, nomTemplate) }
+    override suspend fun sauvegarderConseil(conseil: HtmlSection): Result<Unit> = base.ecrire { interne.sauvegarderConseil(conseil) }
+    override suspend fun mettreAJourConseil(conseil: HtmlSection): Result<Unit> = base.ecrire { interne.mettreAJourConseil(conseil) }
+    override suspend fun supprimerConseil(conseilId: String): Result<Unit> = base.ecrire { interne.supprimerConseil(conseilId) }
+}
 
-    override suspend fun insert(food: AlimentEv) = lectureSeule()
-    override suspend fun update(food: AlimentEv) = lectureSeule()
-    override suspend fun delete(food: AlimentEv) = lectureSeule()
-    override suspend fun getAllFoods(): List<AlimentEv> = tous()
-    override suspend fun getFoodById(id: String): AlimentEv? = tous().firstOrNull { it.uuid == id }
-    override fun observeAllFoods(): Flow<List<AlimentEv>> = flux.asStateFlow()
+class ExamGradingRepositoryEnLigne(private val interne: ExamGradingRepository, private val base: BaseEnLigne) : ExamGradingRepository by interne {
+    override suspend fun saveRule(rule: ExamGradingRuleSet) = base.ecrire { interne.saveRule(rule) }
+    override suspend fun saveGrades(grades: List<ExamGrade>) = base.ecrire { interne.saveGrades(grades) }
+    override suspend fun clearGrades(examId: String, exerciseId: String) = base.ecrire { interne.clearGrades(examId, exerciseId) }
+}
 
-    override suspend fun getAllFoodsLight(): List<AlimentEvLight> = tous().map { a ->
-        AlimentEvLight(
-                uuid = a.uuid, nom = a.nom, brand = a.brand, group = a.group, typeAliment = a.typeAliment,
-                gamme = a.gamme, especes = a.especes, indicat = a.indicat, deprecated = a.deprecated, dataB = a.dataB
-        )
-    }
+class ExplorationRepositoryEnLigne(
+        private val interne: MultiRationExplorationRepository,
+        private val base: BaseEnLigne
+) : MultiRationExplorationRepository by interne {
+    override suspend fun saveExploration(exploration: ExplorationEnregistree) = base.ecrire { interne.saveExploration(exploration) }
+    override suspend fun deleteExploration(uuid: String) = base.ecrire { interne.deleteExploration(uuid) }
+}
 
-    override suspend fun importFoods(
-            foods: List<AlimentEvJson>,
-            mergeNutrients: Boolean,
-            importOnlyIfNewer: Boolean
-    ): FoodImportResult = lectureSeule()
-
-    override suspend fun insertFood(food: AlimentEv) = lectureSeule()
-    override suspend fun getFood(uuid: String): AlimentEv? = getFoodById(uuid)
-    override suspend fun deleteFood(uuid: String) = lectureSeule()
-    override suspend fun updateFood(food: AlimentEv) = lectureSeule()
-    override suspend fun clearAllFoods(): Int = lectureSeule()
-    override suspend fun getFoodsCount(): Int = tous().size
-    override suspend fun getDistinctNutrientLabels(): List<String> = emptyList()
+class PrevisionPoidsRepositoryEnLigne(private val interne: PrevisionPoidsRepository, private val base: BaseEnLigne) :
+        PrevisionPoidsRepository by interne {
+    override suspend fun journaliser(calcul: CalculPrevisionJournalise) = base.ecrire { interne.journaliser(calcul) }
 }

@@ -33,3 +33,57 @@ internal fun estSousWindows(): Boolean = js("(navigator.userAgent || '').indexOf
 
 /** Retire le message d'attente de `index.html` une fois l'interface affichée. */
 fun masquerAttente(): Unit = js("{ const e = document.getElementById('attente'); if (e) { e.remove(); } }")
+
+/**
+ * Saisie de texte : Compose place le texte d'un champ dans un élément `contenteditable` caché et
+ * suppose qu'il ne contient qu'un nœud texte. Quand le navigateur l'a scindé (frappe rapide,
+ * édition native), `Selection.setBaseAndExtent` lève « There is no child at offset … » ; l'erreur
+ * remonte dans Compose et le champ n'accepte plus aucune touche. Le correctif rassemble le contenu
+ * en un seul nœud texte puis place la sélection (bornée) dessus, sans jamais lever d'exception.
+ */
+fun corrigerSelectionDesChamps(): Unit = js(
+        """{
+        const proto = window.Selection && window.Selection.prototype;
+        if (!proto || proto.__vetnutriSelection) { return; }
+        const origine = proto.setBaseAndExtent;
+        const borne = (n, o) => Math.max(0, Math.min(o, n.nodeType === 3 ? n.length : n.childNodes.length));
+        proto.setBaseAndExtent = function (a, ao, f, fo) {
+            try {
+                return origine.call(this, a, ao, f, fo);
+            } catch (e) {
+                try {
+                    const champ = a && (a.nodeType === 1 ? a : a.parentNode);
+                    if (champ && champ.isContentEditable && f && (f === champ || f.parentNode === champ)) {
+                        champ.textContent = champ.textContent;
+                        const t = champ.firstChild;
+                        if (t) { return origine.call(this, t, Math.min(ao, t.length), t, Math.min(fo, t.length)); }
+                        return origine.call(this, champ, 0, champ, 0);
+                    }
+                    return origine.call(this, a, borne(a, ao), f, borne(f, fo));
+                } catch (e2) {
+                    return undefined;
+                }
+            }
+        };
+        proto.__vetnutriSelection = true;
+    }"""
+)
+
+/**
+ * Enregistrement refusé par le serveur (conflit, refus, panne réseau) : l'exception remonte jusqu'à
+ * la coroutine de l'écran, qui s'arrête là, après que `BaseEnLigne` a montré le message à
+ * l'utilisateur (`UserErrors`). kotlinx.coroutines la signale alors au navigateur comme erreur non
+ * traitée (`reportError`) : elle est notée en avertissement au lieu d'une erreur de la page.
+ */
+fun noterErreursDejaSignalees(): Unit = js(
+        """{
+        const connues = ['SyncException', 'ConflitEnLigneException', 'RefusEnLigneException', 'ReseauException', 'ApiException'];
+        window.addEventListener('error', (evt) => {
+            const e = evt.error;
+            if (e && connues.indexOf(e.name) >= 0) {
+                evt.preventDefault();
+                console.warn('VetNutri : enregistrement refusé (' + e.name + ') : ' + e.message);
+            }
+        });
+    }"""
+)

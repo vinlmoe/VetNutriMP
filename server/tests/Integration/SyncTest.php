@@ -195,6 +195,48 @@ final class SyncTest extends IntegrationTestCase
         self::assertSame('row_missing', $r['results'][0]['error']['code']);
     }
 
+    public function testEnvoiToutOuRienAnnuleLeLotEnConflit(): void
+    {
+        $user = $this->createUser();
+        $ws = $this->personnel($user);
+        $client = $this->client()->actingAs($user);
+        $animal = $this->animal(['nom' => 'Rex']);
+        $consultation = $this->consultation($animal['uuid'], ['observation' => 'v1']);
+        $r = $this->envoyerOk($client, $ws, [$this->creation('ANIMALS', $animal), $this->creation('CONSULTATIONS', $consultation)]);
+        $revision = $r['revision'];
+        // Modifiée ailleurs (version 2).
+        $this->envoyerOk($client, $ws, [['table' => 'CONSULTATIONS', 'row' => ['observation' => 'v2 ailleurs'] + $consultation, 'baseRowVersion' => 1]]);
+
+        // Saisie faite sur la version 1 : nouvelle ration + modification de la consultation.
+        $ration = $this->ration($consultation['uuid']);
+        $r = $client->post("/workspaces/$ws/sync", ['atomic' => true, 'changes' => [
+            $this->creation('RATIONS', $ration),
+            ['table' => 'CONSULTATIONS', 'row' => ['observation' => 'v3 web'] + $consultation, 'baseRowVersion' => 1],
+        ]]);
+        self::assertSame(200, $r->status(), $r->body());
+        $j = $r->json();
+        self::assertSame($revision + 1, $j['revision'], 'aucune révision consommée');
+        self::assertSame('not_applied', $j['results'][0]['status']);
+        self::assertSame('batch_rolled_back', $j['results'][0]['error']['code']);
+        self::assertSame('conflict', $j['results'][1]['status']);
+        $ligne = $this->db()->fetchOne('SELECT `deleted` FROM `RATIONS` WHERE `uuid` = ?', [$ration['uuid']]);
+        self::assertNull($ligne, 'la ration du lot annulé n\'est pas créée');
+
+        // Sans conflit, le lot tout ou rien est appliqué ; « atomic » doit être un booléen.
+        $r = $client->post("/workspaces/$ws/sync", ['atomic' => true, 'changes' => [$this->creation('RATIONS', $ration)]])->json();
+        self::assertSame('applied', $r['results'][0]['status']);
+        self::assertSame(422, $client->post("/workspaces/$ws/sync", ['atomic' => 'oui', 'changes' => []])->status());
+
+        // Sans « atomic » (applications installées), comportement ligne à ligne inchangé.
+        $autre = $this->ration($consultation['uuid']);
+        $r = $this->envoyerOk($client, $ws, [
+            $this->creation('RATIONS', $autre),
+            ['table' => 'CONSULTATIONS', 'row' => ['observation' => 'v3'] + $consultation, 'baseRowVersion' => 1],
+        ]);
+        self::assertSame('applied', $r['results'][0]['status']);
+        self::assertSame('conflict', $r['results'][1]['status']);
+    }
+
     // --- Cloisonnement -------------------------------------------------------
 
     public function testIdentifiantDUnAutreEspace(): void

@@ -1,25 +1,29 @@
 package fr.vetbrain.vetnutri_mp.EnLigne
 
+import fr.vetbrain.vetnutri_mp.Data.AlimentEv
+import fr.vetbrain.vetnutri_mp.Data.AlimentRation
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
+import fr.vetbrain.vetnutri_mp.Data.Ration
+import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
 import fr.vetbrain.vetnutri_mp.Data.ConsultationEv
+import fr.vetbrain.vetnutri_mp.Data.PreferencesApplication
+import fr.vetbrain.vetnutri_mp.Data.WeightDate
+import fr.vetbrain.vetnutri_mp.DataBase.Mappers.toEntity
 import fr.vetbrain.vetnutri_mp.Sync.ApiException
 import fr.vetbrain.vetnutri_mp.Sync.FauxServeur
 import fr.vetbrain.vetnutri_mp.Sync.ReseauException
 import fr.vetbrain.vetnutri_mp.Sync.configurerClientSync
 import fr.vetbrain.vetnutri_mp.Utils.UserErrors
-import fr.vetbrain.vetnutri_mp.ViewModel.BrouillonConsultation
-import fr.vetbrain.vetnutri_mp.ViewModel.BrouillonPesee
 import fr.vetbrain.vetnutri_mp.ViewModel.EtatSessionWeb
-import fr.vetbrain.vetnutri_mp.ViewModel.FicheAnimalWebViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.SessionWebViewModel
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.http.HttpMethod
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -85,6 +89,7 @@ class EnLigneConcurrenceTest {
     private fun texte(table: String, uuid: String, colonne: String) =
             serveur.ligne(table, """["$uuid"]""")?.row?.get(colonne)?.jsonPrimitive?.content
 
+    @BeforeTest
     @AfterTest
     fun nettoyer() = UserErrors.dismiss()
 
@@ -116,6 +121,29 @@ class EnLigneConcurrenceTest {
     }
 
     @Test
+    fun ficheGardeeALEcranSeModifieDeuxFoisSansFauxConflit() = runBlocking {
+        // Fiche animal : « Sauvegarder » garde l'animal à l'écran avec la version lue à l'ouverture.
+        val c = page()
+        val animal = AnimalEv(nom = "Rex Deux Fois", ownerName = "Mme Martin")
+        c.animaux.saveAnimal(animal)
+        val ouverte = c.animaux.getAnimalById(animal.uuid)!!
+        assertEquals(1L, ouverte.versionEnLigne)
+        c.animaux.updateAnimal(ouverte.copy(ownerName = "Mme Dupré"))
+        // Deuxième modification sur la même fiche (version 1, dépassée par ce poste seulement).
+        c.animaux.updateAnimal(ouverte.copy(ownerName = "Mme Dupré-Lefèvre", summary = "Résumé"))
+        assertEquals("Mme Dupré-Lefèvre", texte("ANIMALS", animal.uuid, "ownerName"))
+        assertEquals("Résumé", texte("ANIMALS", animal.uuid, "summary"))
+
+        // Une écriture faite ailleurs entre-temps reste un conflit.
+        val autre = page()
+        autre.animaux.saveAnimal(autre.animaux.getAnimalById(animal.uuid)!!.copy(race = "Beagle"))
+        c.magasin.rafraichir()
+        assertFailsWith<ConflitEnLigneException> { c.animaux.updateAnimal(ouverte.copy(ownerName = "Écrasé")) }
+        assertEquals("Mme Dupré-Lefèvre", texte("ANIMALS", animal.uuid, "ownerName"))
+        assertEquals("Beagle", texte("ANIMALS", animal.uuid, "race"))
+    }
+
+    @Test
     fun modifierLIdentiteNeRenvoiePasLesConsultations() = runBlocking {
         val c = page()
         val animal = AnimalEv(nom = "Minou Cabinet", specieId = "CHAT")
@@ -144,45 +172,38 @@ class EnLigneConcurrenceTest {
         animal.weightHistory += fr.vetbrain.vetnutri_mp.Data.WeightDate(refAnimal = animal.uuid, date = LocalDate(2026, 1, 1), value = 30.0)
         c.animaux.saveAnimal(animal)
         val fiche = c.animaux.getAnimalById(animal.uuid)!!
-        serveur.ecrireDirectement("WEIGHT", LignesEnLigne.lignePoids(animal.weightHistory.single()), deleted = true)
+        serveur.ecrireDirectement("WEIGHT", CodecsEnLigne.WEIGHT.ligne(animal.weightHistory.single().toEntity()), deleted = true)
         c.magasin.rafraichir()
         c.animaux.saveAnimal(fiche.copy(nom = "Rex II"))
         assertTrue(serveur.vivantes("WEIGHT").isEmpty())
     }
 
     @Test
-    fun ficheRelueApresActualiserEtFormulaireReprisApresConflit() = runBlocking {
+    fun consultationOuverteAvantUneEcritureAilleursEstEnConflit() = runBlocking {
         val c = page()
         val animal = AnimalEv(nom = "Mina")
         c.animaux.saveAnimal(animal)
         val consultation = ConsultationEv(idAnim = animal.uuid, date = LocalDate(2026, 12, 1), objectConsult = "Bilan", observation = "v1")
         c.consultations.saveConsultation(consultation)
+        val ouverte = c.consultations.getConsultationById(consultation.uuid)!!
+        assertEquals(1L, ouverte.versionEnLigne)
 
-        val fiche = FicheAnimalWebViewModel(c.animaux, c.consultations, Dispatchers.Unconfined, c.magasin.version)
-        fiche.charger(animal.uuid)
-        attendre("fiche chargée") { fiche.consultations.value.size == 1 }
-        val brouillon = fiche.brouillon(fiche.consultations.value.single()).copy(motif = "Contrôle web")
-
-        // Écrit ailleurs pendant que le formulaire est ouvert ; « Actualiser » relit la fiche.
+        // Écrit ailleurs pendant que le formulaire est ouvert ; « Actualiser » relit l'espace.
         val autre = page()
         autre.consultations.saveConsultation(autre.consultations.getConsultationById(consultation.uuid)!!.copy(observation = "v2 ailleurs"))
         c.magasin.rafraichir()
-        attendre("fiche relue") { fiche.consultations.value.single().observation == "v2 ailleurs" }
+        assertEquals("v2 ailleurs", c.consultations.getConsultationById(consultation.uuid)!!.observation)
 
-        var repris: BrouillonConsultation? = null
-        var conflit = false
-        fiche.enregistrerConsultation(brouillon, surConflit = { conflit = true; repris = it }) {}
-        attendre("conflit signalé") { conflit }
+        val saisie = ouverte.copy(objectConsult = "Contrôle web").also { it.versionEnLigne = ouverte.versionEnLigne }
+        assertFailsWith<ConflitEnLigneException> { c.consultations.saveConsultation(saisie) }
         assertEquals("v2 ailleurs", texte("CONSULTATIONS", consultation.uuid, "observation"))
         assertEquals("Bilan", texte("CONSULTATIONS", consultation.uuid, "objectConsult"))
-        val formulaire = assertNotNull(repris)
-        assertEquals("v2 ailleurs", formulaire.observation)
-        assertEquals(2L, formulaire.versionEnLigne)
+        UserErrors.dismiss()
 
-        // Le formulaire repris s'enregistre.
-        var fini = false
-        fiche.enregistrerConsultation(formulaire.copy(motif = "Contrôle web")) { fini = true }
-        attendre("enregistrée") { fini }
+        // Reprise sur la version du serveur : enregistrée, l'écriture d'ailleurs est gardée.
+        val reprise = c.consultations.getConsultationById(consultation.uuid)!!
+        assertEquals(2L, reprise.versionEnLigne)
+        c.consultations.saveConsultation(reprise.copy(objectConsult = "Contrôle web").also { it.versionEnLigne = reprise.versionEnLigne })
         assertEquals("Contrôle web", texte("CONSULTATIONS", consultation.uuid, "objectConsult"))
         assertEquals("v2 ailleurs", texte("CONSULTATIONS", consultation.uuid, "observation"))
     }
@@ -194,7 +215,7 @@ class EnLigneConcurrenceTest {
         c.animaux.saveAnimal(animal)
         // Ligne écrite par une autre application : listes de prescription vides en "" (pas "[]").
         val consultation = ConsultationEv(idAnim = animal.uuid, date = LocalDate(2026, 12, 1))
-        val ligne = LignesEnLigne.ligneConsultation(consultation).toMutableMap()
+        val ligne = CodecsEnLigne.CONSULTATIONS.ligne(consultation.toEntity(includeRelations = false)).toMutableMap()
         ligne["prescriptionSelectedConseilIdsJson"] = JsonPrimitive("")
         serveur.ecrireDirectement("CONSULTATIONS", kotlinx.serialization.json.JsonObject(ligne))
         c.magasin.rafraichir()
@@ -209,34 +230,26 @@ class EnLigneConcurrenceTest {
         val c = page()
         val animal = AnimalEv(nom = "Rex")
         c.animaux.saveAnimal(animal)
-        val fiche = FicheAnimalWebViewModel(c.animaux, c.consultations, Dispatchers.Unconfined, c.magasin.version)
-        fiche.charger(animal.uuid)
-        attendre("fiche chargée") { fiche.animal.value != null }
+        val fiche = c.animaux.getAnimalById(animal.uuid)!!
 
         // Pesée : le serveur l'applique, la réponse est perdue ; l'utilisateur réessaie.
-        val pesee = BrouillonPesee(date = "13/12/2026", poids = "31")
+        fiche.weightHistory += WeightDate(refAnimal = animal.uuid, date = LocalDate(2026, 12, 13), value = 31.0)
         panneSur = { it == "POST /workspaces/${serveur.espace}/sync" }
         panne = Panne.REPONSE_PERDUE
-        var fini = false
-        fiche.ajouterPesee(pesee) { fini = true }
-        attendre("échec signalé") { !fiche.enregistrement.value }
-        assertFalse(fini)
+        assertFailsWith<ReseauException> { c.animaux.saveAnimal(fiche) }
         assertTrue(UserErrors.current.value!!.contains("injoignable"))
         assertEquals(1, serveur.vivantes("WEIGHT").size)
-        fiche.ajouterPesee(pesee) { fini = true }
-        attendre("pesée enregistrée") { fini }
+        UserErrors.dismiss()
+        c.animaux.saveAnimal(fiche)
         assertEquals(1, serveur.vivantes("WEIGHT").size)
-        assertEquals(1, fiche.animal.value!!.weightHistory.size)
+        assertEquals(1, c.animaux.getAnimalById(animal.uuid)!!.weightHistory.size)
 
         // Nouvelle consultation : même chose.
-        val brouillon = fiche.nouveauBrouillon().copy(motif = "Contrôle")
+        val consultation = ConsultationEv(idAnim = animal.uuid, objectConsult = "Contrôle")
         panne = Panne.REPONSE_PERDUE
-        fini = false
-        fiche.enregistrerConsultation(brouillon) { fini = true }
-        attendre("échec signalé") { !fiche.enregistrement.value }
-        assertFalse(fini)
-        fiche.enregistrerConsultation(brouillon) { fini = true }
-        attendre("consultation enregistrée") { fini }
+        assertFailsWith<ReseauException> { c.consultations.saveConsultation(consultation) }
+        UserErrors.dismiss()
+        c.consultations.saveConsultation(consultation)
         assertEquals(1, serveur.vivantes("CONSULTATIONS").size)
     }
 
@@ -267,12 +280,11 @@ class EnLigneConcurrenceTest {
         attendre("espace ouvert") { session.etat.value is EtatSessionWeb.EspaceOuvert }
         val animal = AnimalEv(nom = "Rex")
         c.animaux.saveAnimal(animal)
-        val fiche = FicheAnimalWebViewModel(c.animaux, c.consultations, Dispatchers.Unconfined, c.magasin.version)
-        fiche.charger(animal.uuid)
-        attendre("fiche chargée") { fiche.animal.value != null }
+        val fiche = c.animaux.getAnimalById(animal.uuid)!!
 
         serveur.expirerSessions()
-        fiche.ajouterPesee(BrouillonPesee(date = "13/12/2026", poids = "30")) {}
+        fiche.weightHistory += WeightDate(refAnimal = animal.uuid, date = LocalDate(2026, 12, 13), value = 30.0)
+        assertFailsWith<ApiException> { c.animaux.saveAnimal(fiche) }
         attendre("retour à la connexion") { session.etat.value is EtatSessionWeb.Connexion }
         assertNotNull((session.etat.value as EtatSessionWeb.Connexion).erreur)
         assertNull(c.magasin.espace)
@@ -306,5 +318,155 @@ class EnLigneConcurrenceTest {
         val erreur = assertFailsWith<ApiException> { c.api.profil() }
         assertTrue(erreur.authentificationRequise)
         assertTrue(serveur.requetes.any { it == "${HttpMethod.Post.value} /auth/logout" })
+    }
+
+    // --- Version de base : jamais celle d'une relecture -------------------------------------
+
+    @Test
+    fun alimentOuvertAvantUneEcritureAilleursResteEnConflitApresRelecture() = runBlocking {
+        val c = page()
+        c.aliments.insertFood(AlimentEv(uuid = "p2", nom = "Pâtée", brand = "B0"))
+        val ouvert = c.aliments.getFoodById("p2")!!
+
+        val autre = page()
+        autre.aliments.updateFood(autre.aliments.getFoodById("p2")!!.copy(brand = "Marque ailleurs"))
+        // L'écran relit (rafraîchissement, liste, fiche) pendant que le formulaire reste ouvert.
+        c.magasin.rafraichir()
+        c.aliments.forceRefresh()
+        c.aliments.getAllFoods()
+        c.aliments.getFoodById("p2")
+
+        assertFailsWith<ConflitEnLigneException> { c.aliments.updateFood(ouvert.copy(nom = "Pâtée renommée")) }
+        assertEquals("Marque ailleurs", texte("FOOD", "p2", "brand"))
+        assertEquals("Pâtée", texte("FOOD", "p2", "name"))
+        UserErrors.dismiss()
+
+        // Refaite sur la version du serveur (relue et affichée après le conflit) : enregistrée.
+        c.aliments.updateFood(c.aliments.getFoodById("p2")!!.copy(nom = "Pâtée renommée"))
+        assertEquals("Pâtée renommée", texte("FOOD", "p2", "name"))
+        assertEquals("Marque ailleurs", texte("FOOD", "p2", "brand"))
+    }
+
+    @Test
+    fun referentielOuvertPuisListeRelueResteEnConflit() = runBlocking {
+        val c = page()
+        val id = c.referentiels.saveReferenceEv(ReferenceEv(nom = "Adulte", description = "v1"))
+        val ouvert = c.referentiels.getReferenceEvById(id)!!
+
+        val autre = page()
+        autre.referentiels.updateReferenceEv(autre.referentiels.getReferenceEvById(id)!!.copy(description = "v2 ailleurs"))
+        c.magasin.rafraichir()
+        c.referentiels.getAllReferenceEv()
+
+        assertFailsWith<ConflitEnLigneException> { c.referentiels.updateReferenceEv(ouvert.copy(nom = "Adulte web")) }
+        assertEquals("v2 ailleurs", texte("REFERENCE_EV", id, "description"))
+        assertEquals("Adulte", texte("REFERENCE_EV", id, "nom"))
+    }
+
+    private suspend fun consultationAvecLigne(c: ConteneurWeb): Pair<AnimalEv, ConsultationEv> {
+        for (id in listOf("x", "y", "z")) c.aliments.insertFood(AlimentEv(uuid = id, nom = "Aliment $id"))
+        val animal = AnimalEv(nom = "Rex Ration")
+        c.animaux.saveAnimal(animal)
+        val consultation = ConsultationEv(idAnim = animal.uuid, date = LocalDate(2026, 12, 1), observation = "v1")
+        val ration = Ration(idConsult = consultation.uuid, name = "Ration A")
+        ration.alimentMutableList += AlimentRation(uuidUnif = "x", refAlimUnif = "x", quantite = 100.0, refRation = ration.uuid)
+        consultation.rations += ration
+        c.consultations.saveConsultation(consultation)
+        return animal to consultation
+    }
+
+    private fun quantites(): Map<String?, Double?> = serveur.vivantes("ALIMENTS").associate {
+        it["refAlimUnif"]?.jsonPrimitive?.content to it["quantity"]?.jsonPrimitive?.content?.toDouble()
+    }
+
+    private fun ConsultationEv.avecQuantite(id: String, quantite: Double): ConsultationEv = also { c ->
+        val lignes = c.rations.single().alimentMutableList
+        val i = lignes.indexOfFirst { it.refAlimUnif == id }
+        lignes[i] = lignes[i].copy(quantite = quantite)
+    }
+
+    @Test
+    fun lignesDeRationModifieesAilleursNeSontPasEcrasees() = runBlocking {
+        val c = page()
+        val (animal, consultation) = consultationAvecLigne(c)
+        val ouverte = c.consultations.getConsultationById(consultation.uuid)!!
+
+        // Ailleurs : x passe à 999, y est ajoutée.
+        val autre = page()
+        val chezAutre = autre.consultations.getConsultationById(consultation.uuid)!!.avecQuantite("x", 999.0)
+        chezAutre.rations.single().let { r ->
+            r.alimentMutableList += AlimentRation(uuidUnif = "y", refAlimUnif = "y", quantite = 50.0, refRation = r.uuid)
+        }
+        autre.consultations.saveConsultation(chezAutre)
+        assertEquals(mapOf<String?, Double?>("x" to 999.0, "y" to 50.0), quantites())
+
+        // Ici, l'écran relit la liste des consultations ; le formulaire ouvert avant enregistre x = 120.
+        c.magasin.rafraichir()
+        c.consultations.getConsultationsForAnimal(animal.uuid)
+        assertFailsWith<ConflitEnLigneException> { c.consultations.saveConsultation(ouverte.avecQuantite("x", 120.0)) }
+        assertEquals(mapOf<String?, Double?>("x" to 999.0, "y" to 50.0), quantites())
+        UserErrors.dismiss()
+
+        // Reprise sur la version relue ; entre-temps, z est ajoutée ailleurs : elle est gardée.
+        val reprise = c.consultations.getConsultationById(consultation.uuid)!!
+        val encore = autre.consultations.getConsultationById(consultation.uuid)!!
+        encore.rations.single().let { r ->
+            r.alimentMutableList += AlimentRation(uuidUnif = "z", refAlimUnif = "z", quantite = 7.0, refRation = r.uuid)
+        }
+        autre.consultations.saveConsultation(encore)
+        c.magasin.rafraichir()
+        c.consultations.getConsultationsForAnimal(animal.uuid)
+        c.consultations.saveConsultation(reprise.avecQuantite("x", 120.0))
+        assertEquals(mapOf<String?, Double?>("x" to 120.0, "y" to 50.0, "z" to 7.0), quantites())
+    }
+
+    @Test
+    fun conflitNEnregistreRienDuLot() = runBlocking {
+        val c = page()
+        val (_, consultation) = consultationAvecLigne(c)
+        val ouverte = c.consultations.getConsultationById(consultation.uuid)!!
+        val autre = page()
+        autre.consultations.saveConsultation(autre.consultations.getConsultationById(consultation.uuid)!!.copy(observation = "v2 ailleurs"))
+        c.magasin.rafraichir()
+
+        val saisie = ouverte.copy(observation = "v3 web")
+        val nouvelle = Ration(idConsult = consultation.uuid, name = "Nouvelle ration web")
+        nouvelle.alimentMutableList += AlimentRation(uuidUnif = "y", refAlimUnif = "y", quantite = 10.0, refRation = nouvelle.uuid)
+        saisie.rations += nouvelle
+        val avant = serveur.envoisAtomiques
+        val e = assertFailsWith<ConflitEnLigneException> { c.consultations.saveConsultation(saisie) }
+        assertEquals(fr.vetbrain.vetnutri_mp.Localization.translate("web.enregistrement.conflit"), e.message)
+        assertTrue(serveur.envoisAtomiques > avant)
+        assertEquals("v2 ailleurs", texte("CONSULTATIONS", consultation.uuid, "observation"))
+        assertEquals(1, serveur.vivantes("RATIONS").size, "la nouvelle ration n'est pas créée")
+        assertEquals(mapOf<String?, Double?>("x" to 100.0), quantites())
+    }
+
+    @Test
+    fun preferencesDuPraticienOublieesALaDeconnexion() = runBlocking {
+        val home = System.getProperty("user.home")
+        val dossier = kotlin.io.path.createTempDirectory("prefs-web").toFile()
+        System.setProperty("user.home", dossier.path)
+        try {
+            val c = ConteneurWeb(client(), "http://serveur.test")
+            val session = SessionWebViewModel(c.api, c.magasin, Dispatchers.Unconfined, finDeSession = c::oublierPreferences)
+            session.connecter("veto@test.invalid", "secret", "")
+            attendre("espace ouvert") { session.etat.value is EtatSessionWeb.EspaceOuvert }
+            val ouvert = session.etat.value as EtatSessionWeb.EspaceOuvert
+            val app = c.application(ouvert.profil, ouvert.espace, kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined))
+            app.preferencesRepository.savePreferences(PreferencesApplication(nomUtilisateur = "Dr A", numeroOrdre = "12345"))
+            assertEquals("Dr A", app.preferencesRepository.getLoadedPreferences().nomUtilisateur)
+
+            session.deconnecter()
+            attendre("déconnecté") { session.etat.value is EtatSessionWeb.Connexion }
+            val apres = app.preferencesRepository.getLoadedPreferences()
+            assertEquals("", apres.nomUtilisateur)
+            assertEquals("", apres.numeroOrdre)
+            assertEquals("", c.application(ouvert.profil, ouvert.espace, kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined))
+                    .preferencesRepository.also { it.loadPreferences() }.getLoadedPreferences().nomUtilisateur)
+        } finally {
+            System.setProperty("user.home", home)
+            dossier.deleteRecursively()
+        }
     }
 }

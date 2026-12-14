@@ -8,8 +8,10 @@ import fr.vetbrain.vetnutri_mp.Localization.LocalizationManager
 import fr.vetbrain.vetnutri_mp.Localization.RessourcesWeb
 import fr.vetbrain.vetnutri_mp.Sync.configurerClientSync
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
+import fr.vetbrain.vetnutri_mp.Utils.corrigerSelectionDesChamps
 import fr.vetbrain.vetnutri_mp.Utils.langueDuNavigateur
 import fr.vetbrain.vetnutri_mp.Utils.masquerAttente
+import fr.vetbrain.vetnutri_mp.Utils.noterErreursDejaSignalees
 import fr.vetbrain.vetnutri_mp.Utils.origineDuSite
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.View.AppWeb
@@ -36,6 +38,8 @@ private suspend fun lireTexte(adresse: String): String? = lireTexteJs(adresse).a
  */
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
+    corrigerSelectionDesChamps()
+    noterErreursDejaSignalees()
     MainScope().launch {
         val langue = langueDuNavigateur().substringBefore('-').lowercase().takeIf { it in LANGUES } ?: "fr"
         for (nom in setOf("strings_fr.json", "strings_$langue.json")) {

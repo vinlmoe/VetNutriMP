@@ -22,7 +22,6 @@ import fr.vetbrain.vetnutri_mp.Utils.KoalaPlotExtensions
 import fr.vetbrain.vetnutri_mp.ViewModel.AnimalDetailViewModel
 import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import io.github.koalaplot.core.*
-import io.github.koalaplot.core.bar.DefaultVerticalBar
 import io.github.koalaplot.core.bar.VerticalBarPlot
 import io.github.koalaplot.core.util.ExperimentalKoalaPlotApi
 import io.github.koalaplot.core.xygraph.*
@@ -219,7 +218,7 @@ fun DensiteRationsChart(
                                         translate(LocalizationKeys.Graph.DENSITY_SUBTITLE_DM)
                                 else translate(LocalizationKeys.Graph.DENSITY_SUBTITLE_CAL)
                 ) {
-                        XYGraph(
+                        GrapheXY(
                                 yAxisLabels = { GraphFormattingUtils.formatAxisTick(it, yRange) },
                                 xAxisModel = remember(categories) { CategoryAxisModel(categories) },
                                 yAxisModel = remember(yRange) { KoalaPlotExtensions.createSmartDensityAxisModel(yRange) },
@@ -233,7 +232,7 @@ fun DensiteRationsChart(
                                         xData = categories,
                                         barWidth = largeurBarres(categories.size),
                                         yData = densiteEnergetique,
-                                        bar = { index ->
+                                        bar = { index, _, _ ->
                                                 val ration = rationsEnergieData[index]
                                                 val couleur =
                                                         if (ration.rationId == rationSelectionnee) {

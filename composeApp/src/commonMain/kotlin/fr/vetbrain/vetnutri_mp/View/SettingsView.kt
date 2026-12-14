@@ -1295,7 +1295,11 @@ fun SettingsView(
                                 6 -> { // Compte et synchronisation
                                         val synchronisation =
                                                 fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
-                                        if (synchronisation != null) {
+                                        val compteEnLigne = fr.vetbrain.vetnutri_mp.LocalCompteEnLigne.current
+                                        if (compteEnLigne != null) {
+                                                // Version web : session, espace et déconnexion
+                                                compteEnLigne()
+                                        } else if (synchronisation != null) {
                                                 fr.vetbrain.vetnutri_mp.View.SettingsSections.CompteSynchronisationSettings(
                                                         service = synchronisation,
                                                         modifier = Modifier.fillMaxWidth()

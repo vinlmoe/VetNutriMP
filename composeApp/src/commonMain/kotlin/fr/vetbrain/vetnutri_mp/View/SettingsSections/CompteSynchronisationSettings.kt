@@ -509,7 +509,7 @@ private fun libelleTypeEspace(espace: EspaceApi): String = translate("sync.espac
     if (it.startsWith("sync.espace.type.")) espace.type else it
 }
 
-private fun libelleRole(role: String): String = translate("sync.role.$role").let { if (it.startsWith("sync.role.")) role else it }
+internal fun libelleRole(role: String): String = translate("sync.role.$role").let { if (it.startsWith("sync.role.")) role else it }
 
 /** Début lisible d'une version écartée (JSON de la ligne). */
 private fun apercu(json: String): String = json.replace(Regex("[{}\"]"), "").replace(",", ", ").let {

@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.GrapheXY
+import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.DefaultVerticalBar
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,7 +57,6 @@ import fr.vetbrain.vetnutri_mp.Utils.GraphFormattingUtils
 import fr.vetbrain.vetnutri_mp.Utils.orUserError
 import fr.vetbrain.vetnutri_mp.ViewModel.CrossConsultationAnalysisViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.ExamGradingViewModel
-import io.github.koalaplot.core.bar.DefaultVerticalBar
 import io.github.koalaplot.core.bar.VerticalBarPlot
 import io.github.koalaplot.core.bar.verticalBarPlotEntry
 import io.github.koalaplot.core.line.LinePlot
@@ -63,7 +64,6 @@ import io.github.koalaplot.core.style.LineStyle
 import io.github.koalaplot.core.util.ExperimentalKoalaPlotApi
 import io.github.koalaplot.core.xygraph.FloatLinearAxisModel
 import io.github.koalaplot.core.xygraph.Point
-import io.github.koalaplot.core.xygraph.XYGraph
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -399,7 +399,9 @@ private fun EtapeCopies(
         }
     }
 
-    CarteNotation(translate("auto.view.crossconsultationgradingview.import_copies_jsonbin_csv_moodle"), aide = translate("notation.importAide")) {
+    // Version web : les liens jsonbin du CSV Moodle ne se téléchargent pas (appels limités au
+    // serveur de l'application) ; seul le lot de fichiers JSON est proposé.
+    if (!fr.vetbrain.vetnutri_mp.LocalModeEnLigne.current) CarteNotation(translate("auto.view.crossconsultationgradingview.import_copies_jsonbin_csv_moodle"), aide = translate("notation.importAide")) {
         FlowRow(mainAxisSpacing = 16.dp, crossAxisSpacing = 4.dp) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { forceRefreshBins = !forceRefreshBins }) {
                 Checkbox(checked = forceRefreshBins, onCheckedChange = { forceRefreshBins = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
@@ -1212,7 +1214,7 @@ private fun HistogramBars(distribution: ExamGradingViewModel.MetricDistribution,
     val yRange = 0f..(maxCount.toFloat() * 1.15f).coerceAtLeast(1f)
     val barData = distribution.histogram.map { bin -> verticalBarPlotEntry(((bin.from + bin.to) / 2.0).toFloat(), 0f, bin.count.toFloat()) }
 
-    XYGraph(
+    GrapheXY(
             xAxisLabels = { GraphFormattingUtils.formatAxisTick(it, xRange) },
             yAxisLabels = { GraphFormattingUtils.formatAxisTick(it, yRange) },
             xAxisModel = FloatLinearAxisModel(xRange, minimumMajorTickIncrement = ((maxX - minX) / 5f).coerceAtLeast(0.1f)),
@@ -1221,7 +1223,7 @@ private fun HistogramBars(distribution: ExamGradingViewModel.MetricDistribution,
             yAxisTitle = translate("notation.nombreCopies"),
             modifier = Modifier.fillMaxWidth().height(200.dp)
     ) {
-        VerticalBarPlot(data = barData, bar = {
+        VerticalBarPlot(data = barData, bar = { _, _, _ ->
             DefaultVerticalBar(brush = SolidColor(VetNutriColors.Primary.copy(alpha = 0.70f)), modifier = Modifier.fillMaxSize())
         }, barWidth = 0.92f)
         listOfNotNull(criterionLow, criterionHigh).forEach { x ->

@@ -91,6 +91,15 @@ class PreferencesRepository(private val preferencesStorage: PreferencesStorage) 
         }
     }
 
+    /**
+     * Oublie les préférences (version web : fin de session ou changement de compte) ; le praticien
+     * suivant ne voit pas le nom, le numéro d'ordre ni les coordonnées du précédent.
+     */
+    suspend fun effacer(): Unit = withContext(AppDispatchers.IO) {
+        preferencesStorage.remove(PREFERENCES_KEY)
+        _preferences = PreferencesApplication.createDefault()
+    }
+
     /** Sauvegarde les préférences dans le stockage */
     suspend fun savePreferences(preferences: PreferencesApplication): Unit = withContext(AppDispatchers.IO) {
         try {

@@ -206,6 +206,7 @@ final class CatalogSnapshots
      * Régénère l'instantané de la dernière version publiée (fichier perdu,
      * nouveau dossier, publication interrompue avant son instantané). Si le
      * contenu diffère de l'empreinte enregistrée, l'empreinte est mise à jour.
+     * Verrou nommé du catalogue tenu par l'appelant (CatalogImporter::rebuildSnapshot()).
      *
      * @return array{version: int, sha256: string, bytes: int, compressedBytes: int, rows: int, sha256Changed: bool}
      */

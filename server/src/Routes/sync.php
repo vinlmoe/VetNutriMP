@@ -46,6 +46,10 @@ return static function (Router $r): void {
         if (!array_key_exists('changes', $corps)) {
             throw ApiException::validation('Le champ « changes » est obligatoire.', 'changes');
         }
-        return $app->sync()->push($membre, $corps['changes']);
+        $atomique = $corps['atomic'] ?? false;
+        if (!is_bool($atomique)) {
+            throw ApiException::validation('« atomic » doit être un booléen.', 'atomic');
+        }
+        return $app->sync()->push($membre, $corps['changes'], $atomique);
     });
 };

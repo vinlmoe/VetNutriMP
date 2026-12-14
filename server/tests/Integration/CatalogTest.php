@@ -506,7 +506,19 @@ final class CatalogTest extends IntegrationTestCase
         // Fichier perdu : 503, puis régénération à l'identique.
         unlink($this->dossier . '/instantanes/catalog-1.json.gz');
         self::assertSame('snapshot_unavailable', $client->get('/catalog/snapshot')->error());
-        $regenere = $this->app->catalogSnapshots()->rebuildLatest();
+        // Publication en cours (verrou du catalogue tenu ailleurs) : régénération refusée.
+        $autre = $this->nouvelleConnexion();
+        $verrou = $this->app->catalogImporter()->lockName();
+        self::assertSame(1, (int) $autre->fetchValue('SELECT GET_LOCK(?, 0)', [$verrou]));
+        try {
+            $this->app->catalogImporter()->rebuildSnapshot();
+            self::fail('régénération pendant une publication');
+        } catch (CatalogImportException $e) {
+            self::assertStringContainsString('publication du catalogue est en cours', $e->getMessage());
+        }
+        $autre->fetchValue('SELECT RELEASE_LOCK(?)', [$verrou]);
+        $regenere = $this->app->catalogImporter()->rebuildSnapshot();
+        self::assertSame(1, (int) $this->db()->fetchValue('SELECT IS_FREE_LOCK(?)', [$verrou]), 'verrou rendu');
         self::assertSame($sha, $regenere['sha256']);
         self::assertFalse($regenere['sha256Changed']);
         self::assertSame($json, $client->get('/catalog/snapshot')->body());

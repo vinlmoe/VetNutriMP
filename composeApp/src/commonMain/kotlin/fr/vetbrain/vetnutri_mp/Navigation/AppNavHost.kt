@@ -90,6 +90,8 @@ internal fun AppNavHost(
                     onShowFoodList = { nav.navigate(Screen.FoodList) },
                     onShowCalculationTabs = { nav.navigate(Screen.CalculationTabs) },
                     examSession = examSession,
+                    // Import rapide : lien jsonbin ou QR code, indisponibles dans la version web
+                    importRapide = !fr.vetbrain.vetnutri_mp.LocalModeEnLigne.current,
                     modifier = Modifier.fillMaxWidth().weight(1f)
                 )
             }

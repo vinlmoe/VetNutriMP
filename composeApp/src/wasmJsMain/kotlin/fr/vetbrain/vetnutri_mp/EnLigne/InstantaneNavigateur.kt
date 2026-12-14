@@ -2,11 +2,11 @@ package fr.vetbrain.vetnutri_mp.EnLigne
 
 import kotlin.js.Promise
 import kotlinx.coroutines.await
-import kotlinx.serialization.json.JsonObject
 
-// Instantané de la base partagée lu par le navigateur : le texte (50 Mo une fois décompressé)
-// reste côté JavaScript, en mémoire le temps de la page ; seules les lignes demandées passent à
-// Kotlin. Le navigateur garde le fichier compressé dans son cache HTTP et le revalide par l'ETag.
+// Instantané de la base partagée lu par le navigateur : le texte (50 Mo une fois décompressé) est
+// gardé côté JavaScript le temps que CatalogueEnLigne construise ses index, passé à Kotlin par
+// morceaux d'environ 1 Mo (jamais une seule chaîne de 45 Mo), puis libéré. Le navigateur garde le
+// fichier compressé dans son cache HTTP et le revalide par l'ETag.
 
 private fun telechargerInstantaneJs(): Promise<JsAny?> = js(
         """(async () => {
@@ -17,8 +17,8 @@ private fun telechargerInstantaneJs(): Promise<JsAny?> = js(
     })()"""
 )
 
-/** Texte des lignes de [table] (une ligne JSON par ligne de texte), filtré par [motif] s'il n'est pas vide. */
-private fun lignesTableJs(table: String, motif: String): String = js(
+/** Bornes [début, fin[ des lignes de [table] dans le texte, en « début:fin », ou chaîne vide. */
+private fun bornesTableJs(table: String): String = js(
         """(() => {
         const t = globalThis.__vetnutriInstantane || '';
         const entete = '\n"' + table + '": [';
@@ -28,30 +28,46 @@ private fun lignesTableJs(table: String, motif: String): String = js(
         if (t.charAt(debut) === ']') { return ''; }
         const fin = t.indexOf('\n]', debut);
         if (fin < 0) { return ''; }
-        if (!motif) { return t.substring(debut, fin); }
-        const morceaux = [];
-        let i = t.indexOf(motif, debut);
-        while (i >= 0 && i < fin) {
-            const a = t.lastIndexOf('\n', i) + 1;
-            let b = t.indexOf('\n', i);
-            if (b < 0 || b > fin) { b = fin; }
-            morceaux.push(t.substring(a, b));
-            i = t.indexOf(motif, b);
-        }
-        return morceaux.join('\n');
+        return debut + ':' + fin;
     })()"""
 )
+
+/** Morceau [debut, fin[ du texte, prolongé jusqu'à la fin de ligne (donne la position suivante). */
+private fun morceauJs(debut: Int, taille: Int, fin: Int): String = js(
+        """(() => {
+        const t = globalThis.__vetnutriInstantane || '';
+        let b = Math.min(debut + taille, fin);
+        if (b < fin) { const n = t.indexOf('\n', b); b = (n < 0 || n > fin) ? fin : n + 1; }
+        globalThis.__vetnutriSuivant = b;
+        return t.substring(debut, b);
+    })()"""
+)
+
+private fun suivantJs(): Int = js("globalThis.__vetnutriSuivant || 0")
+
+private fun libererJs(): Unit = js("{ globalThis.__vetnutriInstantane = null; globalThis.__vetnutriSuivant = 0; }")
 
 /** Lecture de l'instantané dans le navigateur (version web). */
 class InstantaneNavigateur private constructor() : SourceInstantane {
 
-    override suspend fun lignes(table: String): List<JsonObject> =
-            DecoupageInstantane.decoder(lignesTableJs(table, "").lineSequence())
+    override suspend fun parcourir(table: String, action: (String) -> Unit) {
+        val bornes = bornesTableJs(table).takeIf { it.isNotEmpty() } ?: return
+        var debut = bornes.substringBefore(':').toInt()
+        val fin = bornes.substringAfter(':').toInt()
+        while (debut < fin) {
+            val morceau = morceauJs(debut, TAILLE_MORCEAU, fin)
+            val suivant = suivantJs()
+            DecoupageInstantane.lignes(morceau, action)
+            if (suivant <= debut) break
+            debut = suivant
+        }
+    }
 
-    override suspend fun lignesContenant(table: String, motif: String): List<JsonObject> =
-            DecoupageInstantane.decoder(lignesTableJs(table, motif).lineSequence())
+    override fun liberer() = libererJs()
 
     companion object {
+        private const val TAILLE_MORCEAU = 1 shl 20
+
         /** Télécharge l'instantané (cookie de session du navigateur, même origine). */
         suspend fun charger(): SourceInstantane {
             telechargerInstantaneJs().await<JsAny?>()

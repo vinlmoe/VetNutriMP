@@ -580,7 +580,21 @@ final class CatalogGroupsTest extends IntegrationTestCase
         $r = $client->get("/workspaces/{$this->wsB}/catalog/visible?since=$empreinte");
         self::assertSame(['fingerprint' => $empreinte, 'unchanged' => true], $r->json());
         self::assertSame(304, $client->get("/workspaces/{$this->wsB}/catalog/visible", ['If-None-Match' => '"' . $empreinte . '"'])->status());
-        self::assertSame([], array_values(array_filter($journal->requetes, static fn (string $q): bool => str_contains($q, 'NUTRIENT_VALUES') || str_starts_with($q, 'SELECT * FROM `FOOD`'))), 'aucune ligne de fiche lue');
+        self::assertSame([], array_values(array_filter($journal->requetes, static fn (string $q): bool => str_starts_with($q, 'SELECT * FROM `NUTRIENT_VALUES`') || str_starts_with($q, 'SELECT * FROM `FOOD`'))), 'aucune ligne de fiche lue');
+
+        // Le propriétaire écrit hors de ses fiches partagées (animal, consultation) : empreinte inchangée.
+        $animal = $this->ligne('ANIMALS', ['uuid' => Uuid::v4(), 'nom' => 'Rex', 'ownerName' => 'M. Dupont', 'sexId' => 1, 'specieId' => 'CHIEN']);
+        self::assertSame('applied', $this->sync($this->a, $this->wsA, [['table' => 'ANIMALS', 'row' => $animal, 'baseRowVersion' => null]])['results'][0]['status']);
+        self::assertSame(['fingerprint' => $empreinte, 'unchanged' => true], $this->b->get("/workspaces/{$this->wsB}/catalog/visible?since=$empreinte")->json());
+
+        // Contenu lu dans une transaction terminée avant l'envoi du premier octet.
+        $journal->requetes = [];
+        $premier = null;
+        $app->groupCatalog()->writeVisible($app->access()->require($this->bruno->id, $this->wsB), static function (string $m) use ($journal, &$premier): void {
+            $premier ??= $journal->requetes;
+        });
+        self::assertNotNull($premier);
+        self::assertSame('COMMIT', end($premier), 'transaction de lecture finie avant l\'envoi');
 
         // Une valeur de la fiche change chez Alice : l'empreinte change.
         $valeur = $this->ligne('NUTRIENT_VALUES', ['refAliment' => $f1['uuid'], 'nutrientLabel' => 'PROT', 'value' => 10.5]);

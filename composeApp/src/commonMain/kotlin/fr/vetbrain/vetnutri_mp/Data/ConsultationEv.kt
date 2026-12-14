@@ -68,7 +68,11 @@ data class ConsultationEv(
         var selectionPrevisionPoids: fr.vetbrain.vetnutri_mp.Data.PoidsChien.SelectionRationsPrevision? = null,
         // Version web : version de la ligne CONSULTATIONS sur le serveur quand elle a été lue (base
         // du contrôle de version à l'enregistrement) ; null dans les applications installées.
-        var versionEnLigne: Long? = null
+        var versionEnLigne: Long? = null,
+        // Version web : versions des lignes rattachées (rations, lignes de ration, variables) lues à l'ouverture
+        // (table → clé → version) ; une ligne absente (ajoutée ailleurs depuis) n'est jamais
+        // supprimée par l'enregistrement. Null dans les applications installées.
+        var versionsLignesEnLigne: Map<String, Map<String, Long?>>? = null
 ) {
 
         val isEvolutive: Boolean

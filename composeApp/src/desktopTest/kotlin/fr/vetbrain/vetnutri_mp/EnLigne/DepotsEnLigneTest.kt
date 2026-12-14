@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.EnLigne
 
+import fr.vetbrain.vetnutri_mp.Enumer.NutrientResolver
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
 import fr.vetbrain.vetnutri_mp.Data.ConsultationEv
 import fr.vetbrain.vetnutri_mp.Data.WeightDate
@@ -8,22 +9,23 @@ import fr.vetbrain.vetnutri_mp.Sync.BaseDeTest
 import fr.vetbrain.vetnutri_mp.Sync.FauxServeur
 import fr.vetbrain.vetnutri_mp.Sync.InfosServeur
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
+import fr.vetbrain.vetnutri_mp.Utils.UserErrors
+import fr.vetbrain.vetnutri_mp.DataBase.Mappers.toEntity
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import fr.vetbrain.vetnutri_mp.ViewModel.BrouillonPesee
 import fr.vetbrain.vetnutri_mp.ViewModel.EtatSessionWeb
-import fr.vetbrain.vetnutri_mp.ViewModel.FicheAnimalWebViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.SessionWebViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.LocalDate
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
@@ -35,6 +37,10 @@ import kotlinx.serialization.json.jsonPrimitive
 class DepotsEnLigneTest {
 
     private val serveur = FauxServeur()
+
+    @BeforeTest
+    @AfterTest
+    fun nettoyer() = UserErrors.dismiss()
 
     /** Une « page » du navigateur : nouveau conteneur, rien de gardé d'une page à l'autre. */
     private suspend fun page(): ConteneurWeb {
@@ -80,21 +86,14 @@ class DepotsEnLigneTest {
         attendre("espace ouvert") { session.etat.value is EtatSessionWeb.EspaceOuvert }
         assertEquals(serveur.espace, c.magasin.espace)
 
-        // Rechargement de la page : la session du navigateur est reprise sans nouvelle connexion.
-        val fiche = FicheAnimalWebViewModel(c.animaux, c.consultations, Dispatchers.Unconfined)
+        // L'espace ouvert sert les dépôts de l'application : un animal, une consultation, une pesée.
         val animal = AnimalEv(nom = "Rex")
         c.animaux.saveAnimal(animal)
-        fiche.charger(animal.uuid)
-        attendre("fiche chargée") { fiche.animal.value != null }
-        var fini = false
-        fiche.enregistrerConsultation(fiche.nouveauBrouillon().copy(motif = "Contrôle", poids = "12,5", nec = "5")) { fini = true }
-        attendre("consultation enregistrée") { fini && fiche.consultations.value.size == 1 }
-        assertEquals(12.5, fiche.consultations.value.single().weight)
-        fiche.enregistrerConsultation(fiche.nouveauBrouillon().copy(nec = "12")) {}
-        assertNotNull(fiche.erreurSaisie.value)
-        fini = false
-        fiche.ajouterPesee(BrouillonPesee(date = "13/12/2026", poids = "12.4")) { fini = true }
-        attendre("pesée enregistrée") { fini && fiche.animal.value?.weightHistory?.size == 1 }
+        c.consultations.saveConsultation(ConsultationEv(idAnim = animal.uuid, objectConsult = "Contrôle", weight = 12.5, BCS = 5))
+        assertEquals(12.5, c.consultations.getConsultationsForAnimal(animal.uuid).single().weight)
+        val fiche = c.animaux.getAnimalById(animal.uuid)!!
+        fiche.weightHistory += WeightDate(refAnimal = animal.uuid, date = LocalDate(2026, 12, 13), value = 12.4)
+        c.animaux.saveAnimal(fiche)
         assertEquals(1, serveur.vivantes("WEIGHT").size)
         session.deconnecter()
         attendre("déconnecté") { session.etat.value is EtatSessionWeb.Connexion }
@@ -150,7 +149,12 @@ class DepotsEnLigneTest {
         c.consultations.saveConsultation(relue.copy(observation = "Poil terne"))
         assertEquals("Poil terne", serveur.vivantes("CONSULTATIONS").single()["observation"]?.jsonPrimitive?.content)
 
-        // Supprimée sur la version lue (celle d'avant la modification : conflit), puis sur la version relue.
+        // Modifiée ensuite sur un autre poste : la suppression sur la version lue ici est en
+        // conflit (la modification faite par ce poste ne suffit pas à la rendre à jour), puis passe
+        // sur la version relue.
+        val autre = page()
+        autre.consultations.saveConsultation(autre.consultations.getConsultationById(relue.uuid)!!.copy(cRendu = "Ailleurs"))
+        c.magasin.rafraichir()
         assertFailsWith<ConflitEnLigneException> { c.consultations.deleteConsultation(relue) }
         c.consultations.deleteConsultation(c.consultations.getConsultationById(relue.uuid)!!)
         assertTrue(serveur.vivantes("CONSULTATIONS").isEmpty())
@@ -168,10 +172,10 @@ class DepotsEnLigneTest {
         val animal = AnimalEv(nom = "Rex", specieId = "CHIEN")
         c.animaux.saveAnimal(animal)
         // Modifié ailleurs (autre poste) pendant que la page affichait l'ancienne version.
-        serveur.ecrireDirectement("ANIMALS", LignesEnLigne.ligneAnimal(animal.copy(nom = "Rex (cabinet)")))
+        serveur.ecrireDirectement("ANIMALS", CodecsEnLigne.ANIMALS.ligne(animal.copy(nom = "Rex (cabinet)").toEntity()))
 
         val erreur = assertFailsWith<SyncException> { c.animaux.saveAnimal(animal.copy(nom = "Rex (web)")) }
-        assertTrue(erreur.message!!.contains("modifiée ailleurs"))
+        assertTrue(erreur is ConflitEnLigneException, erreur.message)
         assertEquals("Rex (cabinet)", c.animaux.getAnimalById(animal.uuid)!!.nom)
 
         // Refaite sur la version relue, la modification passe.
@@ -198,14 +202,28 @@ class DepotsEnLigneTest {
         val c = page()
         val aliments = c.aliments.getAllFoodsLight()
         assertEquals(listOf("Aliment standard"), aliments.map { it.nom })
-        val valeurs = c.aliments.valeursNutritionnelles("std-1")
-        assertTrue(valeurs.isNotEmpty())
-        assertTrue(valeurs.any { it.valeur == 1.5 })
+        val complet = assertNotNull(c.aliments.getFoodById("std-1"))
+        assertEquals(1.5, complet.valMap[NutrientResolver.AllNutrientResolver("Calcium")]?.value)
         // Lu une seule fois par page.
         c.aliments.getAllFoods()
         assertEquals(1, serveur.telechargementsInstantane)
-        assertFailsWith<IndisponibleEnLigneException> { c.aliments.deleteFood("std-1") }
-        Unit
+        // Base partagée : lecture seule, rien ne part.
+        val avant = requetesEnvoi()
+        assertFailsWith<SyncException> { c.aliments.deleteFood("std-1") }
+        assertFailsWith<SyncException> { c.aliments.updateFood(complet.copy(nom = "Modifié")) }
+        assertEquals(avant, requetesEnvoi())
+        assertEquals("Aliment standard", c.aliments.getFoodById("std-1")!!.nom)
+        UserErrors.dismiss()
+        // Valeurs nutritionnelles partagées réécrites à l'identique (import d'une copie qui cite
+        // l'aliment) : rien ne part ; une valeur différente reste refusée sur le poste.
+        val dao = c.daos.nutrientValueDao()
+        val valeurs = dao.getNutrientValues("std-1")
+        assertTrue(valeurs.isNotEmpty())
+        dao.insertNutrientValues(valeurs)
+        assertEquals(avant, requetesEnvoi())
+        assertFailsWith<SyncException> { dao.insertNutrientValues(listOf(valeurs.first().copy(value = 99.0))) }
+        assertEquals(avant, requetesEnvoi())
+        UserErrors.dismiss()
     }
 
     @Test
@@ -214,10 +232,17 @@ class DepotsEnLigneTest {
                 "{\"uuid\":\"a\",\"nameDef\":\"A\",\"_server\":{\"version\":1}},\n{\"uuid\":\"b\",\"nameDef\":\"B\"}\n],\n" +
                 "\"NUTRIENT_VALUES\": [\n{\"refAliment\":\"a\",\"nutrientLabel\":\"Ca\",\"value\":1.0}\n]\n}}\n"
         val source = InstantaneTexte(texte)
-        assertEquals(listOf("a", "b"), source.lignes("FOOD").map { it["uuid"]?.jsonPrimitive?.content })
-        assertNull(source.lignes("FOOD").first()["_server"])
-        assertTrue(source.lignes("RECETTES").isEmpty())
-        assertTrue(source.lignes("EQUATIONS").isEmpty())
-        assertEquals(JsonPrimitive("Ca"), source.lignesContenant("NUTRIENT_VALUES", "\"refAliment\":\"a\"").single()["nutrientLabel"])
+        fun lignes(table: String): List<String> = buildList { runBlocking { source.parcourir(table) { add(it) } } }
+        assertEquals(2, lignes("FOOD").size)
+        assertTrue(lignes("FOOD").first().contains("\"uuid\":\"a\""))
+        assertTrue(lignes("RECETTES").isEmpty())
+        assertTrue(lignes("EQUATIONS").isEmpty())
+        assertTrue(lignes("NUTRIENT_VALUES").single().contains("\"nutrientLabel\":\"Ca\""))
+
+        // Catalogue décodé : clés, valeurs nutritives compactes, colonnes serveur gardées à part.
+        val contenu = CatalogueEnLigne { InstantaneTexte(texte) }.contenu()
+        assertEquals(setOf("a", "b"), contenu.table(CodecsEnLigne.FOOD)!!.parCle.values.map { it.uuid }.toSet())
+        assertEquals(1.0, contenu.valeurs.pour("a").single().value)
+        assertEquals(1L, contenu.serveur["FOOD"]?.get("a")?.version?.toLong())
     }
 }

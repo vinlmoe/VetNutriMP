@@ -101,7 +101,9 @@ fun BiblioRefEditView(
 
                                                 Spacer(modifier = Modifier.height(AppSizes.paddingSmall))
 
-                                                // Section import DOI
+                                                // Section import DOI (pas dans la version web : le site
+                                                // n'appelle que son propre serveur, CrossRef est hors d'atteinte).
+                                                if (!fr.vetbrain.vetnutri_mp.LocalModeEnLigne.current) {
                                                 Text(
                                                         translate("biblioRef.edit.importDoiTitle"),
                                                         style = MaterialTheme.typography.subtitle2
@@ -159,6 +161,7 @@ fun BiblioRefEditView(
                                                 }
 
                                                 Divider()
+                                                }
 
                                                 Spacer(
                                                         modifier =

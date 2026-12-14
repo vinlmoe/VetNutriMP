@@ -1,9 +1,12 @@
 package fr.vetbrain.vetnutri_mp.EnLigne
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Sync.ApiException
 import fr.vetbrain.vetnutri_mp.Sync.ChangementEnvoye
 import fr.vetbrain.vetnutri_mp.Sync.ChangementRecu
 import fr.vetbrain.vetnutri_mp.Sync.CleSync
+import fr.vetbrain.vetnutri_mp.Sync.InfosServeur
+import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Sync.ReseauException
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
 import fr.vetbrain.vetnutri_mp.Sync.TablesSynchronisees
@@ -16,8 +19,11 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** Ligne d'un espace telle que le serveur l'a renvoyée, et sa version (pour l'envoi suivant). */
-data class LigneEnLigne(val row: JsonObject, val rowVersion: Long?)
+/**
+ * Ligne d'un espace telle que le serveur l'a renvoyée, et sa version (pour l'envoi suivant).
+ * [server] : colonnes serveur d'une fiche versionnée (version, dépréciée, remplacée par).
+ */
+data class LigneEnLigne(val row: JsonObject, val rowVersion: Long?, val server: InfosServeur? = null)
 
 /**
  * Modification à envoyer : ligne complète (création, mise à jour) ou clé seule ([supprimer]).
@@ -35,8 +41,17 @@ data class ModificationEnLigne(
         val supprimer: Boolean = false
 )
 
-/** Modification refusée parce que la ligne a changé sur le serveur ; la version du serveur a été relue. */
-class ConflitEnLigneException(message: String) : SyncException(message)
+/**
+ * Modification refusée parce que la ligne a changé sur le serveur ; la version du serveur a été
+ * relue. [modifications] : celles en conflit. L'envoi étant tout ou rien, rien n'a été enregistré.
+ */
+class ConflitEnLigneException(
+        message: String,
+        val modifications: List<ModificationEnLigne> = emptyList()
+) : SyncException(message)
+
+/** Modification refusée par le serveur ([code] de l'API, par exemple `versioned_row_in_use`). */
+class RefusEnLigneException(val code: String?, message: String, val modification: ModificationEnLigne?) : SyncException(message)
 
 /**
  * Données d'un espace, en mémoire seulement (version web : rien n'est écrit sur le poste).
@@ -48,10 +63,14 @@ class ConflitEnLigneException(message: String) : SyncException(message)
  * [SyncException] (en conflit : [ConflitEnLigneException]) dont le message est destiné à
  * l'utilisateur ; la ligne du serveur a alors été relue.
  */
-class MagasinEnLigne(private val api: ClientApiEnLigne) {
+class MagasinEnLigne(val api: ClientApiEnLigne) {
 
     private val verrou = Mutex()
     private val tables = mutableMapOf<String, LinkedHashMap<String, LigneEnLigne>>()
+
+    /** Fiches de groupe visibles par l'espace (lecture seule), lues par `…/catalog/visible`. */
+    private val groupe = mutableMapOf<String, LinkedHashMap<String, LigneEnLigne>>()
+    private var empreinteGroupe: String? = null
 
     /** Clés vues supprimées depuis le chargement (une fiche ouverte avant ne doit pas les recréer). */
     private val supprimees = mutableMapOf<String, MutableSet<String>>()
@@ -73,8 +92,35 @@ class MagasinEnLigne(private val api: ClientApiEnLigne) {
         effacer()
         espace = espaceId
         recevoirDepuis(espaceId, 0L)
+        lireGroupe(espaceId)
         _version.value++
     }
+
+    /** Fiches de groupe : une panne n'empêche pas d'ouvrir l'espace (elles restent celles déjà lues). */
+    private suspend fun lireGroupe(id: String) {
+        val reponse = try {
+            api.fichesVisibles(id, empreinteGroupe)
+        } catch (e: SyncException) {
+            if (e is ApiException && e.authentificationRequise) throw e
+            AppLog.w("MagasinEnLigne", "Fiches de groupe non lues : ${e.message}")
+            return
+        }
+        if (reponse.unchanged) return
+        groupe.clear()
+        for (c in reponse.changes) {
+            if (c.deleted || !TablesSynchronisees.estSynchronisee(c.table)) continue
+            groupe.getOrPut(c.table) { LinkedHashMap() }[cleDeLigne(c.table, c.row)] = LigneEnLigne(c.row, c.rowVersion, c.server)
+        }
+        empreinteGroupe = reponse.fingerprint
+    }
+
+    /** Lignes des fiches de groupe de [table] (lecture seule). */
+    fun lignesGroupe(table: String): Collection<LigneEnLigne> = groupe[table]?.values.orEmpty()
+
+    fun ligneGroupe(table: String, cle: String): LigneEnLigne? = groupe[table]?.get(cle)
+
+    /** Toutes les lignes vivantes de [table] avec leur version. */
+    fun lignesAvecVersion(table: String): Collection<LigneEnLigne> = tables[table]?.values.orEmpty()
 
     /** Oublie l'espace et ses données (déconnexion, session perdue). */
     suspend fun vider() = verrou.withLock {
@@ -85,6 +131,8 @@ class MagasinEnLigne(private val api: ClientApiEnLigne) {
 
     private fun effacer() {
         tables.clear()
+        groupe.clear()
+        empreinteGroupe = null
         supprimees.clear()
         revision = 0L
         aRelire = false
@@ -94,6 +142,7 @@ class MagasinEnLigne(private val api: ClientApiEnLigne) {
     suspend fun rafraichir() = verrou.withLock {
         val id = espace ?: return@withLock
         recevoirDepuis(id, revision)
+        lireGroupe(id)
         _version.value++
     }
 
@@ -105,9 +154,14 @@ class MagasinEnLigne(private val api: ClientApiEnLigne) {
     /** Vrai si la ligne [cle] de [table] a été vue supprimée depuis le chargement de l'espace. */
     fun estSupprimee(table: String, cle: String): Boolean = supprimees[table]?.contains(cle) == true
 
-    suspend fun enregistrer(modifications: List<ModificationEnLigne>) {
-        if (modifications.isEmpty()) return
-        verrou.withLock {
+    /**
+     * Envoie [modifications] en un seul `POST …/sync`, tout ou rien (`atomic`) ; rend, pour chacune,
+     * la version que le serveur lui a donnée (null pour une suppression ou une ligne inchangée sans
+     * version). Un refus ou un conflit sur une ligne annule tout l'envoi : rien n'est enregistré.
+     */
+    suspend fun enregistrer(modifications: List<ModificationEnLigne>): List<Long?> {
+        if (modifications.isEmpty()) return emptyList()
+        return verrou.withLock {
             val id = espace ?: throw SyncException("Aucun espace n'est ouvert.")
             if (aRelire) {
                 recevoirDepuis(id, revision)
@@ -123,18 +177,30 @@ class MagasinEnLigne(private val api: ClientApiEnLigne) {
                 aRelire = true
                 throw e
             }
-            val refus = reponse.results.filter { it.status != "applied" }
+            val refus = reponse.results.filter { it.status != STATUT_APPLIQUE }
             recevoirDepuis(id, revision)
             _version.value++
             if (refus.isNotEmpty()) {
-                val premier = refus.first()
-                if (premier.status == "conflict") {
+                // Envoi tout ou rien : les modifications annulées avec le lot (`not_applied`) ne
+                // sont pas la cause du refus.
+                val causes = refus.filter { it.status != STATUT_NON_APPLIQUE }.ifEmpty { refus }
+                val conflits = causes.filter { it.status == "conflict" }
+                if (conflits.isNotEmpty()) {
                     throw ConflitEnLigneException(
-                            "Cette fiche a été modifiée ailleurs : la version du serveur est affichée, refaites la modification."
+                            translate("web.enregistrement.conflit"),
+                            conflits.mapNotNull { modifications.getOrNull(it.index) }
                     )
                 }
-                throw SyncException(premier.error?.message?.takeIf { it.isNotBlank() } ?: "Modification refusée par le serveur.")
+                val premier = causes.first()
+                throw RefusEnLigneException(
+                        premier.error?.code,
+                        premier.error?.message?.takeIf { it.isNotBlank() } ?: "Modification refusée par le serveur.",
+                        modifications.getOrNull(premier.index)
+                )
             }
+            val versions = arrayOfNulls<Long>(modifications.size)
+            for (r in reponse.results) if (r.index in versions.indices) versions[r.index] = r.rowVersion
+            versions.toList()
         }
     }
 
@@ -166,12 +232,17 @@ class MagasinEnLigne(private val api: ClientApiEnLigne) {
             table.remove(cle)
             supprimees.getOrPut(c.table) { mutableSetOf() } += cle
         } else {
-            table[cle] = LigneEnLigne(c.row, c.rowVersion)
+            table[cle] = LigneEnLigne(c.row, c.rowVersion, c.server)
             supprimees[c.table]?.remove(cle)
         }
     }
 
     companion object {
+        const val STATUT_APPLIQUE = "applied"
+
+        /** Modification annulée avec le reste d'un envoi tout ou rien refusé ailleurs. */
+        const val STATUT_NON_APPLIQUE = "not_applied"
+
         /** Clé d'identité d'une ligne (même texte que le moteur de synchronisation des applications). */
         fun cleDeLigne(table: String, row: JsonObject): String =
                 CleSync.texte(TablesSynchronisees.requise(table).cle.map { nom ->

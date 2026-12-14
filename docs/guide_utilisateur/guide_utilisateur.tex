@@ -1248,25 +1248,45 @@ utilisés) ; \ui{Reprendre une notation…} restaure ce fichier, y compris sur u
 
 Quand le serveur de l'espace publie la version web, l'adresse du serveur ouverte dans un
 navigateur affiche VetNutri sans installation. Connectez-vous avec le compte de
-l'application (et le code de double authentification s'il est demandé), puis choisissez l'espace :
-un espace unique s'ouvre directement. La version web montre la liste des animaux de l'espace, la
-fiche d'un animal (identité, consultations, pesées), la création et la modification d'un animal,
-l'ajout d'une consultation simple (date, motif, poids, poids idéal, NEC, observations) ou d'une
-pesée, et la liste des aliments de la base partagée avec sa recherche, en lecture seule. Les
-champs acceptent les lettres accentuées et les ligatures (é, â, œ\dots), qu'elles soient tapées
-directement, avec une touche morte, par la méthode de saisie du système ou collées.
+l'application (et le code de double authentification s'il est demandé), puis choisissez l'espace
+dans la liste, qui indique votre rôle dans chacun : un espace unique s'ouvre directement. Vous
+retrouvez ensuite la même application que sur les postes : animaux et troupeaux, consultations,
+rations et analyse nutritionnelle, graphiques, ordonnance, liste des aliments, référentiels,
+équations, bibliographie, recettes, conseils, analyses croisées et notation d'examen,
+exploration multiration. Les champs acceptent les lettres accentuées et les ligatures (é, â,
+œ\dots), qu'elles soient tapées directement, avec une touche morte, par la méthode de saisie du
+système ou collées.
 
 Chaque enregistrement part immédiatement au serveur ; rien n'est gardé dans le navigateur en
-dehors du cookie de connexion. Si la fiche a été modifiée ailleurs depuis son ouverture, rien
-n'est écrasé : la version du serveur est affichée (le formulaire de la consultation la reprend) et
-il faut refaire la modification. \ui{Actualiser} relit l'espace et la fiche ouverte,
-\ui{Changer d'espace} et \ui{Se déconnecter} sont dans la barre du haut. Si le serveur est
-injoignable, un message le dit et l'enregistrement peut être relancé sans créer de doublon. Si la
-session a expiré, l'écran de connexion revient. Sur un poste partagé, vérifiez que la déconnexion a
-abouti : si le serveur n'a pas pu la faire (réseau coupé), un message l'indique et l'espace reste
-ouvert. Les rations, l'analyse
-nutritionnelle, les référentiels, les équations et les exports restent pour l'instant réservés
-aux applications installées.
+dehors du cookie de connexion. La base partagée est lue une fois à l'ouverture de l'espace (quelques
+secondes) ; ses fiches, comme celles d'un groupe, sont en lecture seule : \ui{Dupliquer dans ma
+base} en fait une copie modifiable, \ui{Demander une révision} soumet une correction ; une fiche
+de votre base peut être soumise par \ui{Proposer pour la base partagée}. Une
+fiche de votre base déjà citée par une ration n'est pas modifiée en place : vos modifications
+créent une nouvelle version, et les rations existantes gardent l'ancienne.
+
+Si la fiche a été modifiée ailleurs depuis son ouverture, rien n'est écrasé, même si l'écran a été
+actualisé entre-temps : un message le dit, rien de la saisie n'est enregistré (ni la fiche, ni les
+rations ou lignes ajoutées avec elle), la version du serveur est affichée et il faut refaire la
+modification. Les lignes de ration ajoutées ailleurs pendant qu'une consultation est ouverte sont
+gardées. La déconnexion efface les préférences saisies dans la page (nom du praticien, numéro
+d'ordre, coordonnées) : le praticien suivant ne les voit pas, et les ressaisit à chaque ouverture. \ui{Actualiser} relit
+l'espace, \ui{Changer d'espace} et \ui{Se déconnecter} sont dans la barre du haut et dans
+\ui{Paramètres} > \ui{Compte et synchronisation}. Si le serveur est injoignable, un message le dit
+et l'enregistrement peut être relancé sans créer de doublon. Si la session a expiré, l'écran de
+connexion revient. Sur un poste partagé, vérifiez que la déconnexion a abouti : si le serveur n'a
+pas pu la faire (réseau coupé), un message l'indique et l'espace reste ouvert.
+
+Les fichiers passent par le navigateur : un import (animaux, aliments, référentiels, fichier
+d'export complet, lot de copies d'examen, CSV) ouvre le sélecteur de fichiers ; un export JSON, CSV
+ou ZIP est téléchargé ; un document PDF s'ouvre dans la boîte d'impression du navigateur, où
+\ui{Enregistrer au format PDF} produit le fichier. Ne sont pas proposés en ligne : les sauvegardes
+de la base et la reprise de VetNutri~2 (les données sont sur le serveur), l'import rapide et le
+partage en ligne par lien ou QR code, l'import du CSV Moodle (liens jsonbin : importez plutôt le lot
+de fichiers JSON des copies), la recherche d'une référence bibliographique par son DOI, l'import et
+l'effacement de la base partagée (gérée par le serveur). Les caractères que la police de base ne
+contient pas (interface en chinois, exposants comme kg\textsuperscript{0,75}) sont affichés avec
+des polices téléchargées chez Google Fonts au premier besoin.
 
 % ================================================================== Annexes
 \appendix

@@ -2,29 +2,24 @@ package fr.vetbrain.vetnutri_mp.EnLigne
 
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
 
 /**
  * Instantané de la base partagée (`GET /api/v1/catalog/snapshot`), lu table par table.
  *
  * Le format écrit une ligne de table par ligne de texte, sous l'en-tête `"TABLE": [` (voir
- * `server/README.md`, « Instantané ») : on ne décode que les tables demandées, sans charger les
- * 50 Mo de JSON en objets.
+ * `server/README.md`, « Instantané ») : [CatalogueEnLigne] parcourt chaque table une fois pour
+ * construire ses index, puis appelle [liberer] (le texte, 50 Mo, n'est pas gardé).
  */
 interface SourceInstantane {
-    /** Lignes de [table] (vide si la table est absente). */
-    suspend fun lignes(table: String): List<JsonObject>
+    /** Appelle [action] pour chaque ligne de texte de [table] (rien si la table est absente). */
+    suspend fun parcourir(table: String, action: (String) -> Unit)
 
-    /** Lignes de [table] dont le texte contient [motif] (par exemple `"refAliment":"<uuid>"`). */
-    suspend fun lignesContenant(table: String, motif: String): List<JsonObject>
+    /** Le texte n'est plus utile : la source peut le libérer. */
+    fun liberer() {}
 }
 
 /** Découpage du texte de l'instantané (commun au navigateur et aux tests). */
 object DecoupageInstantane {
-    private val json = Json { ignoreUnknownKeys = true }
-
     /** Bornes [début, fin[ du texte des lignes de [table] dans [texte], ou null. */
     fun bornes(texte: String, table: String): Pair<Int, Int>? {
         val entete = "\"$table\": ["
@@ -36,29 +31,39 @@ object DecoupageInstantane {
         return if (fin < 0) null else debut to fin
     }
 
-    /** Décode des lignes de texte (`{…},`) en objets JSON ; une ligne illisible est ignorée. */
-    fun decoder(lignes: Sequence<String>): List<JsonObject> = lignes.mapNotNull { brute ->
-        val ligne = brute.trim().removeSuffix(",")
-        if (!ligne.startsWith("{")) return@mapNotNull null
-        try {
-            json.parseToJsonElement(ligne).jsonObject.let { JsonObject(it - "_server") }
-        } catch (e: Exception) {
-            e.rethrowIfCancellation()
-            AppLog.d("DecoupageInstantane", "Ligne illisible : ${e.message}")
-            null
+    /** Lignes `{…}` d'un morceau de texte (séparateurs et lignes vides ignorés). */
+    fun lignes(morceau: String, action: (String) -> Unit) {
+        var i = 0
+        val n = morceau.length
+        while (i < n) {
+            var fin = morceau.indexOf('\n', i)
+            if (fin < 0) fin = n
+            var a = i
+            var b = fin
+            while (a < b && morceau[a].isWhitespace()) a++
+            while (b > a && (morceau[b - 1].isWhitespace() || morceau[b - 1] == ',')) b--
+            if (b > a && morceau[a] == '{') action(morceau.substring(a, b))
+            i = fin + 1
         }
-    }.toList()
+    }
 }
 
 /** Instantané déjà lu en texte (tests, ou téléchargé par [ClientApiEnLigne.instantaneTexte]). */
-class InstantaneTexte(private val texte: String) : SourceInstantane {
-    override suspend fun lignes(table: String): List<JsonObject> {
-        val (debut, fin) = DecoupageInstantane.bornes(texte, table) ?: return emptyList()
-        return DecoupageInstantane.decoder(texte.substring(debut, fin).lineSequence())
+class InstantaneTexte(texte: String) : SourceInstantane {
+    private var texte: String? = texte
+
+    override suspend fun parcourir(table: String, action: (String) -> Unit) {
+        val t = texte ?: return
+        val (debut, fin) = DecoupageInstantane.bornes(t, table) ?: return
+        try {
+            DecoupageInstantane.lignes(t.substring(debut, fin), action)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            AppLog.w("InstantaneTexte", "Table $table illisible : ${e.message}")
+        }
     }
 
-    override suspend fun lignesContenant(table: String, motif: String): List<JsonObject> {
-        val (debut, fin) = DecoupageInstantane.bornes(texte, table) ?: return emptyList()
-        return DecoupageInstantane.decoder(texte.substring(debut, fin).lineSequence().filter { motif in it })
+    override fun liberer() {
+        texte = null
     }
 }

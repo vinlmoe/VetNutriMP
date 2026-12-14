@@ -100,6 +100,9 @@ class FauxServeur(val espace: String = "ws-1") {
     private var compteurCopies = 0
 
     val requetes = mutableListOf<String>()
+
+    /** Envois reçus en mode tout ou rien (`atomic`). */
+    var envoisAtomiques = 0
     var telechargementsInstantane = 0
 
     private val motDePasse = "secret"
@@ -222,8 +225,11 @@ class FauxServeur(val espace: String = "ws-1") {
                 else repondre(200, reception(depuis, limite))
             }
             chemin == "$ws/sync" && r.method == HttpMethod.Post -> {
-                val changes = json.parseToJsonElement(corps!!).jsonObject["changes"]!!.jsonArray
-                if (changes.size > 500) erreur(413, "too_many_changes") else repondre(200, envoi(changes))
+                val o = json.parseToJsonElement(corps!!).jsonObject
+                val changes = o["changes"]!!.jsonArray
+                val atomique = o["atomic"]?.jsonPrimitive?.booleanOrNull == true
+                if (atomique) envoisAtomiques++
+                if (changes.size > 500) erreur(413, "too_many_changes") else repondre(200, envoi(changes, atomique))
             }
             chemin.startsWith("$ws/catalog/") && chemin.endsWith("/new-version") -> {
                 val morceaux = chemin.removePrefix("$ws/catalog/").removeSuffix("/new-version").split("/")
@@ -346,7 +352,9 @@ class FauxServeur(val espace: String = "ws-1") {
     private fun egales(table: String, a: JsonObject, b: JsonObject) =
             ComparaisonLignes.egales(table, normaliser(table, a), normaliser(table, b))
 
-    private fun envoi(changes: JsonArray): String {
+    private fun envoi(changes: JsonArray, atomique: Boolean = false): String {
+        val avant = if (atomique) sauvegarder() else null
+        val horlogeAvant = horloge
         val resultats = arrayOfNulls<JsonObject>(changes.size)
         val revisionLot = revision + 1
         var ecrit = false
@@ -414,6 +422,19 @@ class FauxServeur(val espace: String = "ws-1") {
             resultat("applied") { JsonObject(this + ("rowVersion" to JsonPrimitive(l.rowVersion))) }
         }
         if (!ecrit) revision = revisionLot - 1
+        if (avant != null && resultats.any { it!!["status"]!!.jsonPrimitive.content != "applied" }) {
+            // Tout ou rien (comme SyncService::push) : le lot est annulé.
+            restaurer(avant)
+            horloge = horlogeAvant
+            for (i in resultats.indices) {
+                if (resultats[i]!!["status"]!!.jsonPrimitive.content == "applied") {
+                    resultats[i] = buildJsonObject {
+                        put("index", i); put("status", "not_applied")
+                        put("error", buildJsonObject { put("code", "batch_rolled_back"); put("message", "Lot annulé.") })
+                    }
+                }
+            }
+        }
         return buildJsonObject { put("revision", revision); put("results", JsonArray(resultats.map { it!! })) }.toString()
     }
 

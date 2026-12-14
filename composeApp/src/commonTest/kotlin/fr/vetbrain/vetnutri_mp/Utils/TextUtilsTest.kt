@@ -138,4 +138,16 @@ class TextUtilsTest {
         val result = TextUtils.formatAvecExposant(10.0, "m", "2", 0)
         assertEquals("10 m²", result)
     }
+
+    // ── formatQuantite ─────────────────────────────────────────────────────────
+
+    @Test
+    fun formatQuantite_retireLeBruitSansPerdreLesPetitesQuantites() {
+        assertEquals("104.6", TextUtils.formatQuantite(104.60000000000001))
+        assertEquals("250", TextUtils.formatQuantite(250.0))
+        assertEquals("1.25", TextUtils.formatQuantite(1.25))
+        assertEquals("0.04", TextUtils.formatQuantite(0.04))
+        assertEquals("0.0045", TextUtils.formatQuantite(0.0045))
+        assertEquals("0", TextUtils.formatQuantite(0.0))
+    }
 }

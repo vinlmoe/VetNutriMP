@@ -66,22 +66,22 @@ const val DATABASE_SCHEMA_VERSION = 44
 )
 @TypeConverters(Converters::class)
 @ConstructedBy(AppDatabaseConstructor::class)
-abstract class AppDatabase : RoomDatabase() {
-    abstract fun foodDao(): FoodDao
-    abstract fun animalDao(): AnimalDao
-    abstract fun consultationDao(): ConsultationDao
-    abstract fun recipeDao(): RecipeDao
-    abstract fun nutrientValueDao(): NutrientValueDao
-    abstract fun customNutrientDao(): CustomNutrientDao
-    abstract fun biblioRefDao(): BiblioRefDao
-    abstract fun alimentBiblioRefDao(): AlimentBiblioRefDao
-    abstract fun equationDao(): EquationDao
-    abstract fun referenceEvDao(): ReferenceEvDao
-    abstract fun htmlSectionDao(): HtmlSectionDao
-    abstract fun examGradingDao(): ExamGradingDao
-    abstract fun energyPerSpeciesDao(): EnergyPerSpeciesDao
-    abstract fun multiRationExplorationDao(): MultiRationExplorationDao
-    abstract fun weightForecastLogDao(): WeightForecastLogDao
+abstract class AppDatabase : RoomDatabase(), fr.vetbrain.vetnutri_mp.DaosApplication {
+    abstract override fun foodDao(): FoodDao
+    abstract override fun animalDao(): AnimalDao
+    abstract override fun consultationDao(): ConsultationDao
+    abstract override fun recipeDao(): RecipeDao
+    abstract override fun nutrientValueDao(): NutrientValueDao
+    abstract override fun customNutrientDao(): CustomNutrientDao
+    abstract override fun biblioRefDao(): BiblioRefDao
+    abstract override fun alimentBiblioRefDao(): AlimentBiblioRefDao
+    abstract override fun equationDao(): EquationDao
+    abstract override fun referenceEvDao(): ReferenceEvDao
+    abstract override fun htmlSectionDao(): HtmlSectionDao
+    abstract override fun examGradingDao(): ExamGradingDao
+    abstract override fun energyPerSpeciesDao(): EnergyPerSpeciesDao
+    abstract override fun multiRationExplorationDao(): MultiRationExplorationDao
+    abstract override fun weightForecastLogDao(): WeightForecastLogDao
 
     companion object {
         const val DATABASE_NAME = "vetnutri.db"
