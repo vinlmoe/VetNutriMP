@@ -520,7 +520,11 @@ private fun CarteCopiesEnLigne(
     val operation by gradingViewModel.operationEnLigne.collectAsState()
     val scope = rememberCoroutineScope()
     val chercher: () -> Unit = {
-        scope.launch { synchronisation.examens()?.let { gradingViewModel.chercherExamenEnLigne(it, examId, exerciseId) } }
+        scope.launch {
+            synchronisation.examens()?.let {
+                gradingViewModel.chercherExamenEnLigne(it, examId, exerciseId, synchronisation.etat.value.espace?.id)
+            }
+        }
     }
     LaunchedEffect(examId, exerciseId) { chercher() }
     CarteNotation(translate("notation.enLigne.titre"), aide = translate("notation.enLigne.aide"), action = {
@@ -533,7 +537,9 @@ private fun CarteCopiesEnLigne(
         } else {
             Text(translate("notation.enLigne.examenTrouve", t.examen.title, t.ecoleNom, t.examen.submissions.toString()),
                     fontSize = 13.sp, color = VertNotation)
-            Button(
+            // Copies (identité des étudiants comprise) chargées seulement dans l'espace de l'école
+            if (!t.dansEspaceOuvert) Text(translate("notation.enLigne.autreEspace", t.ecoleNom), fontSize = 13.sp, color = AmbreNotation)
+            if (t.dansEspaceOuvert) Button(
                     onClick = {
                         scope.launch {
                             val service = synchronisation.examens() ?: return@launch
@@ -570,16 +576,28 @@ private fun CarteNotesEnLigne(gradingViewModel: ExamGradingViewModel, rule: Exam
         }
     }
     CarteNotation(translate("notation.enLigne.notesTitre"), aide = translate("notation.enLigne.notesAide")) {
-        Text(translate(if (t.examen.gradesPublished) "notation.enLigne.notesVisibles" else "notation.enLigne.notesMasquees"),
-                fontSize = 13.sp, color = if (t.examen.gradesPublished) VertNotation else AmbreNotation)
-        FlowRow(mainAxisSpacing = 8.dp, crossAxisSpacing = 8.dp) {
-            Button(
-                    onClick = { publier(true) },
-                    enabled = nbNotes > 0 && !operation,
-                    colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = VetNutriColors.OnPrimary)
-            ) { Text(translate(if (t.examen.gradesPublished) "notation.enLigne.republier" else "notation.enLigne.publier")) }
-            if (t.examen.gradesPublished) OutlinedButton(onClick = { publier(false) }, enabled = !operation) {
-                Text(translate("notation.enLigne.depublier"))
+        if (!t.dansEspaceOuvert) {
+            Text(translate("notation.enLigne.autreEspace", t.ecoleNom), fontSize = 13.sp, color = AmbreNotation)
+        } else {
+            Text(translate(if (t.examen.gradesPublished) "notation.enLigne.notesVisibles" else "notation.enLigne.notesMasquees"),
+                    fontSize = 13.sp, color = if (t.examen.gradesPublished) VertNotation else AmbreNotation)
+            // Remises encore acceptées : les notes s'enregistrent, la publication attend la clôture
+            if (t.examen.open) Text(translate("notation.enLigne.publicationApresCloture"), fontSize = 13.sp, color = AmbreNotation)
+            FlowRow(mainAxisSpacing = 8.dp, crossAxisSpacing = 8.dp) {
+                Button(
+                        onClick = { publier(true) },
+                        enabled = nbNotes > 0 && !operation,
+                        colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = VetNutriColors.OnPrimary)
+                ) {
+                    Text(translate(when {
+                        t.examen.open -> "notation.enLigne.enregistrerNotes"
+                        t.examen.gradesPublished -> "notation.enLigne.republier"
+                        else -> "notation.enLigne.publier"
+                    }))
+                }
+                if (t.examen.gradesPublished) OutlinedButton(onClick = { publier(false) }, enabled = !operation) {
+                    Text(translate("notation.enLigne.depublier"))
+                }
             }
         }
     }

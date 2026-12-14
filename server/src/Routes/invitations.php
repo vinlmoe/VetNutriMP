@@ -68,6 +68,12 @@ return static function (Router $r): void {
             }
             throw $e;
         }
-        return ['workspace' => $app->workspaces()->get($membre->workspaceId) + ['role' => $membre->role]];
+        $espace = $app->workspaces()->get($membre->workspaceId);
+        if ($membre->role === Role::STUDENT) {
+            // Étudiant : inscrit, pas membre ; il ne reçoit que le nom de l'école (comme
+            // /student/schools), jamais ses coordonnées ni rien d'autre de l'espace.
+            $espace = ['id' => $espace['id'], 'type' => $espace['type'], 'name' => $espace['name']];
+        }
+        return ['workspace' => $espace + ['role' => $membre->role]];
     });
 };

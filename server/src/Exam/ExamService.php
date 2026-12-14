@@ -169,14 +169,22 @@ final class ExamService
         $liste = [];
         foreach ($lignes as $l) {
             $id = (string) $l['id'];
-            $identite = $this->students->identity($workspaceId, (string) $l['student_user_id']);
+            $inscription = $this->students->identity($workspaceId, (string) $l['student_user_id']);
+            // Identité figée à la remise (gardée si l'étudiant a quitté l'école) ; à défaut
+            // (remise antérieure à la migration 0009), celle de l'inscription.
+            $figee = fn (string $colonne): ?string => $this->cipher->decryptNullable($workspaceId, 'exam_submissions', $colonne, $id,
+                $l[$colonne] === null ? null : (string) $l[$colonne]);
+            $email = $figee('student_email_enc');
+            $identite = $email !== null
+                ? ['displayName' => $figee('student_name_enc'), 'email' => $email, 'studentNumber' => $figee('student_number_enc')]
+                : $inscription;
             $copie = [
                 'id' => $id,
                 'studentUserId' => (string) $l['student_user_id'],
                 'displayName' => $identite['displayName'] ?? null,
                 'email' => $identite['email'] ?? null,
                 'studentNumber' => $identite['studentNumber'] ?? null,
-                'enrolled' => $identite !== null,
+                'enrolled' => $inscription !== null,
                 'attempt' => (int) $l['attempt'],
                 'firstSubmittedAt' => Dates::dbToIso((string) $l['first_submitted_at']),
                 'submittedAt' => Dates::dbToIso((string) $l['submitted_at']),
@@ -195,11 +203,14 @@ final class ExamService
 
     /**
      * Enregistre (ou remplace) les notes des copies données. Chaque note vise une copie de cet
-     * examen (sinon 422) ; elle est rattachée à la remise notée (attempt).
+     * examen (sinon 422) et porte la remise réellement notée (attempt, celle de la copie chargée
+     * par l'enseignant) : une note d'une remise précédente reste signalée « outdated » ; une
+     * remise que le serveur n'a pas encore reçue est refusée (422).
      *
-     * @param mixed $resultats liste de {submissionId, score, maxScore, detail?, comment?}
+     * @param mixed $resultats liste de {submissionId, attempt, score, maxScore, detail?, comment?}
+     * @return array{saved: int, outdated: int} notes enregistrées, dont celles d'une remise précédente
      */
-    public function saveResults(string $workspaceId, string $examId, string $userId, mixed $resultats): int
+    public function saveResults(string $workspaceId, string $examId, string $userId, mixed $resultats): array
     {
         if (!is_array($resultats) || !array_is_list($resultats)) {
             throw ApiException::validation('« results » doit être une liste.', 'results');
@@ -207,20 +218,28 @@ final class ExamService
         if (count($resultats) > self::RESULTATS_MAX) {
             throw ApiException::validation('Trop de notes dans un envoi.', 'results');
         }
-        return $this->db->transaction(function () use ($workspaceId, $examId, $userId, $resultats): int {
+        return $this->db->transaction(function () use ($workspaceId, $examId, $userId, $resultats): array {
             $this->verrouiller($workspaceId, $examId);
             $remises = [];
             foreach ($this->db->fetchAll('SELECT id, attempt FROM exam_submissions WHERE exam_id = ?', [$examId]) as $s) {
                 $remises[(string) $s['id']] = (int) $s['attempt'];
             }
             $maintenant = Dates::toDb($this->clock->now());
+            $perimees = 0;
             foreach ($resultats as $i => $r) {
                 $valide = self::validerResultat($r, $i);
                 $id = $valide['submissionId'];
                 if (!isset($remises[$id])) {
                     throw ApiException::validation(sprintf('Note %d : copie inconnue pour cet examen.', $i), 'results');
                 }
-                unset($valide['submissionId']);
+                $tentative = $valide['attempt'];
+                if ($tentative > $remises[$id]) {
+                    throw ApiException::validation(sprintf('Note %d : remise inconnue pour cette copie.', $i), 'results');
+                }
+                if ($tentative < $remises[$id]) {
+                    $perimees++;
+                }
+                unset($valide['submissionId'], $valide['attempt']);
                 $chiffre = $this->cipher->encrypt($workspaceId, 'exam_results', 'result_enc', $id,
                     json_encode($valide, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
                 $this->db->execute(
@@ -228,18 +247,27 @@ final class ExamService
                      VALUES (?, ?, ?, ?, ?, ?)
                      ON DUPLICATE KEY UPDATE graded_attempt = VALUES(graded_attempt), result_enc = VALUES(result_enc),
                          updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)',
-                    [$id, $examId, $remises[$id], $chiffre, $userId, $maintenant]
+                    [$id, $examId, $tentative, $chiffre, $userId, $maintenant]
                 );
             }
-            return count($resultats);
+            return ['saved' => count($resultats), 'outdated' => $perimees];
         });
     }
 
-    /** Publie (date de publication) ou dépublie (null) les notes de l'examen. */
+    /**
+     * Publie (date de publication) ou dépublie (null) les notes de l'examen. La publication
+     * attend la clôture (409 exam_still_open tant que les remises sont acceptées) : un étudiant
+     * ne lit ni sa note ni le détail du barème alors qu'il peut encore rendre une copie, ou que
+     * ses camarades composent encore.
+     */
     public function publishResults(string $workspaceId, string $examId, string $userId, bool $publier): array
     {
         $this->db->transaction(function () use ($workspaceId, $examId, $userId, $publier): void {
             $actuel = $this->verrouiller($workspaceId, $examId);
+            if ($publier && $this->accepteRemise($actuel)) {
+                throw ApiException::conflict('exam_still_open',
+                    'L\'examen accepte encore des copies : clôturez-le (ou attendez sa clôture) avant de publier les notes.');
+            }
             $maintenant = Dates::toDb($this->clock->now());
             $date = $publier ? ($actuel['grades_published_at'] ?? $maintenant) : null;
             $this->db->execute(
@@ -301,7 +329,12 @@ final class ExamService
                 [$examId, $userId]
             );
             $id = $existante === null ? Uuid::v4() : (string) $existante['id'];
+            // Identité figée sur la remise : la copie garde son auteur si l'étudiant quitte l'école.
+            $identite = $this->students->identity($ecole, $userId);
             $chiffres = [
+                'student_name_enc' => $this->cipher->encryptNullable($ecole, 'exam_submissions', 'student_name_enc', $id, $identite['displayName'] ?? null),
+                'student_email_enc' => $this->cipher->encryptNullable($ecole, 'exam_submissions', 'student_email_enc', $id, $identite['email'] ?? null),
+                'student_number_enc' => $this->cipher->encryptNullable($ecole, 'exam_submissions', 'student_number_enc', $id, $identite['studentNumber'] ?? null),
                 'copy_enc' => $this->cipher->encrypt($ecole, 'exam_submissions', 'copy_enc', $id, $copie),
                 'copy_bytes' => $taille,
                 'copy_sha256' => hash('sha256', $copie),
@@ -319,7 +352,8 @@ final class ExamService
                 ]);
             } else {
                 $this->db->execute(
-                    'UPDATE exam_submissions SET copy_enc = ?, copy_bytes = ?, copy_sha256 = ?, animal_name_enc = ?,
+                    'UPDATE exam_submissions SET student_name_enc = ?, student_email_enc = ?, student_number_enc = ?,
+                         copy_enc = ?, copy_bytes = ?, copy_sha256 = ?, animal_name_enc = ?,
                          submitted_at = ?, attempt = attempt + 1 WHERE id = ?',
                     [...array_values($chiffres), $id]
                 );
@@ -365,7 +399,9 @@ final class ExamService
              WHERE s.exam_id = ? AND s.student_user_id = ?',
             [$examId, $userId]
         );
-        $publie = $l['grades_published_at'] !== null;
+        $ouvert = $this->accepteRemise($l);
+        // Notes visibles de l'étudiant : publiées, et l'examen n'accepte plus de copies.
+        $publie = $l['grades_published_at'] !== null && !$ouvert;
         $vue = [
             'id' => $examId,
             'schoolId' => $ecole,
@@ -377,7 +413,7 @@ final class ExamService
             'opensAt' => Dates::dbToIso((string) $l['opens_at']),
             'closesAt' => Dates::dbToIso((string) $l['closes_at']),
             'status' => (string) $l['status'],
-            'open' => $this->accepteRemise($l),
+            'open' => $ouvert,
             'gradesPublished' => $publie,
             'submission' => null,
             'result' => null,
@@ -392,7 +428,8 @@ final class ExamService
                 'sha256' => (string) $remise['copy_sha256'],
                 'animalName' => $this->cipher->decrypt($ecole, 'exam_submissions', 'animal_name_enc', $id, (string) $remise['animal_name_enc']),
             ];
-            // La note n'existe pour l'étudiant qu'une fois publiée.
+            // La note n'existe pour l'étudiant qu'une fois publiée, et jamais tant que l'examen
+            // accepte des copies (examen rouvert après la publication).
             if ($publie && $remise['result_enc'] !== null) {
                 $vue['result'] = $this->resultat($ecole, $id, $remise) + [
                     'publishedAt' => Dates::dbToIso((string) $l['grades_published_at']),
@@ -549,7 +586,7 @@ final class ExamService
     }
 
     /**
-     * @return array{submissionId: string, score: float, maxScore: float, detail: list<array<string, mixed>>, comment: string|null}
+     * @return array{submissionId: string, attempt: int, score: float, maxScore: float, detail: list<array<string, mixed>>, comment: string|null}
      */
     private static function validerResultat(mixed $r, int $i): array
     {
@@ -560,6 +597,10 @@ final class ExamService
         $id = $r['submissionId'] ?? null;
         if (!is_string($id) || !Uuid::isValid($id)) {
             throw $erreur('submissionId invalide');
+        }
+        $tentative = $r['attempt'] ?? null;
+        if (!is_int($tentative) || $tentative < 1) {
+            throw $erreur('attempt invalide (remise notée)');
         }
         $nombre = static function (mixed $v) use ($erreur, $i): float {
             if ((!is_int($v) && !is_float($v)) || !is_finite((float) $v) || $v < 0 || $v > 100000) {
@@ -589,6 +630,7 @@ final class ExamService
         }
         return [
             'submissionId' => $id,
+            'attempt' => $tentative,
             'score' => $nombre($r['score'] ?? null),
             'maxScore' => $nombre($r['maxScore'] ?? null),
             'detail' => $detail,

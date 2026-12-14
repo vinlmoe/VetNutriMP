@@ -47,7 +47,8 @@ interface ServiceExamens {
     suspend fun modifierExamen(ecoleId: String, examenId: String, saisie: SaisieExamen): ExamenEnLigne
     suspend fun supprimerExamen(ecoleId: String, examenId: String)
     suspend fun copiesRemises(ecoleId: String, examenId: String, avecCopies: Boolean): List<CopieRemise>
-    suspend fun enregistrerNotes(ecoleId: String, examenId: String, notes: List<NoteAEnvoyer>): ExamenEnLigne
+    suspend fun enregistrerNotes(ecoleId: String, examenId: String, notes: List<NoteAEnvoyer>): NotesEnregistrees
+    /** Publie (après la clôture seulement : 409 exam_still_open avant) ou dépublie les notes. */
     suspend fun publierNotes(ecoleId: String, examenId: String, publier: Boolean): ExamenEnLigne
     suspend fun etudiants(ecoleId: String): List<EtudiantInscrit>
     suspend fun creerCleEtudiants(ecoleId: String, joursValidite: Int, utilisations: Int): CleInvitationEtudiants
@@ -114,9 +115,9 @@ class ClientExamens(private val api: AppelApi) : ServiceExamens {
             lire("GET", "/workspaces/${s(ecoleId)}/exams/${s(examenId)}/submissions" + if (avecCopies) "?withCopies=1" else "",
                     ReponseCopiesRemises.serializer()).submissions
 
-    override suspend fun enregistrerNotes(ecoleId: String, examenId: String, notes: List<NoteAEnvoyer>): ExamenEnLigne =
-            lire("PUT", "/workspaces/${s(ecoleId)}/exams/${s(examenId)}/results", ReponseNotes.serializer(),
-                    encoder(CorpsNotes.serializer(), CorpsNotes(notes))).exam
+    override suspend fun enregistrerNotes(ecoleId: String, examenId: String, notes: List<NoteAEnvoyer>): NotesEnregistrees =
+            lire("PUT", "/workspaces/${s(ecoleId)}/exams/${s(examenId)}/results", NotesEnregistrees.serializer(),
+                    encoder(CorpsNotes.serializer(), CorpsNotes(notes)))
 
     override suspend fun publierNotes(ecoleId: String, examenId: String, publier: Boolean): ExamenEnLigne =
             lire(if (publier) "POST" else "DELETE", "/workspaces/${s(ecoleId)}/exams/${s(examenId)}/results/publish",

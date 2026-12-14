@@ -13,8 +13,9 @@ declare(strict_types=1);
  *   DELETE /workspaces/{id}/exams/{examId}              supprime un examen sans copie
  *   GET    /workspaces/{id}/exams/{examId}/submissions[?withCopies=1]
  *                                                      copies rendues, identité des étudiants (et copies)
- *   PUT    /workspaces/{id}/exams/{examId}/results {results}   notes des copies (non publiées)
- *   POST   /workspaces/{id}/exams/{examId}/results/publish     publie les notes
+ *   PUT    /workspaces/{id}/exams/{examId}/results {results}   notes des copies (non publiées), chacune avec la
+ *                                                      remise notée (attempt) → {saved, outdated, exam}
+ *   POST   /workspaces/{id}/exams/{examId}/results/publish     publie les notes (examen clos ou clôture passée)
  *   DELETE /workspaces/{id}/exams/{examId}/results/publish     dépublie
  *   GET    /workspaces/{id}/students                    étudiants inscrits (vétérinaire, responsable)
  *   DELETE /workspaces/{id}/students/{userId}           désinscrit un étudiant (responsable)
@@ -86,8 +87,8 @@ return static function (Router $r): void {
 
     $r->put('/workspaces/{id}/exams/{examId}/results', static function (Request $req, App $app): array {
         $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::VETERINARIANS);
-        $n = $app->exams()->saveResults($membre->workspaceId, $req->param('examId'), $membre->userId, $req->json()['results'] ?? null);
-        return ['saved' => $n, 'exam' => $app->exams()->get($membre->workspaceId, $req->param('examId'))];
+        $bilan = $app->exams()->saveResults($membre->workspaceId, $req->param('examId'), $membre->userId, $req->json()['results'] ?? null);
+        return $bilan + ['exam' => $app->exams()->get($membre->workspaceId, $req->param('examId'))];
     });
 
     $r->post('/workspaces/{id}/exams/{examId}/results/publish', static function (Request $req, App $app): array {

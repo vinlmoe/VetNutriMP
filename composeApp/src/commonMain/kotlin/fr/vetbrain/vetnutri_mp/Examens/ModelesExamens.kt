@@ -127,10 +127,14 @@ data class EtudiantInscrit(
         val enrolledAt: String? = null
 )
 
-/** Note envoyée par l'enseignant pour une copie. */
+/**
+ * Note envoyée par l'enseignant pour une copie : [attempt] est la remise réellement notée (celle
+ * de la copie chargée) ; une note d'une remise précédente reste signalée « périmée ».
+ */
 @Serializable
 data class NoteAEnvoyer(
         val submissionId: String,
+        val attempt: Int,
         val score: Double,
         val maxScore: Double,
         val detail: List<DetailNotePubliee> = emptyList(),
@@ -147,7 +151,8 @@ data class CleInvitationEtudiants(val key: String, val expiresAt: String? = null
 @Serializable internal data class ReponseCopiesRemises(val submissions: List<CopieRemise> = emptyList())
 @Serializable internal data class ReponseEtudiants(val students: List<EtudiantInscrit> = emptyList())
 @Serializable internal data class CorpsNotes(val results: List<NoteAEnvoyer>)
-@Serializable internal data class ReponseNotes(val saved: Int = 0, val exam: ExamenEnLigne)
+/** Notes enregistrées : nombre, dont [outdated] portent sur une remise précédente, et l'examen à jour. */
+@Serializable data class NotesEnregistrees(val saved: Int = 0, val outdated: Int = 0, val exam: ExamenEnLigne)
 @Serializable internal data class CorpsRemise(val copy: String, val studentNumber: String? = null)
 @Serializable internal data class CorpsNumero(val studentNumber: String)
 @Serializable internal data class CorpsCle(val key: String)

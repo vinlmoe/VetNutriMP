@@ -199,15 +199,21 @@ class FauxServeurExamens {
                 ecrire()
                 val x = examen(p[1])
                 val envoyees = json.decodeFromJsonElement(ListSerializer(NoteAEnvoyer.serializer()), o["results"]!!)
+                var perimees = 0
                 for (n in envoyees) {
                     val r = remises.firstOrNull { it.id == n.submissionId && it.examen == x.id } ?: throw Refus(422, "validation_error")
-                    notes[r.id] = Note(n, r.attempt)
+                    // Remise notée : celle de la copie chargée par l'enseignant (jamais une remise future)
+                    if (n.attempt < 1 || n.attempt > r.attempt) throw Refus(422, "validation_error")
+                    if (n.attempt < r.attempt) perimees++
+                    notes[r.id] = Note(n, n.attempt)
                 }
-                200 to """{"saved": ${envoyees.size}, "exam": ${examenEnseignant(x)}}"""
+                200 to """{"saved": ${envoyees.size}, "outdated": $perimees, "exam": ${examenEnseignant(x)}}"""
             }
             p.size == 4 && p[2] == "results" && p[3] == "publish" -> {
                 ecrire()
                 val x = examen(p[1])
+                // Publication après la clôture seulement
+                if (m == "POST" && ouvert(x)) throw Refus(409, "exam_still_open")
                 x.notesPubliees = if (m == "POST") maintenant.toString() else null
                 200 to examenEnseignant(x)
             }
@@ -247,7 +253,7 @@ class FauxServeurExamens {
                 status = x.saisie.status, open = ouvert(x), gradesPublished = x.notesPubliees != null,
                 submission = r?.let { RemiseEtudiant(it.attempt, it.premiere, it.date, it.copie.length, "copie") },
                 // La note n'est visible de l'étudiant qu'après publication
-                result = r?.takeIf { x.notesPubliees != null }?.let { note(it) }
+                result = r?.takeIf { x.notesPubliees != null && !ouvert(x) }?.let { note(it) }
         ))
     }
 

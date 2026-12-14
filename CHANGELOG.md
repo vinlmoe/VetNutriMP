@@ -15,6 +15,17 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
   étudiant ne voit que la sienne, après publication. Écran « Examens en ligne » (icône école de la
   liste des animaux) pour les deux rôles ; version web et applications installées associées à un
   compte. Serveur : migration `0008_examens.sql`, routes `/workspaces/{id}/exams…` et `/student/…`.
+- Notation d'examen en ligne, corrections : une copie remise ne réécrit plus aucune fiche de
+  l'enseignant (équations, références bibliographiques et conseils de la copie ignorés ; référentiel
+  inconnu importé sous un identifiant propre à la copie, avec ses K et ses équations) ; une copie dont
+  l'import est partiel est retirée et réessayée au chargement suivant. Chaque note envoyée porte la
+  remise réellement notée : une note calculée avant une nouvelle remise de l'étudiant reste signalée
+  « porte sur une remise précédente ». Les notes ne se publient qu'après la clôture de l'examen (et
+  redeviennent invisibles si l'examen est rouvert). L'identité de l'étudiant est figée sur chaque remise
+  (migration `0009_identite_remises.sql`) : la copie garde son auteur après son départ de l'école. Dans
+  la notation, l'étudiant est identifié par le courriel de son compte (« numéro (courriel) ») et non par
+  le seul numéro qu'il déclare. Les copies ne se chargent que dans l'espace de l'école de l'examen.
+  Une clé « étudiant » ne renvoie plus les coordonnées de l'école.
 - Version web : « Changer d'espace » et « Actualiser » relisent la liste des espaces du compte (une école
   créée ou rejointe depuis la connexion y apparaît sans se reconnecter).
 

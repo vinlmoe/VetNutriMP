@@ -89,6 +89,13 @@ final class ExamensTest extends IntegrationTestCase
             ['copy' => self::copie($nom)] + ($numero === null ? [] : ['studentNumber' => $numero]));
     }
 
+    /** Clôture manuelle de l'examen (la publication des notes attend la clôture). */
+    private function clore(array $examen): void
+    {
+        $r = $this->prof->patch("/workspaces/{$this->ecoleId}/exams/{$examen['id']}", ['status' => 'clos']);
+        self::assertSame(200, $r->status(), $r->body());
+    }
+
     // --- Parcours -----------------------------------------------------------------------------
 
     public function testParcoursCompletDeLExamen(): void
@@ -132,18 +139,23 @@ final class ExamensTest extends IntegrationTestCase
 
         // Notes enregistrées : invisibles de l'étudiant avant la publication.
         $r = $this->prof->request('PUT', "/workspaces/{$this->ecoleId}/exams/{$examen['id']}/results", ['results' => [[
-            'submissionId' => $copies[0]['id'], 'score' => 14.5, 'maxScore' => 20,
+            'submissionId' => $copies[0]['id'], 'attempt' => 2, 'score' => 14.5, 'maxScore' => 20,
             'detail' => [['label' => 'Densité énergétique', 'points' => 5, 'maxPoints' => 5, 'ok' => true]],
             'comment' => 'Bonne démarche.',
         ]]]);
         self::assertSame(200, $r->status(), $r->body());
         self::assertSame(1, $r->json()['saved']);
+        self::assertSame(0, $r->json()['outdated']);
         $vu = $this->eleve->get("/student/exams/{$examen['id']}")->json();
         self::assertNull($vu['result']);
         self::assertFalse($vu['gradesPublished']);
         self::assertStringNotContainsString('14.5', $this->eleve->get('/student/exams')->body());
 
-        // Publication : la note apparaît ; dépublication : elle disparaît.
+        // Publication : attend la clôture ; la note apparaît ensuite ; dépublication : elle disparaît.
+        $r = $this->prof->post("/workspaces/{$this->ecoleId}/exams/{$examen['id']}/results/publish");
+        self::assertSame(409, $r->status());
+        self::assertSame('exam_still_open', $r->error());
+        $this->clore($examen);
         $r = $this->prof->post("/workspaces/{$this->ecoleId}/exams/{$examen['id']}/results/publish");
         self::assertSame(200, $r->status());
         self::assertTrue($r->json()['gradesPublished']);
@@ -216,10 +228,11 @@ final class ExamensTest extends IntegrationTestCase
         $copies = $this->prof->get("/workspaces/{$this->ecoleId}/exams/{$examen['id']}/submissions")->json()['submissions'];
         $parNom = array_column($copies, 'id', 'displayName');
         $this->prof->request('PUT', "/workspaces/{$this->ecoleId}/exams/{$examen['id']}/results", ['results' => [
-            ['submissionId' => $parNom['Anne Autre'], 'score' => 17.25, 'maxScore' => 20],
-            ['submissionId' => $parNom['Paul Étudiant'], 'score' => 9, 'maxScore' => 20],
+            ['submissionId' => $parNom['Anne Autre'], 'attempt' => 1, 'score' => 17.25, 'maxScore' => 20],
+            ['submissionId' => $parNom['Paul Étudiant'], 'attempt' => 1, 'score' => 9, 'maxScore' => 20],
         ]]);
-        $this->prof->post("/workspaces/{$this->ecoleId}/exams/{$examen['id']}/results/publish");
+        $this->clore($examen);
+        self::assertSame(200, $this->prof->post("/workspaces/{$this->ecoleId}/exams/{$examen['id']}/results/publish")->status());
 
         foreach (['/student/exams', "/student/exams/{$examen['id']}"] as $chemin) {
             $corps = $this->eleve->get($chemin)->body();
@@ -375,9 +388,15 @@ final class ExamensTest extends IntegrationTestCase
 
         $this->rendre($examen['id']);
         $r = $this->prof->request('PUT', "$base/{$examen['id']}/results", ['results' => [
-            ['submissionId' => '33333333-3333-4333-8333-333333333333', 'score' => 1, 'maxScore' => 20],
+            ['submissionId' => '33333333-3333-4333-8333-333333333333', 'attempt' => 1, 'score' => 1, 'maxScore' => 20],
         ]]);
         self::assertSame(422, $r->status(), 'copie d\'un autre examen');
+        $id = $this->prof->get("$base/{$examen['id']}/submissions")->json()['submissions'][0]['id'];
+        foreach ([null, 0, '1', 2] as $tentative) {
+            $note = ['submissionId' => $id, 'score' => 1, 'maxScore' => 20] + ($tentative === null ? [] : ['attempt' => $tentative]);
+            $r = $this->prof->request('PUT', "$base/{$examen['id']}/results", ['results' => [$note]]);
+            self::assertSame(422, $r->status(), 'remise notée : ' . var_export($tentative, true));
+        }
         self::assertSame(409, $this->prof->delete("$base/{$examen['id']}")->status(), 'examen avec copies');
         $vide = $this->examen(['exerciseCode' => 'VIDE']);
         self::assertSame(204, $this->prof->delete("$base/{$vide['id']}")->status());
@@ -387,15 +406,106 @@ final class ExamensTest extends IntegrationTestCase
     {
         $this->inscrire($this->eleve, $this->cleEtudiants());
         $examen = $this->examen();
+        $base = "/workspaces/{$this->ecoleId}/exams/{$examen['id']}";
         $this->rendre($examen['id']);
-        $id = $this->prof->get("/workspaces/{$this->ecoleId}/exams/{$examen['id']}/submissions")->json()['submissions'][0]['id'];
-        $this->prof->request('PUT', "/workspaces/{$this->ecoleId}/exams/{$examen['id']}/results", ['results' => [
-            ['submissionId' => $id, 'score' => 12, 'maxScore' => 20],
-        ]]);
-        $this->prof->post("/workspaces/{$this->ecoleId}/exams/{$examen['id']}/results/publish");
+        // L'enseignant charge et note la remise 1…
+        $id = $this->prof->get("$base/submissions")->json()['submissions'][0]['id'];
+        // … l'étudiant rend une copie corrigée (remise 2) avant la clôture…
         $this->rendre($examen['id'], nom: 'Rex v2');
+        // … et la note de la remise 1 est envoyée ensuite : elle reste celle de la remise 1.
+        $r = $this->prof->request('PUT', "$base/results", ['results' => [
+            ['submissionId' => $id, 'attempt' => 1, 'score' => 12, 'maxScore' => 20],
+        ]]);
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertSame(1, $r->json()['outdated']);
+        $copie = $this->prof->get("$base/submissions")->json()['submissions'][0];
+        self::assertTrue($copie['result']['outdated']);
+        self::assertSame(1, $copie['result']['gradedAttempt']);
+        $this->clore($examen);
+        $this->prof->post("$base/results/publish");
         $resultat = $this->eleve->get("/student/exams/{$examen['id']}")->json()['result'];
         self::assertTrue($resultat['outdated']);
         self::assertSame(1, $resultat['gradedAttempt']);
+
+        // Nouvelle notation de la remise 2 : à jour.
+        $r = $this->prof->request('PUT', "$base/results", ['results' => [
+            ['submissionId' => $id, 'attempt' => 2, 'score' => 15, 'maxScore' => 20],
+        ]]);
+        self::assertSame(0, $r->json()['outdated']);
+        $resultat = $this->eleve->get("/student/exams/{$examen['id']}")->json()['result'];
+        self::assertFalse($resultat['outdated']);
+        self::assertEquals(15, $resultat['score']);
+    }
+
+    public function testNotesInvisiblesTantQueLExamenAccepteDesCopies(): void
+    {
+        $this->inscrire($this->eleve, $this->cleEtudiants());
+        $examen = $this->examen();
+        $base = "/workspaces/{$this->ecoleId}/exams/{$examen['id']}";
+        $this->rendre($examen['id']);
+        $id = $this->prof->get("$base/submissions")->json()['submissions'][0]['id'];
+        $this->prof->request('PUT', "$base/results", ['results' => [[
+            'submissionId' => $id, 'attempt' => 1, 'score' => 11, 'maxScore' => 20,
+            'detail' => [['label' => 'Critère secret', 'points' => 0, 'maxPoints' => 5, 'ok' => false]],
+        ]]]);
+        // Publication refusée pendant la période de remise.
+        $r = $this->prof->post("$base/results/publish");
+        self::assertSame(409, $r->status());
+        self::assertSame('exam_still_open', $r->error());
+        self::assertStringNotContainsString('Critère secret', $this->eleve->get('/student/exams')->body());
+
+        // Après la clôture : publiée et visible.
+        $this->clore($examen);
+        self::assertSame(200, $this->prof->post("$base/results/publish")->status());
+        self::assertEquals(11, $this->eleve->get("/student/exams/{$examen['id']}")->json()['result']['score']);
+
+        // Examen rouvert après la publication : la note et le barème redeviennent invisibles.
+        $r = $this->prof->patch($base, ['status' => 'publie']);
+        self::assertSame(200, $r->status(), $r->body());
+        $vu = $this->eleve->get("/student/exams/{$examen['id']}")->json();
+        self::assertTrue($vu['open']);
+        self::assertNull($vu['result']);
+        self::assertFalse($vu['gradesPublished']);
+        self::assertStringNotContainsString('Critère secret', $this->eleve->get('/student/exams')->body());
+    }
+
+    public function testLaCopieGardeSonAuteurApresLeDepartDeLEtudiant(): void
+    {
+        $this->inscrire($this->eleve, $this->cleEtudiants());
+        $examen = $this->examen();
+        $this->rendre($examen['id'], numero: 'E-777');
+        // Le numéro changé ensuite ne modifie pas celui de la copie déjà rendue.
+        self::assertSame(200, $this->eleve->patch("/student/schools/{$this->ecoleId}", ['studentNumber' => 'AUTRE'])->status());
+        self::assertSame(204, $this->eleve->delete("/student/schools/{$this->ecoleId}")->status());
+
+        $copie = $this->prof->get("/workspaces/{$this->ecoleId}/exams/{$examen['id']}/submissions")->json()['submissions'][0];
+        self::assertFalse($copie['enrolled']);
+        self::assertSame('Paul Étudiant', $copie['displayName']);
+        self::assertSame('eleve@example.org', $copie['email']);
+        self::assertSame('E-777', $copie['studentNumber']);
+        // Identité figée chiffrée.
+        $brut = (string) json_encode($this->db()->fetchAll('SELECT * FROM exam_submissions'));
+        foreach (['Paul', 'eleve@example.org', 'E-777'] as $clair) {
+            self::assertStringNotContainsString($clair, $brut, $clair);
+        }
+    }
+
+    public function testLaCleEtudiantNeRevelePasLesCoordonneesDeLEcole(): void
+    {
+        $r = $this->prof->patch("/workspaces/{$this->ecoleId}", ['coordonnees' => ['adresse' => '7 avenue Bourgelat', 'telephone' => '0102030405']]);
+        self::assertSame(200, $r->status(), $r->body());
+        $r = $this->eleve->post('/invitations/redeem', ['key' => $this->cleEtudiants()]);
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertSame(['id', 'type', 'name', 'role'], array_keys($r->json()['workspace']));
+        self::assertSame('École vétérinaire', $r->json()['workspace']['name']);
+        self::assertStringNotContainsString('Bourgelat', $r->body());
+        // Un membre (clé de vétérinaire) reçoit toujours l'espace complet.
+        $veto = $this->createUser('veto@example.org');
+        $cle = $this->prof->post("/workspaces/{$this->ecoleId}/invitations", [
+            'role' => 'veterinaire', 'expiresAt' => '2027-01-01T00:00:00Z', 'maxUses' => 1,
+        ])->json()['key'];
+        $r = $this->client()->actingAs($veto)->post('/invitations/redeem', ['key' => $cle]);
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertStringContainsString('Bourgelat', $r->body());
     }
 }

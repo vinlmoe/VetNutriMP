@@ -177,7 +177,8 @@ final class SchoolStudents
 
     /**
      * Retire l'inscription (départ de l'étudiant ou retrait par un responsable). Ses copies
-     * déjà rendues restent à l'école (elles appartiennent à l'examen).
+     * déjà rendues restent à l'école (elles appartiennent à l'examen), avec l'identité figée
+     * à chaque remise (exam_submissions.student_*_enc) : l'enseignant sait toujours qui les a rendues.
      */
     public function remove(string $workspaceId, string $userId): void
     {

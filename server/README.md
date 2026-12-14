@@ -44,7 +44,7 @@ server/
 │   ├── Schema/          DataSchema (règles), RoomSchemaConverter (schéma Room → SQL),
 │   │                    RoomTables (métadonnées des tables synchronisées, générées)
 │   └── Support/         Clock, Dates, Uuid, Tokens, Log
-├── migrations/          NNNN_nom.sql (0003 : générée depuis le schéma Room ; 0004 à 0008 : à la main)
+├── migrations/          NNNN_nom.sql (0003 : générée depuis le schéma Room ; 0004 à 0009 : à la main)
 ├── bin/                 ligne de commande : migrate.php, cron.php, genkey.php,
 │                        make-admin.php, import-catalog.php,
 │                        generate-data-schema.php (développement)
@@ -1250,17 +1250,20 @@ modifie librement.
 ## Notation d'examen en ligne (écoles)
 
 Conception : [docs/NOTATION_EXAMEN_EN_LIGNE.tex](../docs/NOTATION_EXAMEN_EN_LIGNE.tex). Code :
-`src/Exam/`, `src/Routes/exams.php` ; migration `0008_examens.sql` (`school_students`, `exams`,
-`exam_submissions`, `exam_results`) ; tests : `tests/Integration/ExamensTest.php`.
+`src/Exam/`, `src/Routes/exams.php` ; migrations `0008_examens.sql` (`school_students`, `exams`,
+`exam_submissions`, `exam_results`) et `0009_identite_remises.sql` (identité de l'étudiant figée sur
+chaque remise) ; tests : `tests/Integration/ExamensTest.php`.
 
 - **Étudiant** : compte personnel inscrit dans une école par une clé d'invitation de rôle `etudiant`
   (`POST /api/v1/workspaces/{école}/invitations {role: "etudiant", …}`, école seulement : 422 sinon),
-  utilisée à l'inscription (`invitationKey`) ou par `POST /api/v1/invitations/redeem`. Il n'est
+  utilisée à l'inscription (`invitationKey`) ou par `POST /api/v1/invitations/redeem` (qui ne lui
+  renvoie que `id`, `type`, `name` et `role` de l'école, jamais ses coordonnées). Il n'est
   **pas** membre de l'école : `/workspaces/{école}/…` lui répond 404 et l'école n'apparaît pas dans
   `/workspaces`. `etudiant` n'est jamais un rôle de membre.
 - **Enseignant** : vétérinaire ou responsable de l'école (les autres membres lisent la liste des
   examens, sans copie ni écriture : 403).
-- Chiffré avec la clé de l'école : identité de l'étudiant (nom, courriel, numéro), copie, nom de
+- Chiffré avec la clé de l'école : identité de l'étudiant (nom, courriel, numéro ; à l'inscription
+  et figée sur chaque remise : la copie garde son auteur après le départ de l'étudiant), copie, nom de
   l'animal, note et détail.
 
 | Route | Effet |
@@ -1269,17 +1272,20 @@ Conception : [docs/NOTATION_EXAMEN_EN_LIGNE.tex](../docs/NOTATION_EXAMEN_EN_LIGN
 | `POST /api/v1/workspaces/{id}/exams` `{examCode, exerciseCode, title, instructions, opensAt, closesAt, status}` | crée (vétérinaire, responsable) → **201** ; hors école : 403 `not_a_school` ; identifiants pris : 409 `exam_code_taken` |
 | `PATCH …/exams/{examId}` `{…, rowVersion}` | modifie, clôt (`status: "clos"`), rouvre ; version périmée : 409 `exam_version_mismatch` |
 | `DELETE …/exams/{examId}` | supprime un examen sans remise (sinon 409 `exam_has_submissions`) → 204 |
-| `GET …/exams/{examId}/submissions[?withCopies=1]` | copies remises : identité, remise (`attempt`), note enregistrée, copie si demandée |
-| `PUT …/exams/{examId}/results` `{results: [{submissionId, score, maxScore, detail: [{label, points, maxPoints, ok}], comment}]}` | enregistre des notes → `{saved, exam}` |
-| `POST` / `DELETE …/exams/{examId}/results/publish` | publie / dépublie les notes → examen |
+| `GET …/exams/{examId}/submissions[?withCopies=1]` | copies remises : identité (figée à la remise, sinon celle de l'inscription ; `enrolled`), remise (`attempt`), note enregistrée, copie si demandée |
+| `PUT …/exams/{examId}/results` `{results: [{submissionId, attempt, score, maxScore, detail: [{label, points, maxPoints, ok}], comment}]}` | enregistre des notes ; `attempt` = remise notée (obligatoire, 422 au-delà de la remise actuelle) → `{saved, outdated, exam}` |
+| `POST` / `DELETE …/exams/{examId}/results/publish` | publie (examen clos ou clôture passée, sinon 409 `exam_still_open`) / dépublie les notes → examen |
 | `GET /api/v1/workspaces/{id}/students` | étudiants inscrits (vétérinaire, responsable) |
 | `DELETE /api/v1/workspaces/{id}/students/{userId}` | retire un étudiant (responsable) → 204 |
 | `GET /api/v1/student/schools` · `PATCH /student/schools/{id}` `{studentNumber}` · `DELETE /student/schools/{id}` | écoles de l'étudiant, numéro d'étudiant, quitter l'école |
-| `GET /api/v1/student/exams` · `GET /student/exams/{examId}` | examens publiés ou clos de ses écoles (jamais les brouillons), sa remise, sa note **si publiée** |
+| `GET /api/v1/student/exams` · `GET /student/exams/{examId}` | examens publiés ou clos de ses écoles (jamais les brouillons), sa remise, sa note **si publiée** et si l'examen n'accepte plus de copies |
 | `POST /api/v1/student/exams/{examId}/submission` `{copy, studentNumber?}` | rend la copie (export JSON : un animal, au moins une consultation ; 4 Mio au plus : 413 `copy_too_large`) ; hors période ou examen clos : 409 `exam_not_open` / `exam_closed` |
 
 Une nouvelle remise avant la clôture **remplace** la précédente (même ligne, `attempt` + 1) ; une note
-déjà enregistrée reste celle de la remise notée et l'étudiant la voit marquée `outdated`.
+reste celle de la remise réellement notée (`attempt` envoyé par le client, celui de la copie chargée) :
+envoyée après une nouvelle remise, elle est marquée `outdated` (chez l'étudiant et l'enseignant, et
+comptée dans la réponse du `PUT`). La publication attend la clôture : aucun étudiant ne lit sa note ni
+le barème pendant qu'il peut encore rendre une copie.
 
 ## Tables de données (migrations 0003 à 0007)
 

@@ -4,6 +4,10 @@ import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import fr.vetbrain.vetnutri_mp.Data.AnimalApi
 import fr.vetbrain.vetnutri_mp.Data.ApiEnvelope
+import fr.vetbrain.vetnutri_mp.Data.BiblioRefApi
+import fr.vetbrain.vetnutri_mp.Data.EquationApi
+import fr.vetbrain.vetnutri_mp.Data.ReferenceCoefficientApi
+import fr.vetbrain.vetnutri_mp.Data.ReferenceEvApi
 import fr.vetbrain.vetnutri_mp.Data.ConsultationApi
 import fr.vetbrain.vetnutri_mp.Data.FoodApi
 import fr.vetbrain.vetnutri_mp.Data.RationApi
@@ -150,9 +154,10 @@ class ExamensEnLigneTest {
         val notation = ExamGradingViewModel(DatabaseExamGradingRepository(db.examGradingDao()), exportImport, FileService(),
                 aliments, references, animaux)
         notation.choisirExamen("nut1", "ex1")
-        notation.chercherExamenEnLigne(prof, "nut1", "ex1")
+        notation.chercherExamenEnLigne(prof, "nut1", "ex1", espaceOuvertId = ecole.id)
         val trouve = withTimeout(30_000) { notation.examenEnLigne.first { it != null } }!!
         assertEquals(examen.id, trouve.examen.id)
+        assertTrue(trouve.dansEspaceOuvert)
 
         suspend fun charger() {
             val fini = CompletableDeferred<Unit>()
@@ -165,14 +170,17 @@ class ExamensEnLigneTest {
         val importe = assertNotNull(animaux.getAnimalById(idAnimal1))
         assertEquals(remise1.id, remiseDeLAnimal(importe.uuid))
         assertEquals("nut1", importe.examStudentNumber)
-        assertEquals("22042", importe.examStudentId)
+        // Identifiant de l'étudiant : son numéro déclaré, accolé au courriel de son compte
+        assertEquals("22042 (eleve@test.invalid)", importe.examStudentId)
         assertNotNull(aliments.getFoodById(prefixeCopieRemise(remise1.id, 1) + "aliment-perso"))
         assertEquals(1, notation.lastImportSession.value?.successCount)
 
         // Avant la publication, l'étudiant ne voit pas de note
-        prof.enregistrerNotes(ecole.id, examen.id, listOf(NoteAEnvoyer(remise1.id, 14.0, 20.0,
+        prof.enregistrerNotes(ecole.id, examen.id, listOf(NoteAEnvoyer(remise1.id, 1, 14.0, 20.0,
                 listOf(DetailNotePubliee("Énergie", 5.0, 5.0, true)))))
         assertNull(eleve.examensEtudiant().single().result)
+        // Publication refusée tant que l'examen accepte des copies
+        assertFailsWith<SyncException> { prof.publierNotes(ecole.id, examen.id, true) }
 
         // Nouvelle remise avant la clôture : elle remplace la précédente (remise 2)
         vm.rendreCopie(examen.id, "consult-1", null) { exportAnimal("Ration B") }.join()
@@ -188,13 +196,20 @@ class ExamensEnLigneTest {
         charger()
         assertEquals(1, animaux.getAllAnimals().count { remiseDeLAnimal(it.uuid) == remise1.id })
 
-        // Publication : l'étudiant voit sa note, marquée comme portant sur l'ancienne remise
+        // Une remise que le serveur n'a pas encore reçue ne peut pas être notée
+        assertFailsWith<SyncException> { prof.enregistrerNotes(ecole.id, examen.id, listOf(NoteAEnvoyer(remise1.id, 3, 1.0, 20.0))) }
+        // La note de la remise 1, renvoyée après la remise 2, reste celle de la remise 1
+        assertEquals(1, prof.enregistrerNotes(ecole.id, examen.id, listOf(NoteAEnvoyer(remise1.id, 1, 14.0, 20.0,
+                listOf(DetailNotePubliee("Énergie", 5.0, 5.0, true))))).outdated)
+
+        // Publication après la clôture : l'étudiant voit sa note, marquée comme portant sur l'ancienne remise
+        serveur.maintenant = Instant.parse("2026-12-13T19:00:00Z")
         prof.publierNotes(ecole.id, examen.id, true)
         val note = assertNotNull(eleve.examensEtudiant().single().result)
         assertEquals(14.0, note.score)
         assertEquals("Énergie", note.detail.single().label)
         assertTrue(note.outdated)
-        prof.enregistrerNotes(ecole.id, examen.id, listOf(NoteAEnvoyer(remise1.id, 16.0, 20.0)))
+        assertEquals(0, prof.enregistrerNotes(ecole.id, examen.id, listOf(NoteAEnvoyer(remise1.id, 2, 16.0, 20.0))).outdated)
         assertFalse(assertNotNull(eleve.examensEtudiant().single().result).outdated)
 
         // Dépublication : la note n'est plus visible
@@ -251,18 +266,179 @@ class ExamensEnLigneTest {
     @Test
     fun notesAPublierNeRetientQueLesCopiesEnLigne() {
         val id = "remise-00000000000000000000000000001"
+        fun note(animalId: String, score: Double) = fr.vetbrain.vetnutri_mp.Data.ExamGrade(examId = "E", exerciseId = "X",
+                studentId = animalId, animalId = animalId, animalName = "Rex", consultationId = "c", autoScore = score,
+                manualScore = null, finalScore = score, detail = fr.vetbrain.vetnutri_mp.Data.ExamGradeDetail())
         val grades = listOf(
-                fr.vetbrain.vetnutri_mp.Data.ExamGrade(examId = "E", exerciseId = "X", studentId = "a", animalId = prefixeCopieRemise(id, 2) + "animal",
-                        animalName = "Rex", consultationId = "c", autoScore = 12.0, manualScore = 13.0, finalScore = 13.0,
-                        detail = fr.vetbrain.vetnutri_mp.Data.ExamGradeDetail()),
-                fr.vetbrain.vetnutri_mp.Data.ExamGrade(examId = "E", exerciseId = "X", studentId = "b", animalId = "animal-importe-a-la-main",
-                        animalName = "Max", consultationId = "c", autoScore = 10.0, manualScore = null, finalScore = 10.0,
-                        detail = fr.vetbrain.vetnutri_mp.Data.ExamGradeDetail())
+                // Note restée d'une remise précédente (copie retirée au rechargement)
+                note(prefixeCopieRemise(id, 1) + "animal", 8.0),
+                note(prefixeCopieRemise(id, 2) + "animal", 13.0),
+                note("animal-importe-a-la-main", 10.0)
         )
         val notes = notesAPublier(grades, null) { it.toString() }
         assertEquals(listOf(id), notes.map { it.submissionId })
+        // La remise réellement notée est envoyée ; la plus récente l'emporte
+        assertEquals(2, notes.single().attempt)
         assertEquals(13.0, notes.single().score)
         assertEquals(20.0, notes.single().maxScore)
+        // Seule une note d'une remise précédente : envoyée avec sa remise (le serveur la dit périmée)
+        assertEquals(1, notesAPublier(grades.take(1), null) { it.toString() }.single().attempt)
+        assertEquals(12, fr.vetbrain.vetnutri_mp.Data.tentativeDeLAnimal(prefixeCopieRemise(id, 12) + "x"))
+        assertNull(fr.vetbrain.vetnutri_mp.Data.tentativeDeLAnimal("animal-importe-a-la-main"))
+    }
+
+    @Test
+    fun identifiantEtudiantFondeSurLeCourrielDuCompte() {
+        fun copie(numero: String?, nom: String?, courriel: String?) =
+                CopieRemise(id = "r", studentUserId = "u", displayName = nom, email = courriel, studentNumber = numero)
+        // Le numéro, déclaré librement, n'identifie jamais seul : deux étudiants au même numéro restent distincts
+        assertEquals("2026-017 (a@ecole.invalid)", fr.vetbrain.vetnutri_mp.Data.identifiantEtudiant(copie("2026-017", "A", "a@ecole.invalid")))
+        assertEquals("2026-017 (b@ecole.invalid)", fr.vetbrain.vetnutri_mp.Data.identifiantEtudiant(copie("2026-017", "B", "b@ecole.invalid")))
+        assertEquals("a@ecole.invalid", fr.vetbrain.vetnutri_mp.Data.identifiantEtudiant(copie(null, "A", "a@ecole.invalid")))
+        assertEquals("A", fr.vetbrain.vetnutri_mp.Data.identifiantEtudiant(copie("2026-017", "A", null)))
+        assertEquals("r", fr.vetbrain.vetnutri_mp.Data.identifiantEtudiant(copie("2026-017", null, null)))
+    }
+
+    /** Copie dont la consultation utilise un référentiel personnel de l'étudiant (avec une équation et un K). */
+    private fun exportAvecFiches(especeReferentiel: String = "CHIEN"): String {
+        val base = json.decodeFromString(ApiEnvelope.serializer(), exportAnimal())
+        val animal = base.animals.single()
+        val consultation = animal.consultations.first().copy(
+                referenceGeneraleId = "ref-perso", diseaseReferences = listOf("ref-ecole"),
+                prescriptionSelectedConseilIds = listOf("conseil-ecole"))
+        return json.encodeToString(ApiEnvelope.serializer(), base.copy(
+                animals = listOf(animal.copy(consultations = listOf(consultation) + animal.consultations.drop(1))),
+                equations = listOf(
+                        EquationApi("eq-ecole", "BEE école (modifiée)", "CHIEN", "ENERGYNEED", null, "999", emptyList(), false),
+                        EquationApi("eq-autre", "Équation non citée", "CHIEN", "ENERGYNEED", null, "1", emptyList(), false)
+                ),
+                biblioRefs = listOf(BiblioRefApi("biblio-ecole", "Pirate", 2026, "Réécrite")),
+                conseils = listOf(fr.vetbrain.vetnutri_mp.Data.ConseilApi(id = "conseil-ecole", title = "Réécrit",
+                        content = fr.vetbrain.vetnutri_mp.Data.RichTextContentApi(), category = "x", createdAt = 0, updatedAt = 0)),
+                references = listOf(
+                        ReferenceEvApi(uuid = "ref-perso", nom = "Mon référentiel", espece = especeReferentiel, stadePhysio = "ADULTE",
+                                equationBEE = "eq-ecole",
+                                coefficients = listOf(ReferenceCoefficientApi("k-perso", "k1", "Castré", 0.8, 1))),
+                        ReferenceEvApi(uuid = "ref-ecole", nom = "Référentiel de l'école", espece = "CHIEN", stadePhysio = "ADULTE",
+                                equationBEE = "eq-ecole")
+                )
+        ))
+    }
+
+    @Test
+    fun copieRemiseNeReecritAucuneFicheDeLEnseignant() {
+        val id = "remise-00000000000000000000000000009"
+        val prete = fr.vetbrain.vetnutri_mp.Data.preparerCopieRemise(
+                CopieRemise(id = id, studentUserId = "u", email = "e@ecole.invalid", attempt = 2, copy = exportAvecFiches()),
+                "NUT", "EX", alimentsConnus = setOf("aliment-perso"), referencesConnues = setOf("ref-ecole"))
+        val env = Json { ignoreUnknownKeys = true; explicitNulls = false }.decodeFromString(ApiEnvelope.serializer(), assertNotNull(prete.json))
+        val p = prefixeCopieRemise(id, 2)
+        // Référentiel inconnu : renommé, avec son K et son équation (copie renommée) ; référentiel connu retiré
+        val ref = env.references.single()
+        assertEquals(p + "ref-perso", ref.uuid)
+        assertEquals(p + "eq-ecole", ref.equationBEE)
+        assertEquals(listOf(p + "k-perso"), ref.coefficients.map { it.uuid })
+        assertEquals(listOf(p + "eq-ecole"), env.equations.map { it.uuid })
+        // Rien d'autre : ni références bibliographiques, ni conseils
+        assertTrue(env.biblioRefs.isEmpty())
+        assertTrue(env.conseils.isEmpty())
+        val consultation = env.animals.single().consultations.first()
+        assertEquals(p + "ref-perso", consultation.referenceGeneraleId)
+        assertEquals(listOf("ref-ecole"), consultation.diseaseReferences)
+        assertEquals("e@ecole.invalid", env.animals.single().examStudentId)
+    }
+
+    /** Enseignant : base Room en mémoire et notation (comme dans [parcoursCompletRemiseNotationPublication]). */
+    private class BaseEnseignant(db: AppDatabase) {
+        val animaux = DatabaseAnimalRepository(db.animalDao(), db.foodDao(), db.nutrientValueDao())
+        val aliments = DatabaseFoodRepository(db.foodDao(), db.nutrientValueDao(), db.customNutrientDao(), db.alimentBiblioRefDao(),
+                db.biblioRefDao(), db.energyPerSpeciesDao())
+        val references = DatabaseReferenceEvRepository(db.referenceEvDao(), db.equationDao(), db.biblioRefDao())
+        val equations = DatabaseEquationRepository(db.equationDao(), db.biblioRefDao())
+        val exportImport = ExportImportRepository(
+                animalRepository = animaux, foodRepository = aliments, equationRepository = equations,
+                referenceRepository = references, biblioRepository = DatabaseBiblioRefRepository(db.biblioRefDao()),
+                consultationRepository = DatabaseConsultationRepository(db.consultationDao(), aliments),
+                recipeRepository = DatabaseRecipeRepository(db.recipeDao(), db.foodDao()),
+                conseilRepository = DatabaseConseilRepository(db.htmlSectionDao())
+        )
+        val notation = ExamGradingViewModel(DatabaseExamGradingRepository(db.examGradingDao()), exportImport, FileService(),
+                aliments, references, animaux)
+
+        suspend fun charger(service: ServiceExamens) {
+            val fini = CompletableDeferred<Unit>()
+            notation.chargerCopiesEnLigne(service) { fini.complete(Unit) }
+            withTimeout(30_000) { fini.await() }
+        }
+    }
+
+    /** École, examen ouvert, étudiant inscrit qui rend [export] ; renvoie (enseignant, école). */
+    private suspend fun examenAvecCopie(export: String): Pair<ServiceExamens, String> {
+        val prof = enseignant()
+        val ecole = prof.creerEcole("École")
+        val cle = prof.creerCleEtudiants(ecole.id, 30, 10)
+        val examen = prof.creerExamen(ecole.id, SaisieExamen("NUT1", "EX1", "Examen",
+                opensAt = "2026-12-13T08:00:00Z", closesAt = "2026-12-13T18:00:00Z", status = EtatExamen.PUBLIE))
+        val eleve = etudiant()
+        eleve.rejoindreEcole(cle.key)
+        eleve.rendreCopie(examen.id, fr.vetbrain.vetnutri_mp.Data.preparerCopieARendre(export, "consult-1", "NUT1", "EX1", null), null)
+        return prof to ecole.id
+    }
+
+    @Test
+    fun copieChargeeSansToucherAuxEquationsDeLEnseignant() = runBlocking<Unit> {
+        System.setProperty("user.home", home.absolutePath)
+        val (prof, ecoleId) = examenAvecCopie(exportAvecFiches())
+        val base = BaseEnseignant(db)
+        // Référence bibliographique par défaut du catalogue (citée par les équations importées)
+        val parDefaut = fr.vetbrain.vetnutri_mp.Data.BiblioRef(uuid = "default-biblio")
+        DatabaseBiblioRefRepository(db.biblioRefDao()).insertBiblioRef(parDefaut)
+        base.equations.saveEquation(fr.vetbrain.vetnutri_mp.Data.Equation(uuid = "eq-ecole", name = "BEE école", equationScript = "130", bib = parDefaut))
+        base.notation.choisirExamen("NUT1", "EX1")
+        base.notation.chercherExamenEnLigne(prof, "NUT1", "EX1", ecoleId)
+        withTimeout(30_000) { base.notation.examenEnLigne.first { it != null } }
+        base.charger(prof)
+        assertEquals(1, base.notation.lastImportSession.value?.successCount)
+        // L'équation de l'enseignant est intacte ; celle de la copie est importée à part
+        assertEquals("130", base.equations.getEquationById("eq-ecole")?.equationScript)
+        val p = prefixeCopieRemise(serveur.remises.single().id, 1)
+        assertEquals("999", base.equations.getEquationById(p + "eq-ecole")?.equationScript)
+        assertNotNull(base.references.getReferenceEvById(p + "ref-perso"))
+        assertEquals(p + "ref-perso", base.animaux.getAnimalById(p + "animal-etudiant")?.consultations?.first()?.referenceGeneraleId)
+    }
+
+    @Test
+    fun copiePartielleRetireePuisReessayee() = runBlocking<Unit> {
+        System.setProperty("user.home", home.absolutePath)
+        // Référentiel illisible (espèce inconnue) : import partiel
+        val (prof, ecoleId) = examenAvecCopie(exportAvecFiches(especeReferentiel = "LICORNE"))
+        val base = BaseEnseignant(db)
+        base.notation.choisirExamen("NUT1", "EX1")
+        base.notation.chercherExamenEnLigne(prof, "NUT1", "EX1", ecoleId)
+        withTimeout(30_000) { base.notation.examenEnLigne.first { it != null } }
+        val animal = prefixeCopieRemise(serveur.remises.single().id, 1) + "animal-etudiant"
+        repeat(2) {
+            base.charger(prof)
+            // Erreur signalée, animal retiré : la copie n'est jamais comptée « déjà chargée »
+            assertEquals(1, base.notation.lastImportSession.value?.errorCount)
+            assertNull(base.animaux.getAnimalById(animal))
+        }
+    }
+
+    @Test
+    fun copiesNonChargeesHorsDeLEspaceDeLEcole() = runBlocking<Unit> {
+        System.setProperty("user.home", home.absolutePath)
+        val (prof, _) = examenAvecCopie(exportAnimal())
+        val base = BaseEnseignant(db)
+        base.notation.choisirExamen("NUT1", "EX1")
+        // Espace ouvert : un cabinet (ou l'espace personnel), pas l'école de l'examen
+        base.notation.chercherExamenEnLigne(prof, "NUT1", "EX1", espaceOuvertId = "cabinet-ouvert")
+        val trouve = withTimeout(30_000) { base.notation.examenEnLigne.first { it != null } }!!
+        assertFalse(trouve.dansEspaceOuvert)
+        base.notation.chargerCopiesEnLigne(prof)
+        base.notation.publierNotesEnLigne(prof, true) { it.toString() }
+        assertTrue(base.animaux.getAllAnimals().isEmpty())
+        assertEquals(fr.vetbrain.vetnutri_mp.Localization.translate("notation.enLigne.autreEspace", "École"), base.notation.message.value)
     }
 
     @Test

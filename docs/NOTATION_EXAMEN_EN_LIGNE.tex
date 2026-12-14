@@ -51,7 +51,7 @@ jamais un rôle de membre (\code{Role::ALL} inchangé, \code{Role::INVITATION\_R
 les clés). Elle s'utilise à l'inscription (\code{invitationKey} : le compte devient actif à la
 confirmation de l'adresse) ou par \code{POST /invitations/redeem} pour un compte existant.
 
-\section{Tables (migration \code{0008\_examens.sql})}
+\section{Tables (migrations \code{0008\_examens.sql}, \code{0009\_identite\_remises.sql})}
 \begin{longtable}{>{\raggedright}p{3.4cm}p{11.8cm}}
 \toprule
 Table & Contenu \\
@@ -66,9 +66,12 @@ l'application), titre, consignes, ouverture et clôture (UTC), état \code{broui
 et couple d'identifiants. \\
 \code{exam\_submissions} & Dernière copie d'un étudiant pour un examen (unique par examen et
 étudiant), numéro de remise \code{attempt}, copie et nom de l'animal \textbf{chiffrés}, taille,
-SHA-256, première et dernière remise. \\
+SHA-256, première et dernière remise ; identité de l'étudiant \textbf{figée} à chaque remise (nom,
+courriel du compte, numéro déclaré, \textbf{chiffrés} ; migration 0009) : la copie garde son auteur
+si l'étudiant quitte l'école ou en est retiré. \\
 \code{exam\_results} & Note d'une remise (note, maximum, détail par critère, commentaire :
-JSON \textbf{chiffré}), remise notée (\code{graded\_attempt}). \\
+JSON \textbf{chiffré}), remise notée (\code{graded\_attempt} : celle que l'enseignant a chargée,
+envoyée par le client). \\
 \bottomrule
 \end{longtable}
 Les titres et consignes d'examen ne sont pas chiffrés (ce ne sont pas des données personnelles) ;
@@ -89,16 +92,19 @@ hors école ; 409 \code{exam\_code\_taken}). \\
 \code{DELETE \ldots/exams/\{examId\}} & Supprimer un examen sans remise (409
 \code{exam\_has\_submissions}). \\
 \code{GET \ldots/exams/\{examId\}/submissions[?withCopies=1]} & Copies remises (identité
-déchiffrée, note enregistrée, copie si demandée). \\
+figée à la remise, sinon celle de l'inscription ; \code{enrolled} : toujours inscrit ; note
+enregistrée, copie si demandée). \\
 \code{PUT \ldots/exams/\{examId\}/results} & Enregistrer des notes
-(\code{\{results: [\{submissionId, score, maxScore, detail, comment\}]\}}). \\
-\code{POST|DELETE \ldots/exams/\{examId\}/results/publish} & Publier, dépublier les notes. \\
+(\code{\{results: [\{submissionId, attempt, score, maxScore, detail, comment\}]\}} ; \code{attempt} :
+remise notée, obligatoire, 422 au-delà de la remise actuelle) $\to$ \code{\{saved, outdated, exam\}}. \\
+\code{POST|DELETE \ldots/exams/\{examId\}/results/publish} & Publier (examen clos ou clôture passée,
+sinon 409 \code{exam\_still\_open}), dépublier les notes. \\
 \code{GET /workspaces/\{id\}/students} & Étudiants inscrits (vétérinaire, responsable). \\
 \code{DELETE /workspaces/\{id\}/students/\{userId\}} & Retirer un étudiant (responsable). \\
 \code{GET /student/schools}, \code{PATCH|DELETE /student/schools/\{id\}} & Écoles de l'étudiant,
 numéro d'étudiant, quitter l'école. \\
 \code{GET /student/exams}, \code{GET /student/exams/\{examId\}} & Examens visibles (inscrit,
-état autre que brouillon), sa remise, sa note si publiée. \\
+état autre que brouillon), sa remise, sa note si publiée et si l'examen n'accepte plus de copies. \\
 \code{POST /student/exams/\{examId\}/submission} & Rendre sa copie
 (\code{\{copy, studentNumber?\}}). \\
 \bottomrule
@@ -116,27 +122,50 @@ ouverture $\le$ maintenant $<$ clôture (409 \code{exam\_not\_open} / \code{exam
 est verrouillé (\code{FOR UPDATE}) pendant la remise.
 \item \textbf{Choix} : une nouvelle remise avant la clôture \textbf{remplace} la précédente (même
 ligne, \code{attempt} + 1, date de première remise conservée). Seule la dernière copie est gardée :
-l'enseignant note ce qui a été rendu en dernier, et rien ne s'accumule. Une note déjà enregistrée
-reste attachée à la remise notée ; si l'étudiant rend une nouvelle copie, la note est signalée
-\og porte sur une remise précédente\fg{} (\code{outdated}) jusqu'à la nouvelle notation.
+l'enseignant note ce qui a été rendu en dernier, et rien ne s'accumule. Une note reste attachée à
+la remise réellement notée : le client envoie le numéro de remise de la copie chargée (lu dans
+l'identifiant de l'animal importé, \code{tentativeDeLAnimal}), jamais celui de la remise actuelle.
+Si l'étudiant a rendu une nouvelle copie depuis le chargement, la note est signalée \og porte sur
+une remise précédente\fg{} (\code{outdated}, chez l'étudiant et l'enseignant, et compté au retour de
+l'envoi) jusqu'à la nouvelle notation.
 \item Après la clôture (date passée ou état \code{clos}), la remise est refusée.
+\item Les notes ne se publient qu'après la clôture (409 \code{exam\_still\_open} avant) et ne sont
+montrées à l'étudiant que tant que l'examen n'accepte pas de copies (un examen rouvert les masque) :
+aucun étudiant ne lit sa note ni le détail du barème alors qu'il peut encore rendre une copie ou que
+ses camarades composent.
+\item Identité : l'identifiant de l'étudiant dans la notation (\code{examStudentId}) repose sur le
+courriel du compte (\og numéro (courriel)\fg{}, \code{identifiantEtudiant}) ; le numéro d'étudiant,
+déclaré librement et sans contrôle d'unicité, n'en est qu'un complément.
+\item Une clé \og etudiant\fg{} utilisée (\code{POST /invitations/redeem}) ne renvoie que
+l'identifiant, le type et le nom de l'école, jamais ses coordonnées.
 \end{itemize}
 
 \section{Notation}
 \begin{itemize}
 \item Étape Copies de la notation : carte \og Copies remises en ligne\fg{} (compte connecté). Elle
-cherche, dans les écoles où le compte est vétérinaire ou responsable, l'examen qui porte les
-mêmes identifiants, puis charge les copies dans l'espace ouvert (source d'import
-\og Copies remises en ligne (\emph{école})\fg{} dans l'historique).
+cherche, dans les écoles où le compte est vétérinaire ou responsable (celle de l'espace ouvert
+d'abord), l'examen qui porte les mêmes identifiants, puis charge les copies dans l'espace ouvert
+(source d'import \og Copies remises en ligne (\emph{école})\fg{} dans l'historique). Les copies,
+avec l'identité des étudiants, ne se chargent et les notes ne se publient que si l'espace ouvert
+(version web) ou associé (application) \textbf{est l'école de l'examen} : un examen trouvé dans une
+autre école est seulement signalé, pour que les données des étudiants n'aillent jamais dans un
+cabinet ou un espace personnel.
 \item Chaque copie est importée sous des identifiants propres à la remise
 (\code{copie-<remise>-<n°>-<id d'origine>}, \code{preparerCopieRemise}) : les identifiants de
-l'espace de l'étudiant ne sont jamais réutilisés, deux copies ne s'écrasent pas. Les aliments et
-référentiels déjà connus de l'enseignant sont cités sans être réécrits ; un aliment personnel de
-l'étudiant est importé sous un identifiant de la remise. Une copie déjà chargée n'est pas
-réimportée ; celle d'une remise précédente est retirée avant d'importer la nouvelle.
+l'espace de l'étudiant ne sont jamais réutilisés, deux copies ne s'écrasent pas. La copie est un
+contenu libre de l'étudiant : elle ne réécrit \textbf{aucune} fiche de l'enseignant. Les aliments
+et référentiels déjà connus de l'enseignant sont cités sans être réécrits ; un aliment ou un
+référentiel inconnu (fiche personnelle de l'étudiant, d'un groupe) est importé sous un identifiant
+de la remise, avec ses coefficients K, et la consultation suit ces identifiants. Seules les
+équations des référentiels importés sont gardées, elles aussi renommées ; références
+bibliographiques, conseils, recettes et mots-clés sont retirés. Une copie déjà chargée n'est pas
+réimportée ; une copie dont l'import est partiel (fiche refusée) est retirée et sera réessayée au
+chargement suivant ; celle d'une remise précédente n'est retirée qu'une fois la nouvelle importée.
 \item Étape Notes : carte \og Notes en ligne\fg{}. Publier envoie la note calculée et le détail par
 critère du barème actif des copies remises en ligne (\code{notesAPublier} : seuls les animaux
-issus d'une remise), puis publie ; \og Envoyer les notes à jour\fg{} renvoie après une correction ;
+issus d'une remise, avec la remise notée ; pour une même remise, la note la plus récente), puis
+publie ; tant que l'examen accepte des copies, le bouton \og Enregistrer les notes\fg{} les envoie
+sans les publier ; \og Envoyer les notes à jour\fg{} renvoie après une correction ;
 \og Dépublier\fg{} masque les notes aux étudiants.
 \end{itemize}
 
@@ -155,7 +184,11 @@ numéro d'étudiant, remplacement confirmé.
 \section{Tests}
 \code{server/tests/Integration/ExamensTest.php} (parcours complet, inscription par clé, accès refusés
 à l'étudiant et à un enseignant d'une autre école, rôles, période et clôture, brouillon invisible,
-chiffrement en base, validations, note d'une remise précédente) ;
+chiffrement en base, validations, note d'une remise précédente envoyée après une nouvelle remise,
+publication après la clôture seulement, identité gardée après le départ de l'étudiant, clé
+\og etudiant\fg{} sans les coordonnées de l'école) ;
 \code{composeApp/src/desktopTest/\ldots/Examens/ExamensEnLigneTest} (faux serveur : deux clients,
-remise depuis le dialogue, chargement dans une base Room, remplacement, publication).
+remise depuis le dialogue, chargement dans une base Room, remplacement, publication ; copie qui ne
+réécrit pas les équations de l'enseignant, copie partielle retirée puis réessayée, examen d'une
+autre école que l'espace ouvert, identifiant fondé sur le courriel).
 \end{document}

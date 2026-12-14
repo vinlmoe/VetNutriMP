@@ -1244,10 +1244,17 @@ animal list bar.
   \item After closing, open the school's workspace then \ui{Open grading}: at the \ui{Papers}
         step, \ui{Papers handed in online} finds the exam and \ui{Load papers handed in} imports
         them (a paper already loaded is not imported again, one from an earlier submission is
-        replaced). Grade as usual.
+        replaced). Papers are only loaded into the school's workspace: if another workspace is
+        open, the card says so. A paper never replaces any of your records: a reference or food you
+        do not have is imported separately, under an identifier specific to the paper. Each paper
+        carries the email of the student's account, preceded by the student number (which the
+        student enters themselves). Grade as usual.
   \item At the \ui{Grades} step, \ui{Online grades} > \ui{Publish grades}: each student sees their
-        grade and the per-criterion detail, and only their own. \ui{Send updated grades} after a
-        correction, \ui{Unpublish} to hide them.
+        grade and the per-criterion detail, and only their own. Publication waits until the exam
+        is closed; before that, \ui{Save grades} sends them without showing them. A grade computed
+        before a new submission from the student is flagged as concerning an earlier submission:
+        reload the papers and recompute. \ui{Send updated grades} after a correction,
+        \ui{Unpublish} to hide them.
 \end{enumerate}
 
 \textbf{Student}, \ui{Student} tab: enter the school's key and \ui{Join} (or give it when creating

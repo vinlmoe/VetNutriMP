@@ -289,8 +289,9 @@ private fun ExamenVuEnseignant(
                     Text(translate(if (ecran.examenOuvert == examen.id) "examens.masquerCopies" else "examens.voirCopies"), fontSize = 12.sp)
                 }
                 TextButton(onClick = { onOuvrirNotation(examen.examCode, examen.exerciseCode) }) { Text(translate("examens.ouvrirNotation"), fontSize = 12.sp) }
+                // Publication après la clôture seulement (refusée par le serveur avant)
                 if (examen.gradesPublished) TextButton(onClick = { viewModel.publierNotes(examen, false) }) { Text(translate("examens.depublierNotes"), fontSize = 12.sp) }
-                else if (examen.results > 0) TextButton(onClick = { viewModel.publierNotes(examen, true) }) { Text(translate("examens.publierNotes"), fontSize = 12.sp) }
+                else if (examen.results > 0 && !examen.open) TextButton(onClick = { viewModel.publierNotes(examen, true) }) { Text(translate("examens.publierNotes"), fontSize = 12.sp) }
                 if (examen.submissions == 0) TextButton(onClick = { confirmerSuppression = true }) { Text(translate("examens.supprimer"), fontSize = 12.sp, color = RougeExamen) }
             }
             if (ecran.examenOuvert == examen.id) {

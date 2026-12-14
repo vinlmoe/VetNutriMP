@@ -174,8 +174,8 @@ par `ecritureAutorisee()`, ignorées sans message en lecture seule ; le bouton R
 (barème et versions, notes, dernier import, copies en export API).
 
 ### Notation d'examen en ligne (écoles)
-Conception : `docs/NOTATION_EXAMEN_EN_LIGNE.tex` ; serveur : `server/src/Exam/`, `Routes/exams.php`, migration
-0008 (aucune table Room). Client : `Examens/ServiceExamens` (`ClientExamens` sur `AppelApi`, implémenté par
+Conception : `docs/NOTATION_EXAMEN_EN_LIGNE.tex` ; serveur : `server/src/Exam/`, `Routes/exams.php`, migrations
+0008 et 0009 (identité figée sur la remise ; aucune table Room). Client : `Examens/ServiceExamens` (`ClientExamens` sur `AppelApi`, implémenté par
 `ClientApiEnLigne` et `SyncApiClient` ; fourni par `SynchronisationService.examens()`, null sans session).
 Écran `Screen.ExamensEnLigne` (`ExamensEnLigneView`, `ExamensEnLigneViewModel` ; icône école de la liste des
 animaux, compte connecté) : onglets Étudiant / Enseignant. Étudiant = compte inscrit par une clé `etudiant`,
@@ -183,9 +183,15 @@ jamais membre de l'école. « Rendre ma copie » (menu de la fiche animal, `Dial
 `preparerCopieARendre` (export de l'animal réduit à la consultation, rattaché à l'examen), figée côté
 serveur ; une nouvelle remise avant la clôture remplace la précédente. Notation : cartes
 `CarteCopiesEnLigne` (étape Copies) et `CarteNotesEnLigne` (étape Notes) ; `ExamGradingViewModel`
-`chercherExamenEnLigne` / `chargerCopiesEnLigne` (copie importée sous `prefixeCopieRemise` =
-`copie-<remise>-<n°>-`, `remiseDeLAnimal` ; fiches connues citées, ancienne remise retirée) /
-`publierNotesEnLigne` (`notesAPublier`). Moteur pur : `Data/CopieExamenEnLigne.kt`. Tests :
+`chercherExamenEnLigne` (école de l'espace ouvert d'abord ; `dansEspaceOuvert` faux : examen d'une autre
+école, ni chargement ni publication) / `chargerCopiesEnLigne` (copie importée sous `prefixeCopieRemise` =
+`copie-<remise>-<n°>-`, `remiseDeLAnimal`, `tentativeDeLAnimal` ; la copie, contenu libre de l'étudiant, ne
+réécrit aucune fiche de l'enseignant : aliments et référentiels connus cités, inconnus renommés (K et
+équations compris), bibliographie et conseils retirés ; import partiel retiré puis réessayé ; ancienne
+remise retirée après l'import de la nouvelle) / `publierNotesEnLigne` (`notesAPublier` : chaque note porte
+la remise notée, `attempt` ; publication après la clôture seulement, 409 `exam_still_open` avant).
+`identifiantEtudiant` = « numéro (courriel) » : le numéro, déclaré librement, n'identifie jamais seul.
+Moteur pur : `Data/CopieExamenEnLigne.kt`. Tests :
 `Examens/ExamensEnLigneTest` (faux serveur `FauxServeurExamens`), `server/tests/Integration/ExamensTest.php`.
 
 ### Mode troupeau

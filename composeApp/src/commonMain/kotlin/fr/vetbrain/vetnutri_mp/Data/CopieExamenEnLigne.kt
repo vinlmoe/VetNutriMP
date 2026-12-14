@@ -40,6 +40,19 @@ fun remiseDeLAnimal(animalId: String?): String? {
 }
 
 /**
+ * Numéro de la remise (attempt) d'où vient un animal importé d'une copie en ligne : celle que
+ * l'enseignant a chargée, donc notée (null pour un autre animal).
+ */
+fun tentativeDeLAnimal(animalId: String?): Int? {
+    val id = animalId ?: return null
+    remiseDeLAnimal(id) ?: return null
+    val debut = PREFIXE_COPIE_EN_LIGNE.length + LONGUEUR_ID_REMISE + 1
+    val fin = id.indexOf('-', debut)
+    if (fin <= debut) return null
+    return id.substring(debut, fin).toIntOrNull()?.takeIf { it >= 1 }
+}
+
+/**
  * Copie à rendre : export JSON de l'animal ([exportJson], comme l'export d'un animal), réduit à
  * la consultation [consultationId] (et à ses rations) et rattachée à l'examen (identifiants
  * d'examen et d'exercice, numéro d'étudiant). Lève [IllegalArgumentException] sans animal ou
@@ -70,25 +83,41 @@ fun preparerCopieARendre(
 data class CopieRemisePreparee(val json: String? = null, val animalId: String? = null, val erreur: String? = null)
 
 /**
- * Identifiant affiché de l'étudiant d'une copie remise : son numéro, sinon son nom, sinon son
- * courriel, sinon l'identifiant de la remise.
+ * Identifiant de l'étudiant d'une copie remise (examStudentId de l'animal importé, identifiant de
+ * la copie dans la notation et ses exports). Il repose sur le courriel du compte, propre à chaque
+ * étudiant et vérifié à l'inscription : le numéro d'étudiant, que l'étudiant déclare librement
+ * (deux étudiants peuvent déclarer le même), n'est qu'un complément affiché devant lui
+ * (« numéro (courriel) »). Sans courriel : le nom, sinon l'identifiant de la remise (jamais le
+ * numéro seul).
  */
-fun identifiantEtudiant(copie: CopieRemise): String =
-        copie.studentNumber?.trim()?.takeIf { it.isNotEmpty() }
-                ?: copie.displayName?.trim()?.takeIf { it.isNotEmpty() }
-                ?: copie.email?.trim()?.takeIf { it.isNotEmpty() }
-                ?: copie.id
+fun identifiantEtudiant(copie: CopieRemise): String {
+    val courriel = copie.email?.trim()?.takeIf { it.isNotEmpty() }
+    val numero = copie.studentNumber?.trim()?.takeIf { it.isNotEmpty() }
+    return when {
+        courriel != null && numero != null -> "$numero ($courriel)"
+        courriel != null -> courriel
+        else -> copie.displayName?.trim()?.takeIf { it.isNotEmpty() } ?: copie.id
+    }
+}
 
 /**
- * Prépare une copie remise pour l'import dans la base de l'enseignant (espace de l'école) :
+ * Prépare une copie remise pour l'import dans la base de l'enseignant (espace de l'école). La
+ * copie est un contenu libre de l'étudiant : rien de ce qu'elle contient ne doit réécrire une
+ * fiche de l'enseignant ni réutiliser un identifiant pris ailleurs (clés globales côté serveur).
  *  - animal, pesées, consultation, rations et lignes reçoivent des identifiants propres à la
  *    remise ([prefixeCopieRemise]) : les identifiants de l'espace de l'étudiant ne sont jamais
  *    réutilisés (ils y sont déjà pris) et deux copies ne s'écrasent pas ;
  *  - aliments et référentiels déjà connus de l'enseignant ([alimentsConnus], [referencesConnues] :
- *    base partagée, école) sont retirés de la copie (cités, pas réécrits) ; un aliment inconnu
- *    (aliment personnel de l'étudiant) est importé sous un identifiant propre à la remise ;
- *  - mots-clés de consultation retirés (propres à l'espace de l'étudiant, inutiles à la notation) ;
- *  - animal rattaché à l'examen : [examCode], [exerciseCode], numéro ou nom de l'étudiant.
+ *    base partagée, école) sont retirés de la copie (cités, pas réécrits) ; un aliment ou un
+ *    référentiel inconnu (fiche personnelle de l'étudiant, d'un groupe…) est importé sous un
+ *    identifiant propre à la remise, avec ses coefficients K, et la consultation (référentiel
+ *    général, maladies, groupes d'un troupeau) suit ces nouveaux identifiants ;
+ *  - équations : seules celles des référentiels importés sont gardées, sous un identifiant propre
+ *    à la remise (celles des référentiels connus sont déjà chez l'enseignant) ; références
+ *    bibliographiques, conseils, recettes, rations isolées et mots-clés de consultation sont
+ *    retirés (propres à l'espace de l'étudiant, inutiles à la notation) ;
+ *  - animal rattaché à l'examen : [examCode], [exerciseCode], identifiant de l'étudiant
+ *    ([identifiantEtudiant]).
  */
 fun preparerCopieRemise(
         copie: CopieRemise,
@@ -115,6 +144,31 @@ fun preparerCopieRemise(
     val alimentsRenommes = aliments.associate { it.uuid to id(it.uuid) }
     fun aliment(original: String) = alimentsRenommes[original] ?: original
 
+    // Référentiels inconnus de l'enseignant : renommés, avec leurs coefficients et leurs équations
+    val referencesImportees = envelope.references.filter { it.uuid !in referencesConnues }
+    val equationsCitees = referencesImportees.flatMap { r ->
+        listOfNotNull(r.equationBW, r.equationBEE, r.equationDEcom, r.equationDEraw, r.equationME) + r.equationsNut
+    }.toSet()
+    val equations = envelope.equations.filter { it.uuid in equationsCitees }
+    val equationsRenommees = equations.associate { it.uuid to id(it.uuid) }
+    fun equation(original: String?) = original?.let { equationsRenommees[it] ?: it }
+    val referencesRenommees = referencesImportees.associate { it.uuid to id(it.uuid) }
+    fun reference(original: String?) = original?.let { referencesRenommees[it] ?: it }
+    val coefficientsRenommes = referencesImportees.flatMap { it.coefficients }.associate { it.uuid to id(it.uuid) }
+    fun coefficient(original: String?) = original?.let { coefficientsRenommes[it] ?: it }
+    val references = referencesImportees.map { r ->
+        r.copy(
+                uuid = reference(r.uuid)!!,
+                equationBW = equation(r.equationBW),
+                equationBEE = equation(r.equationBEE),
+                equationDEcom = equation(r.equationDEcom),
+                equationDEraw = equation(r.equationDEraw),
+                equationME = equation(r.equationME),
+                equationsNut = r.equationsNut.map { equation(it)!! },
+                coefficients = r.coefficients.map { k -> k.copy(uuid = coefficient(k.uuid)!!) }
+        )
+    }
+
     val consultations = animal.consultations.map { c ->
         val rations = c.rations.map { r ->
             r.copy(
@@ -127,6 +181,9 @@ fun preparerCopieRemise(
         c.copy(
                 uuid = id(c.uuid),
                 keywords = emptyList(),
+                referenceGeneraleId = reference(c.referenceGeneraleId),
+                diseaseReferences = c.diseaseReferences.map { reference(it)!! },
+                herdParameters = c.herdParameters.map { g -> g.copy(referenceId = reference(g.referenceId)) },
                 rations = rations,
                 prescriptionSelectedRationIds = c.prescriptionSelectedRationIds.map { id(it) },
                 weightForecastSelection = c.weightForecastSelection?.let { s ->
@@ -148,7 +205,10 @@ fun preparerCopieRemise(
             foods = aliments.map { f -> f.copy(uuid = aliment(f.uuid), rationId = f.rationId?.let { ids[it] ?: it }) },
             rations = emptyList(),
             recipes = emptyList(),
-            references = envelope.references.filter { it.uuid !in referencesConnues },
+            equations = equations.map { e -> e.copy(uuid = equation(e.uuid)!!) },
+            biblioRefs = emptyList(),
+            references = references,
+            conseils = emptyList(),
             consultationKeywords = emptyList()
     )
     return CopieRemisePreparee(
@@ -174,8 +234,10 @@ fun fichesCiteesParCopie(texte: String?): Pair<Set<String>, Set<String>> {
 
 /**
  * Notes à publier : une par note calculée dont l'animal vient d'une copie remise en ligne
- * ([remiseDeLAnimal]) ; détail par critère du barème actif ([criteresBareme]) avec les points
- * obtenus. [libelle] nomme un critère (langue de l'interface).
+ * ([remiseDeLAnimal]), avec la remise réellement notée ([tentativeDeLAnimal] : le serveur garde
+ * une note d'une remise précédente signalée « périmée ») ; pour une même remise, la note de la
+ * remise la plus récente l'emporte. Détail par critère du barème actif ([criteresBareme]) avec
+ * les points obtenus. [libelle] nomme un critère (langue de l'interface).
  */
 fun notesAPublier(
         grades: List<ExamGrade>,
@@ -186,10 +248,11 @@ fun notesAPublier(
     val noteMax = rule?.autoScoreMax ?: 20.0
     return grades.mapNotNull { g ->
         val remise = remiseDeLAnimal(g.animalId) ?: return@mapNotNull null
+        val tentative = tentativeDeLAnimal(g.animalId) ?: return@mapNotNull null
         val detail = if (rule == null) emptyList() else criteres.map { c ->
             val ok = critereValide(c, g.detail, rule)
             DetailNotePubliee(libelle(c), if (ok) c.points else 0.0, c.points, ok)
         }
-        NoteAEnvoyer(submissionId = remise, score = g.finalScore, maxScore = noteMax, detail = detail)
-    }.distinctBy { it.submissionId }
+        NoteAEnvoyer(submissionId = remise, attempt = tentative, score = g.finalScore, maxScore = noteMax, detail = detail)
+    }.sortedByDescending { it.attempt }.distinctBy { it.submissionId }
 }
