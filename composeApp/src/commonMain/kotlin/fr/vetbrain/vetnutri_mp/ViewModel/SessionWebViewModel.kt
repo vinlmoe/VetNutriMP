@@ -26,6 +26,14 @@ sealed class EtatSessionWeb {
     data class Connexion(
             val totpDemande: Boolean = false,
             val erreur: String? = null,
+            val enCours: Boolean = false,
+            /** Information (inscription envoyée, compte supprimé). */
+            val info: String? = null
+    ) : EtatSessionWeb()
+
+    /** Création d'un compte (case des conditions d'utilisation obligatoire). */
+    data class Inscription(
+            val erreur: String? = null,
             val enCours: Boolean = false
     ) : EtatSessionWeb()
 
@@ -69,6 +77,14 @@ class SessionWebViewModel(
 
     private val _etat = MutableStateFlow<EtatSessionWeb>(EtatSessionWeb.Demarrage)
     val etat: StateFlow<EtatSessionWeb> = _etat.asStateFlow()
+
+    private val _rappelConditions = MutableStateFlow(false)
+
+    /**
+     * Vrai quand le compte n'a pas accepté la version publiée des conditions d'utilisation
+     * (compte antérieur à la 3.4.0, nouvelle version) : la page le rappelle à l'ouverture.
+     */
+    val rappelConditions: StateFlow<Boolean> = _rappelConditions.asStateFlow()
 
     init {
         // Session expirée ou fermée ailleurs pendant qu'un espace est ouvert : retour à la
@@ -126,6 +142,7 @@ class SessionWebViewModel(
     private suspend fun apresConnexion(profil: ProfilApi): EtatSessionWeb {
         if (compte != null && compte != profil.user.id) terminerSession()
         compte = profil.user.id
+        _rappelConditions.value = profil.terms?.upToDate == false
         val seul = profil.workspaces.singleOrNull() ?: return EtatSessionWeb.ChoixEspace(profil)
         return ouvrir(profil, seul)
     }
@@ -206,6 +223,80 @@ class SessionWebViewModel(
             } else {
                 fr.vetbrain.vetnutri_mp.Utils.UserErrors.report(translate("web.deconnexion.impossible"))
             }
+        }
+    }
+
+    fun ouvrirInscription() {
+        if (_etat.value is EtatSessionWeb.Connexion) _etat.value = EtatSessionWeb.Inscription()
+    }
+
+    fun retourConnexion() {
+        if (_etat.value is EtatSessionWeb.Inscription) _etat.value = EtatSessionWeb.Connexion()
+    }
+
+    /**
+     * Inscription : la case des conditions d'utilisation doit être cochée (vérifié aussi par le
+     * serveur, qui note la version acceptée). Le serveur répond de la même façon que l'adresse ait
+     * déjà un compte ou non : son message est affiché sur l'écran de connexion.
+     */
+    fun inscrire(
+            email: String,
+            motDePasse: String,
+            nom: String,
+            profession: String,
+            numeroOrdre: String,
+            cleInvitation: String,
+            conditionsAcceptees: Boolean
+    ) {
+        val courant = _etat.value as? EtatSessionWeb.Inscription ?: return
+        if (courant.enCours) return
+        when {
+            email.isBlank() || motDePasse.isEmpty() || nom.isBlank() ->
+                return run { _etat.value = courant.copy(erreur = translate("web.inscription.champsManquants")) }
+            !conditionsAcceptees ->
+                return run { _etat.value = courant.copy(erreur = translate("web.inscription.caseRequise")) }
+        }
+        _etat.value = courant.copy(enCours = true, erreur = null)
+        scope.launch {
+            _etat.value = try {
+                val message = api.inscrire(email, motDePasse, nom, profession, numeroOrdre, cleInvitation, true,
+                        fr.vetbrain.vetnutri_mp.Compte.VERSION_CONDITIONS)
+                EtatSessionWeb.Connexion(info = message)
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                courant.copy(enCours = false, erreur = e.message ?: translate("web.connexion.impossible"))
+            }
+        }
+    }
+
+    /** Rappel des conditions écarté pour cette page (« Plus tard ») ; il revient à la connexion suivante. */
+    fun reporterConditions() {
+        _rappelConditions.value = false
+    }
+
+    /** Accepte la version des conditions dont le texte est proposé par cette page. */
+    fun accepterConditions() {
+        scope.launch {
+            try {
+                fr.vetbrain.vetnutri_mp.Compte.ClientCompte(api).accepterConditions(fr.vetbrain.vetnutri_mp.Compte.VERSION_CONDITIONS)
+                _rappelConditions.value = false
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                fr.vetbrain.vetnutri_mp.Utils.UserErrors.report(e.message ?: translate("web.erreur.enregistrement"), e)
+            }
+        }
+    }
+
+    /**
+     * Compte supprimé (Paramètres > Mon compte) : le serveur a fermé la session ; la page oublie
+     * l'espace et les préférences du compte et revient à la connexion.
+     */
+    fun compteSupprime() {
+        scope.launch {
+            magasin.vider()
+            terminerSession()
+            _rappelConditions.value = false
+            _etat.value = EtatSessionWeb.Connexion(info = translate("web.compte.supprime"))
         }
     }
 

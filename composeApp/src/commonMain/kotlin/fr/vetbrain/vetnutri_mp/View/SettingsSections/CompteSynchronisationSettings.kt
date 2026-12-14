@@ -375,6 +375,15 @@ private fun Reglages(etat: EtatSynchronisation, ecran: EcranSync, viewModel: Syn
 
 @Composable
 private fun Listes(etat: EtatSynchronisation, ecran: EcranSync, viewModel: SyncViewModel) {
+    // Mon compte : conditions d'utilisation, export des données, suppression du compte (l'appareil
+    // est ensuite dissocié ; ses données restent sur l'appareil).
+    val synchronisation = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
+    fr.vetbrain.vetnutri_mp.View.SectionMonCompte(
+            synchronisation = synchronisation,
+            site = etat.adresseServeur,
+            onCompteSupprime = { synchronisation?.dissocier() },
+            messageApresSuppression = translate("compte.suppression.application")
+    )
     // Recherche sur données anonymisées : accord de l'espace associé
     fr.vetbrain.vetnutri_mp.View.SectionRechercheAnonymisee(fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current)
     CarteSync(translate("sync.conflits.titre")) {

@@ -50,7 +50,9 @@ data class ProfilApi(
         val status: String? = null,
         val role: String? = null,
         val workspaces: List<EspaceApi> = emptyList(),
-        val csrfToken: String
+        val csrfToken: String,
+        /** Conditions d'utilisation acceptées par le compte (serveur 3.4.0 et suivants). */
+        val terms: fr.vetbrain.vetnutri_mp.Compte.EtatConditions? = null
 )
 
 @Serializable

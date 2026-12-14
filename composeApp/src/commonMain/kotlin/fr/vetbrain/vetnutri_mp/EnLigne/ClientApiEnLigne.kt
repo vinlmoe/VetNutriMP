@@ -78,6 +78,37 @@ class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) : f
                 .also { ouverte(it) }
     }
 
+    /** Origine du site (pages publiées : conditions d'utilisation, confidentialité). */
+    val origine: String get() = base
+
+    /**
+     * Inscription (`POST /auth/register`, sans session ni jeton CSRF). [acceptation] : case des
+     * conditions d'utilisation cochée, pour la version [versionConditions] affichée. Renvoie le
+     * message du serveur (même réponse que l'adresse ait déjà un compte ou non).
+     */
+    suspend fun inscrire(
+            email: String,
+            motDePasse: String,
+            nom: String,
+            profession: String,
+            numeroOrdre: String?,
+            cleInvitation: String?,
+            acceptation: Boolean,
+            versionConditions: String
+    ): String {
+        val corps = buildJsonObject {
+            put("email", email.trim())
+            put("password", motDePasse)
+            put("displayName", nom.trim())
+            put("profession", profession)
+            numeroOrdre?.trim()?.takeIf { it.isNotEmpty() }?.let { put("ordinalNumber", it) }
+            cleInvitation?.trim()?.takeIf { it.isNotEmpty() }?.let { put("invitationKey", it) }
+            put("acceptTerms", acceptation)
+            put("termsVersion", versionConditions)
+        }
+        return appel(HttpMethod.Post, "/auth/register", corps.toString(), ReponseInscription.serializer(), avecCsrf = false).message
+    }
+
     /** Profil de la session en cours (reprise après un rechargement de la page). */
     suspend fun profil(): ProfilApi =
             appel(HttpMethod.Get, "/auth/me", null, ProfilApi.serializer()).also { ouverte(it) }
@@ -250,6 +281,9 @@ class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) : f
         return ApiException(statut, corps.error.ifBlank { "http_$statut" }, message,
                 reponse.headers["Retry-After"]?.trim()?.toIntOrNull())
     }
+
+    @Serializable
+    private data class ReponseInscription(val status: String = "", val message: String = "")
 
     @Serializable
     private data class ErreurServeur(val error: String = "", val message: String = "")

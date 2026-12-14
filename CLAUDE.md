@@ -295,6 +295,23 @@ plus la mise à jour du catalogue embarqué (`StartupViewModel.catalogueGereParL
 `SettingsViewModel` / `ImportViewModel` refusent l'import automatique et l'effacement des tables du catalogue
 (`catalogue.verrouille`). Tests : `SyncInterfaceTest`.
 
+### Compte, confidentialité et conditions d'utilisation
+`Compte/ServiceCompte.kt` (commonMain) : interface `ServiceCompte` (export, conséquences et suppression du
+compte, état et acceptation des conditions), `ClientCompte` (routes `/account/…` du serveur, par `AppelApi`),
+`PagesLegales` (adresses `cgu.html` / `confidentialite.html`, `terms.html` / `privacy.html` hors français, site
+par défaut `SITE_PAR_DEFAUT`). Obtenu par `SynchronisationService.compte()` : `ClientCompte` en version web
+(`SynchronisationEnLigne`) et dans une application connectée (`SyncManager`), null sans compte (la section
+l'explique). Écran : `View/MonCompteComponents.kt` (`SectionMonCompte`, `LiensLegaux`) + `MonCompteViewModel`,
+dans Paramètres > Compte (web) et > Compte et synchronisation (applications) ; liens aussi dans la fenêtre des
+conditions du démarrage (`StartupScreenDialogs`, l'application n'a pas d'écran « À propos ») et sur l'écran de connexion web. Inscription depuis la version web
+(`SessionWebViewModel.inscrire`, case jamais cochée d'avance) ; `rappelConditions` propose la version en
+vigueur à la connexion. Après la suppression : la page web revient à la connexion, l'application installée se
+dissocie (données locales gardées). Version des conditions : **même date** dans `VERSION_CONDITIONS`,
+`server/src/Legal/Terms.php` (`VERSION`), les quatre pages `server/public/*.html` et
+`docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex` (vérifié par `Compte/CompteTest`). Serveur : `AccountService`
+(export, suppression : seul responsable d'un espace avec d'autres membres ou dernier administrateur refusés,
+mot de passe et code TOTP si activé), tests `CompteRgpdTest`.
+
 ### Robustesse de la synchronisation
 - Réception : chaque ligne reçue s'applique dans un point de reprise (`EcritureLocale.essayer`, SAVEPOINT) ;
   si elle échoue (parent pas encore reçu…), elle est gardée dans `SYNC_INBOX` et réessayée après chaque
@@ -358,7 +375,7 @@ La version web est entièrement en ligne (étude, « Aucune donnée sur le poste
 - `ConteneurWeb` (pendant de `rememberAppContainer`) : dépôts créés après l'ouverture de l'espace et recréés
   au changement d'espace (les dépôts communs lisent leurs tables dès leur création).
 
-Interface : `View/AppWeb.kt` (`SessionWebViewModel` : connexion avec TOTP, liste des espaces et rôle,
+Interface : `View/AppWeb.kt` (`SessionWebViewModel` : connexion avec TOTP, inscription avec acceptation des conditions, liste des espaces et rôle,
 changement d'espace — « Changer d'espace » et « Actualiser » relisent les espaces par `/auth/me` —, puis
 `AppPrincipale`). Fichiers en wasm (`Utils/FichiersNavigateur.kt`) : ouverture par
 `<input type="file">` (imports JSON, lot de copies d'examen, CSV), téléchargement (JSON, CSV, ZIP), PDF par la

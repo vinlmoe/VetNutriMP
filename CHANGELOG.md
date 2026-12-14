@@ -4,6 +4,56 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ## Non publié
 
+## 3.4.0 — 2026-12-14
+
+Versions applicatives **3.4.0 (340)** pour Android, iOS et Desktop ; première version de la version web
+et du serveur. Le catalogue initial embarqué ne change pas (données 3.3.19).
+
+### Synthèse
+
+- **Serveur** (`server/`, PHP 8.2 sans dépendance d'exécution, MySQL 8 ou MariaDB, hébergement mutualisé) :
+  comptes validés par un administrateur, double authentification (obligatoire pour les administrateurs),
+  espaces personnels, cabinets et écoles avec rôles et clés d'invitation, données personnelles chiffrées
+  par espace ; synchronisation des espaces et base partagée versionnée (jalon 2) ; propositions,
+  publication versionnée et partage par groupes (jalon 3).
+- **Synchronisation des applications installées**, compte facultatif (jalon 4) : envoi initial, passages
+  automatiques, conflits, refus, fiches du catalogue partagé et des groupes en lecture seule.
+- **Version web** (jalon 5) : la même application dans le navigateur, entièrement en ligne (aucune donnée
+  sur le poste), écritures concurrentes contrôlées et envois tout ou rien.
+- **Notation d'examen en ligne** (jalon 6) : publication d'un examen par l'école, remise des copies par
+  les étudiants, notes publiées après la clôture.
+- **Recherche sur données anonymisées** (jalon 7) : accord facultatif de l'espace, opposition du client
+  par animal, extraction anonymisée réservée à un administrateur.
+- **Compte, confidentialité et conditions d'utilisation** (jalon 8) : export de ses données, suppression
+  du compte, politique de confidentialité et conditions générales d'utilisation publiées et acceptées à
+  l'inscription.
+
+### Compte, confidentialité et conditions d'utilisation (jalon 8)
+
+- « Mon compte » (version web : Paramètres > Compte ; applications installées : Paramètres > Compte et
+  synchronisation, une fois connecté) : « Exporter mes données » télécharge un fichier JSON (profil,
+  appartenances, espaces détenus seul avec toutes leurs lignes déchiffrées, propositions, accords et
+  oppositions de recherche, inscriptions d'étudiant, copies d'examen et notes publiées). « Supprimer mon
+  compte » montre d'abord les conséquences (espaces supprimés, espaces quittés, copies d'examen
+  supprimées), puis demande le mot de passe et, si la double authentification est active, un code.
+  Refusée tant que l'utilisateur est seul responsable d'un cabinet ou d'une école qui a d'autres membres
+  (la responsabilité se transfère d'abord) ou s'il est le dernier administrateur. Sans compte, la section
+  indique qu'il faut se connecter à un compte pour ces fonctions. Après la suppression, l'application
+  installée garde ses données locales et n'est plus associée à aucun espace.
+- Serveur : `GET /account/export`, `GET /account/deletion`, `POST /account/delete` (espaces personnels et
+  espaces détenus seul supprimés, sessions fermées, auteur des lignes partagées effacé, journal sans
+  donnée personnelle, courriel de confirmation), `GET /legal`, `POST /account/terms`. Migration
+  `0011_conditions_utilisation.sql` (version et date d'acceptation des conditions).
+- Politique de confidentialité et conditions générales d'utilisation (version 2026-12-14) : source
+  `docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex`, pages `confidentialite.html`, `cgu.html`, `privacy.html`,
+  `terms.html` du site. Liens sur l'écran de connexion de la version web, dans Paramètres (« Mon compte »)
+  et dans la fenêtre des conditions générales du démarrage (« Lire et accepter les conditions »). Inscription depuis la version web avec une case d'acceptation (jamais cochée d'avance) ; la
+  version acceptée est enregistrée sur le serveur. Un compte qui n'a pas accepté la version en vigueur
+  se la voit proposer à la connexion et dans « Mon compte ».
+- Recette : `docs/RECETTE_3.4.0.tex` (ce qui a été vérifié, ce qui reste à faire avant publication).
+
+### Détail des changements
+
 - Recherche sur données anonymisées : dans Paramètres (Compte et synchronisation, ou Compte dans la
   version web), section « Recherche sur données anonymisées » avec le texte d'information, l'accord de
   l'espace (facultatif, case jamais cochée d'avance, donné ou retiré par le responsable, lu par les

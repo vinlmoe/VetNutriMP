@@ -336,8 +336,8 @@ android {
         applicationId = "fr.vetbrain.vetnutri_mp"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 319
-        versionName = "3.3.19"
+        versionCode = 340
+        versionName = "3.4.0"
 
         // Configuration de Room
 
@@ -422,7 +422,7 @@ compose.desktop {
             // la montée de version (export PDF et boîtes Swing sans dépendre des polices du système).
             stripJreFonts = false
             packageName = "VetNutriMP"
-            packageVersion = "3.3.19"
+            packageVersion = "3.4.0"
             description = "Application de nutrition vétérinaire multiplateforme"
             copyright = "© 2026 VetBrain"
             vendor = "VetBrain"

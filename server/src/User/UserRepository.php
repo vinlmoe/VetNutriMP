@@ -360,6 +360,19 @@ final class UserRepository
     }
 
     /** Motif de refus déchiffré (null si aucun). */
+    /**
+     * Note l'acceptation des conditions d'utilisation (version publiée, VetNutri\Legal\Terms).
+     */
+    public function recordTermsAcceptance(string $userId, string $version): User
+    {
+        $maintenant = Dates::toDb($this->clock->now());
+        $this->db->execute(
+            'UPDATE users SET terms_version = ?, terms_accepted_at = ?, updated_at = ? WHERE id = ?',
+            [$version, $maintenant, $maintenant, $userId]
+        );
+        return $this->requireById($userId);
+    }
+
     public function statusReason(string $userId): ?string
     {
         $valeur = $this->db->fetchValue('SELECT status_reason_enc FROM users WHERE id = ?', [$userId]);
@@ -467,6 +480,8 @@ final class UserRepository
             $date($l['email_verified_at']),
             $date($l['validated_at']),
             $date($l['last_login_at']),
+            $date($l['terms_version'] ?? null),
+            $date($l['terms_accepted_at'] ?? null),
         );
     }
 

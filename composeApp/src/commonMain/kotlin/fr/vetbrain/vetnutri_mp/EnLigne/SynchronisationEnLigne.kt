@@ -201,4 +201,8 @@ class SynchronisationEnLigne(
     /** Recherche : l'espace ouvert dans la page. */
     override suspend fun recherche(): fr.vetbrain.vetnutri_mp.Recherche.ServiceRecherche =
             fr.vetbrain.vetnutri_mp.Recherche.ClientRecherche(api, espace.id)
+
+    /** « Mon compte » : la session de la page. */
+    override suspend fun compte(): fr.vetbrain.vetnutri_mp.Compte.ServiceCompte =
+            fr.vetbrain.vetnutri_mp.Compte.ClientCompte(api)
 }

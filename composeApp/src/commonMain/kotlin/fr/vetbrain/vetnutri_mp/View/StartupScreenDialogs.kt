@@ -397,6 +397,12 @@ internal fun TermsAndConditionsDialog(onAccept: () -> Unit, onDismiss: () -> Uni
                                         style = MaterialTheme.typography.body2,
                                         modifier = Modifier.padding(bottom = 16.dp)
                                 )
+                                // Service en ligne (compte, synchronisation, version web) : pages publiées
+                                LiensLegaux(
+                                        site = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current?.etat?.value?.adresseServeur,
+                                        avecIntro = true,
+                                        modifier = Modifier.padding(bottom = 16.dp)
+                                )
  
                                 Text(
                                         text =

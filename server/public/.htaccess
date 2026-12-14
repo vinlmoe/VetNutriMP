@@ -18,6 +18,10 @@ DirectoryIndex index.html index.php
     # sauf .well-known (validation des certificats).
     RewriteRule (^|/)\.(?!well-known/) - [F,L]
 
+    # Pages publiées sans script (cgu.html, confidentialite.html, terms.html, privacy.html :
+    # conditions d'utilisation et politique de confidentialité) : servies telles quelles, avec
+    # la CSP et le cache du site ci-dessous.
+
     # Toute l'API passe par le contrôleur frontal.
     RewriteRule ^api(/|$) index.php [L,QSA]
 </IfModule>

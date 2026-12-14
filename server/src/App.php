@@ -44,6 +44,7 @@ use VetNutri\Support\Clock;
 use VetNutri\Support\SystemClock;
 use VetNutri\Sync\RowCodec;
 use VetNutri\Sync\SyncService;
+use VetNutri\User\AccountService;
 use VetNutri\User\UserRepository;
 use VetNutri\Workspace\Access;
 use VetNutri\Workspace\InvitationService;
@@ -420,6 +421,21 @@ final class App
                 self::rootDir() . '/public',
             );
         });
+    }
+
+    /** Droits du titulaire d'un compte : export de ses données, suppression du compte. */
+    public function accounts(): AccountService
+    {
+        return $this->service('accounts', fn (): AccountService => new AccountService(
+            $this->db(),
+            $this->cipher(),
+            $this->users(),
+            $this->workspaces(),
+            $this->sync(),
+            $this->proposals(),
+            $this->adminLog(),
+            $this->clock(),
+        ));
     }
 
     public function adminBootstrap(): AdminBootstrap

@@ -1,0 +1,221 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{booktabs,longtable,array,xcolor,hyperref,enumitem,amssymb}
+\usepackage[htt]{hyphenat}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\fait}{\(\boxtimes\)}
+\newcommand{\afaire}{\(\square\)}
+\newcommand{\ui}[1]{\textsf{#1}}
+\setlist{nosep,leftmargin=*}
+
+\title{VetNutriMP 3.4.0 --- Recette avant publication}
+\author{Jalon 8}
+\date{14 décembre 2026}
+
+\begin{document}
+\maketitle
+
+\section{Objet}
+La version 3.4.0 ajoute à l'application installée (Android, iOS, desktop) un compte facultatif et la
+synchronisation, et publie pour la première fois le serveur (\code{server/}) et la version web
+(wasmJs). Ce document sépare :
+\begin{itemize}
+  \item ce qui a été \textbf{vérifié dans l'environnement de développement} (tests automatiques,
+        serveur de démonstration local) ;
+  \item ce qui \textbf{reste à faire par l'éditeur} avant d'ouvrir le service : relecture
+        juridique, installation chez OVH, essais sur de vrais navigateurs et appareils, bêta
+        fermée.
+\end{itemize}
+Légende : \fait{} vérifié ici ; \afaire{} à faire par l'éditeur. Aucune étiquette Git ni aucune
+publication dans les magasins n'a été faite.
+
+\section{Contenu de la version}
+\begin{longtable}{@{}p{0.22\linewidth}p{0.72\linewidth}@{}}
+\toprule
+Jalon & Contenu \\
+\midrule
+2 & Serveur : comptes, espaces (personnel, cabinet, école) et rôles, synchronisation des espaces,
+    base partagée versionnée. \\
+3 & Propositions pour la base partagée, publication versionnée, partage par groupes. \\
+4 & Synchronisation des applications installées (compte facultatif). \\
+5 & Version web entièrement en ligne. \\
+6 & Notation d'examen en ligne (écoles, étudiants). \\
+7 & Recherche sur données anonymisées (accord de l'espace, opposition par animal, extraction). \\
+8 & Export des données du compte, suppression du compte, politique de confidentialité et
+    conditions générales d'utilisation (version 2026-12-14), version 3.4.0 (340). \\
+\bottomrule
+\end{longtable}
+Le catalogue initial embarqué ne change pas (données 3.3.19) : les installations existantes ne
+reçoivent pas de mise à jour de catalogue. Le schéma Room reste en version 44 (aucun changement
+depuis le jalon 4).
+
+\section{Vérifié dans l'environnement de développement}
+\subsection{Tests automatiques}
+\begin{itemize}
+  \item[\fait] Serveur : \code{vendor/bin/phpunit} sur MariaDB, \textbf{339 tests} sans échec, dont
+        \code{CompteRgpdTest} (9 tests : acceptation des conditions à l'inscription et après coup,
+        pages légales, contenu de l'export, suppression d'un compte avec espace personnel,
+        anonymisation de l'auteur, journal et courriel, refus du seul responsable puis transfert,
+        double authentification et dernier administrateur, compte en attente).
+  \item[\fait] \code{php bin/generate-data-schema.php --check} : schéma généré à jour.
+  \item[\fait] Application, tests desktop (\code{desktopTest}) : \textbf{1023 tests} sans échec (un ignoré), dont \code{Compte/CompteTest}
+        (même version des conditions dans l'application, le serveur, les quatre pages et le source
+        LaTeX ; adresses des pages ; inscription web avec case obligatoire ; rappel des conditions ;
+        export et suppression en version web ; application sans compte ; texte plus ancien que le
+        serveur ; application installée connectée).
+  \item[\fait] \code{compileTestKotlinWasmJs} et \code{siteWeb} (site statique construit).
+  \item[\fait] \code{testDebugUnitTest} (\textbf{815 tests} sans échec) et \code{assembleDebug} (APK de débogage en version 3.4.0, code 340).
+\end{itemize}
+
+\subsection{Serveur de démonstration local}
+\begin{itemize}
+  \item[\fait] Migration \code{0011\_conditions\_utilisation.sql} appliquée à la base de
+        démonstration.
+  \item[\fait] \code{GET /api/v1/legal} : version et adresses des pages.
+  \item[\fait] Compte de démonstration existant : \code{/auth/me} signale des conditions à
+        accepter (\code{upToDate} faux).
+  \item[\fait] \code{GET /account/deletion} : refus attendu (seul responsable d'une école qui a un
+        étudiant), espace personnel listé comme supprimé.
+  \item[\fait] \code{GET /account/export} : fichier téléchargé (\code{Content-Disposition}) avec
+        les lignes de l'espace personnel déchiffrées.
+\end{itemize}
+
+\subsection{Non vérifiable ici}
+\begin{itemize}
+  \item Aucun navigateur graphique, aucun appareil Android ou iOS, ni Xcode : les écrans n'ont été
+        vérifiés que par les tests (ViewModels et faux serveur).
+  \item Le serveur de démonstration est \code{php -S} : il ne lit pas \code{.htaccess} et ne sert pas
+        les pages statiques (\code{cgu.html}\dots{} répondent 404) ; Apache les sert.
+  \item Pas d'envoi réel de courriel (transport \code{memory}).
+  \item LaTeX n'est pas installé : les sources \code{.tex} n'ont pas été compilées.
+\end{itemize}
+
+\section{Relecture juridique et conformité (éditeur)}
+\begin{itemize}
+  \item[\afaire] Faire relire par un juriste ou un DPO \code{docs/POLITIQUE\_CONFIDENTIALITE\_ET\_CGU.tex}
+        et les pages \code{server/public/confidentialite.html}, \code{cgu.html},
+        \code{privacy.html}, \code{terms.html}. Compléter les éléments laissés à confirmer (identité
+        et adresse du responsable de traitement, contact pour l'exercice des droits, hébergeur,
+        durées de conservation). Retirer ensuite le commentaire \og à faire relire \fg{} en tête des
+        pages et du source.
+  \item[\afaire] Toute modification du texte : nouvelle date de version dans \code{Terms::VERSION},
+        \code{VERSION\_CONDITIONS} (application), les quatre pages et le source (le test
+        \code{CompteTest} vérifie la concordance) ; les comptes existants seront invités à accepter
+        la nouvelle version.
+  \item[\afaire] Polices Google (\code{fonts.gstatic.com}) téléchargées par la version web pour les
+        caractères absents (chinois, exposants) : l'adresse IP du visiteur est transmise à Google.
+        Décider entre l'information (déjà dans la politique) et l'hébergement des polices sur le
+        site (à développer).
+  \item[\afaire] Partage par lien ou QR code (jsonbin.io, hors Union européenne possible) :
+        vérifier la mention de la politique ; le service n'est pas proposé en version web.
+  \item[\afaire] Fenêtre des conditions du premier lancement : le point \og politique de
+        confidentialité \fg{} renvoie encore à \code{https://vetbrain.fr/index.php/politique-de-confidentialite/} ;
+        y publier le nouveau texte ou changer l'adresse (texte \code{terms.point\_privacy\_policy}).
+  \item[\afaire] Confirmer l'adresse publique du service : l'application installée sans serveur
+        configuré ouvre les pages légales sur \code{https://app.vetbrain.fr}
+        (\code{PagesLegales.SITE\_PAR\_DEFAUT}).
+  \item[\afaire] Analyse d'impact (AIPD) : la décider et la rédiger ou consigner pourquoi elle
+        n'est pas requise (données de clients des cabinets, données d'étudiants, réutilisation pour
+        la recherche). Tenir le registre des traitements.
+  \item[\afaire] Contrat de sous-traitance avec OVH (conditions de traitement des données de
+        l'hébergeur) ; clauses de sous-traitance avec les cabinets et écoles (partie III du
+        document).
+  \item[\afaire] Points à expliquer aux utilisateurs, déjà dans les textes, à faire valider : l'export
+        ne contient que les espaces détenus seul (les données d'un cabinet se demandent au
+        responsable) ; les fiches d'un espace supprimé partagées avec un groupe disparaissent pour le
+        groupe ; la suppression du compte d'un étudiant efface ses copies remises et leurs notes sur
+        le serveur (une note déjà importée dans la notation de l'école reste dans l'espace de
+        l'école).
+\end{itemize}
+
+\section{Installation chez OVH (éditeur)}
+Suivre \code{server/README.md}, \og Déploiement OVH Pro \fg{}, puis vérifier :
+\begin{itemize}
+  \item[\afaire] PHP 8.2 ou plus, extensions \code{pdo\_mysql}, \code{sodium}, \code{mbstring},
+        \code{openssl} ; dossier du site sur \code{vetnutri/public} ; certificat TLS.
+  \item[\afaire] Clé maîtresse créée hors de la racine web, droits 0600, copie hors ligne rangée à
+        part de la base.
+  \item[\afaire] Migrations \code{0001} à \code{0011} appliquées (\code{bin/migrate.php --status}) ;
+        jeton de migration HTTP remis à \code{null} s'il a servi.
+  \item[\afaire] Premier administrateur nommé, double authentification active.
+  \item[\afaire] Tâche planifiée \code{bin/cron.php} toutes les heures ; journal du premier passage.
+  \item[\afaire] Catalogue importé (\code{exportCatalogRows} puis \code{bin/import-catalog.php}),
+        \code{/api/v1/catalog/version} répond.
+  \item[\afaire] Site (\code{siteWeb}) envoyé sans écraser \code{index.php} ni \code{.htaccess}.
+  \item[\afaire] \code{/api/v1/health}, \code{/api/v1/legal}, \code{/cgu.html},
+        \code{/confidentialite.html}, \code{/terms.html}, \code{/privacy.html} répondent ; en-têtes
+        \code{Strict-Transport-Security}, \code{Content-Security-Policy} (site),
+        \code{Cache-Control: no-store} (API).
+  \item[\afaire] Courriels reçus (confirmation d'adresse, validation, suppression du compte) et non
+        classés en indésirables (SPF, DKIM du domaine expéditeur).
+  \item[\afaire] Sauvegardes : rétention de l'offre vérifiée, export hebdomadaire rangé hors d'OVH,
+        essai de restauration sur une base de test.
+  \item[\afaire] Le serveur n'expose pas son numéro de version (\code{/health} le masque) : noter la
+        version déployée dans le journal d'exploitation.
+\end{itemize}
+
+\section{Navigateurs (éditeur)}
+Sur Chrome (ou Edge), Firefox et Safari (macOS, et Safari sur iPad si visé), version courante :
+\begin{itemize}
+  \item[\afaire] Chargement du site, aucune erreur de politique de sécurité (CSP) dans la console.
+  \item[\afaire] Inscription : case des conditions non cochée par défaut, refus sans elle, liens des
+        pages ; courriel de confirmation ; validation par l'administrateur.
+  \item[\afaire] Connexion avec et sans double authentification ; rappel des conditions pour un
+        compte qui ne les a pas acceptées (\ui{Plus tard}, puis acceptation).
+  \item[\afaire] Choix de l'espace, saisie d'un animal, d'une consultation, d'une ration ; caractères
+        accentués et chinois affichés (polices téléchargées).
+  \item[\afaire] Import d'un fichier JSON, téléchargement d'un export, impression en PDF.
+  \item[\afaire] Paramètres > Compte > \og Mon compte \fg{} : export téléchargé
+        (\code{vetnutri-mes-donnees-AAAA-MM-JJ.json}), suppression d'un compte d'essai, retour à la
+        connexion.
+  \item[\afaire] Deux onglets sur la même fiche : conflit signalé, rien d'écrasé.
+  \item[\afaire] Session expirée (30 min d'inactivité) : retour à la connexion.
+\end{itemize}
+\section{Applications installées (éditeur)}
+\begin{itemize}
+  \item[\afaire] Android : \code{assembleRelease} signé, installation par-dessus la 3.3.19 (code de
+        version 340), données conservées ; essai sur un appareil à pages de 16 Ko.
+  \item[\afaire] iOS : construction dans Xcode (version 3.4.0, build 340), TestFlight, mise à jour
+        par-dessus la 3.3.19.
+  \item[\afaire] Desktop : \code{packageReleaseDistributable} (DMG signé et notarisé, EXE, DEB),
+        mise à jour par-dessus la 3.3.19 ; sauvegarde \code{.bak} créée avant la migration de la
+        base.
+  \item[\afaire] Sans compte : l'application fonctionne comme en 3.3.19 ; \og Mon compte \fg{}
+        explique qu'il faut se connecter ; rien n'est envoyé.
+  \item[\afaire] Avec un compte : association à un espace, premier envoi (et \og Ne pas
+        envoyer \fg{}), modification sur deux appareils, conflit, mode hors ligne puis reprise.
+  \item[\afaire] \og Mon compte \fg{} : acceptation des conditions, export enregistré, suppression
+        du compte d'essai (l'appareil est dissocié, les données locales restent).
+  \item[\afaire] Examens en ligne (enseignant et étudiant) et accord de recherche sur un espace
+        d'essai.
+\end{itemize}
+
+\section{Migration des utilisateurs actuels (éditeur)}
+\begin{itemize}
+  \item[\afaire] Message de version : le compte est facultatif ; rien ne change sans lui ; comment
+        créer un compte et associer l'appareil ; où lire la politique et les conditions.
+  \item[\afaire] Recommander une sauvegarde avant la mise à jour (Paramètres > Administration).
+  \item[\afaire] Utilisateurs de VetNutri~2 : la reprise reste dans l'application installée
+        (Administration), pas dans la version web.
+  \item[\afaire] Premier envoi d'un poste chargé (plusieurs milliers d'animaux) : mesurer la durée et
+        la charge du serveur mutualisé.
+\end{itemize}
+
+\section{Bêta fermée (éditeur)}
+\begin{itemize}
+  \item[\afaire] Une dizaine de testeurs : au moins un cabinet (deux postes et la version web), une
+        école (un enseignant, quelques étudiants), un utilisateur sans compte.
+  \item[\afaire] Comptes créés par invitation ; inscriptions publiques fermées ou validées à la main.
+  \item[\afaire] Scénarios : ceux des sections précédentes, plus un examen complet (publication,
+        remise, notation, publication des notes) et une proposition pour la base partagée.
+  \item[\afaire] Canal de retour unique, durée fixée (par exemple quatre semaines), critères
+        d'ouverture : aucune perte de données, aucun conflit inexpliqué, relecture juridique faite.
+  \item[\afaire] À la fin de la bêta : supprimer ou conserver les comptes d'essai selon l'accord des
+        testeurs, et vider les espaces de démonstration.
+\end{itemize}
+
+\end{document}

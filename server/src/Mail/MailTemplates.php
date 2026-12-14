@@ -98,6 +98,15 @@ final class MailTemplates
     }
 
     /** Courriel d'information : double authentification réinitialisée par un administrateur. */
+    public function accountDeleted(string $to, ?string $nom): Message
+    {
+        return new Message($to, 'Compte supprimé — VetNutri', sprintf(
+            "%s\n\nVotre compte VetNutri vient d'être supprimé à votre demande, avec votre espace personnel et ses données. Les cabinets et écoles dont vous étiez membre gardent leurs données ; votre nom n'y figure plus comme auteur des modifications.\n\nLes sauvegardes du service sont effacées au fil de leur rotation (voir la politique de confidentialité) :\n\n%s\n\nSi vous n'êtes pas à l'origine de cette suppression, répondez à l'adresse de contact indiquée dans cette politique.",
+            self::salutation($nom),
+            $this->baseUrl . '/confidentialite.html'
+        ) . self::SIGNATURE);
+    }
+
     public function totpReset(string $to, ?string $nom): Message
     {
         return new Message($to, 'Double authentification réinitialisée — VetNutri', sprintf(

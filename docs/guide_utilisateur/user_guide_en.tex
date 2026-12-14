@@ -292,6 +292,11 @@ The main screen is the list of animals. Everything starts from here.
 \rep{11} & \ui{Cross analysis}: compare the consultations of several animals (section~\ref{sec:analyses-croisees}). \\
 \end{tabularx}
 
+\textbf{Searching a list.} Every search (animals, foods, references, equations, bibliography,
+recipes, advice) ignores case, accents and ligatures: ``oeuf'' finds ``Œuf'', ``age'' finds
+``âgé''. Each word typed must appear somewhere in the record, in any order: ``royal renal'' finds
+that brand's renal foods. An animal's breed is found in all three interface languages.
+
 % ================================================================== 4
 \section{Worked example: Filou's ration, step by step}
 \label{sec:cas}
@@ -1226,6 +1231,88 @@ calculated grades. \ui{Save grading} stores the marking scheme, its versions, th
 papers (animals, consultations, foods and references used) in a single file; \ui{Resume a
 grading…} restores that file, including on another computer.
 
+\subsection{Account and synchronisation}
+\label{sec:synchronisation}
+
+\textbf{Is it required?} No. Without an account, the application works as before, entirely on the
+device. An account lets you find your records on several devices and in the web version, work as a
+team in a practice or a school, hand in and grade exams online, and propose records for the shared
+database.
+
+\textbf{Creating an account.} From the web version (section~\ref{sec:web-version}),
+\ui{Create an account} on the sign-in screen: address, password, display name, profession,
+optional registration number and invitation key, and the box accepting the terms of use and the
+privacy policy (never ticked in advance; both texts open from the links under the form). Confirm
+your address with the link you receive; an administrator then approves the account, unless an
+invitation key from a practice or a school has already attached it.
+
+\textbf{Linking the device}, Settings > \ui{Account and sync}:
+\begin{enumerate}
+  \item \ui{Server}: enter the server address, then \ui{Save address}.
+  \item \ui{Sign in}: email address, password and, if asked, the two-factor code (or a recovery
+        code).
+  \item \ui{Synchronised workspace}: choose the workspace (personal, practice or school; your role
+        is shown). The first time, a window lists the device's data by table: \ui{Send} copies it
+        into the workspace, \ui{Don't send (stay local)} leaves the device as it was.
+\end{enumerate}
+Synchronisation then runs by itself; \ui{Synchronise now} starts it again. Offline, changes are
+kept and leave when the connection returns. The \ui{Status} section shows the last
+synchronisation, pending changes, rejected changes and the shared database version.
+
+\textbf{Conflicts.} If the same record was changed on the device and elsewhere, one version is kept
+and the other appears in \ui{Conflicts (discarded versions)} with the reason; check the record,
+then \ui{Mark as read}. A rejected change (read-only role, shared record edited on the
+device\dots) is listed in \ui{Rejected changes}, with \ui{Retry}.
+
+\textbf{Shared database and groups.} Records of the shared database, and those a group shares with
+your workspace, are read-only; a banner at the top of the record says so and offers
+\ui{Duplicate into my database} and \ui{Request a revision}. A record of your workspace can be
+submitted with \ui{Propose for the shared database}; follow them in \ui{My proposals for the shared
+database}. When a food used in a ration has a new version, the ration offers \ui{Update}.
+
+\textbf{Changing workspace or stopping.} Changing workspace asks for confirmation; the records of the
+former workspace stay on the device, are no longer sent and can be removed (\ui{Data from former
+workspaces}). \ui{Sign out} closes the session without unlinking the device; \ui{Unlink this
+device} stops synchronisation and keeps the data on the device.
+
+\subsection{My account: your data and privacy}
+\label{sec:my-account}
+
+The \ui{My account} section is at the top of Settings > \ui{Account and sync} (signed-in app) or
+Settings > \ui{Account} (web version). Without an account, it only says that you need to sign in:
+nothing then leaves the device, apart from the sharing features you use explicitly (sharing by
+link or QR code).
+
+\begin{description}
+  \item[\ui{Terms of use and privacy}] The version you accepted, and links to the \ui{Terms of use}
+        and the \ui{Privacy policy}. When a new version is published, read it, tick the box and
+        \ui{Accept} (the web version also offers it at sign-in; \ui{Later} postpones the decision).
+        If the server publishes a newer version than the one the application knows, update the
+        application first.
+  \item[\ui{Export my data}] A JSON file with everything the server keeps under your name:
+        profile, accepted terms, memberships and roles, workspaces of which you are the only member
+        with all their data in clear, proposals, research decisions, exam copies and published
+        grades. Data of practices and schools shared with other members is not in this file: ask
+        the workspace's manager.
+  \item[\ui{Delete my account}] The window first shows what will happen: workspaces erased with
+        their data (personal workspace, workspaces of which you are the only member), workspaces
+        you leave (their data remains, without your name), exam copies erased. Enter the password
+        and, if two-factor authentication is on, a code, then \ui{Delete permanently}. Deletion is
+        refused while you are the only manager of a practice or a school that has other members or
+        students: hand this role to another member first. In the installed application, the data
+        stays on the device, which is no longer linked to any workspace; in the web version, the
+        page returns to sign-in.
+\end{description}
+
+\begin{attention}
+Deletion is permanent: export your data first if you want to keep it. Records of a deleted
+workspace that you shared with a group also disappear for the other members of the group.
+\end{attention}
+
+Links to the terms of use and the privacy policy are also in the terms
+window shown at first launch (\ui{Read and accept terms}) and on the web version's
+sign-in screen.
+
 \subsection{Online exams (schools)}
 \label{sec:online-exams}
 
@@ -1303,7 +1390,9 @@ writing not to attempt re-identification; results are only published in aggregat
 \label{sec:web-version}
 
 When the workspace's server publishes the web version, opening the server's address in a browser
-shows VetNutri with nothing to install. Sign in with the application account (and the two-factor
+shows VetNutri with nothing to install (recent browsers: Chrome, Edge, Firefox, Safari). Without an
+account, \ui{Create an account} opens registration (section~\ref{sec:synchronisation}); links to
+the terms of use and the privacy policy are under the form. Sign in with the application account (and the two-factor
 code if asked), then choose the workspace from the list, which shows your role in each: a single
 workspace opens directly. You then get the same application as on installed computers: animals
 and herds, consultations, rations and nutritional analysis, charts, prescription, food list,

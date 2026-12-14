@@ -198,7 +198,7 @@ final class SchoolStudents
     }
 
     /** Donnée associée du chiffrement : une valeur ne se déchiffre que sur sa ligne. */
-    private static function idLigne(string $workspaceId, string $userId): string
+    public static function idLigne(string $workspaceId, string $userId): string
     {
         return $workspaceId . '/' . $userId;
     }

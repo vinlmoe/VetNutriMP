@@ -177,6 +177,7 @@ final class ExamensTest extends IntegrationTestCase
         $r = $client->post('/auth/register', [
             'email' => 'nouvel-eleve@example.org', 'password' => 'Un mot de passe solide 2026',
             'displayName' => 'Léa Nouvelle', 'profession' => 'etudiant', 'invitationKey' => $cle,
+            'acceptTerms' => true,
         ]);
         self::assertSame(201, $r->status(), $r->body());
         $messages = $this->mailer->sentTo('nouvel-eleve@example.org');

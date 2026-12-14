@@ -101,6 +101,18 @@ class FauxServeur(val espace: String = "ws-1") {
 
     val requetes = mutableListOf<String>()
 
+    /** Corps des inscriptions reçues (`POST /auth/register`). */
+    val inscriptions = mutableListOf<JsonObject>()
+
+    /** Version des conditions acceptée par le compte de test (null : compte antérieur à la 3.4.0). */
+    var conditionsAcceptees: String? = null
+
+    /** Version des conditions publiée par le serveur. */
+    var versionConditionsServeur = fr.vetbrain.vetnutri_mp.Compte.VERSION_CONDITIONS
+
+    /** Compte supprimé par `POST /account/delete` : plus aucune connexion. */
+    var compteSupprime = false
+
     /** Envois reçus en mode tout ou rien (`atomic`). */
     var envoisAtomiques = 0
     var telechargementsInstantane = 0
@@ -177,9 +189,18 @@ class FauxServeur(val espace: String = "ws-1") {
         fun erreur(statut: Int, code: String, message: String = code) =
                 repondre(statut, buildJsonObject { put("error", code); put("message", message) }.toString())
 
+        if (chemin == "/auth/register" && r.method == HttpMethod.Post) {
+            val o = json.parseToJsonElement(corps!!).jsonObject
+            inscriptions += o
+            if (o["acceptTerms"]?.jsonPrimitive?.booleanOrNull != true) return erreur(422, "terms_not_accepted", "Acceptez les conditions.")
+            if (o["termsVersion"]?.jsonPrimitive?.contentOrNull.let { it != null && it != versionConditionsServeur }) {
+                return erreur(409, "terms_outdated", "Conditions changées.")
+            }
+            return repondre(201, """{"status": "pending_email", "message": "Courriel de confirmation envoyé."}""")
+        }
         if (chemin == "/auth/login" && r.method == HttpMethod.Post) {
             val o = json.parseToJsonElement(corps!!).jsonObject
-            if (o["password"]?.jsonPrimitive?.content != motDePasse) return erreur(401, "invalid_credentials", "Adresse ou mot de passe incorrect.")
+            if (compteSupprime || o["password"]?.jsonPrimitive?.content != motDePasse) return erreur(401, "invalid_credentials", "Adresse ou mot de passe incorrect.")
             if (o["email"]?.jsonPrimitive?.content?.startsWith("admin") == true) {
                 val code = o["totp"]?.jsonPrimitive?.contentOrNull
                 if (code == null) return erreur(401, "totp_required", "Code de double authentification requis.")
@@ -197,6 +218,24 @@ class FauxServeur(val espace: String = "ws-1") {
         val ws = "/workspaces/$espace"
         return when {
             chemin == "/auth/me" -> repondre(200, profil())
+            chemin == "/account/export" -> repondre(200, """{"format": "vetnutri-account-export", "exportedAt": "2026-12-14T10:00:00Z",
+                "profile": {"email": "veto@test.invalid"}, "workspaces": [{"id": "$espace", "rows": {}}]}""")
+            chemin == "/account/deletion" -> repondre(200, """{"canDelete": true, "blockers": [], "lastAdmin": false,
+                "workspacesDeleted": [${espaceJson()}], "workspacesLeft": [], "examSubmissionsDeleted": 0, "totpRequired": false}""")
+            chemin == "/account/delete" -> {
+                val o = json.parseToJsonElement(corps!!).jsonObject
+                if (o["password"]?.jsonPrimitive?.content != motDePasse) return erreur(403, "invalid_password", "Mot de passe incorrect.")
+                compteSupprime = true
+                jetons.clear()
+                repondre(200, """{"deleted": true, "workspacesDeleted": 1, "workspacesLeft": 0}""",
+                        mapOf("Set-Cookie" to listOf("${SyncApiClient.COOKIE}=; Path=/; Max-Age=0")))
+            }
+            chemin == "/account/terms" -> {
+                val version = json.parseToJsonElement(corps!!).jsonObject["termsVersion"]?.jsonPrimitive?.contentOrNull
+                if (version != versionConditionsServeur) return erreur(409, "terms_outdated", "Conditions changées.")
+                conditionsAcceptees = version
+                repondre(200, conditionsJson())
+            }
             chemin == "/auth/logout" -> {
                 jetons -= jeton
                 repondre(204, "", mapOf("Set-Cookie" to listOf("${SyncApiClient.COOKIE}=; Path=/; Max-Age=0")))
@@ -294,7 +333,14 @@ class FauxServeur(val espace: String = "ws-1") {
     private fun espaceJson() = """{"id": "$espace", "type": "personal", "name": "Espace de test", "role": "responsable"}"""
 
     private fun profil() = """{"user": {"id": "u-1", "email": "veto@test.invalid", "displayName": "Dr Test", "status": "active"},
-        "status": "active", "workspaces": [${espacesJson()}], "csrfToken": "$csrf"}"""
+        "status": "active", "workspaces": [${espacesJson()}], "csrfToken": "$csrf", "terms": ${conditionsJson()}}"""
+
+    private fun conditionsJson() = buildJsonObject {
+        put("acceptedVersion", conditionsAcceptees)
+        put("acceptedAt", conditionsAcceptees?.let { "2026-12-14T10:00:00Z" })
+        put("currentVersion", versionConditionsServeur)
+        put("upToDate", conditionsAcceptees == versionConditionsServeur)
+    }.toString()
 
     private fun instantane(): String = buildString {
         append("{\"format\": \"vetnutri-catalog-snapshot\", \"version\": $versionCatalogue, ")

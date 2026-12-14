@@ -4,7 +4,7 @@
 
 VetNutri MP permet aux vétérinaires et nutritionnistes de calculer et d'analyser les rations alimentaires des animaux de compagnie. Elle couvre la sélection des aliments, le calcul des besoins énergétiques, l'analyse nutritionnelle détaillée et l'export de rapports.
 
-> Version actuelle : **3.3.19**
+> Version actuelle : **3.4.0** (2026-12-14)
 
 ---
 
@@ -15,8 +15,25 @@ VetNutri MP permet aux vétérinaires et nutritionnistes de calculer et d'analys
 | Android | API 28 (Android 9) | arm64-v8a · armeabi-v7a · x86_64 · 16 KB page size |
 | iOS | — | iosArm64 · iosSimulatorArm64 |
 | Desktop | JVM 11 | DMG (macOS) · EXE (Windows) · DEB (Linux) |
+| Web | Navigateur récent (Chrome, Firefox, Safari) | WebAssembly (wasmJs), entièrement en ligne |
+| Serveur | PHP 8.2+ · MySQL 8 ou MariaDB | API de la version web et de la synchronisation (`server/`) |
 
 ---
+
+## Nouveautés 3.4.0
+
+- **Compte facultatif et synchronisation** : les applications installées peuvent s'associer à un espace
+  (personnel, cabinet ou école) sur un serveur VetNutri ; les données restent utilisables hors ligne.
+- **Version web** : la même application dans le navigateur, sans aucune donnée sur le poste.
+- **Base partagée versionnée**, propositions et partage de fiches par groupes.
+- **Examens en ligne** pour les écoles : remise des copies par les étudiants, notes publiées après la
+  clôture.
+- **Recherche sur données anonymisées** : accord facultatif de l'espace, opposition du client par animal.
+- **Mon compte** : export de toutes ses données et suppression du compte ; politique de confidentialité
+  et conditions générales d'utilisation (`docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex`, pages
+  `server/public/confidentialite.html` et `cgu.html`).
+- Versions Android, iOS et Desktop en **3.4.0 (340)** ; catalogue initial inchangé (données 3.3.19).
+- Recette avant publication : `docs/RECETTE_3.4.0.tex`.
 
 ## Nouveautés 3.3.19
 
@@ -152,8 +169,15 @@ Priorité actuelle:
 # macOS universel (binaire signé)
 ./compile_and_sign_macos.sh
 
+# Version web (site statique dans composeApp/build/siteWeb)
+./gradlew :composeApp:siteWeb
+
 # Tests
 ./gradlew :composeApp:testDebugUnitTest
+./gradlew :composeApp:desktopTest
+
+# Serveur (base MariaDB ou MySQL de test, voir server/README.md)
+cd server && composer install && vendor/bin/phpunit
 ```
 
 ---
@@ -163,6 +187,11 @@ Priorité actuelle:
 | Fichier | Contenu |
 |---------|---------|
 | `CHANGELOG.md` | Historique des versions |
+| `server/README.md` | Serveur : installation, déploiement OVH pas à pas, sauvegardes, API |
+| `docs/guide_utilisateur/` | Guides utilisateur (LaTeX, français et anglais) |
+| `docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex` | Politique de confidentialité et CGU (à faire relire) |
+| `docs/RECETTE_3.4.0.tex` | Recette de la version 3.4.0 |
+| `docs/SYNCHRONISATION_CLIENT.md` | Décisions de la synchronisation |
 | `docs/guides/PERFORMANCE_IMPROVEMENTS.md` | Optimisations runtime et build |
 | `docs/guides/GUIDE_BUILD_MACOS_UNIVERSEL.md` | Build universel macOS |
 | `docs/guides/GUIDE_SIGNATURE_MACOS.md` | Signature et notarisation |

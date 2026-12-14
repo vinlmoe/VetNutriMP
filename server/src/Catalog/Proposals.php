@@ -178,6 +178,20 @@ final class Proposals
     }
 
     /**
+     * Toutes les propositions d'un auteur, avec leur contenu (export des données du compte).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function allForAuthor(string $auteurId): array
+    {
+        $lignes = $this->db->fetchAll(
+            'SELECT * FROM catalog_proposals WHERE author_id = ? ORDER BY created_at, id',
+            [$auteurId]
+        );
+        return array_map(fn (array $l): array => $this->toArray($l, true), $lignes);
+    }
+
+    /**
      * Détail d'une proposition : son auteur, ou un administrateur dont la
      * session est validée par la double authentification ; 404 sinon (son
      * existence n'est pas révélée).

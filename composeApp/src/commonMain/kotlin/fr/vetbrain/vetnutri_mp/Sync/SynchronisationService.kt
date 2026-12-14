@@ -92,6 +92,12 @@ interface SynchronisationService {
      * masquée ou expliquée).
      */
     suspend fun recherche(): fr.vetbrain.vetnutri_mp.Recherche.ServiceRecherche?
+
+    /**
+     * « Mon compte » (export des données, suppression du compte, conditions d'utilisation) avec la
+     * session du compte ; null sans session ouverte (application sans compte : expliqué).
+     */
+    suspend fun compte(): fr.vetbrain.vetnutri_mp.Compte.ServiceCompte?
 }
 
 /** Lignes de l'appareil par table synchronisée (seulement les tables non vides). */

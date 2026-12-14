@@ -15,6 +15,8 @@ server/
 ├── .htaccess            refuse tout si ce dossier était exposé par erreur
 ├── public/              racine web (OVH : le dossier du site pointe ici)
 │   ├── index.php        contrôleur frontal de /api/v1/*
+│   ├── cgu.html, confidentialite.html   conditions d'utilisation et confidentialité (français)
+│   ├── terms.html, privacy.html         mêmes textes en anglais
 │   └── .htaccess        réécriture, HTTPS, en-têtes de sécurité (CSP du site), cache, type wasm, compression
 ├── bootstrap.php        chargeur PSR-4 maison (VetNutri\ → src/)
 ├── config/
@@ -27,7 +29,8 @@ server/
 │   ├── Db/              Database (PDO), Migrator
 │   ├── Crypto/          KeyRing, FieldCipher, BlindIndex, MasterKey
 │   ├── Auth/            SessionManager, PasswordHasher, Totp, TwoFactor, RateLimiter, OneTimeTokens
-│   ├── User/            User, UserRepository
+│   ├── User/            User, UserRepository, AccountService (export et suppression du compte)
+│   ├── Legal/           Terms (version des conditions d'utilisation et adresses des pages)
 │   ├── Workspace/       WorkspaceService, Access, InvitationService, Revisions, Role
 │   ├── Sync/            SyncService (GET/POST …/sync), RowCodec (format d'échange d'une ligne)
 │   ├── Catalog/         CatalogImporter (import de la base partagée), CatalogSnapshots
@@ -46,7 +49,7 @@ server/
 │   ├── Schema/          DataSchema (règles), RoomSchemaConverter (schéma Room → SQL),
 │   │                    RoomTables (métadonnées des tables synchronisées, générées)
 │   └── Support/         Clock, Dates, Uuid, Tokens, Log
-├── migrations/          NNNN_nom.sql (0003 : générée depuis le schéma Room ; 0004 à 0010 : à la main)
+├── migrations/          NNNN_nom.sql (0003 : générée depuis le schéma Room ; 0004 à 0011 : à la main)
 ├── bin/                 ligne de commande : migrate.php, cron.php, genkey.php,
 │                        make-admin.php, import-catalog.php, research-export.php,
 │                        generate-data-schema.php (développement)
@@ -499,13 +502,18 @@ Règles d'une modification :
 ## Déploiement OVH Pro
 
 L'accès SSH n'étant pas garanti sur l'offre Pro, tout se fait par SFTP et par
-l'espace client OVH.
+l'espace client OVH. Ordre à suivre pour une première installation ; pour une mise à
+jour, voir « Mise à jour » plus bas.
 
 1. **Base** : créer une base MySQL dans l'espace client (Hébergement → Bases de
-   données), noter hôte, nom, utilisateur, mot de passe.
+   données), noter hôte, nom, utilisateur, mot de passe. Encodage par défaut :
+   le serveur crée ses tables en `utf8mb4`.
 2. **Fichiers** (SFTP) : envoyer `public/`, `src/`, `bootstrap.php`, `migrations/`,
    `bin/`, `config/config.sample.php` dans un dossier, par exemple `~/vetnutri/`. Ne pas
-   envoyer `vendor/`, `tests/`, `composer.*`, `phpunit.xml.dist`.
+   envoyer `vendor/`, `tests/`, `composer.*`, `phpunit.xml.dist`. `public/` contient
+   déjà les pages légales (`cgu.html`, `confidentialite.html`, `terms.html`,
+   `privacy.html`) : les faire relire avant la mise en ligne (voir « Compte et
+   confidentialité »).
 3. **Dossier du site** : dans Multisite, faire pointer le domaine (ex. `app.vetbrain.fr`)
    sur `vetnutri/public` (et non sur `www` ni sur `vetnutri/`). `config/`, `src/` et la clé
    restent ainsi hors de la racine web ; `server/.htaccess` refuse tout par sécurité si
@@ -513,22 +521,55 @@ l'espace client OVH.
 4. **Version de PHP** : 8.2 ou plus dans la configuration de l'hébergement
    (`.ovhconfig`, `app.engine.version`), environnement `production`.
 5. **Configuration** : créer `~/vetnutri/config/config.php` à partir du modèle (droits
-   0600 ou 0640).
+   0600 ou 0640) : base, adresse publique du site, expéditeur des courriels, dossiers
+   `catalog` et `research` hors de la racine web.
 6. **Clé maîtresse** : la créer hors de `www` et hors du dossier du site, par exemple
    `~/vetnutri-prive/master-1.key` (tâche planifiée ponctuelle sur
    `vetnutri/bin/genkey.php` avec ce chemin en argument si pas de SSH, ou générée
    localement avec `php bin/genkey.php` puis envoyée par SFTP), droits 0600. Copier le
-   fichier **hors ligne** (coffre, support chiffré) avant toute mise en service.
-7. **Migrations** (voir ci-dessous).
+   fichier **hors ligne** (coffre, support chiffré) avant toute mise en service : sans
+   elle, les données chiffrées de la base sont perdues.
+7. **Migrations** (voir ci-dessous) : `0001` à `0011` ; `php bin/migrate.php --status`
+   doit les montrer toutes appliquées.
 8. **Premier administrateur** (voir ci-dessous) : sans lui, personne ne peut valider
    les inscriptions.
-9. **Tâche planifiée** (Hébergement → Tâches planifiées - Cron) : `vetnutri/bin/cron.php`,
-   langage PHP 8.x, toutes les heures. Purge les sessions expirées, les jetons, les
-   anciennes tentatives de connexion et les comptes non validés depuis 30 jours.
-   Prévoir aussi la sauvegarde quotidienne de la base (mysqldump chiffré, à écrire).
+9. **Tâche planifiée de maintenance** (Hébergement → Tâches planifiées - Cron) :
+   `vetnutri/bin/cron.php`, langage PHP 8.x, toutes les heures, journal activé. Purge
+   les sessions expirées, les jetons, les anciennes tentatives de connexion, les comptes
+   non validés depuis 30 jours et l'historique ancien du catalogue. Vérifier son journal
+   après le premier passage (« Purge : … »).
 10. **Base partagée** : premier import du catalogue (voir « Catalogue partagé : import et
-    instantané »).
-11. Vérifier `https://app.vetbrain.fr/api/v1/health` → `{"status":"ok", …}`.
+    instantané ») : `exportCatalogRows` sur un poste, envoi du fichier, puis
+    `bin/import-catalog.php`.
+11. **Site** : construire et envoyer la version web (voir « Version web »).
+12. **Vérifications** :
+    - `https://app.vetbrain.fr/api/v1/health` → `{"status":"ok", …}` ;
+    - `https://app.vetbrain.fr/api/v1/legal` → version des conditions ;
+    - `https://app.vetbrain.fr/cgu.html` et `/confidentialite.html` s'affichent ;
+    - `https://app.vetbrain.fr/` ouvre l'écran de connexion de la version web ;
+    - en-têtes (`curl -I`) : `Strict-Transport-Security`, `Content-Security-Policy` sur
+      le site, `Cache-Control: no-store` sur l'API.
+13. **Sauvegardes** :
+    - base : sauvegardes automatiques de l'offre (Hébergement → Bases de données →
+      Restaurer une sauvegarde : vérifier la fréquence et la durée de conservation de
+      l'offre souscrite) et, au moins chaque semaine, un export téléchargé depuis
+      l'espace client et rangé chiffré hors d'OVH ;
+    - clé maîtresse et `config.php` : copie hors ligne, rangée **à part** de la base
+      (une sauvegarde de la base seule ne révèle pas les données chiffrées) ;
+    - `var/catalog/` n'a pas besoin de sauvegarde (un nouvel import le reconstruit) ;
+      `var/research/` contient des jeux de données transmis : les garder selon
+      l'engagement signé, puis les supprimer ;
+    - essai de restauration sur une base de test avant l'ouverture, puis une fois par
+      an.
+
+### Mise à jour
+
+1. Sauvegarder la base (export depuis l'espace client).
+2. Envoyer `src/`, `bin/`, `migrations/`, les pages légales de `public/` et
+   `public/.htaccess` s'il a changé (jamais `config/config.php` ni la clé).
+3. Appliquer les migrations nouvelles (`bin/migrate.php`).
+4. Envoyer la nouvelle version du site (fichiers de `siteWeb/`, voir « Version web »).
+5. Refaire les vérifications de l'étape 12.
 
 ### Migrations
 
@@ -1331,6 +1372,36 @@ k-anonymat porte sur tous les quasi-identifiants publiés de l'animal (espèce, 
 classe d'âge, année de la première consultation).
 Règles d'anonymisation : section « Règles » de la note de conception. Le code TOTP change toutes les
 30 s : lancer la commande par SSH (offre Pro), pas par une tâche planifiée.
+
+## Compte et confidentialité
+
+Code : `src/User/AccountService.php`, `src/Legal/Terms.php`, `src/Routes/account.php` ; migration
+`0011_conditions_utilisation.sql` (`users.terms_version`, `users.terms_accepted_at`) ; tests :
+`tests/Integration/CompteRgpdTest.php`. Textes : source `docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex`,
+pages `public/cgu.html`, `public/confidentialite.html` (français), `public/terms.html`,
+`public/privacy.html` (anglais), toutes en version **2026-12-14**. Elles commencent par un commentaire
+HTML invisible rappelant de les faire relire par un juriste ou un DPO : le retirer après relecture.
+
+**Changer de version** : modifier le texte (source LaTeX et les quatre pages), puis la même date dans
+`Terms::VERSION`, dans `VERSION_CONDITIONS` de l'application (`Compte/ServiceCompte.kt`) et en tête des
+pages (le test `CompteTest` de l'application vérifie qu'elles concordent). Les comptes qui ont accepté
+une version antérieure se voient proposer la nouvelle à la connexion (version web) et dans « Mon
+compte » ; une application plus ancienne que le serveur demande sa mise à jour avant d'accepter.
+
+| Route | Effet |
+|-------|-------|
+| `GET /api/v1/legal` (public) | `{version, pages: {fr: {terms, privacy}, en: {…}}}` |
+| `POST /api/v1/auth/register` `{…, acceptTerms: true, termsVersion}` | `acceptTerms` faux ou absent : 422 `terms_not_accepted` ; `termsVersion` différente de la version en vigueur : 409 `terms_outdated` (+ `currentVersion`). Version et date enregistrées |
+| `GET /api/v1/auth/me` | profil + `terms: {acceptedVersion, acceptedAt, currentVersion, upToDate}` |
+| `POST /api/v1/account/terms` `{termsVersion}` | accepte la version en vigueur (autre version : 409 `terms_outdated`) |
+| `GET /api/v1/account/export` | export complet (JSON téléchargé, `Content-Disposition: attachment`, `Cache-Control: no-store`) : profil, conditions acceptées, sécurité (double authentification, nombre de codes de secours, sessions), appartenances, espaces détenus seul avec toutes leurs lignes déchiffrées (format des lignes de la synchronisation), propositions, décisions de recherche (accords donnés, oppositions), inscriptions d'étudiant, copies d'examen remises et notes publiées |
+| `GET /api/v1/account/deletion` | conséquences d'une suppression : `canDelete`, `blockers` (espaces dont il est seul responsable avec d'autres membres ou des étudiants), `lastAdmin`, `workspacesDeleted`, `workspacesLeft`, `examSubmissionsDeleted`, `totpRequired` |
+| `POST /api/v1/account/delete` `{password, totp?}` | mot de passe faux : 401 ; code de double authentification manquant ou faux (si activée, et toujours pour un administrateur) : 401 `totp_required` / `invalid_totp` ; seul responsable : 409 `sole_responsible` (+ `workspaces`) ; dernier administrateur : 409 `last_admin`. Sinon : espaces personnels et espaces dont il est le seul membre supprimés avec leurs données, appartenances, inscriptions d'étudiant et copies remises supprimées, auteur (`created_by`, `updated_by`) effacé des lignes des autres espaces, sessions fermées, courriel de confirmation, `admin_log` `account_deleted` (sans adresse ni nom) → 200 et cookie effacé |
+
+Toutes ces routes (sauf `/legal` et l'inscription) demandent une session (`AUTH_SESSION`) : un compte
+en attente de validation peut aussi exporter ses données ou supprimer son compte. Les fiches d'un
+espace supprimé partagées avec un groupe disparaissent pour les autres membres du groupe (le texte
+d'information le dit).
 
 ## Tables de données (migrations 0003 à 0007)
 

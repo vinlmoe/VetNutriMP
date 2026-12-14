@@ -15,13 +15,17 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.AlertDialog
 import androidx.compose.material.Button
 import androidx.compose.material.Card
+import androidx.compose.material.Checkbox
+import androidx.compose.material.CheckboxDefaults
 import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.Divider
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.OutlinedButton
 import androidx.compose.material.OutlinedTextField
+import androidx.compose.material.RadioButton
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
@@ -70,7 +74,8 @@ fun AppWeb(conteneur: ConteneurWeb) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colors.background) {
             when (val e = etat) {
                 EtatSessionWeb.Demarrage -> AttenteWeb(translate("web.chargement"))
-                is EtatSessionWeb.Connexion -> ConnexionWebView(e, session::connecter)
+                is EtatSessionWeb.Connexion -> ConnexionWebView(e, conteneur.api.origine, session::connecter, session::ouvrirInscription)
+                is EtatSessionWeb.Inscription -> InscriptionWebView(e, conteneur.api.origine, session::inscrire, session::retourConnexion)
                 is EtatSessionWeb.ChoixEspace -> ChoixEspaceWebView(e, session::choisirEspace, session::deconnecter)
                 is EtatSessionWeb.EspaceOuvert -> EspaceWebView(conteneur, e, session)
             }
@@ -106,7 +111,12 @@ private fun CarteCentreeWeb(contenu: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ConnexionWebView(etat: EtatSessionWeb.Connexion, onConnecter: (String, String, String) -> Unit) {
+private fun ConnexionWebView(
+        etat: EtatSessionWeb.Connexion,
+        site: String,
+        onConnecter: (String, String, String) -> Unit,
+        onInscription: () -> Unit
+) {
     var email by remember { mutableStateOf("") }
     var motDePasse by remember { mutableStateOf("") }
     var code by remember(etat.totpDemande) { mutableStateOf("") }
@@ -114,6 +124,7 @@ private fun ConnexionWebView(etat: EtatSessionWeb.Connexion, onConnecter: (Strin
         Text("VetNutri", style = MaterialTheme.typography.h5, color = VetNutriColors.Primary)
         Text(translate("web.connexion.titre"), style = MaterialTheme.typography.subtitle1)
         Text(translate("web.connexion.intro"), style = MaterialTheme.typography.caption)
+        etat.info?.let { Text(it, color = VetNutriColors.Primary, style = MaterialTheme.typography.body2) }
         OutlinedTextField(
                 value = email, onValueChange = { email = it }, singleLine = true,
                 label = { Text(translate("sync.connexion.email")) },
@@ -141,6 +152,90 @@ private fun ConnexionWebView(etat: EtatSessionWeb.Connexion, onConnecter: (Strin
                 enabled = !etat.enCours,
                 modifier = Modifier.fillMaxWidth()
         ) { Text(if (etat.enCours) translate("web.connexion.enCours") else translate("web.connexion.seConnecter")) }
+        TextButton(onClick = onInscription, enabled = !etat.enCours) { Text(translate("web.inscription.lien")) }
+        LiensLegaux(site)
+    }
+}
+
+private val PROFESSIONS = listOf("veterinaire", "etudiant", "enseignant", "autre")
+
+/** Création d'un compte : case des conditions d'utilisation obligatoire, jamais cochée d'avance. */
+@Composable
+private fun InscriptionWebView(
+        etat: EtatSessionWeb.Inscription,
+        site: String,
+        onInscrire: (String, String, String, String, String, String, Boolean) -> Unit,
+        onRetour: () -> Unit
+) {
+    var email by remember { mutableStateOf("") }
+    var motDePasse by remember { mutableStateOf("") }
+    var nom by remember { mutableStateOf("") }
+    var profession by remember { mutableStateOf(PROFESSIONS.first()) }
+    var numeroOrdre by remember { mutableStateOf("") }
+    var cle by remember { mutableStateOf("") }
+    var accepte by remember { mutableStateOf(false) }
+    CarteCentreeWeb {
+        Text("VetNutri", style = MaterialTheme.typography.h5, color = VetNutriColors.Primary)
+        Text(translate("web.inscription.titre"), style = MaterialTheme.typography.subtitle1)
+        Text(translate("web.inscription.intro"), style = MaterialTheme.typography.caption)
+        OutlinedTextField(
+                value = email, onValueChange = { email = it }, singleLine = true,
+                label = { Text(translate("sync.connexion.email")) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+                value = motDePasse, onValueChange = { motDePasse = it }, singleLine = true,
+                label = { Text(translate("web.connexion.motDePasse")) },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+                value = nom, onValueChange = { nom = it }, singleLine = true,
+                label = { Text(translate("web.inscription.nom")) },
+                modifier = Modifier.fillMaxWidth()
+        )
+        Text(translate("web.inscription.profession"), style = MaterialTheme.typography.caption)
+        Column {
+            PROFESSIONS.forEach { p ->
+                Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().clickable { profession = p }
+                ) {
+                    RadioButton(selected = profession == p, onClick = { profession = p })
+                    Text(translate("web.inscription.profession.$p"), style = MaterialTheme.typography.body2)
+                }
+            }
+        }
+        OutlinedTextField(
+                value = numeroOrdre, onValueChange = { numeroOrdre = it }, singleLine = true,
+                label = { Text(translate("web.inscription.numeroOrdre")) },
+                modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+                value = cle, onValueChange = { cle = it }, singleLine = true,
+                label = { Text(translate("web.inscription.cle")) },
+                modifier = Modifier.fillMaxWidth()
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(
+                    checked = accepte, onCheckedChange = { accepte = it },
+                    colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary)
+            )
+            Text(
+                    translate("web.inscription.case", fr.vetbrain.vetnutri_mp.Compte.VERSION_CONDITIONS),
+                    style = MaterialTheme.typography.body2, modifier = Modifier.weight(1f)
+            )
+        }
+        LiensLegaux(site)
+        etat.erreur?.let { Text(it, color = MaterialTheme.colors.error) }
+        Button(
+                onClick = { onInscrire(email, motDePasse, nom, profession, numeroOrdre, cle, accepte) },
+                enabled = !etat.enCours && accepte,
+                modifier = Modifier.fillMaxWidth()
+        ) { Text(if (etat.enCours) translate("web.inscription.enCours") else translate("web.inscription.envoyer")) }
+        TextButton(onClick = onRetour, enabled = !etat.enCours) { Text(translate("web.inscription.retour")) }
     }
 }
 
@@ -198,9 +293,11 @@ private fun EspaceWebView(conteneur: ConteneurWeb, etat: EtatSessionWeb.EspaceOu
         val compte: @Composable () -> Unit = {
             CompteWebSection(
                     etat = etat,
+                    site = conteneur.api.origine,
                     onActualiser = { session.actualiser() },
                     onChangerEspace = if (etat.profil.workspaces.size > 1) session::changerEspace else null,
-                    onDeconnecter = session::deconnecter
+                    onDeconnecter = session::deconnecter,
+                    onCompteSupprime = session::compteSupprime
             )
         }
         val options = remember {
@@ -216,16 +313,48 @@ private fun EspaceWebView(conteneur: ConteneurWeb, etat: EtatSessionWeb.EspaceOu
             Divider()
             Box(Modifier.fillMaxWidth().weight(1f)) { AppPrincipale(application, options) }
         }
+        // Conditions d'utilisation pas encore acceptées dans leur version publiée.
+        val rappel by session.rappelConditions.collectAsState()
+        if (rappel) RappelConditionsWeb(conteneur.api.origine, session::accepterConditions, session::reporterConditions)
     }
+}
+
+@Composable
+private fun RappelConditionsWeb(site: String, onAccepter: () -> Unit, onPlusTard: () -> Unit) {
+    var accepte by remember { mutableStateOf(false) }
+    AlertDialog(
+            onDismissRequest = onPlusTard,
+            title = { Text(translate("web.conditions.titre")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+                    Text(translate("web.conditions.texte", fr.vetbrain.vetnutri_mp.Compte.VERSION_CONDITIONS))
+                    LiensLegaux(site)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                                checked = accepte, onCheckedChange = { accepte = it },
+                                colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary)
+                        )
+                        Text(
+                                translate("compte.conditions.case", fr.vetbrain.vetnutri_mp.Compte.VERSION_CONDITIONS),
+                                style = MaterialTheme.typography.body2, modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            },
+            confirmButton = { Button(onClick = onAccepter, enabled = accepte) { Text(translate("compte.conditions.accepter")) } },
+            dismissButton = { TextButton(onClick = onPlusTard) { Text(translate("web.conditions.plusTard")) } }
+    )
 }
 
 /** Section « Compte » de Paramètres (version web) : compte, espace et rôle, changement d'espace, déconnexion. */
 @Composable
 private fun CompteWebSection(
         etat: EtatSessionWeb.EspaceOuvert,
+        site: String,
         onActualiser: () -> Unit,
         onChangerEspace: (() -> Unit)?,
-        onDeconnecter: () -> Unit
+        onDeconnecter: () -> Unit,
+        onCompteSupprime: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
         Text(translate("web.compte.titre"), style = MaterialTheme.typography.h6)
@@ -237,6 +366,12 @@ private fun CompteWebSection(
             onChangerEspace?.let { OutlinedButton(onClick = it) { Text(translate("web.espace.changer")) } }
             Button(onClick = onDeconnecter) { Text(translate("sync.connexion.deconnecter")) }
         }
+        // Mon compte : conditions, export des données, suppression du compte
+        SectionMonCompte(
+                synchronisation = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current,
+                site = site,
+                onCompteSupprime = { onCompteSupprime() }
+        )
         // Recherche sur données anonymisées : accord de l'espace ouvert
         SectionRechercheAnonymisee(fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current)
     }

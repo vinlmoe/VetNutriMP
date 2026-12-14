@@ -9,6 +9,7 @@ use VetNutri\Crypto\BlindIndex;
 use VetNutri\Http\ApiException;
 use VetNutri\Http\Request;
 use VetNutri\Http\Response;
+use VetNutri\Legal\Terms;
 use VetNutri\Mail\Message;
 use VetNutri\Support\Dates;
 use VetNutri\Support\Log;
@@ -51,8 +52,15 @@ final class AuthController
     // --- Inscription -------------------------------------------------------
 
     /**
-     * POST /auth/register {email, password, displayName, profession, ordinalNumber?, invitationKey?}
+     * POST /auth/register {email, password, displayName, profession, ordinalNumber?, invitationKey?,
+     *                     acceptTerms: true, termsVersion?}
      * → 201, même réponse que l'adresse ait déjà un compte ou non.
+     *
+     * acceptTerms (case « J'accepte les conditions générales d'utilisation ») est obligatoire ;
+     * termsVersion, si présent, doit être la version publiée (Terms::VERSION, sinon 409
+     * terms_outdated : la page affichait un texte ancien). La version acceptée est notée sur le
+     * compte créé ou remplacé, jamais sur un compte existant (la personne qui saisit l'adresse
+     * n'en est peut-être pas titulaire).
      */
     public static function register(Request $req, App $app): Response
     {
@@ -69,6 +77,7 @@ final class AuthController
         $nom = UserRepository::validateDisplayName((string) $req->string('displayName', true, self::NOM_MAX));
         $profession = (string) $req->enum('profession', User::PROFESSIONS);
         $numeroOrdre = UserRepository::validateOrdinalNumber($req->string('ordinalNumber', false, self::NUMERO_ORDRE_MAX));
+        self::exigerAcceptationConditions($req);
         $invitationId = null;
         $cle = $req->string('invitationKey', false, 200);
         if ($cle !== null) {
@@ -82,6 +91,7 @@ final class AuthController
         if ($existant === null) {
             try {
                 $user = $app->users()->create($email, $motDePasse, $nom, $profession, $numeroOrdre, $invitationId);
+                $app->users()->recordTermsAcceptance($user->id, Terms::VERSION);
                 $jeton = $app->tokens()->create(OneTimeTokens::EMAIL_VERIFICATION, $user->id);
                 self::envoyer($app, $app->mailTemplates()->emailVerification($user->email, $jeton));
             } catch (ApiException $e) {
@@ -97,6 +107,7 @@ final class AuthController
             // l'adresse garderait le compte que le titulaire va confirmer
             // (pré-détournement de compte).
             if ($app->users()->replacePendingRegistration($existant->id, $motDePasse, $nom, $profession, $numeroOrdre, $invitationId)) {
+                $app->users()->recordTermsAcceptance($existant->id, Terms::VERSION);
                 $jeton = $app->tokens()->create(OneTimeTokens::EMAIL_VERIFICATION, $existant->id);
                 self::envoyer($app, $app->mailTemplates()->emailVerification($existant->email, $jeton));
             }
@@ -349,6 +360,7 @@ final class AuthController
             'status' => $user->status,
             'role' => $user->role,
             'workspaces' => $user->isActive() ? $app->workspaces()->listForUser($user->id) : [],
+            'terms' => Terms::status($user->termsVersion, Dates::dbToIso($user->termsAcceptedAt)),
             'session' => [
                 'totpVerified' => $session->totpVerified,
                 'expiresAt' => Dates::toIso($session->expiresAt),
@@ -371,6 +383,46 @@ final class AuthController
      * de la session : 422 si absent, 403 invalid_password, 429 après
      * 5 échecs en 15 min.
      */
+    /**
+     * Case des conditions d'utilisation cochée (acceptTerms vrai) et, si le client l'envoie,
+     * version affichée identique à la version publiée.
+     */
+    public static function exigerAcceptationConditions(Request $req): void
+    {
+        $corps = $req->json();
+        if (($corps['acceptTerms'] ?? null) !== true) {
+            throw new ApiException(422, 'terms_not_accepted', 'Acceptez les conditions générales d\'utilisation pour continuer.', ['field' => 'acceptTerms']);
+        }
+        $version = $corps['termsVersion'] ?? null;
+        if ($version !== null && $version !== Terms::VERSION) {
+            throw new ApiException(409, 'terms_outdated', 'Les conditions générales d\'utilisation ont changé : relisez la nouvelle version avant de l\'accepter.', ['currentVersion' => Terms::VERSION]);
+        }
+    }
+
+    /**
+     * Preuve d'identité pour une action irréversible (suppression du compte) : mot de passe
+     * (champ « password »), puis code de double authentification (champ « totp ») si le compte
+     * l'a activée ou est administrateur. 403 invalid_password / 401 totp_required ou
+     * invalid_totp ; mêmes limites que la connexion.
+     */
+    public static function exigerIdentite(Request $req, App $app, User $user): void
+    {
+        self::exigerMotDePasse($req, $app, $user);
+        if (!$user->totpEnabled && !$user->isAdmin()) {
+            return;
+        }
+        $code = $req->string('totp', false, 64);
+        if ($code === null) {
+            throw ApiException::unauthorized('totp_required', 'Saisissez le code de votre application d\'authentification ou un code de secours.');
+        }
+        $limiteur = $app->rateLimiter();
+        $limiteur->assertTotpAllowed($user->id);
+        if (!$app->twoFactor()->verify($user->id, $code)) {
+            $limiteur->recordTotpFailure($user->id, $user->email, $req->ip());
+            throw ApiException::unauthorized('invalid_totp', 'Code de double authentification incorrect.');
+        }
+    }
+
     private static function exigerMotDePasse(Request $req, App $app, User $user): void
     {
         $motDePasse = (string) $req->rawString('password', true, PasswordHasher::MAX_BYTES);
