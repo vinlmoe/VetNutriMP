@@ -15,6 +15,16 @@ final class Role
     public const ASSISTANT = 'assistant';
     public const LECTURE = 'lecture';
 
+    /**
+     * Étudiant d'une école : rôle d'une clé d'invitation seulement. Il n'est jamais celui d'un
+     * membre (workspace_members) : la clé inscrit le compte dans school_students, sans aucun
+     * accès aux données de l'espace (voir Exam\SchoolStudents).
+     */
+    public const STUDENT = 'etudiant';
+
+    /** Rôles d'une clé d'invitation (STUDENT : école seulement). */
+    public const INVITATION_ROLES = [...self::ALL, self::STUDENT];
+
     /** Tous les rôles (lecture des données de l'espace). */
     public const ALL = [self::RESPONSABLE, self::VETERINAIRE, self::ASSISTANT, self::LECTURE];
 

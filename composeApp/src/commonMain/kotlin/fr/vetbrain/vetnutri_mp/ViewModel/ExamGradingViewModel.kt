@@ -1,6 +1,7 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
+import fr.vetbrain.vetnutri_mp.Utils.orUserError
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -25,7 +26,11 @@ import fr.vetbrain.vetnutri_mp.Utils.Recherche
 class ExamGradingViewModel(
     private val repository: ExamGradingRepository,
     private val exportImportRepository: ExportImportRepository,
-    private val fileService: FileService
+    private val fileService: FileService,
+    /** Copies remises en ligne : fiches déjà connues (citées, pas réécrites) et anciennes remises retirées. */
+    private val foodRepository: fr.vetbrain.vetnutri_mp.Repository.FoodRepository? = null,
+    private val referenceRepository: fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface? = null,
+    private val animalRepository: fr.vetbrain.vetnutri_mp.Repository.AnimalRepository? = null
 ) : ViewModel() {
     enum class ExamAnalysisMetricId {
         WEIGHT_KG,
@@ -101,6 +106,11 @@ class ExamGradingViewModel(
     private fun publierNotes(grades: List<ExamGrade>) {
         _grades.value = grades
         _statistiques.value = statistiquesNotes(grades, _rule.value)
+    }
+
+    companion object {
+        /** Rôles d'enseignant dans une école (copies, notes, publication). */
+        val ROLES_ENSEIGNANT = setOf("responsable", "veterinaire")
     }
 
     private val json = Json {
@@ -619,6 +629,163 @@ class ExamGradingViewModel(
             }
         }
     }
+
+    // --- Copies remises en ligne (examen publié dans une école) -------------------------------
+
+    /** Examen en ligne de l'école qui porte les identifiants de l'examen courant. */
+    data class ExamenEnLigneTrouve(val ecoleId: String, val ecoleNom: String, val examen: fr.vetbrain.vetnutri_mp.Examens.ExamenEnLigne)
+
+    private val _examenEnLigne = MutableStateFlow<ExamenEnLigneTrouve?>(null)
+    val examenEnLigne: StateFlow<ExamenEnLigneTrouve?> = _examenEnLigne.asStateFlow()
+    private val _rechercheEnLigne = MutableStateFlow(false)
+    /** Recherche de l'examen en ligne ou envoi des notes en cours. */
+    val operationEnLigne: StateFlow<Boolean> = _rechercheEnLigne.asStateFlow()
+
+    /**
+     * Cherche, dans les écoles dont le compte est enseignant (vétérinaire ou responsable), l'examen
+     * en ligne qui porte les identifiants [examId] / [exerciseId] (casse ignorée).
+     */
+    fun chercherExamenEnLigne(service: fr.vetbrain.vetnutri_mp.Examens.ServiceExamens, examId: String, exerciseId: String) {
+        val e = examId.trim()
+        val x = exerciseId.trim()
+        if (e.isEmpty() || x.isEmpty()) { _examenEnLigne.value = null; return }
+        viewModelScope.launch {
+            _rechercheEnLigne.value = true
+            try {
+                _examenEnLigne.value = service.ecolesEnseignant()
+                        .filter { it.role in ROLES_ENSEIGNANT }
+                        .firstNotNullOfOrNull { ecole ->
+                            service.examens(ecole.id).firstOrNull {
+                                it.examCode.trim().equals(e, true) && it.exerciseCode.trim().equals(x, true)
+                            }?.let { ExamenEnLigneTrouve(ecole.id, ecole.name, it) }
+                        }
+            } catch (ex: Exception) {
+                ex.rethrowIfCancellation()
+                fr.vetbrain.vetnutri_mp.Utils.AppLog.w("ExamGradingViewModel", "Examen en ligne non trouvé : ${ex.message}")
+                _examenEnLigne.value = null
+                _message.value = translate("notation.enLigne.erreur", ex.message ?: "")
+            } finally {
+                _rechercheEnLigne.value = false
+            }
+        }
+    }
+
+    /**
+     * Charge les copies remises de l'examen en ligne dans la base (comme le lot JSON) : chaque copie
+     * est rattachée à l'examen sous des identifiants propres à sa remise ([preparerCopieRemise]) ;
+     * une copie déjà chargée n'est pas réécrite, celle d'une remise précédente est retirée.
+     */
+    fun chargerCopiesEnLigne(service: fr.vetbrain.vetnutri_mp.Examens.ServiceExamens, onCompleted: (() -> Unit)? = null) {
+        val trouve = _examenEnLigne.value.orUserErrorEnLigne() ?: return
+        val examId = _examIdCourant.value.trim()
+        val exerciseId = _exerciseIdCourant.value.trim()
+        if (examId.isEmpty() || exerciseId.isEmpty()) {
+            _message.value = translate("notation.message.idsManquants")
+            return
+        }
+        viewModelScope.launch {
+            _isImportingBins.value = true
+            _importProgress.value = 0.0
+            _importLogs.value = emptyList()
+            val entries = mutableListOf<ExamCopyImportEntry>()
+            var dejaChargees = 0
+            try {
+                val copies = service.copiesRemises(trouve.ecoleId, trouve.examen.id, avecCopies = true)
+                appendImportLog(translate("notation.enLigne.copiesRecues", copies.size.toString()))
+                val animaux = animalRepository?.getAllAnimals().orEmpty()
+                copies.forEachIndexed { index, copie ->
+                    val now = Clock.System.now().toEpochMilliseconds()
+                    val nom = copie.displayName.orEmpty()
+                    val erreur = try {
+                        val (aliments, references) = fichesCiteesParCopie(copie.copy)
+                        val prete = preparerCopieRemise(copie, examId, exerciseId,
+                                alimentsConnus = aliments.filter { id -> foodRepository?.getFoodById(id) != null }.toSet(),
+                                referencesConnues = references.filter { id -> referenceRepository?.getReferenceEvById(id) != null }.toSet())
+                        when {
+                            prete.erreur != null -> prete.erreur
+                            animaux.any { it.uuid == prete.animalId } -> { dejaChargees++; null }
+                            else -> {
+                                // Remise précédente du même étudiant : retirée avant d'importer la nouvelle
+                                animaux.filter { remiseDeLAnimal(it.uuid) == copie.id && it.uuid != prete.animalId }
+                                        .forEach { ancienne -> animalRepository?.deleteAnimal(ancienne) }
+                                exportImportRepository.importAll(prete.json!!).requireComplete()
+                                null
+                            }
+                        }
+                    } catch (e: Exception) {
+                        e.rethrowIfCancellation()
+                        e.message ?: translate("notation.log.erreurInconnue")
+                    }
+                    appendImportLog(if (erreur == null) translate("notation.enLigne.copieChargee", identifiantEtudiant(copie), copie.attempt.toString())
+                            else translate("notation.log.erreurCopie", identifiantEtudiant(copie), erreur))
+                    entries += ExamCopyImportEntry(
+                            nom = nom, email = copie.email.orEmpty(), binId = copie.id,
+                            success = erreur == null, error = erreur.orEmpty(), importedAtEpochMs = now
+                    )
+                    _importProgress.value = ((index + 1).toDouble() / copies.size.coerceAtLeast(1)).coerceIn(0.0, 1.0)
+                }
+                val session = ExamCopyImportSession(
+                        sessionId = Clock.System.now().toEpochMilliseconds().toString(),
+                        examId = examId, exerciseId = exerciseId,
+                        sourceFileName = translate("notation.enLigne.source", trouve.ecoleNom),
+                        importedAtEpochMs = Clock.System.now().toEpochMilliseconds(),
+                        entries = entries
+                )
+                saveImportSession(session)
+                _lastImportSession.value = session
+                loadImportSessionHistory(examId, exerciseId)
+                _message.value = translate("notation.enLigne.chargementTermine", session.successCount.toString(),
+                        session.errorCount.toString(), dejaChargees.toString())
+                onCompleted?.invoke()
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                _message.value = translate("notation.enLigne.erreur", e.message ?: "")
+            } finally {
+                _isImportingBins.value = false
+            }
+        }
+    }
+
+    /**
+     * Envoie les notes des copies remises en ligne puis les publie ([publier]) ; ou les dépublie.
+     * [libelle] nomme un critère du barème (détail montré à l'étudiant).
+     */
+    fun publierNotesEnLigne(
+            service: fr.vetbrain.vetnutri_mp.Examens.ServiceExamens,
+            publier: Boolean,
+            libelle: (CritereBareme) -> String
+    ) {
+        val trouve = _examenEnLigne.value.orUserErrorEnLigne() ?: return
+        viewModelScope.launch {
+            _rechercheEnLigne.value = true
+            try {
+                val examen = if (publier) {
+                    val notes = notesAPublier(_grades.value, _rule.value, libelle)
+                    if (notes.isEmpty()) {
+                        _message.value = translate("notation.enLigne.aucuneNote")
+                        return@launch
+                    }
+                    service.enregistrerNotes(trouve.ecoleId, trouve.examen.id, notes)
+                    service.publierNotes(trouve.ecoleId, trouve.examen.id, true).also {
+                        _message.value = translate("notation.enLigne.notesPubliees", notes.size.toString())
+                    }
+                } else {
+                    service.publierNotes(trouve.ecoleId, trouve.examen.id, false).also {
+                        _message.value = translate("notation.enLigne.notesDepubliees")
+                    }
+                }
+                _examenEnLigne.value = trouve.copy(examen = examen)
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                _message.value = translate("notation.enLigne.erreur", e.message ?: "")
+            } finally {
+                _rechercheEnLigne.value = false
+            }
+        }
+    }
+
+    private fun ExamenEnLigneTrouve?.orUserErrorEnLigne(): ExamenEnLigneTrouve? =
+            orUserError("aucun examen en ligne ne correspond à cet examen")
 
     private fun defaultRule(examId: String, exerciseId: String): ExamGradingRuleSet {
         return ExamGradingRuleSet(

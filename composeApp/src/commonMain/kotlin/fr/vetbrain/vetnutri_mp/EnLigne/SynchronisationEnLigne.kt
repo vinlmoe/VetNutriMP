@@ -193,4 +193,8 @@ class SynchronisationEnLigne(
         ResultatActionSync(false, if (e is ApiException && e.authentificationRequise) "Session expirée : reconnectez-vous." else e.message
                 ?: "Action refusée.")
     }
+
+    /** Examens en ligne : la session de la page. */
+    override suspend fun examens(): fr.vetbrain.vetnutri_mp.Examens.ServiceExamens =
+            fr.vetbrain.vetnutri_mp.Examens.ClientExamens(api)
 }

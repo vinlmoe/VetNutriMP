@@ -1,0 +1,160 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Notation d'examen en ligne (compte actif exigé). Conception : docs/NOTATION_EXAMEN_EN_LIGNE.tex.
+ *
+ * Enseignant (membre de l'école ; Access::require d'abord, non-membre : 404) :
+ *   GET    /workspaces/{id}/exams                       examens de l'école (tout membre)
+ *   POST   /workspaces/{id}/exams                       crée un examen (école ; vétérinaire, responsable) → 201
+ *   GET    /workspaces/{id}/exams/{examId}              un examen (tout membre)
+ *   PATCH  /workspaces/{id}/exams/{examId}              modifie, publie, clôt (rowVersion facultatif)
+ *   DELETE /workspaces/{id}/exams/{examId}              supprime un examen sans copie
+ *   GET    /workspaces/{id}/exams/{examId}/submissions[?withCopies=1]
+ *                                                      copies rendues, identité des étudiants (et copies)
+ *   PUT    /workspaces/{id}/exams/{examId}/results {results}   notes des copies (non publiées)
+ *   POST   /workspaces/{id}/exams/{examId}/results/publish     publie les notes
+ *   DELETE /workspaces/{id}/exams/{examId}/results/publish     dépublie
+ *   GET    /workspaces/{id}/students                    étudiants inscrits (vétérinaire, responsable)
+ *   DELETE /workspaces/{id}/students/{userId}           désinscrit un étudiant (responsable)
+ *
+ * Étudiant (inscrit par une clé d'invitation « etudiant » ; aucun accès à l'espace de l'école) :
+ *   GET    /student/schools                             écoles où le compte est inscrit
+ *   PATCH  /student/schools/{id} {studentNumber}        son numéro d'étudiant
+ *   DELETE /student/schools/{id}                        quitte l'école
+ *   GET    /student/exams                               examens publiés ou clos de ses écoles, sa remise, sa note publiée
+ *   GET    /student/exams/{examId}
+ *   POST   /student/exams/{examId}/submission {copy, studentNumber?}   rend (ou remplace) sa copie
+ */
+
+use VetNutri\App;
+use VetNutri\Exam\SchoolStudents;
+use VetNutri\Http\ApiException;
+use VetNutri\Http\Request;
+use VetNutri\Http\Response;
+use VetNutri\Http\Router;
+use VetNutri\Workspace\Role;
+use VetNutri\Workspace\WorkspaceType;
+
+return static function (Router $r): void {
+    /** @return array<string, mixed> champs de l'examen présents dans le corps */
+    $saisie = static function (Request $req): array {
+        $corps = $req->json();
+        return array_intersect_key($corps, array_flip(['examCode', 'exerciseCode', 'title', 'instructions', 'opensAt', 'closesAt', 'status']));
+    };
+
+    $r->get('/workspaces/{id}/exams', static function (Request $req, App $app): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'));
+        return ['exams' => $app->exams()->listForWorkspace($membre->workspaceId)];
+    });
+
+    $r->post('/workspaces/{id}/exams', static function (Request $req, App $app) use ($saisie): Response {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::VETERINARIANS);
+        if ($membre->workspaceType !== WorkspaceType::ECOLE) {
+            throw ApiException::forbidden('not_a_school', 'Les examens en ligne se publient dans un espace de type école.');
+        }
+        return Response::json($app->exams()->create($membre->workspaceId, $membre->userId, $saisie($req)), 201);
+    });
+
+    $r->get('/workspaces/{id}/exams/{examId}', static function (Request $req, App $app): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'));
+        return $app->exams()->get($membre->workspaceId, $req->param('examId'));
+    });
+
+    $r->patch('/workspaces/{id}/exams/{examId}', static function (Request $req, App $app) use ($saisie): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::VETERINARIANS);
+        $champs = $saisie($req);
+        if ($champs === []) {
+            throw ApiException::validation('Rien à modifier.');
+        }
+        $version = $req->int('rowVersion', false, 1);
+        return $app->exams()->update($membre->workspaceId, $req->param('examId'), $membre->userId, $champs, $version);
+    });
+
+    $r->delete('/workspaces/{id}/exams/{examId}', static function (Request $req, App $app): null {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::VETERINARIANS);
+        $app->exams()->delete($membre->workspaceId, $req->param('examId'));
+        return null;
+    });
+
+    $r->get('/workspaces/{id}/exams/{examId}/submissions', static function (Request $req, App $app): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::VETERINARIANS);
+        $avecCopies = in_array($req->query('withCopies'), ['1', 'true'], true);
+        return ['submissions' => $app->exams()->submissions($membre->workspaceId, $req->param('examId'), $avecCopies)];
+    });
+
+    $r->put('/workspaces/{id}/exams/{examId}/results', static function (Request $req, App $app): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::VETERINARIANS);
+        $n = $app->exams()->saveResults($membre->workspaceId, $req->param('examId'), $membre->userId, $req->json()['results'] ?? null);
+        return ['saved' => $n, 'exam' => $app->exams()->get($membre->workspaceId, $req->param('examId'))];
+    });
+
+    $r->post('/workspaces/{id}/exams/{examId}/results/publish', static function (Request $req, App $app): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::VETERINARIANS);
+        return $app->exams()->publishResults($membre->workspaceId, $req->param('examId'), $membre->userId, true);
+    });
+
+    $r->delete('/workspaces/{id}/exams/{examId}/results/publish', static function (Request $req, App $app): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::VETERINARIANS);
+        return $app->exams()->publishResults($membre->workspaceId, $req->param('examId'), $membre->userId, false);
+    });
+
+    $r->get('/workspaces/{id}/students', static function (Request $req, App $app): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::VETERINARIANS);
+        return ['students' => $app->schoolStudents()->studentsOf($membre->workspaceId)];
+    });
+
+    $r->delete('/workspaces/{id}/students/{userId}', static function (Request $req, App $app): null {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
+        $app->schoolStudents()->remove($membre->workspaceId, $req->param('userId'));
+        return null;
+    });
+
+    // --- Étudiant ---------------------------------------------------------------------------
+
+    $r->get('/student/schools', static function (Request $req, App $app): array {
+        return ['schools' => $app->schoolStudents()->schoolsOf($req->requireUser()->id)];
+    });
+
+    $r->patch('/student/schools/{id}', static function (Request $req, App $app): array {
+        $userId = $req->requireUser()->id;
+        $numero = $req->json()['studentNumber'] ?? null;
+        if (!is_string($numero)) {
+            throw ApiException::validation('Le champ « studentNumber » doit être un texte.', 'studentNumber');
+        }
+        $app->schoolStudents()->refresh($req->param('id'), $userId, SchoolStudents::validerNumero($numero));
+        $ecole = array_values(array_filter(
+            $app->schoolStudents()->schoolsOf($userId),
+            static fn (array $e): bool => $e['workspaceId'] === $req->param('id')
+        ));
+        return $ecole[0];
+    });
+
+    $r->delete('/student/schools/{id}', static function (Request $req, App $app): null {
+        $userId = $req->requireUser()->id;
+        $app->schoolStudents()->requireEnrolled($req->param('id'), $userId);
+        $app->schoolStudents()->remove($req->param('id'), $userId);
+        return null;
+    });
+
+    $r->get('/student/exams', static function (Request $req, App $app): array {
+        return ['exams' => $app->exams()->listForStudent($req->requireUser()->id)];
+    });
+
+    $r->get('/student/exams/{examId}', static function (Request $req, App $app): array {
+        return $app->exams()->getForStudent($req->requireUser()->id, $req->param('examId'));
+    });
+
+    $r->post('/student/exams/{examId}/submission', static function (Request $req, App $app): array {
+        $copie = $req->json()['copy'] ?? null;
+        if (!is_string($copie) || $copie === '') {
+            throw ApiException::validation('La copie (texte JSON) est obligatoire.', 'copy');
+        }
+        $numero = $req->json()['studentNumber'] ?? null;
+        if ($numero !== null && !is_string($numero)) {
+            throw ApiException::validation('Le champ « studentNumber » doit être un texte.', 'studentNumber');
+        }
+        return $app->exams()->submit($req->requireUser()->id, $req->param('examId'), $copie, $numero);
+    });
+};

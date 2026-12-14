@@ -62,7 +62,7 @@ La navigation est manuelle (sans Voyager/Decompose). Les écrans sont décrits d
 
 | Fichier | Rôle |
 |---------|------|
-| `Screen.kt` | 26 destinations (sealed objects) |
+| `Screen.kt` | 27 destinations (sealed objects) |
 | `AppNavController.kt` | État mutable de navigation (`screen`, `selectedXxxId`, etc.) |
 | `AppNavHost.kt` | `when(nav.screen)` — dispatch vers les Composables d'écran |
 | `AppNavModels.kt` | `AppNavModels` (ViewModels) + `AppNavRepositories` (repos directs) |
@@ -172,6 +172,21 @@ par `ecritureAutorisee()`, ignorées sans message en lecture seule ; le bouton R
 (examen, étape, copie dépliée) est dans `ExamGradingViewModel` pour survivre à l'aller-retour ;
 `chargerExamenSiNouveau` ne recharge pas un examen déjà en mémoire. Sauvegarde / reprise : `DossierNotation`
 (barème et versions, notes, dernier import, copies en export API).
+
+### Notation d'examen en ligne (écoles)
+Conception : `docs/NOTATION_EXAMEN_EN_LIGNE.tex` ; serveur : `server/src/Exam/`, `Routes/exams.php`, migration
+0008 (aucune table Room). Client : `Examens/ServiceExamens` (`ClientExamens` sur `AppelApi`, implémenté par
+`ClientApiEnLigne` et `SyncApiClient` ; fourni par `SynchronisationService.examens()`, null sans session).
+Écran `Screen.ExamensEnLigne` (`ExamensEnLigneView`, `ExamensEnLigneViewModel` ; icône école de la liste des
+animaux, compte connecté) : onglets Étudiant / Enseignant. Étudiant = compte inscrit par une clé `etudiant`,
+jamais membre de l'école. « Rendre ma copie » (menu de la fiche animal, `DialogueRendreCopie`) :
+`preparerCopieARendre` (export de l'animal réduit à la consultation, rattaché à l'examen), figée côté
+serveur ; une nouvelle remise avant la clôture remplace la précédente. Notation : cartes
+`CarteCopiesEnLigne` (étape Copies) et `CarteNotesEnLigne` (étape Notes) ; `ExamGradingViewModel`
+`chercherExamenEnLigne` / `chargerCopiesEnLigne` (copie importée sous `prefixeCopieRemise` =
+`copie-<remise>-<n°>-`, `remiseDeLAnimal` ; fiches connues citées, ancienne remise retirée) /
+`publierNotesEnLigne` (`notesAPublier`). Moteur pur : `Data/CopieExamenEnLigne.kt`. Tests :
+`Examens/ExamensEnLigneTest` (faux serveur `FauxServeurExamens`), `server/tests/Integration/ExamensTest.php`.
 
 ### Mode troupeau
 Un animal peut être un **troupeau** : à la création (ou modification), choix « Individu / Troupeau » ;
@@ -312,7 +327,8 @@ La version web est entièrement en ligne (étude, « Aucune donnée sur le poste
   au changement d'espace (les dépôts communs lisent leurs tables dès leur création).
 
 Interface : `View/AppWeb.kt` (`SessionWebViewModel` : connexion avec TOTP, liste des espaces et rôle,
-changement d'espace, puis `AppPrincipale`). Fichiers en wasm (`Utils/FichiersNavigateur.kt`) : ouverture par
+changement d'espace — « Changer d'espace » et « Actualiser » relisent les espaces par `/auth/me` —, puis
+`AppPrincipale`). Fichiers en wasm (`Utils/FichiersNavigateur.kt`) : ouverture par
 `<input type="file">` (imports JSON, lot de copies d'examen, CSV), téléchargement (JSON, CSV, ZIP), PDF par la
 boîte d'impression du navigateur (`imprimerHtml`, cadre caché). Non porté : sauvegardes `.bak` et migration de
 VetNutri 2 (pas de base sur le poste), partage jsonbin et QR code (les clés jsonbin seraient publiées dans le

@@ -4,6 +4,20 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ## Non publié
 
+- Notation d'examen en ligne (écoles) : un enseignant (vétérinaire ou responsable d'une école) publie
+  un examen (identifiants d'examen et d'exercice de la notation, consignes, ouverture, clôture) et
+  donne aux étudiants une clé d'inscription « étudiant ». L'étudiant, inscrit sans aucun accès aux
+  données de l'école, traite le cas dans son espace puis « Rendre ma copie » depuis la fiche de
+  l'animal : la copie (l'animal, la consultation choisie et ses rations) est figée et déposée sur le
+  serveur, chiffrée ; une nouvelle remise avant la clôture remplace la précédente, plus aucune après.
+  Dans la notation, « Copies remises en ligne » charge les copies sous des identifiants propres à
+  chaque remise ; « Notes en ligne » publie ou dépublie les notes et leur détail par critère : chaque
+  étudiant ne voit que la sienne, après publication. Écran « Examens en ligne » (icône école de la
+  liste des animaux) pour les deux rôles ; version web et applications installées associées à un
+  compte. Serveur : migration `0008_examens.sql`, routes `/workspaces/{id}/exams…` et `/student/…`.
+- Version web : « Changer d'espace » et « Actualiser » relisent la liste des espaces du compte (une école
+  créée ou rejointe depuis la connexion y apparaît sans se reconnecter).
+
 - Version web complète : après la connexion et le choix de l'espace (liste des espaces avec le rôle,
   changement d'espace), le navigateur ouvre la même application que les versions installées : animaux
   et troupeaux, consultations, rations et analyse, graphiques, ordonnance, aliments, référentiels,

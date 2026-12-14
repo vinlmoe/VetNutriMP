@@ -54,7 +54,7 @@ class SyncApiClient(
         private val http: HttpClient,
         adresseServeur: String,
         private val sessions: SessionStore
-) {
+) : fr.vetbrain.vetnutri_mp.Examens.AppelApi {
     val baseUrl: String = normaliserAdresseServeur(adresseServeur)
 
     private var session: SessionSync? = null
@@ -191,6 +191,11 @@ class SyncApiClient(
             ReponseDuplication.serializer()
     )
 
+    // --- Appel générique (examens en ligne) ------------------------------------------------
+
+    override suspend fun appelJson(methode: String, chemin: String, corps: String?): String =
+            appel(HttpMethod.parse(methode), chemin, corps, null, texteBrut = true)
+
     // --- Transport ---------------------------------------------------------------------------
 
     private fun url(chemin: String) = "$baseUrl/api/v1$chemin"
@@ -211,7 +216,14 @@ class SyncApiClient(
         entetes.forEach { (nom, valeur) -> header(nom, valeur) }
     }
 
-    private suspend fun <T> appel(methode: HttpMethod, chemin: String, corps: String?, lecteur: KSerializer<T>?, csrf: Boolean = methode != HttpMethod.Get): T {
+    private suspend fun <T> appel(
+            methode: HttpMethod,
+            chemin: String,
+            corps: String?,
+            lecteur: KSerializer<T>?,
+            csrf: Boolean = methode != HttpMethod.Get,
+            texteBrut: Boolean = false
+    ): T {
         val entetes = enTetes(csrf)
         val reponse = executer {
             http.request(url(chemin)) {
@@ -227,6 +239,8 @@ class SyncApiClient(
             if (erreur.authentificationRequise) oublierSession()
             throw erreur
         }
+        @Suppress("UNCHECKED_CAST")
+        if (texteBrut) return texte as T
         @Suppress("UNCHECKED_CAST")
         if (lecteur == null) return Unit as T
         return try {

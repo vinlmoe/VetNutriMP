@@ -52,7 +52,7 @@ import kotlinx.serialization.json.put
  *
  * @param adresseServeur origine du site (`https://app.exemple.fr`), sans `/api/v1`.
  */
-class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) {
+class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) : fr.vetbrain.vetnutri_mp.Examens.AppelApi {
 
     private val base = adresseServeur.trimEnd('/')
     private var csrf: String? = null
@@ -165,6 +165,10 @@ class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) {
 
     /** Instantané complet de la base partagée, en texte (tests ; le navigateur le lit lui-même). */
     suspend fun instantaneTexte(): String = appel(HttpMethod.Get, "/catalog/snapshot", null, null, texteBrut = true)
+
+    /** Appel générique (examens en ligne) : corps de la réponse en texte. */
+    override suspend fun appelJson(methode: String, chemin: String, corps: String?): String =
+            appel(HttpMethod.parse(methode), chemin, corps, null, texteBrut = true)
 
     // --- Transport ---------------------------------------------------------------------------
 

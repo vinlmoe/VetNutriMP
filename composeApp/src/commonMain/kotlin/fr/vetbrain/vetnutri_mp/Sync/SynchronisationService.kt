@@ -79,6 +79,12 @@ interface SynchronisationService {
     suspend fun proposer(table: String, id: String, revision: Boolean, justification: String, source: String?): ResultatActionSync
 
     suspend fun mesPropositions(): ResultatPropositions
+
+    /**
+     * Notation d'examen en ligne (écoles, copies rendues, notes publiées) avec la session du
+     * compte ; null sans session ouverte (application sans compte : la fonction est masquée).
+     */
+    suspend fun examens(): fr.vetbrain.vetnutri_mp.Examens.ServiceExamens?
 }
 
 /** Lignes de l'appareil par table synchronisée (seulement les tables non vides). */

@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.*
 import androidx.compose.material.DrawerState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
@@ -311,6 +312,12 @@ private fun AnimalDetailLayout(
         var shareLink by remember { mutableStateOf<fr.vetbrain.vetnutri_mp.Service.ShareLink?>(null) }
         var showShareDialog by remember { mutableStateOf(false) }
         var showAnonymizationDialog by remember { mutableStateOf(false) }
+        // Examens en ligne : « Rendre ma copie » (compte connecté seulement)
+        var showRendreCopie by remember { mutableStateOf(false) }
+        val synchronisationExamens = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
+        val sessionExamens = synchronisationExamens?.etat?.collectAsState()?.value?.sessionOuverte == true
+        val lectureSeuleExamens by viewModel.lectureSeule.collectAsState()
+        val consultationExamens by viewModel.selectedConsultation.collectAsState()
         val shareLauncher = fr.vetbrain.vetnutri_mp.Utils.rememberShareLauncher()
         
         // État pour l'éditeur de texte enrichi
@@ -582,6 +589,23 @@ private fun AnimalDetailLayout(
                         }
                         }
 
+                        // Rendre la copie d'un examen en ligne (étudiant inscrit dans une école)
+                        if (sessionExamens && !lectureSeuleExamens && !animalDetails.uuid.startsWith(fr.vetbrain.vetnutri_mp.Data.PREFIXE_COPIE_EN_LIGNE)) {
+                                Spacer(modifier = Modifier.height(AppSizes.paddingSmall))
+                                Button(
+                                        onClick = { showRendreCopie = true },
+                                        colors = ButtonDefaults.buttonColors(
+                                                backgroundColor = VetNutriColors.Primary,
+                                                contentColor = VetNutriColors.OnPrimary
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                ) {
+                                        Icon(imageVector = Icons.Default.School, contentDescription = translate("examens.rendreCopie"))
+                                        Spacer(modifier = Modifier.width(AppSizes.paddingSmall))
+                                        Text(text = translate("examens.rendreCopie"))
+                                }
+                        }
+
                         // Bouton retour
                         Spacer(modifier = Modifier.height(AppSizes.paddingSmall))
                         Button(
@@ -624,6 +648,21 @@ private fun AnimalDetailLayout(
         // Contenu de la section courante, dialogues et messages
         val contenu: @Composable BoxScope.() -> Unit = {
                 SnackbarHost(hostState = snackbarHostState)
+
+                if (showRendreCopie && synchronisationExamens != null) {
+                        val examensViewModel = fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel(synchronisationExamens, animalDetails.uuid) {
+                                fr.vetbrain.vetnutri_mp.ViewModel.ExamensEnLigneViewModel({ synchronisationExamens.examens() })
+                        }
+                        DialogueRendreCopie(
+                                viewModel = examensViewModel,
+                                animal = animalDetails,
+                                consultationInitiale = consultationExamens?.uuid,
+                                exporterAnimal = {
+                                        settingsViewModel.exportAnimalJson(animalDetails, equationRepository, recipeRepository, conseilRepository)
+                                },
+                                onDismiss = { showRendreCopie = false }
+                        )
+                }
 
                 // Dialog d'anonymisation
                 if (showAnonymizationDialog) {

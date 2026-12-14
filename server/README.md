@@ -37,13 +37,14 @@ server/
 │   │                    Proposals (propositions, changements en attente), CatalogPublisher,
 │   │                    CatalogGroups (groupes, partages), GroupVisibility (fiches lisibles
 │   │                    par un autre espace), GroupCatalog (fiches de groupe, duplication)
+│   ├── Exam/            ExamService (examens, remises, notes), SchoolStudents (étudiants d'une école)
 │   ├── Admin/           AdminLog, AdminBootstrap (premier administrateur)
 │   ├── Mail/            Mailer (mail() d'OVH, mémoire), MailTemplates
 │   ├── Maintenance/     Purger (tâche planifiée)
 │   ├── Schema/          DataSchema (règles), RoomSchemaConverter (schéma Room → SQL),
 │   │                    RoomTables (métadonnées des tables synchronisées, générées)
 │   └── Support/         Clock, Dates, Uuid, Tokens, Log
-├── migrations/          NNNN_nom.sql (0003 : générée depuis le schéma Room ; 0004 à 0006 : à la main)
+├── migrations/          NNNN_nom.sql (0003 : générée depuis le schéma Room ; 0004 à 0008 : à la main)
 ├── bin/                 ligne de commande : migrate.php, cron.php, genkey.php,
 │                        make-admin.php, import-catalog.php,
 │                        generate-data-schema.php (développement)
@@ -1246,6 +1247,40 @@ modifie librement.
   dans la base partagée (proposition acceptée telle quelle) sort des fiches de groupe et se lit dans
   l'instantané.
 
+## Notation d'examen en ligne (écoles)
+
+Conception : [docs/NOTATION_EXAMEN_EN_LIGNE.tex](../docs/NOTATION_EXAMEN_EN_LIGNE.tex). Code :
+`src/Exam/`, `src/Routes/exams.php` ; migration `0008_examens.sql` (`school_students`, `exams`,
+`exam_submissions`, `exam_results`) ; tests : `tests/Integration/ExamensTest.php`.
+
+- **Étudiant** : compte personnel inscrit dans une école par une clé d'invitation de rôle `etudiant`
+  (`POST /api/v1/workspaces/{école}/invitations {role: "etudiant", …}`, école seulement : 422 sinon),
+  utilisée à l'inscription (`invitationKey`) ou par `POST /api/v1/invitations/redeem`. Il n'est
+  **pas** membre de l'école : `/workspaces/{école}/…` lui répond 404 et l'école n'apparaît pas dans
+  `/workspaces`. `etudiant` n'est jamais un rôle de membre.
+- **Enseignant** : vétérinaire ou responsable de l'école (les autres membres lisent la liste des
+  examens, sans copie ni écriture : 403).
+- Chiffré avec la clé de l'école : identité de l'étudiant (nom, courriel, numéro), copie, nom de
+  l'animal, note et détail.
+
+| Route | Effet |
+|-------|-------|
+| `GET /api/v1/workspaces/{id}/exams` · `GET …/exams/{examId}` | examens de l'école (membre) |
+| `POST /api/v1/workspaces/{id}/exams` `{examCode, exerciseCode, title, instructions, opensAt, closesAt, status}` | crée (vétérinaire, responsable) → **201** ; hors école : 403 `not_a_school` ; identifiants pris : 409 `exam_code_taken` |
+| `PATCH …/exams/{examId}` `{…, rowVersion}` | modifie, clôt (`status: "clos"`), rouvre ; version périmée : 409 `exam_version_mismatch` |
+| `DELETE …/exams/{examId}` | supprime un examen sans remise (sinon 409 `exam_has_submissions`) → 204 |
+| `GET …/exams/{examId}/submissions[?withCopies=1]` | copies remises : identité, remise (`attempt`), note enregistrée, copie si demandée |
+| `PUT …/exams/{examId}/results` `{results: [{submissionId, score, maxScore, detail: [{label, points, maxPoints, ok}], comment}]}` | enregistre des notes → `{saved, exam}` |
+| `POST` / `DELETE …/exams/{examId}/results/publish` | publie / dépublie les notes → examen |
+| `GET /api/v1/workspaces/{id}/students` | étudiants inscrits (vétérinaire, responsable) |
+| `DELETE /api/v1/workspaces/{id}/students/{userId}` | retire un étudiant (responsable) → 204 |
+| `GET /api/v1/student/schools` · `PATCH /student/schools/{id}` `{studentNumber}` · `DELETE /student/schools/{id}` | écoles de l'étudiant, numéro d'étudiant, quitter l'école |
+| `GET /api/v1/student/exams` · `GET /student/exams/{examId}` | examens publiés ou clos de ses écoles (jamais les brouillons), sa remise, sa note **si publiée** |
+| `POST /api/v1/student/exams/{examId}/submission` `{copy, studentNumber?}` | rend la copie (export JSON : un animal, au moins une consultation ; 4 Mio au plus : 413 `copy_too_large`) ; hors période ou examen clos : 409 `exam_not_open` / `exam_closed` |
+
+Une nouvelle remise avant la clôture **remplace** la précédente (même ligne, `attempt` + 1) ; une note
+déjà enregistrée reste celle de la remise notée et l'étudiant la voit marquée `outdated`.
+
 ## Tables de données (migrations 0003 à 0007)
 
 `migrations/0003_donnees.sql` (38 tables) est **générée** depuis le schéma Room exporté
@@ -1270,7 +1305,8 @@ ajoute `catalog_reserved_ids`, `catalog_versions.source_sha256` et la colonne g�
 `0006_visibilite_groupes.sql` (à la main, appliquée après elle : ordre des noms) ajoute
 `catalog_share_grants` et un index de `catalog_shares` ; `0007_index_citations.sql` (à la main)
 indexe les citations comptées par la règle des versions (`NUTRIENT_VALUES.nutrientLabel`, préfixe de
-`CONSULTATIONS.referenceGeneraleId`). La
+`CONSULTATIONS.referenceGeneraleId`) ; `0008_examens.sql` (à la main) ajoute la notation d'examen en ligne
+(voir plus haut). La
 vérification `--check` ne porte que sur 0003. Décisions et détail :
 [docs/schema-donnees.md](docs/schema-donnees.md).
 

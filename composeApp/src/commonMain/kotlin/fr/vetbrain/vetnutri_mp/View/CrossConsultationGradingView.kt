@@ -375,6 +375,13 @@ private fun EtapeCopies(
     var journalOuvert by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    // Copies remises en ligne (compte connecté : version web, ou application associée à un compte)
+    val synchronisation = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
+    val sessionOuverte = synchronisation?.etat?.collectAsState()?.value?.sessionOuverte == true
+    if (synchronisation != null && sessionOuverte) {
+        CarteCopiesEnLigne(analysisViewModel, gradingViewModel, examId, exerciseId, synchronisation, isImportingBins)
+    }
+
     CarteNotation(translate("notation.lotJsonTitre"), aide = translate("notation.lotJsonAide")) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { rattacher = !rattacher }) {
             Checkbox(checked = rattacher, onCheckedChange = { rattacher = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
@@ -494,6 +501,85 @@ private fun EtapeCopies(
                         Icon(Icons.Default.Visibility, contentDescription = translate("notation.voirCopie"), tint = VetNutriColors.Primary, modifier = Modifier.size(18.dp))
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Source « Copies remises en ligne » : examen de l'école aux mêmes identifiants, chargement des copies. */
+@Composable
+private fun CarteCopiesEnLigne(
+        analysisViewModel: CrossConsultationAnalysisViewModel,
+        gradingViewModel: ExamGradingViewModel,
+        examId: String,
+        exerciseId: String,
+        synchronisation: fr.vetbrain.vetnutri_mp.Sync.SynchronisationService,
+        importEnCours: Boolean
+) {
+    val trouve by gradingViewModel.examenEnLigne.collectAsState()
+    val operation by gradingViewModel.operationEnLigne.collectAsState()
+    val scope = rememberCoroutineScope()
+    val chercher: () -> Unit = {
+        scope.launch { synchronisation.examens()?.let { gradingViewModel.chercherExamenEnLigne(it, examId, exerciseId) } }
+    }
+    LaunchedEffect(examId, exerciseId) { chercher() }
+    CarteNotation(translate("notation.enLigne.titre"), aide = translate("notation.enLigne.aide"), action = {
+        if (operation) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = VetNutriColors.Primary)
+        TextButton(onClick = chercher, enabled = !operation) { Text(translate("notation.enLigne.rechercher"), fontSize = 12.sp) }
+    }) {
+        val t = trouve
+        if (t == null) {
+            Text(translate("notation.enLigne.aucunExamen", examId, exerciseId), fontSize = 13.sp, color = AmbreNotation)
+        } else {
+            Text(translate("notation.enLigne.examenTrouve", t.examen.title, t.ecoleNom, t.examen.submissions.toString()),
+                    fontSize = 13.sp, color = VertNotation)
+            Button(
+                    onClick = {
+                        scope.launch {
+                            val service = synchronisation.examens() ?: return@launch
+                            gradingViewModel.chargerCopiesEnLigne(service) {
+                                analysisViewModel.loadConsultations()
+                                gradingViewModel.loadGrades(examId, exerciseId)
+                                chercher()
+                            }
+                        }
+                    },
+                    enabled = !importEnCours && !operation,
+                    colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = VetNutriColors.OnPrimary)
+            ) {
+                Icon(Icons.Default.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(translate("notation.enLigne.charger"))
+            }
+        }
+    }
+}
+
+/** Publication des notes des copies remises en ligne (étape Notes). */
+@Composable
+private fun CarteNotesEnLigne(gradingViewModel: ExamGradingViewModel, rule: ExamGradingRuleSet?, nbNotes: Int) {
+    val synchronisation = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current ?: return
+    val trouve by gradingViewModel.examenEnLigne.collectAsState()
+    val operation by gradingViewModel.operationEnLigne.collectAsState()
+    val t = trouve ?: return
+    val scope = rememberCoroutineScope()
+    val publier: (Boolean) -> Unit = { oui ->
+        scope.launch {
+            val service = synchronisation.examens() ?: return@launch
+            gradingViewModel.publierNotesEnLigne(service, oui) { c -> libelleCritere(c, rule) }
+        }
+    }
+    CarteNotation(translate("notation.enLigne.notesTitre"), aide = translate("notation.enLigne.notesAide")) {
+        Text(translate(if (t.examen.gradesPublished) "notation.enLigne.notesVisibles" else "notation.enLigne.notesMasquees"),
+                fontSize = 13.sp, color = if (t.examen.gradesPublished) VertNotation else AmbreNotation)
+        FlowRow(mainAxisSpacing = 8.dp, crossAxisSpacing = 8.dp) {
+            Button(
+                    onClick = { publier(true) },
+                    enabled = nbNotes > 0 && !operation,
+                    colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = VetNutriColors.OnPrimary)
+            ) { Text(translate(if (t.examen.gradesPublished) "notation.enLigne.republier" else "notation.enLigne.publier")) }
+            if (t.examen.gradesPublished) OutlinedButton(onClick = { publier(false) }, enabled = !operation) {
+                Text(translate("notation.enLigne.depublier"))
             }
         }
     }
@@ -1020,6 +1106,7 @@ private fun EtapeNotes(
         grades.isEmpty() && pointsDisponibles > 0.0 -> Text(translate("notation.notesAide"), fontSize = 13.sp, color = discretNotation())
     }
     rule?.let { BilanBareme(it, pointsDisponibles) }
+    CarteNotesEnLigne(gradingViewModel, rule, grades.size)
 
     stats?.let { s ->
         FlowRow(mainAxisSpacing = 8.dp, crossAxisSpacing = 8.dp) {

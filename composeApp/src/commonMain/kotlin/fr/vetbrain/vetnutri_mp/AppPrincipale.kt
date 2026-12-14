@@ -130,7 +130,10 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
         ExamGradingViewModel(
             repository = examGradingRepository,
             exportImportRepository = exportImportRepository,
-            fileService = fileService
+            fileService = fileService,
+            foodRepository = foodRepository,
+            referenceRepository = referenceRepository,
+            animalRepository = animalRepository
         )
     }
     val animalDetailViewModel = rememberViewModel {

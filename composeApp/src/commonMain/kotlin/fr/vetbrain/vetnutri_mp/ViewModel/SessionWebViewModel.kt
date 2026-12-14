@@ -146,10 +146,31 @@ class SessionWebViewModel(
         scope.launch { _etat.value = ouvrir(courant.profil, espace) }
     }
 
-    /** Retour au choix de l'espace (les données de l'espace quitté restent en mémoire jusqu'au suivant). */
+    /**
+     * Retour au choix de l'espace (les données de l'espace quitté restent en mémoire jusqu'au
+     * suivant). La liste des espaces est relue : une école créée ou rejointe depuis la connexion
+     * y figure.
+     */
     fun changerEspace() {
         val courant = _etat.value as? EtatSessionWeb.EspaceOuvert ?: return
-        _etat.value = EtatSessionWeb.ChoixEspace(courant.profil)
+        scope.launch {
+            val profil = profilAJour(courant.profil) ?: return@launch
+            if (_etat.value === courant) _etat.value = EtatSessionWeb.ChoixEspace(profil)
+        }
+    }
+
+    /** Profil relu (espaces du compte) ; l'ancien si la lecture échoue ; null si la session est perdue. */
+    private suspend fun profilAJour(ancien: ProfilApi): ProfilApi? = try {
+        api.profil().takeIf { it.user.id == ancien.user.id } ?: ancien
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
+        if ((e as? ApiException)?.authentificationRequise == true) {
+            _etat.value = EtatSessionWeb.Connexion(erreur = e.message)
+            null
+        } else {
+            AppLog.d("SessionWebViewModel", "Espaces non relus : ${e.message}")
+            ancien
+        }
     }
 
     /** Relit les changements faits ailleurs (autre poste, application installée). */
@@ -161,6 +182,11 @@ class SessionWebViewModel(
                 e.rethrowIfCancellation()
                 if ((e as? ApiException)?.authentificationRequise == true) _etat.value = EtatSessionWeb.Connexion(erreur = e.message)
                 else fr.vetbrain.vetnutri_mp.Utils.UserErrors.report(e.message ?: translate("web.erreur.lecture"), e)
+            }
+            // Espaces du compte relus (école créée ou rejointe : « Changer d'espace » apparaît)
+            (_etat.value as? EtatSessionWeb.EspaceOuvert)?.let { ouvert ->
+                val profil = profilAJour(ouvert.profil)
+                if (profil != null && _etat.value === ouvert) _etat.value = ouvert.copy(profil = profil)
             }
             apres()
         }

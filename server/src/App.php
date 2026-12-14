@@ -27,6 +27,8 @@ use VetNutri\Crypto\KeyRing;
 use VetNutri\Crypto\MasterKey;
 use VetNutri\Db\Database;
 use VetNutri\Db\Migrator;
+use VetNutri\Exam\ExamService;
+use VetNutri\Exam\SchoolStudents;
 use VetNutri\Http\Kernel;
 use VetNutri\Http\Router;
 use VetNutri\Mail\FileMailer;
@@ -361,6 +363,26 @@ final class App
         return $this->service('invitations', fn (): InvitationService => new InvitationService(
             $this->db(),
             $this->workspaces(),
+            $this->clock(),
+            $this->schoolStudents(),
+        ));
+    }
+
+    public function schoolStudents(): SchoolStudents
+    {
+        return $this->service('schoolStudents', fn (): SchoolStudents => new SchoolStudents(
+            $this->db(),
+            $this->cipher(),
+            $this->clock(),
+        ));
+    }
+
+    public function exams(): ExamService
+    {
+        return $this->service('exams', fn (): ExamService => new ExamService(
+            $this->db(),
+            $this->cipher(),
+            $this->schoolStudents(),
             $this->clock(),
         ));
     }
