@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<!--
+  Page ouverte par le lien du courriel de confirmation (/confirmer-adresse#jeton=…,
+  MailTemplates::emailVerification) : appelle POST /api/v1/auth/verify-email.
+  Script dans un fichier à part (CSP du site : script-src 'self').
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Confirmer mon adresse — VetNutri</title>
+<link rel="stylesheet" href="/liens-courriel.css">
+</head>
+<body data-page="confirmation">
+<main>
+<h1>VetNutri</h1>
+<h2 data-en="Confirm my email address">Confirmer mon adresse</h2>
+<form id="formulaire">
+<p data-en="Press the button to confirm your email address and complete your registration.">Appuyez sur le bouton pour confirmer votre adresse électronique et finaliser votre inscription.</p>
+<button id="valider" type="submit" class="bouton" data-en="Confirm my address">Confirmer mon adresse</button>
+</form>
+<p id="etat" role="status"></p>
+<noscript><p class="erreur">Cette page a besoin de JavaScript. / This page requires JavaScript.</p></noscript>
+</main>
+<script src="/liens-courriel.js"></script>
+</body>
+</html>

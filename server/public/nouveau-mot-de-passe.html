@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<!--
+  Page ouverte par le lien du courriel de réinitialisation (/nouveau-mot-de-passe#jeton=…,
+  MailTemplates::passwordReset) : appelle POST /api/v1/auth/password/reset.
+  Script dans un fichier à part (CSP du site : script-src 'self').
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Nouveau mot de passe — VetNutri</title>
+<link rel="stylesheet" href="/liens-courriel.css">
+</head>
+<body data-page="mot-de-passe">
+<main>
+<h1>VetNutri</h1>
+<h2 data-en="New password">Nouveau mot de passe</h2>
+<form id="formulaire">
+<p data-en="Choose a new password of at least 12 characters. All your open sessions will be closed.">Choisissez un nouveau mot de passe d'au moins 12 caractères. Toutes vos sessions ouvertes seront fermées.</p>
+<label for="nouveau" data-en="New password">Nouveau mot de passe</label>
+<input id="nouveau" type="password" autocomplete="new-password" minlength="12" required>
+<label for="confirmation" data-en="Confirm the password">Confirmer le mot de passe</label>
+<input id="confirmation" type="password" autocomplete="new-password" minlength="12" required>
+<button id="valider" type="submit" class="bouton" data-en="Change my password">Changer mon mot de passe</button>
+</form>
+<p id="etat" role="status"></p>
+<noscript><p class="erreur">Cette page a besoin de JavaScript. / This page requires JavaScript.</p></noscript>
+</main>
+<script src="/liens-courriel.js"></script>
+</body>
+</html>
