@@ -249,6 +249,25 @@ class RoomSyncLocalStore(private val database: RoomDatabase) : SyncLocalStore {
         database.useWriterConnection { t ->
             t.immediateTransaction {
                 var total = 0
+                // Ligne en attente dont la ligne parente n'existe plus sur l'appareil (reste d'une
+                // ration ou d'une fiche supprimée sans cascade) : invisible dans l'application, et le
+                // serveur la refuserait à chaque passage (`parent_missing`). Elle est retirée.
+                for (table in TablesSynchronisees.tables) {
+                    val parent = table.parent ?: continue
+                    val cleParent = TablesSynchronisees.requise(parent.table).cle.singleOrNull() ?: continue
+                    val cle = "json_array(" + table.cle.joinToString(", ") { "`$it`" } + ")"
+                    execute(
+                            "DELETE FROM `${table.nom}` WHERE $cle IN (SELECT rowKey FROM SYNC_PENDING " +
+                                    "WHERE tableName = '${table.nom}' AND op = 'upsert') " +
+                                    "AND `${parent.colonne}` NOT IN (SELECT `$cleParent` FROM `${parent.table}`)"
+                    )
+                    val retirees = changements(this)
+                    total += retirees
+                    if (retirees > 0) {
+                        AppLog.w("SyncStore", "$retirees ligne(s) orpheline(s) de ${table.nom} retirée(s) : " +
+                                "ligne parente absente de ${parent.table}.")
+                    }
+                }
                 for (table in TablesSynchronisees.tables) {
                     val absente = "tableName = '${table.nom}' AND op = 'upsert' AND rowKey NOT IN " +
                             "(SELECT ${cleSql(table)} FROM `${table.nom}` T)"

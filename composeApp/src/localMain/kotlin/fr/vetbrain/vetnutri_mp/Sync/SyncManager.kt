@@ -506,7 +506,12 @@ class SyncManager(
 
     private suspend fun signalerErreur(e: Exception) {
         val message = messageErreur(e)
-        AppLog.w("SyncManager", "Synchronisation interrompue : $message")
+        if (e is ApiException) {
+            AppLog.w("SyncManager", "Synchronisation interrompue : $message (HTTP ${e.status}, code ${e.code})")
+        } else {
+            // Erreur locale (base, lecture de l'instantané…) : la trace dit où.
+            AppLog.w("SyncManager", "Synchronisation interrompue : $message", e)
+        }
         if (e is ApiException && e.authentificationRequise) {
             _etat.update { it.copy(sessionOuverte = false, reconnexionRequise = true) }
         }

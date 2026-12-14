@@ -324,6 +324,24 @@ class SyncEngineRobustesseTest {
         assertTrue(ecartees.any { it.ligneEcartee!!.contains("Nouveau") })
     }
 
+    // --- Ligne orpheline : parent absent de l'appareil ------------------------------------------
+
+    @Test
+    fun ligneOrphelineEnAttenteEstRetireeAuLieuDEtreRefuseeAChaquePassage() = runBlocking<Unit> {
+        val (a, _) = deuxAppareilsSynchronises()
+        // Variable de ration dont la ration n'existe pas (reste d'une suppression sans cascade).
+        a.base.executer("PRAGMA foreign_keys = OFF")
+        a.base.inserer("RATION_SUPPLEMENTAL_VARIABLES", "idRation" to "ra-disparue", "variableKind" to 0, "value" to 50.0)
+        a.base.executer("PRAGMA foreign_keys = ON")
+        assertEquals(1, a.store.attente().count { it.table == "RATION_SUPPLEMENTAL_VARIABLES" })
+
+        val bilan = a.moteur.synchroniser()
+        assertEquals(0, bilan.refusees)
+        assertEquals(0L, a.compter("RATION_SUPPLEMENTAL_VARIABLES"), "ligne orpheline retirée de l'appareil")
+        assertTrue(a.store.attente(inclureBloquees = true).isEmpty(), "plus rien à envoyer ni de refus")
+        assertEquals(1L, a.compter("RATIONS"), "les lignes rattachées à un parent présent restent")
+    }
+
     // --- S8 : fichier de session -----------------------------------------------------------------
 
     @Test

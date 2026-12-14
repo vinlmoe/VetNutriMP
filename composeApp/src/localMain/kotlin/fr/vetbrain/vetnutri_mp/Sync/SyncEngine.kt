@@ -57,7 +57,9 @@ class SyncEngine(
         val etat = store.lireEtat()
         val espace = etat.workspaceId ?: throw SyncException("Aucun espace choisi.")
         if (!etat.initialUploadDone) throw SyncException("Envoyez d'abord les données de cet appareil.")
-        store.nettoyerAttenteOrpheline()
+        val nettoyees = store.nettoyerAttenteOrpheline()
+        if (nettoyees > 0) AppLog.i(TAG, "$nettoyees modification(s) sans ligne ou sans parent retirée(s) de la file.")
+        AppLog.i(TAG, "Passage : révision ${etat.lastRevision}, catalogue v${etat.catalogVersion}, à envoyer ${resumeAttente()}.")
         val lectureSeule = classerModificationsEnLectureSeule()
         progression(EtapeSync.CATALOGUE)
         val bilanCatalogue = mettreAJourCatalogue(initial = false, forcer = lectureSeule.catalogue || etat.catalogForceReload)
@@ -80,11 +82,21 @@ class SyncEngine(
             )
         }
         store.modifierEtat { it.copy(lastSyncAt = TimeStamp(), lastError = null) }
+        val (restantes, bloquees) = store.compterAttente()
+        AppLog.i(TAG, "Passage terminé : ${envoi.envoyees} envoyée(s), $recues reçue(s), ${envoi.conflits} conflit(s), " +
+                "${envoi.refusees} refusée(s), ${envoi.nouvellesVersions} nouvelle(s) version(s) ; " +
+                "reste $restantes en attente, $bloquees refusée(s) ; révision ${store.lireEtat().lastRevision}.")
         return envoi.copy(
                 recues = recues,
                 conversions = bilanCatalogue?.conversions?.size ?: 0,
                 catalogueVersion = bilanCatalogue?.version
         )
+    }
+
+    /** Modifications en attente par table (« RATIONS 3, ALIMENTS 12 »), pour le journal. */
+    private suspend fun resumeAttente(): String {
+        val parTable = store.attente(inclureBloquees = true).groupingBy { it.table }.eachCount()
+        return if (parTable.isEmpty()) "rien" else parTable.entries.joinToString(", ") { "${it.key} ${it.value}" }
     }
 
     /**
@@ -101,7 +113,20 @@ class SyncEngine(
         val bilanCatalogue = mettreAJourCatalogue(initial = true, forcer = true)
         progression(EtapeSync.FICHES_DE_GROUPE)
         mettreAJourFichesDeGroupe(espace, forcer = true)
-        store.marquerToutEnAttente()
+        val marquees = store.marquerToutEnAttente()
+        // Contrôle du doublon de la base partagée : les fiches du catalogue marquées ici partent comme
+        // fiches personnelles de l'espace. Celles de l'instantané (portée « shared ») n'y sont jamais.
+        val racines = store.attente(inclureBloquees = true)
+                .filter { TablesSynchronisees.table(it.table)?.let { t -> t.catalogue && t.parent == null } == true }
+                .groupingBy { it.table }.eachCount()
+        AppLog.i(TAG, "Envoi initial : $marquees ligne(s) à envoyer (${resumeAttente()}). Catalogue reçu : " +
+                "${bilanCatalogue?.lignes ?: 0} ligne(s), ${bilanCatalogue?.echecs ?: 0} échec(s), " +
+                "${bilanCatalogue?.conversions?.size ?: 0} conversion(s). Fiches envoyées comme personnelles (absentes de la " +
+                "base partagée) : ${if (racines.isEmpty()) "aucune" else racines.entries.joinToString(", ") { "${it.key} ${it.value}" }}.")
+        if ((bilanCatalogue?.echecs ?: 0) > 0) {
+            AppLog.w(TAG, "Des lignes du catalogue partagé n'ont pas été appliquées : leurs fiches locales partent " +
+                    "comme fiches personnelles (doublon possible de la base partagée).")
+        }
         store.modifierEtat { it.copy(initialUploadDone = true, trackingEnabled = true, lastRevision = 0) }
         return synchroniser().let {
             it.copy(
@@ -200,7 +225,10 @@ class SyncEngine(
                 is TelechargementInstantane.Inchange -> return null
                 is TelechargementInstantane.Telecharge -> Unit
             }
-            return catalogue.appliquer(fichier, initial, distante.sha256)
+            return catalogue.appliquer(fichier, initial, distante.sha256).also {
+                AppLog.i(TAG, "Catalogue partagé v${it.version} appliqué : ${it.lignes} ligne(s), ${it.conversions.size} " +
+                        "conversion(s), ${it.supprimees} fiche(s) retirée(s), ${it.echecs} échec(s).")
+            }
         } finally {
             try {
                 FileSystem.SYSTEM.delete(fichier, mustExist = false)
@@ -312,6 +340,7 @@ class SyncEngine(
         }
         // Refus encore présents après les nouveaux essais : bloqués (pas de boucle d'un passage à l'autre).
         for ((m, erreur) in reessais.values) {
+            AppLog.w(TAG, "Refus définitif de ce passage : ${m.table} ${m.cle} → ${erreur.code} : ${erreur.message}")
             if (store.bloquerSiInchangee(m, erreur.code, erreur.message.ifBlank { erreur.code })) {
                 bilan = bilan.copy(refusees = bilan.refusees + 1)
             }
@@ -489,6 +518,10 @@ class SyncEngine(
         val c = p.changement
         val code = r.error?.code.orEmpty()
         val message = r.error?.message?.ifBlank { null } ?: code
+        if (r.status != "applied") {
+            AppLog.w(TAG, "Envoi (tour $tour) ${m.table} ${m.cle} ${if (c.deleted) "suppression" else "écriture"} " +
+                    "base=${c.baseRowVersion} → ${r.status} $code : $message")
+        }
         return when (r.status) {
             "applied" -> {
                 reessais.remove(m.table + "|" + m.cle)
@@ -712,7 +745,7 @@ class SyncEngine(
                 appliquee
             } catch (ex: Exception) {
                 ex.rethrowIfCancellation()
-                AppLog.d("SyncEngine", "Ligne reçue gardée pour plus tard (${c.table}) : ${ex.message}")
+                AppLog.w(TAG, "Ligne reçue gardée pour plus tard (${c.table} $cle, révision ${c.revision}) : ${ex.message}")
                 e.mettreEnInstance(c.table, cle, Json.encodeToString(ChangementRecu.serializer(), c), c.revision,
                         ex.message ?: ex::class.simpleName)
                 false
@@ -923,6 +956,7 @@ class SyncEngine(
     }
 
     companion object {
+        private const val TAG = "SyncEngine"
         const val TAILLE_LOT = 500
         const val OCTETS_LOT = 4 * 1024 * 1024
         const val TAILLE_PAGE = 500

@@ -15,6 +15,11 @@ object AppLog {
         if (debugEnabled) println("D/$tag: $message")
     }
 
+    /** Information toujours émise (bilan d'une opération longue : synchronisation…). */
+    fun i(tag: String, message: String) {
+        println("I/$tag: $message")
+    }
+
     fun w(tag: String, message: String, throwable: Throwable? = null) {
         println("W/$tag: $message" + throwable.suffix())
     }
