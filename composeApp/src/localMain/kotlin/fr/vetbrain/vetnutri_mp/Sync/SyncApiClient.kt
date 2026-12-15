@@ -49,11 +49,16 @@ expect fun creerClientHttpSync(): HttpClient
  * plutôt que par le module de cookies de Ktor, pour le conserver dans [SessionStore] et parce que
  * ce cookie `Secure` ne partirait pas vers le serveur de développement en http. Jeton CSRF (exigé
  * par toute écriture) : réponse de la connexion ou `GET /auth/me`.
+ *
+ * Débit : chaque requête prend un créneau du [RegulateurDebit] ; si le serveur répond quand même
+ * 429 `rate_limited` (autre appareil du même compte), la requête repart après le délai annoncé.
  */
 class SyncApiClient(
         private val http: HttpClient,
         adresseServeur: String,
-        private val sessions: SessionStore
+        private val sessions: SessionStore,
+        /** Créneaux des requêtes : l'application ne dépasse pas le plafond du serveur. */
+        private val regulateur: RegulateurDebit = RegulateurDebit()
 ) : fr.vetbrain.vetnutri_mp.Examens.AppelApi {
     val baseUrl: String = normaliserAdresseServeur(adresseServeur)
 
@@ -231,6 +236,27 @@ class SyncApiClient(
             texteBrut: Boolean = false,
             appareil: String? = null
     ): T {
+        var reprises = 0
+        while (true) {
+            try {
+                return appelUnique(methode, chemin, corps, lecteur, csrf, texteBrut, appareil)
+            } catch (e: ApiException) {
+                // Plafond de requêtes : le serveur n'a rien fait de celle-ci, elle repart telle quelle.
+                if (!e.debitDepasse || reprises++ >= RegulateurDebit.REPRISES) throw e
+                kotlinx.coroutines.delay(RegulateurDebit.attenteApresRefus(e))
+            }
+        }
+    }
+
+    private suspend fun <T> appelUnique(
+            methode: HttpMethod,
+            chemin: String,
+            corps: String?,
+            lecteur: KSerializer<T>?,
+            csrf: Boolean,
+            texteBrut: Boolean,
+            appareil: String?
+    ): T {
         val entetes = enTetes(csrf).let { liste ->
             // Connexion seulement (aucune session ouverte : pas d'autre en-tête Cookie).
             if (appareil == null) liste else liste + ("Cookie" to "$COOKIE_APPAREIL=$appareil")
@@ -262,6 +288,7 @@ class SyncApiClient(
     }
 
     private suspend fun <T> executer(bloc: suspend () -> T): T = try {
+        regulateur.attendre()
         bloc()
     } catch (e: SyncException) {
         throw e
@@ -283,7 +310,7 @@ class SyncApiClient(
                 401 -> "Session expirée : reconnectez-vous."
                 403 -> "Action non autorisée."
                 404 -> "Ressource introuvable."
-                429 -> "Trop de tentatives : réessayez plus tard."
+                429 -> "Trop de demandes : réessayez plus tard."
                 503 -> "Serveur occupé : réessayez dans quelques instants."
                 else -> "Erreur du serveur ($statut)."
             }

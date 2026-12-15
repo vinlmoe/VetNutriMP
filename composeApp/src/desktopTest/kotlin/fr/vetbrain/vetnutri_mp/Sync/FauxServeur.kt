@@ -104,6 +104,16 @@ class FauxServeur(val espace: String = "ws-1") {
 
     val requetes = mutableListOf<String>()
 
+    /** Défi anti-robot de l'inscription : bits exigés ; null = pas de défi ([defiConnu] faux : route absente, 404). */
+    var difficulteDefi: Int? = null
+    var defiConnu = true
+    var defisRemis = 0
+    val defisValides = mutableSetOf<String>()
+
+    /** Plafond de requêtes : les [refusDebitRestants] prochaines requêtes reçoivent 429 `rate_limited`, `Retry-After` = cette valeur. */
+    var debitRefuse: Int? = null
+    var refusDebitRestants = 0
+
     /** Corps des inscriptions reçues (`POST /auth/register`). */
     val inscriptions = mutableListOf<JsonObject>()
 
@@ -201,9 +211,30 @@ class FauxServeur(val espace: String = "ws-1") {
         fun erreur(statut: Int, code: String, message: String = code) =
                 repondre(statut, buildJsonObject { put("error", code); put("message", message) }.toString())
 
+        debitRefuse?.let { attente ->
+            if (refusDebitRestants > 0) {
+                refusDebitRestants--
+                return repondre(429, """{"error": "rate_limited", "message": "Trop de requêtes."}""", mapOf("Retry-After" to listOf(attente.toString())))
+            }
+        }
+        if (chemin == "/auth/register/challenge" && r.method == HttpMethod.Post) {
+            val bits = difficulteDefi ?: return if (defiConnu) repondre(200, """{"required": false}""") else erreur(404, "not_found")
+            val defi = "v1.0.$bits.defi${++defisRemis}"
+            defisValides += defi
+            return repondre(200, """{"required": true, "challenge": "$defi", "difficulty": $bits, "minDelay": 0, "expiresIn": 1800}""")
+        }
         if (chemin == "/auth/register" && r.method == HttpMethod.Post) {
             val o = json.parseToJsonElement(corps!!).jsonObject
             inscriptions += o
+            difficulteDefi?.let { bits ->
+                val defi = o["challenge"]?.jsonPrimitive?.contentOrNull
+                val solution = o["solution"]?.jsonPrimitive?.contentOrNull
+                if (defi == null || solution == null) return erreur(422, "challenge_required", "Vérification anti-robot manquante.")
+                // Usage unique, comme le serveur.
+                if (!defisValides.remove(defi) || !fr.vetbrain.vetnutri_mp.Utils.PreuveDeTravail.verifie(defi, solution, bits)) {
+                    return erreur(422, "challenge_invalid", "Vérification anti-robot invalide.")
+                }
+            }
             if (o["acceptTerms"]?.jsonPrimitive?.booleanOrNull != true) return erreur(422, "terms_not_accepted", "Acceptez les conditions.")
             if (o["termsVersion"]?.jsonPrimitive?.contentOrNull.let { it != null && it != versionConditionsServeur }) {
                 return erreur(409, "terms_outdated", "Conditions changées.")

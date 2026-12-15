@@ -179,6 +179,33 @@ final class App
         ));
     }
 
+    /** Défi anti-robot de l'inscription (registration.* de la configuration). */
+    public function registrationChallenge(): \VetNutri\Auth\RegistrationChallenge
+    {
+        return $this->service('registrationChallenge', fn (): \VetNutri\Auth\RegistrationChallenge => new \VetNutri\Auth\RegistrationChallenge(
+            $this->rateLimiter(),
+            $this->blindIndex(),
+            $this->clock(),
+            $this->config->int('registration.challenge_bits', 20),
+            $this->config->int('registration.challenge_max_bits', 24),
+            $this->config->int('registration.challenge_min_delay', 4),
+            $this->config->int('registration.busy_threshold', 30),
+        ));
+    }
+
+    /** Plafond du nombre de requêtes par compte et par adresse réseau (http.rate_* de la configuration). */
+    public function requestThrottle(): \VetNutri\Http\RequestThrottle
+    {
+        return $this->service('requestThrottle', fn (): \VetNutri\Http\RequestThrottle => new \VetNutri\Http\RequestThrottle(
+            $this->db(),
+            $this->clock(),
+            $this->blindIndex(),
+            $this->config->int('http.rate_window', 60),
+            $this->config->int('http.rate_account_max', 600),
+            $this->config->int('http.rate_ip_max', 300),
+        ));
+    }
+
     public function knownDevices(): KnownDevices
     {
         return $this->service('knownDevices', fn (): KnownDevices => new KnownDevices($this->db(), $this->clock()));
@@ -518,6 +545,7 @@ final class App
             $this->config->int('catalog.history_versions', Purger::CATALOG_HISTORY_VERSIONS),
             $this->knownDevices(),
             new \VetNutri\Sync\DeletedRowScrubber($this->db(), $this->rowCodec()),
+            $this->requestThrottle(),
         ));
     }
 

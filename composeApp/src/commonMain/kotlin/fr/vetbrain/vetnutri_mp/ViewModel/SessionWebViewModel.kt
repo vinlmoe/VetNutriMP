@@ -13,11 +13,13 @@ import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds
 
 /** Étapes de la version web : connexion, choix de l'espace, espace ouvert. */
 sealed class EtatSessionWeb {
@@ -227,17 +229,78 @@ class SessionWebViewModel(
     }
 
     fun ouvrirInscription() {
-        if (_etat.value is EtatSessionWeb.Connexion) _etat.value = EtatSessionWeb.Inscription()
+        if (_etat.value is EtatSessionWeb.Connexion) {
+            _etat.value = EtatSessionWeb.Inscription()
+            preparerPreuve()
+        }
     }
 
     fun retourConnexion() {
-        if (_etat.value is EtatSessionWeb.Inscription) _etat.value = EtatSessionWeb.Connexion()
+        if (_etat.value is EtatSessionWeb.Inscription) {
+            preuveEnCours?.cancel()
+            preuveEnCours = null
+            _etat.value = EtatSessionWeb.Connexion()
+        }
+    }
+
+    // --- Défi anti-robot de l'inscription --------------------------------------------------
+
+    /** Défi résolu : à présenter entre [pretA] (délai minimal du serveur) et [expireA]. */
+    private class PreuveInscription(
+            val defi: String,
+            val solution: String,
+            val pretA: kotlin.time.TimeMark,
+            val expireA: kotlin.time.TimeMark
+    )
+
+    /** Défi demandé à l'ouverture du formulaire et résolu pendant que la personne le remplit. */
+    private var preuveEnCours: kotlinx.coroutines.Deferred<PreuveInscription?>? = null
+
+    private fun preparerPreuve() {
+        preuveEnCours?.cancel()
+        preuveEnCours = scope.async { obtenirPreuve() }
+    }
+
+    /** Demande un défi au serveur et le résout ; null si le serveur n'en demande pas. */
+    private suspend fun obtenirPreuve(): PreuveInscription? {
+        val defi = api.defiInscription() ?: return null
+        val recu = kotlin.time.TimeSource.Monotonic.markNow()
+        val solution = kotlinx.coroutines.withContext(AppDispatchers.IO) {
+            fr.vetbrain.vetnutri_mp.Utils.PreuveDeTravail.resoudre(defi.challenge, defi.difficulty)
+        }
+        return PreuveInscription(
+                defi.challenge, solution,
+                pretA = recu + (defi.minDelay + 1).seconds,
+                expireA = recu + (defi.expiresIn - 30).coerceAtLeast(defi.minDelay + 2).seconds
+        )
+    }
+
+    /** Preuve prête à l'envoi : celle préparée si elle vaut encore, sinon une nouvelle. */
+    private suspend fun preuvePourEnvoi(nouvelle: Boolean = false): PreuveInscription? {
+        val preparee = preuveEnCours.takeIf { !nouvelle }
+        preuveEnCours = null
+        var preuve = try {
+            if (preparee == null || preparee.isCancelled) obtenirPreuve() else preparee.await()
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            // Préparation échouée (réseau coupé à l'ouverture du formulaire) : nouvel essai maintenant.
+            obtenirPreuve()
+        }
+        if (preuve != null && preuve.expireA.hasPassedNow()) preuve = obtenirPreuve()
+        // Le serveur refuse un défi présenté trop tôt (un formulaire ne se remplit pas en une seconde).
+        preuve?.pretA?.let { if (it.hasNotPassedNow()) kotlinx.coroutines.delay(-it.elapsedNow()) }
+        return preuve
     }
 
     /**
      * Inscription : la case des conditions d'utilisation doit être cochée (vérifié aussi par le
      * serveur, qui note la version acceptée). Le serveur répond de la même façon que l'adresse ait
      * déjà un compte ou non : son message est affiché sur l'écran de connexion.
+     *
+     * Défi anti-robot : la preuve de calcul préparée à l'ouverture du formulaire part avec
+     * l'inscription ; refusée (expirée, déjà utilisée), une nouvelle est calculée et l'envoi
+     * repart une fois. Un défi ne sert qu'une fois : après un refus du formulaire, le suivant
+     * est préparé pendant que la personne corrige.
      */
     fun inscrire(
             email: String,
@@ -261,12 +324,20 @@ class SessionWebViewModel(
         }
         _etat.value = courant.copy(enCours = true, erreur = null)
         scope.launch {
+            suspend fun envoyer(preuve: PreuveInscription?) =
+                    api.inscrire(email, motDePasse, nom, profession, numeroOrdre, cleInvitation, true,
+                            fr.vetbrain.vetnutri_mp.Compte.VERSION_CONDITIONS, ecole, preuve?.defi, preuve?.solution)
             _etat.value = try {
-                val message = api.inscrire(email, motDePasse, nom, profession, numeroOrdre, cleInvitation, true,
-                        fr.vetbrain.vetnutri_mp.Compte.VERSION_CONDITIONS, ecole)
+                val message = try {
+                    envoyer(preuvePourEnvoi())
+                } catch (e: ApiException) {
+                    if (e.code != "challenge_invalid" && e.code != "challenge_required") throw e
+                    envoyer(preuvePourEnvoi(nouvelle = true))
+                }
                 EtatSessionWeb.Connexion(info = message)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
+                preparerPreuve()
                 courant.copy(enCours = false, erreur = e.message ?: translate("web.connexion.impossible"))
             }
         }

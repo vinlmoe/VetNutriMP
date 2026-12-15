@@ -118,6 +118,30 @@ return [
         // Taille maximale du corps d'une requête (octets) : au-delà, 413
         // too_large sans lire le corps. Rester sous post_max_size de PHP.
         'max_body_bytes' => 16777216,
+        // Plafond du nombre de requêtes par fenêtre (secondes) : par compte
+        // connecté (tous ses appareils) et, sans session, par adresse réseau
+        // (une IPv6 est comptée par /64). Au-delà : 429 rate_limited avec
+        // Retry-After ; les applications attendent puis reprennent seules.
+        // 0 : pas de plafond.
+        'rate_window' => 60,
+        'rate_account_max' => 600,
+        // (une école sort par une seule adresse : garder de la marge)
+        'rate_ip_max' => 300,
+    ],
+
+    'registration' => [
+        // Défi anti-robot de l'inscription (preuve de calcul, usage unique,
+        // délai minimal). false : inscription sans défi.
+        'challenge' => true,
+        // Bits à zéro exigés : 20 ≈ un million d'essais, une fraction de
+        // seconde dans un navigateur. La difficulté monte seule avec les
+        // inscriptions récentes de la même adresse réseau et de tout le site
+        // (busy_threshold inscriptions par heure), jusqu'à challenge_max_bits.
+        'challenge_bits' => 20,
+        'challenge_max_bits' => 24,
+        // Secondes entre la remise du défi et l'inscription (remplir le formulaire).
+        'challenge_min_delay' => 4,
+        'busy_threshold' => 30,
     ],
 
     'maintenance' => [

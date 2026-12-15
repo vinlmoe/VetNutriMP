@@ -185,6 +185,14 @@ class ApiException(
     /** Session absente ou expirée : il faut se reconnecter. */
     val authentificationRequise: Boolean
         get() = status == 401 && code !in setOf("invalid_credentials", "totp_required", "invalid_totp")
+
+    /**
+     * Plafond du nombre de requêtes atteint (`rate_limited`) : la requête n'a rien fait, elle se
+     * renvoie telle quelle après [retryAfterSeconds]. À ne pas confondre avec les autres 429
+     * (trop d'essais de connexion ou d'inscription), qui ne se réessaient pas seuls.
+     */
+    val debitDepasse: Boolean
+        get() = status == 429 && code == "rate_limited"
 }
 
 /** Serveur injoignable (pas de réseau, délai dépassé, adresse fausse). */

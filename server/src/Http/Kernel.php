@@ -13,7 +13,7 @@ use VetNutri\User\User;
 
 /**
  * Chaîne de traitement d'une requête API :
- * routage → session (cookie) → contrôle d'accès de la route → CSRF →
+ * routage → session (cookie) → plafond de requêtes → contrôle d'accès de la route → CSRF →
  * contrôleur → réponse JSON. Toute exception devient une réponse JSON
  * {"error", "message"} ; une erreur inattendue donne 500 sans aucun détail
  * (sauf en mode debug) et est journalisée sans donnée personnelle.
@@ -81,6 +81,7 @@ final class Kernel
         self::controlerOrigineEtType($request);
 
         [$session, $user] = $this->resoudreSession($request, $effacerCookie);
+        $this->controlerDebit($request, $user);
         $this->controlerAcces($route, $session, $user);
 
         if ($route->csrf && $request->method() !== 'GET') {
@@ -169,6 +170,32 @@ final class Kernel
         $type = strtolower(trim(explode(';', (string) $request->header('Content-Type'))[0]));
         if ($type !== 'application/json') {
             throw new ApiException(415, 'unsupported_media_type', 'Le corps de la requête doit être envoyé en JSON (Content-Type: application/json).');
+        }
+    }
+
+    /**
+     * Plafond du nombre de requêtes (RequestThrottle) : par compte quand la
+     * session est valide (un cookie inventé compte pour l'adresse réseau),
+     * sinon par adresse réseau. 429 rate_limited avant tout travail.
+     */
+    private function controlerDebit(Request $request, ?User $user): void
+    {
+        try {
+            $attente = $this->app->requestThrottle()->admit($user?->id, $request->ip());
+        } catch (Throwable $e) {
+            // Compteur indisponible (migration 0018 pas encore passée…) : la requête passe,
+            // sinon la route de migration elle-même serait fermée.
+            Log::error('Plafond de requêtes indisponible : ' . $e::class);
+            return;
+        }
+        if ($attente !== null) {
+            throw new ApiException(
+                429,
+                'rate_limited',
+                sprintf('Trop de requêtes : réessayez dans %d secondes.', $attente),
+                [],
+                ['Retry-After' => (string) $attente]
+            );
         }
     }
 

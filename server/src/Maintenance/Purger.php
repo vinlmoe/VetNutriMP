@@ -37,10 +37,11 @@ final class Purger
         private readonly int $versionsHistorique = self::CATALOG_HISTORY_VERSIONS,
         private readonly ?KnownDevices $knownDevices = null,
         private readonly ?DeletedRowScrubber $scrubber = null,
+        private readonly ?\VetNutri\Http\RequestThrottle $throttle = null,
     ) {
     }
 
-    /** @return array{sessions: int, tokens: int, loginAttempts: int, staleAccounts: int, catalogHistory: int, knownDevices: int, deletedRows: int} */
+    /** @return array{sessions: int, tokens: int, loginAttempts: int, staleAccounts: int, catalogHistory: int, knownDevices: int, deletedRows: int, requestCounters: int} */
     public function run(): array
     {
         return [
@@ -52,6 +53,8 @@ final class Purger
             'knownDevices' => $this->knownDevices?->purge() ?? 0,
             // Lignes supprimées avant que la suppression ne vide leur contenu.
             'deletedRows' => $this->scrubber?->scrubExisting() ?? 0,
+            // Compteurs de requêtes des fenêtres passées.
+            'requestCounters' => $this->throttle?->purge() ?? 0,
         ];
     }
 

@@ -106,6 +106,55 @@ class CompteTest {
     }
 
     @Test
+    fun inscriptionWebResoutLeDefiAntiRobot() = runBlocking {
+        serveur.difficulteDefi = 10
+        val c = ConteneurWeb(serveur.client(), "http://serveur.test")
+        val session = SessionWebViewModel(c.api, c.magasin, Dispatchers.Unconfined)
+        session.demarrer()
+        attendre("connexion affichée") { session.etat.value is EtatSessionWeb.Connexion }
+        // Le défi est demandé dès l'ouverture du formulaire, résolu pendant la saisie.
+        session.ouvrirInscription()
+        attendre("défi demandé") { serveur.defisRemis == 1 }
+
+        session.inscrire("nouveau@test.invalid", "Un mot de passe 2026", "Dr Nouveau", "veterinaire", "", "", conditionsAcceptees = true)
+        attendre("retour à la connexion") { (session.etat.value as? EtatSessionWeb.Connexion)?.info != null }
+        val corps = serveur.inscriptions.single()
+        val defi = corps["challenge"]!!.jsonPrimitive.content
+        assertTrue(fr.vetbrain.vetnutri_mp.Utils.PreuveDeTravail.verifie(defi, corps["solution"]!!.jsonPrimitive.content, 10))
+        assertEquals(1, serveur.defisRemis, "le défi préparé a servi")
+
+        // Défi préparé devenu invalide (expiré, déjà utilisé) : un nouveau est résolu, l'envoi repart seul.
+        session.ouvrirInscription()
+        attendre("deuxième défi") { serveur.defisRemis == 2 }
+        serveur.defisValides.clear()
+        session.inscrire("autre@test.invalid", "Un mot de passe 2026", "Dr Autre", "veterinaire", "", "", conditionsAcceptees = true)
+        attendre("retour à la connexion") { (session.etat.value as? EtatSessionWeb.Connexion)?.info != null }
+        assertEquals(3, serveur.defisRemis)
+        assertEquals(3, serveur.inscriptions.size, "un envoi refusé puis un envoi accepté")
+        assertEquals("v1.0.10.defi3", serveur.inscriptions.last()["challenge"]!!.jsonPrimitive.content)
+
+        // Formulaire refusé pour une autre raison : le défi suivant se prépare pendant la correction.
+        serveur.versionConditionsServeur = "2099-01-01"
+        session.ouvrirInscription()
+        session.inscrire("x@test.invalid", "Un mot de passe 2026", "Dr X", "veterinaire", "", "", conditionsAcceptees = true)
+        attendre("erreur affichée") { (session.etat.value as? EtatSessionWeb.Inscription)?.erreur != null }
+        attendre("défi suivant") { serveur.defisRemis == 5 }
+    }
+
+    @Test
+    fun inscriptionWebSansDefiSurUnServeurPlusAncien() = runBlocking {
+        serveur.defiConnu = false
+        val c = ConteneurWeb(serveur.client(), "http://serveur.test")
+        val session = SessionWebViewModel(c.api, c.magasin, Dispatchers.Unconfined)
+        session.demarrer()
+        attendre("connexion affichée") { session.etat.value is EtatSessionWeb.Connexion }
+        session.ouvrirInscription()
+        session.inscrire("nouveau@test.invalid", "Un mot de passe 2026", "Dr Nouveau", "veterinaire", "", "", conditionsAcceptees = true)
+        attendre("retour à la connexion") { (session.etat.value as? EtatSessionWeb.Connexion)?.info != null }
+        assertNull(serveur.inscriptions.single()["challenge"])
+    }
+
+    @Test
     fun rappelEtAcceptationDesConditionsDansLaVersionWeb() = runBlocking {
         val c = ConteneurWeb(serveur.client(), "http://serveur.test")
         val session = SessionWebViewModel(c.api, c.magasin, Dispatchers.Unconfined)

@@ -165,6 +165,10 @@ abstract class IntegrationTestCase extends TestCase
             // Création directe d'un cabinet ou d'une école : les tests des espaces n'ont pas à passer
             // par une demande (WorkspaceRequestsTest crée une application avec la validation).
             'workspaces' => ['require_validation' => false],
+            // Inscription sans défi anti-robot et requêtes sans plafond : DefiInscriptionTest et
+            // LimiteRequetesTest créent une application qui les exige.
+            'registration' => ['challenge' => false],
+            'http' => ['rate_account_max' => 0, 'rate_ip_max' => 0],
             'security' => [
                 // Argon2id au coût minimal : les tests hachent beaucoup.
                 'password_options' => defined('PASSWORD_ARGON2ID')

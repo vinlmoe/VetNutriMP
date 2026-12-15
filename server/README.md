@@ -176,6 +176,37 @@ server/
   verrous toujours pris dans l'ordre administrateurs puis cible).
 - **Espaces** : jamais zéro responsable dont le compte est actif.
 
+### Défi anti-robot de l'inscription
+
+L'inscription n'affiche pas d'énigme à lire ou à cliquer : un programme qui « voit » les résout
+mieux qu'une personne. Elle exige une **preuve de calcul** (`Auth/RegistrationChallenge`) :
+
+1. `POST /api/v1/auth/register/challenge` → `{required, challenge, difficulty, minDelay, expiresIn}`.
+   Le défi est signé (HMAC), lié à l'adresse réseau qui le demande, valable 30 minutes ; 40 défis par
+   adresse réseau et par heure.
+2. La page cherche un nombre `solution` tel que SHA-256(`challenge:solution`) commence par
+   `difficulty` bits à zéro, pendant que la personne remplit le formulaire.
+3. `POST /api/v1/auth/register` porte `challenge` et `solution`, au plus tôt `minDelay` secondes
+   après la remise du défi. Sinon : 422 `challenge_required` ou `challenge_invalid` (faux, expiré,
+   déjà utilisé, autre réseau, trop tôt) ; la page en demande un nouveau.
+
+La difficulté part de `registration.challenge_bits` (20 : environ un million d'essais) et monte de
+1 par inscription de la même adresse réseau dans l'heure (4 au plus), de 2 quand le site reçoit
+`registration.busy_threshold` inscriptions par heure, de 2 encore au triple, sans dépasser
+`registration.challenge_max_bits`. Ce défi renchérit et ralentit les inscriptions en masse ; il
+n'identifie pas un robot isolé. Les autres défenses restent : 10 inscriptions par adresse réseau et
+par heure, confirmation du courriel, validation par un administrateur.
+
+### Plafond du nombre de requêtes
+
+`Http/RequestThrottle` (table `request_counters`, migration 0018) compte chaque requête de l'API,
+par fenêtre de `http.rate_window` secondes (60) : par **compte** quand la session est valide
+(`http.rate_account_max`, 600, tous appareils confondus), sinon par adresse réseau
+(`http.rate_ip_max`, 300 ; IPv6 par /64). Au-delà : 429 `rate_limited` avec `Retry-After`, avant
+tout travail : la requête se renvoie telle quelle. Les applications régulent leurs envois
+(8 requêtes par seconde après une rafale de 60) et reprennent seules après un refus. `0` retire le
+plafond. Si la table manque (migration pas encore passée), la requête passe.
+
 ## Installation locale
 
 ```bash

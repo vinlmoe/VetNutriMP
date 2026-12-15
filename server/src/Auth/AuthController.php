@@ -54,9 +54,27 @@ final class AuthController
     // --- Inscription -------------------------------------------------------
 
     /**
+     * POST /auth/register/challenge → {required, challenge?, difficulty?, minDelay?, expiresIn?}
+     *
+     * Défi anti-robot à résoudre avant l'inscription (voir RegistrationChallenge).
+     * required à faux quand il est désactivé (registration.challenge).
+     */
+    public static function registerChallenge(Request $req, App $app): array
+    {
+        if (!$app->config()->bool('registration.challenge', true)) {
+            return ['required' => false];
+        }
+        return ['required' => true] + $app->registrationChallenge()->issue($req->ip());
+    }
+
+    /**
      * POST /auth/register {email, password, displayName, profession, ordinalNumber?, school?, invitationKey?,
-     *                     acceptTerms: true, termsVersion?}
+     *                     acceptTerms: true, termsVersion?, challenge, solution}
      * → 201, même réponse que l'adresse ait déjà un compte ou non.
+     *
+     * challenge / solution : défi de POST /auth/register/challenge et sa solution, vérifiés après
+     * les champs du formulaire (une faute de saisie ne consomme pas le défi) et avant tout travail
+     * coûteux ; 422 challenge_required ou challenge_invalid.
      *
      * acceptTerms (case « J'accepte les conditions générales d'utilisation ») est obligatoire ;
      * termsVersion, si présent, doit être la version publiée (Terms::VERSION, sinon 409
@@ -85,6 +103,15 @@ final class AuthController
             throw ApiException::validation('Indiquez votre établissement d\'enseignement.', 'school');
         }
         self::exigerAcceptationConditions($req);
+        // Défi anti-robot, avant la clé d'invitation : essayer des clés coûte un défi par essai.
+        $defiExige = $app->config()->bool('registration.challenge', true);
+        if ($defiExige) {
+            $app->registrationChallenge()->verify(
+                $req->string('challenge', false, 200),
+                $req->string('solution', false, 20),
+                $req->ip()
+            );
+        }
         $invitationId = null;
         $cle = $req->string('invitationKey', false, 200);
         if ($cle !== null) {
@@ -93,6 +120,7 @@ final class AuthController
             $invitationId = $invitation['id'];
         }
         $limiteur->hit('register_ip', $req->ip());
+        $app->registrationChallenge()->recordRegistration();
 
         $reponse = Response::json([
             'status' => User::STATUS_PENDING_EMAIL,

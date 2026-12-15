@@ -102,7 +102,9 @@ class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) : f
             cleInvitation: String?,
             acceptation: Boolean,
             versionConditions: String,
-            ecole: String? = null
+            ecole: String? = null,
+            defi: String? = null,
+            solution: String? = null
     ): String {
         val corps = buildJsonObject {
             put("email", email.trim())
@@ -114,8 +116,24 @@ class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) : f
             cleInvitation?.trim()?.takeIf { it.isNotEmpty() }?.let { put("invitationKey", it) }
             put("acceptTerms", acceptation)
             put("termsVersion", versionConditions)
+            if (defi != null && solution != null) {
+                put("challenge", defi)
+                put("solution", solution)
+            }
         }
         return appel(HttpMethod.Post, "/auth/register", corps.toString(), ReponseInscription.serializer(), avecCsrf = false).message
+    }
+
+    /**
+     * Défi anti-robot de l'inscription (`POST /auth/register/challenge`), à résoudre par
+     * [fr.vetbrain.vetnutri_mp.Utils.PreuveDeTravail] avant [inscrire]. Null quand le serveur n'en
+     * demande pas (désactivé, ou serveur plus ancien sans cette route).
+     */
+    suspend fun defiInscription(): DefiInscription? = try {
+        appel(HttpMethod.Post, "/auth/register/challenge", "{}", DefiInscription.serializer(), avecCsrf = false)
+                .takeIf { it.required && it.challenge.isNotEmpty() }
+    } catch (e: ApiException) {
+        if (e.status == 404) null else throw e
     }
 
     /** Profil de la session en cours (reprise après un rechargement de la page). */
@@ -248,6 +266,10 @@ class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) : f
 
     private fun segment(valeur: String) = valeur.encodeURLPathPart()
 
+    /**
+     * Appel de l'API. Plafond de requêtes atteint (429 `rate_limited`) : la requête, que le
+     * serveur n'a pas traitée, repart après le délai qu'il annonce, deux fois au plus.
+     */
     private suspend fun <T> appel(
             methode: HttpMethod,
             chemin: String,
@@ -255,6 +277,25 @@ class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) : f
             lecteur: KSerializer<T>?,
             avecCsrf: Boolean = methode != HttpMethod.Get,
             texteBrut: Boolean = false
+    ): T {
+        var reprises = 0
+        while (true) {
+            try {
+                return appelUnique(methode, chemin, corps, lecteur, avecCsrf, texteBrut)
+            } catch (e: ApiException) {
+                if (!e.debitDepasse || reprises++ >= fr.vetbrain.vetnutri_mp.Sync.RegulateurDebit.REPRISES) throw e
+                kotlinx.coroutines.delay(fr.vetbrain.vetnutri_mp.Sync.RegulateurDebit.attenteApresRefus(e))
+            }
+        }
+    }
+
+    private suspend fun <T> appelUnique(
+            methode: HttpMethod,
+            chemin: String,
+            corps: String?,
+            lecteur: KSerializer<T>?,
+            avecCsrf: Boolean,
+            texteBrut: Boolean
     ): T = withContext(AppDispatchers.IO) {
         if (avecCsrf && csrf == null) profil()
         // Transport : dans le navigateur, le moteur Ktor signale l'échec de fetch par un
@@ -324,6 +365,16 @@ class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) : f
         return ApiException(statut, corps.error.ifBlank { "http_$statut" }, message,
                 reponse.headers["Retry-After"]?.trim()?.toIntOrNull())
     }
+
+    /** Défi anti-robot : [difficulty] bits à zéro, à présenter au plus tôt [minDelay] s après sa remise. */
+    @Serializable
+    data class DefiInscription(
+            val required: Boolean = false,
+            val challenge: String = "",
+            val difficulty: Int = 0,
+            val minDelay: Int = 0,
+            val expiresIn: Int = 0
+    )
 
     @Serializable
     private data class ReponseInscription(val status: String = "", val message: String = "")

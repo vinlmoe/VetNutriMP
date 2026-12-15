@@ -404,6 +404,27 @@ puis oublié. Textes `admin.extraction.…` (`admin.recherche.…` = champ de re
   valable 12 h seulement, après quoi l'administration redemande une connexion ; refusée à toute requête qui porte
   l'en-tête `Origin`, donc à une page web). Tests : `SessionManagerTest`, `AuthConnexionTest`.
 
+### Défi anti-robot de l'inscription et plafond de requêtes
+- **Défi de l'inscription** (pas d'énigme visuelle : un programme les résout mieux qu'une personne) : preuve de
+  calcul. Serveur : `Auth/RegistrationChallenge`, `POST /auth/register/challenge` → défi signé (HMAC, lié au
+  réseau, 30 min, usage unique noté dans `login_attempts`), `difficulty` bits à zéro de SHA-256(« défi:solution »),
+  `minDelay` secondes avant l'envoi ; `POST /auth/register` exige `challenge` + `solution` (422
+  `challenge_required` / `challenge_invalid`), vérifiés après les champs et avant la clé d'invitation. Difficulté
+  adaptative (+1 par inscription du réseau dans l'heure, +2 / +4 quand tout le site en reçoit beaucoup).
+  Configuration `registration.*` (`challenge` faux dans les tests). Client : `Utils/PreuveDeTravail` (SHA-256
+  écrit en commun, wasmJs compris), `ClientApiEnLigne.defiInscription` (null : serveur sans défi),
+  `SessionWebViewModel` (défi demandé à l'ouverture du formulaire, résolu pendant la saisie ; refusé : un nouveau,
+  un seul renvoi). Tests : `PreuveDeTravailTest`, `CompteTest.inscriptionWebResoutLeDefiAntiRobot`,
+  `server/tests/Integration/DefiInscriptionTest.php`.
+- **Plafond de requêtes** : serveur `Http/RequestThrottle` (migration 0018, `request_counters` ; appelé par
+  `Kernel::controlerDebit`) : par compte avec une session (600 / min, tous appareils), par adresse réseau sans
+  session (300 / min) ; 429 `rate_limited` + `Retry-After`, avant tout travail (table absente : la requête passe).
+  `http.rate_*` (0 dans les tests). Client : `Sync/RegulateurDebit` (créneaux de `SyncApiClient` : rafale de 60
+  puis 8 requêtes par seconde ; `SANS_LIMITE` pour un test) ; `ApiException.debitDepasse` : `SyncApiClient` et
+  `ClientApiEnLigne` renvoient la requête après le délai annoncé, deux fois au plus. Les autres 429
+  (`too_many_requests` : essais de connexion, d'inscription) ne se réessaient pas seuls. Tests :
+  `RegulateurDebitTest`, `server/tests/Integration/LimiteRequetesTest.php`.
+
 ### Profil, type de compte et auteur des consultations
 - **Profil** (`/account/profile`, migration 0014) : nom, numéro d'ordre et école (`users.school_enc`) se modifient
   librement ; un autre type de compte (profession) devient une demande (`profession_request…`) qu'un
