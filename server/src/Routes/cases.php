@@ -9,7 +9,9 @@ declare(strict_types=1);
  *          unread, newComments, contentChanged, lastActivityAt, status (destinataire), recipients (auteur)
  *   POST   /cases {title, content, message?, anonymized?, expiresInDays?, live?, animalId?, dropbox?}  → 201 {case, token}
  *          live : cas vivant (l'auteur renvoie le contenu) ; dropbox : lien d'une boîte de dépôt ;
- *          recipients : comptes de l'annuaire (5 au plus), qui reçoivent le cas aussitôt ; urgency : routine, soon, urgent
+ *          recipients : comptes de l'annuaire (5 au plus), qui reçoivent le cas aussitôt ; urgency : routine, soon, urgent ;
+ *          emails : adresses (compte actif : reçu aussitôt ; sinon invitation à s'inscrire, 30 jours ; 30 adresses par jour) ;
+ *          replyTo : retour de référé à l'auteur d'un cas reçu ; readOnly : le destinataire ne le duplique pas
  *   POST   /cases/{id}/content {content}  l'auteur d'un cas vivant renvoie sa fiche → {case}
  *   GET    /case-dropboxes                boîtes de dépôt du compte, avec leur lien → {dropboxes}
  *   POST   /case-dropboxes {title}        → 201 {dropbox}
@@ -56,6 +58,16 @@ return static function (Router $r): void {
             throw ApiException::tooManyRequests(3600, 'Trop d\'envois de cas. Réessayez plus tard.');
         }
         $limiteur->hit('shared_case_create', $user->id);
+        // Adresses électroniques : courriels vers des tiers, comptés à part (30 par jour)
+        $courriels = is_array($corps['emails'] ?? null) ? array_values($corps['emails']) : [];
+        if ($courriels !== []) {
+            if ($limiteur->isLimited('shared_case_email', $user->id, 30, 86400)) {
+                throw ApiException::tooManyRequests(86400, 'Trop de cas adressés par courriel aujourd\'hui. Réessayez demain.');
+            }
+            foreach ($courriels as $_) {
+                $limiteur->hit('shared_case_email', $user->id);
+            }
+        }
         $resultat = $app->sharedCases()->create(
             $user->id,
             (string) $texte($req, 'title'),
@@ -68,6 +80,9 @@ return static function (Router $r): void {
             $texte($req, 'dropbox'),
             is_array($corps['recipients'] ?? null) ? array_values($corps['recipients']) : [],
             $texte($req, 'urgency'),
+            $courriels,
+            $texte($req, 'replyTo'),
+            ($corps['readOnly'] ?? false) === true,
         );
         return Response::json($resultat, 201);
     });

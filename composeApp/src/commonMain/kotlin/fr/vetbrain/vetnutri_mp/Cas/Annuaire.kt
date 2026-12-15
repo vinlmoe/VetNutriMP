@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Cas
 
+import fr.vetbrain.vetnutri_mp.Data.remiseDeLAnimal
 import fr.vetbrain.vetnutri_mp.Utils.Recherche
 import kotlinx.serialization.Serializable
 
@@ -79,3 +80,15 @@ fun MonAnnuaire?.typeProposeParDefaut(): String? = if (this != null && !allowed)
 fun FicheAnnuaire.correspond(requete: String, libelleDomaine: (String) -> String = { it }): Boolean =
         Recherche.correspond(requete, displayName, structure.orEmpty(), city.orEmpty(), presentation.orEmpty(),
                 specialties.joinToString(" ") { libelleDomaine(it) })
+
+/**
+ * Cas reçu d'où vient la fiche [animalId] (duplicata « copie-<cas>-<n>- ») : l'envoyer depuis
+ * cette fiche propose un retour de référé à son auteur. Null pour une autre fiche.
+ */
+fun casRecuDOrigine(animalId: String?, recus: List<CasEnvoye>): CasEnvoye? {
+    val casId = remiseDeLAnimal(animalId) ?: return null
+    return recus.firstOrNull { it.id == casId && !it.mine }
+}
+
+/** Adresse électronique plausible (le serveur la vérifie). */
+fun adresseValide(texte: String): Boolean = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(texte.trim()) && texte.trim().length <= 254

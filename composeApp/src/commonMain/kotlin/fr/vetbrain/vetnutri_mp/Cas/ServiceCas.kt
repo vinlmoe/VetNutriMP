@@ -64,9 +64,27 @@ data class CasEnvoye(
         val recipients: List<DestinataireCas>? = null,
         /** Délai souhaité par l'auteur ([UrgenceCas]) ; null : non précisé. */
         val urgency: String? = null,
-        /** Adressé au compte par l'annuaire, sans lien (destinataire). */
-        val addressed: Boolean = false
+        /** Adressé au compte par l'annuaire ou par son adresse, sans lien (destinataire). */
+        val addressed: Boolean = false,
+        /** Lecture seule : le destinataire ne le duplique pas dans sa base. */
+        val readOnly: Boolean = false,
+        /** Retour de référé : le cas d'origine, s'il se lit encore. */
+        val replyTo: CasDOrigine? = null,
+        /** Adresses électroniques saisies à l'envoi (auteur seulement). */
+        val invitations: List<InvitationCas>? = null
 )
+
+/** Cas auquel répond un retour de référé. */
+@Serializable
+data class CasDOrigine(val id: String = "", val title: String = "")
+
+/**
+ * Adresse saisie par l'auteur : le compte de cette adresse a reçu le cas, ou une invitation à
+ * s'inscrire est partie (l'auteur ne sait pas lequel ; le destinataire apparaît dans le suivi
+ * quand il a ouvert le cas).
+ */
+@Serializable
+data class InvitationCas(val email: String = "", val sentAt: String? = null, val expiresAt: String? = null)
 
 /** Commentaire de correction accroché à un élément du cas ([AncreCas]), ou réponse ([parentId]). */
 @Serializable
@@ -129,7 +147,13 @@ data class OptionsEnvoiCas(
         /** Comptes de l'annuaire qui reçoivent le cas aussitôt (5 au plus). */
         val destinataires: List<String> = emptyList(),
         /** [UrgenceCas], pour un cas adressé. */
-        val urgence: String? = null
+        val urgence: String? = null,
+        /** Adresses électroniques : reçu aussitôt par un compte, sinon invitation à s'inscrire. */
+        val courriels: List<String> = emptyList(),
+        /** Retour de référé : identifiant du cas reçu auquel on répond (son auteur reçoit le retour). */
+        val reponseA: String? = null,
+        /** Le destinataire lit le cas sans pouvoir le dupliquer dans sa base. */
+        val lectureSeule: Boolean = false
 )
 
 data class CasDuCompte(val envoyes: List<CasEnvoye> = emptyList(), val recus: List<CasEnvoye> = emptyList())
@@ -233,7 +257,8 @@ class ClientCas(private val api: AppelApi) : ServiceCas {
     private data class CorpsEnvoi(
             val title: String, val message: String?, val content: String, val anonymized: Boolean, val expiresInDays: Int?,
             val live: Boolean, val animalId: String?, val dropbox: String?,
-            val recipients: List<String>? = null, val urgency: String? = null
+            val recipients: List<String>? = null, val urgency: String? = null,
+            val emails: List<String>? = null, val replyTo: String? = null, val readOnly: Boolean = false
     )
 
     @Serializable
@@ -267,7 +292,9 @@ class ClientCas(private val api: AppelApi) : ServiceCas {
                 titre.trim(), message?.trim()?.takeIf { it.isNotEmpty() }, contenu, anonymise, options.joursValidite,
                 options.vivant, options.animalId, options.depot?.trim()?.takeIf { it.isNotEmpty() },
                 options.destinataires.distinct().takeIf { it.isNotEmpty() },
-                options.urgence.takeIf { options.destinataires.isNotEmpty() }
+                options.urgence.takeIf { options.destinataires.isNotEmpty() || options.courriels.isNotEmpty() || options.reponseA != null },
+                options.courriels.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.takeIf { it.isNotEmpty() },
+                options.reponseA, options.lectureSeule
         )
         val reponse = lire("POST", "/cases", ReponseCas.serializer(), json.encodeToString(CorpsEnvoi.serializer(), corps))
         return CasCree(reponse.case, reponse.token)

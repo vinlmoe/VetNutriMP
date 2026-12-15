@@ -265,7 +265,9 @@ class CasViewModel(
         _ecran.update {
             it.copy(lienCree = lienDuCas(site(), cree.jeton), depotFait = boite, boiteVerifiee = boite ?: it.boiteVerifiee,
                     dernierDepot = depot ?: it.dernierDepot, envoyes = listOf(cree.cas) + it.envoyes,
-                    adresseA = choisis.map { c -> c.displayName }, destinatairesChoisis = emptyList())
+                    adresseA = choisis.map { c -> c.displayName } + options.courriels.map { c -> c.trim() }.filter { c -> c.isNotEmpty() }.distinctBy { c -> c.lowercase() } +
+                            listOfNotNull(options.reponseA?.let { r -> it.recus.firstOrNull { c -> c.id == r }?.sender?.displayName }),
+                    destinatairesChoisis = emptyList())
         }
     }
 

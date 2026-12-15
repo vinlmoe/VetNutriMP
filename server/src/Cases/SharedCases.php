@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace VetNutri\Cases;
 
+use VetNutri\Crypto\BlindIndex;
 use VetNutri\Crypto\FieldCipher;
 use VetNutri\Db\Database;
 use VetNutri\Http\ApiException;
@@ -21,7 +22,13 @@ use VetNutri\Support\Uuid;
  *
  * Cas adressé : l'auteur choisit ses destinataires dans l'annuaire (Directory, inscription
  * volontaire) ; ils le reçoivent aussitôt, sans lien, et un courriel les prévient
- * (CaseNotifications), comme les messages et l'avis rendu qui suivent.
+ * (CaseNotifications), comme les messages et l'avis rendu qui suivent. Il peut aussi l'adresser à
+ * une adresse électronique (shared_case_invites) : le compte actif de cette adresse le reçoit
+ * aussitôt ; sinon un courriel invite à s'inscrire, et le cas parvient au compte créé avec cette
+ * adresse (30 jours). L'auteur ne voit pas si l'adresse avait déjà un compte : un destinataire par
+ * adresse n'apparaît dans son suivi qu'après avoir ouvert le cas.
+ * Retour de référé (reply_to_id) : le destinataire d'un cas en renvoie un à son auteur, lié au
+ * premier ; read_only : le destinataire lit sans pouvoir dupliquer (protection de l'application).
  *
  * Accès à un cas : son auteur, et tout compte qui l'a ouvert par son lien (shared_case_access).
  * Un cas retiré par son auteur ou expiré ne s'ouvre plus et ne se lit plus par les
@@ -44,6 +51,8 @@ final class SharedCases
     /** Destinataires choisis dans l'annuaire, au plus, par envoi. */
     public const DESTINATAIRES_MAX = 5;
     public const URGENCES = ['routine', 'soon', 'urgent'];
+    /** Durée d'une invitation par adresse électronique. */
+    public const INVITATION_JOURS = 30;
 
     public function __construct(
         private readonly Database $db,
@@ -51,6 +60,7 @@ final class SharedCases
         private readonly Clock $clock,
         private readonly ?Directory $directory = null,
         private readonly ?CaseNotifications $notifications = null,
+        private readonly ?BlindIndex $blindIndex = null,
     ) {
     }
 
@@ -71,7 +81,31 @@ final class SharedCases
         ?string $depot = null,
         array $destinataires = [],
         ?string $urgence = null,
+        array $courriels = [],
+        ?string $reponseA = null,
+        bool $lectureSeule = false,
     ): array {
+        // Adresses électroniques : normalisées, sans doublon
+        $adressesCourriel = [];
+        foreach ($courriels as $c) {
+            $c = is_string($c) ? trim($c) : '';
+            if ($c === '' || strlen($c) > 254 || filter_var($c, FILTER_VALIDATE_EMAIL) === false) {
+                throw ApiException::validation('Adresse électronique invalide.', 'emails');
+            }
+            $adressesCourriel[mb_strtolower($c)] = $c;
+        }
+        $adressesCourriel = array_values($adressesCourriel);
+        if ($adressesCourriel !== [] && $this->blindIndex === null) {
+            throw ApiException::validation('Envoi par adresse indisponible.', 'emails');
+        }
+        // Retour de référé : vers l'auteur d'un cas reçu, sans passer par l'annuaire
+        $origine = null;
+        if ($reponseA !== null) {
+            $origine = $this->accessible($userId, $reponseA);
+            if ((string) $origine['sender_id'] === $userId) {
+                throw ApiException::validation('Un retour s\'adresse à l\'auteur d\'un cas reçu.', 'replyTo');
+            }
+        }
         if ($urgence !== null && !in_array($urgence, self::URGENCES, true)) {
             throw ApiException::validation('Urgence inconnue.', 'urgency');
         }
@@ -83,15 +117,17 @@ final class SharedCases
             $adresses[$d] = true;
         }
         $adresses = array_keys($adresses);
-        if (count($adresses) > self::DESTINATAIRES_MAX) {
+        if (count($adresses) + count($adressesCourriel) > self::DESTINATAIRES_MAX) {
             throw ApiException::validation('Cinq destinataires au plus.', 'recipients');
         }
         if (in_array($userId, $adresses, true)) {
             throw ApiException::validation('Vous ne pouvez pas vous adresser un cas.', 'recipients');
         }
+        $retourA = $origine === null ? null : (string) $origine['sender_id'];
         foreach ($adresses as $d) {
-            // Seul l'annuaire (inscription volontaire) dit qui accepte de recevoir des cas
-            if ($this->directory === null || !$this->directory->acceptsCases($d)) {
+            // Seul l'annuaire (inscription volontaire) dit qui accepte de recevoir des cas ; un
+            // retour de référé va à l'auteur du cas reçu
+            if ($d !== $retourA && ($this->directory === null || !$this->directory->acceptsCases($d))) {
                 throw ApiException::validation('Ce destinataire n\'est plus dans l\'annuaire ou n\'accepte pas de cas.', 'recipients');
             }
         }
@@ -117,8 +153,15 @@ final class SharedCases
         if ($joursValidite !== null && ($joursValidite < 1 || $joursValidite > self::DUREE_MAX_JOURS)) {
             throw ApiException::validation('Durée de validité invalide (1 à 365 jours).', 'expiresInDays');
         }
+        if ($retourA !== null && !in_array($retourA, $adresses, true)) {
+            if (count($adresses) + count($adressesCourriel) >= self::DESTINATAIRES_MAX) {
+                throw ApiException::validation('Cinq destinataires au plus.', 'recipients');
+            }
+            $adresses[] = $retourA;
+        }
 
-        $resultat = $this->db->transaction(function () use ($userId, $titre, $message, $contenu, $taille, $anonymise, $joursValidite, $vivant, $animalId, $depot, $adresses, $urgence): array {
+        $invitations = [];
+        $resultat = $this->db->transaction(function () use ($userId, $titre, $message, $contenu, $taille, $anonymise, $joursValidite, $vivant, $animalId, $depot, &$adresses, $urgence, $adressesCourriel, $origine, $lectureSeule, &$invitations): array {
             $compte = $this->db->fetchOne('SELECT status FROM users WHERE id = ? FOR UPDATE', [$userId]);
             if ($compte === null || $compte['status'] !== 'active') {
                 throw ApiException::forbidden('account_not_validated', 'Compte non validé.');
@@ -140,6 +183,8 @@ final class SharedCases
                 'token_hash' => hash('sha256', $jeton),
                 'sender_id' => $userId,
                 'dropbox_id' => $boite === null ? null : (string) $boite['id'],
+                'reply_to_id' => $origine === null ? null : (string) $origine['id'],
+                'read_only' => $lectureSeule ? 1 : 0,
                 'live' => $vivant ? 1 : 0,
                 'urgency' => $urgence,
                 'source_animal_id' => $animalId,
@@ -165,11 +210,45 @@ final class SharedCases
                     [$id, $d, Dates::toDb($maintenant)]
                 );
             }
+            foreach ($adressesCourriel as $courriel) {
+                $empreinte = $this->blindIndex->email($courriel);
+                $compte = $this->db->fetchOne('SELECT id, status FROM users WHERE email_bidx = ?', [$empreinte]);
+                if ($compte !== null && (string) $compte['id'] === $userId) {
+                    throw ApiException::validation('Vous ne pouvez pas vous adresser un cas.', 'emails');
+                }
+                $remis = $compte !== null && $compte['status'] === 'active';
+                $inviteId = Uuid::v4();
+                $this->db->insert('shared_case_invites', [
+                    'id' => $inviteId,
+                    'case_id' => $id,
+                    'email_bidx' => $empreinte,
+                    'email_enc' => $this->cipher->encrypt(null, 'shared_case_invites', 'email_enc', $inviteId, $courriel),
+                    'created_at' => Dates::toDb($maintenant),
+                    'expires_at' => Dates::toDb($maintenant->modify('+' . self::INVITATION_JOURS . ' days')),
+                    'claimed_at' => $remis ? Dates::toDb($maintenant) : null,
+                ]);
+                if ($remis) {
+                    $this->db->execute(
+                        'INSERT INTO shared_case_access (case_id, user_id, opened_at, addressed, via_email) VALUES (?, ?, ?, 1, 1)
+                         ON DUPLICATE KEY UPDATE addressed = 1',
+                        [$id, (string) $compte['id'], Dates::toDb($maintenant)]
+                    );
+                    if (!in_array((string) $compte['id'], $adresses, true)) {
+                        $adresses[] = (string) $compte['id'];
+                    }
+                } elseif ($compte === null) {
+                    // Pas de compte : invitation à s'inscrire (un compte en attente le recevra à sa validation)
+                    $invitations[] = $courriel;
+                }
+            }
             return ['case' => $this->resume($this->ligne($id), $userId), 'token' => $jeton];
         });
         // Après l'écriture : un courriel qui ne part pas n'annule rien
         if ($adresses !== []) {
-            $this->notifications?->addressed((string) $resultat['case']['id'], $userId, $adresses, $urgence);
+            $this->notifications?->addressed((string) $resultat['case']['id'], $userId, $adresses, $urgence, $retourA);
+        }
+        foreach ($invitations as $courriel) {
+            $this->notifications?->invited($courriel, $userId, $urgence, self::INVITATION_JOURS);
         }
         return $resultat;
     }
@@ -336,6 +415,7 @@ final class SharedCases
      */
     public function listForUser(string $userId): array
     {
+        $this->remettreInvitations($userId);
         $envoyes = $this->db->fetchAll('SELECT * FROM shared_cases WHERE sender_id = ? ORDER BY created_at DESC, id LIMIT 200', [$userId]);
         $recus = $this->db->fetchAll(
             'SELECT c.* FROM shared_case_access a JOIN shared_cases c ON c.id = a.case_id
@@ -352,6 +432,38 @@ final class SharedCases
             'sent' => $parActivite(array_map(fn (array $l): array => $this->resume($l, $userId), $envoyes)),
             'received' => $parActivite(array_map(fn (array $l): array => $this->resume($l, $userId), $recus)),
         ];
+    }
+
+    /**
+     * Cas adressés à l'adresse du compte avant qu'il n'existe (ou ne soit validé) : remis au
+     * compte actif, tant que l'invitation vaut et que le cas est ouvert.
+     */
+    private function remettreInvitations(string $userId): void
+    {
+        $compte = $this->db->fetchOne('SELECT email_bidx, status FROM users WHERE id = ?', [$userId]);
+        if ($compte === null || $compte['status'] !== 'active') {
+            return;
+        }
+        $maintenant = Dates::toDb($this->clock->now());
+        $invitations = $this->db->fetchAll(
+            'SELECT i.id, i.case_id FROM shared_case_invites i JOIN shared_cases c ON c.id = i.case_id
+             WHERE i.email_bidx = ? AND i.claimed_at IS NULL AND i.expires_at > ? AND c.sender_id <> ? LIMIT 100',
+            [(string) $compte['email_bidx'], $maintenant, $userId]
+        );
+        foreach ($invitations as $i) {
+            $this->db->execute(
+                'INSERT INTO shared_case_access (case_id, user_id, opened_at, addressed, via_email) VALUES (?, ?, ?, 1, 1)
+                 ON DUPLICATE KEY UPDATE addressed = 1',
+                [(string) $i['case_id'], $userId, $maintenant]
+            );
+            $this->db->execute('UPDATE shared_case_invites SET claimed_at = ? WHERE id = ?', [$maintenant, (string) $i['id']]);
+        }
+    }
+
+    /** Efface les invitations par adresse échues (purge planifiée). */
+    public function purgeInvites(): int
+    {
+        return $this->db->execute('DELETE FROM shared_case_invites WHERE expires_at < ?', [Dates::toDb($this->clock->now())]);
     }
 
     /**
@@ -642,6 +754,25 @@ final class SharedCases
         return $ligne;
     }
 
+    /**
+     * Cas d'origine d'un retour de référé, nommé si le compte peut encore le lire.
+     *
+     * @param array<string, mixed> $l
+     * @return array{id: string, title: string}|null
+     */
+    private function origine(array $l, string $userId): ?array
+    {
+        if (!isset($l['reply_to_id'])) {
+            return null;
+        }
+        try {
+            $o = $this->accessible($userId, (string) $l['reply_to_id']);
+        } catch (ApiException) {
+            return null;
+        }
+        return ['id' => (string) $o['id'], 'title' => $this->cipher->decrypt(null, 'shared_cases', 'title_enc', (string) $o['id'], (string) $o['title_enc'])];
+    }
+
     private function titreBoite(string $id): ?string
     {
         $titre = $this->db->fetchValue('SELECT title_enc FROM shared_case_dropboxes WHERE id = ?', [$id]);
@@ -676,6 +807,10 @@ final class SharedCases
             ],
             'mine' => $auteur === $userId,
             'anonymized' => (int) $l['anonymized'] === 1,
+            // Lecture seule : le destinataire ne le duplique pas dans sa base
+            'readOnly' => (int) ($l['read_only'] ?? 0) === 1,
+            // Retour de référé : le cas d'origine, s'il se lit encore
+            'replyTo' => $this->origine($l, $userId),
             'live' => (int) $l['live'] === 1,
             // Délai souhaité par l'auteur (routine, soon, urgent) ; null : non précisé
             'urgency' => isset($l['urgency']) ? (string) $l['urgency'] : null,
@@ -738,7 +873,13 @@ final class SharedCases
                     'status' => (string) $a['status'],
                     'statusAt' => Dates::dbToIso($a['status_at'] === null ? null : (string) $a['status_at']),
                 ];
-            }, $this->db->fetchAll('SELECT * FROM shared_case_access WHERE case_id = ? ORDER BY opened_at, user_id LIMIT 50', [$id]));
+            }, $this->db->fetchAll('SELECT * FROM shared_case_access WHERE case_id = ? AND (via_email = 0 OR seen_at IS NOT NULL) ORDER BY opened_at, user_id LIMIT 50', [$id]));
+            // Adresses saisies : même présentation qu'il y ait eu un compte ou non
+            $suivi['invitations'] = array_map(fn (array $i): array => [
+                'email' => $this->cipher->decrypt(null, 'shared_case_invites', 'email_enc', (string) $i['id'], (string) $i['email_enc']),
+                'sentAt' => Dates::dbToIso((string) $i['created_at']),
+                'expiresAt' => Dates::dbToIso((string) $i['expires_at']),
+            ], $this->db->fetchAll('SELECT id, email_enc, created_at, expires_at FROM shared_case_invites WHERE case_id = ? ORDER BY created_at, id LIMIT 20', [$id]));
         }
         return $suivi;
     }

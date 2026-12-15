@@ -253,6 +253,42 @@ final class MailTemplates
         ) . self::SIGNATURE);
     }
 
+    /** Retour de référé : le destinataire d'un cas en renvoie un à son auteur. */
+    public function caseReturned(string $to, ?string $nom, string $referent): Message
+    {
+        return new Message($to, 'Retour de référé — VetNutri', sprintf(
+            "%s\n\n%s vous renvoie un cas en retour de votre demande d'avis. Il vous attend dans VetNutri, rubrique « Cas envoyés pour avis » (boîte de réception) :\n\n%s%s",
+            self::salutation($nom),
+            $referent,
+            $this->baseUrl . '/',
+            self::DESABONNEMENT
+        ) . self::SIGNATURE);
+    }
+
+    /**
+     * Invitation à s'inscrire : un compte adresse un cas à une adresse sans compte. Rien du cas,
+     * seulement le nom de l'expéditeur.
+     */
+    public function caseInvitation(string $to, string $auteur, ?string $urgence, int $jours): Message
+    {
+        $delai = match ($urgence) {
+            'urgent' => ' Il est marqué urgent.',
+            'soon' => ' Une réponse est souhaitée sous 48 heures.',
+            default => '',
+        };
+        // Le nom (saisi par l'expéditeur) ne doit pas casser l'en-tête du sujet
+        $sujet = trim((string) preg_replace('/[\r\n]+/', ' ', $auteur));
+        return new Message($to, $sujet . ' vous adresse un cas pour avis — VetNutri', sprintf(
+            "Bonjour,\n\n%s souhaite vous adresser un cas pour avis par VetNutri, logiciel de nutrition vétérinaire.%s\n\nPour le recevoir, créez votre compte avec cette adresse (%s) dans les %d jours :\n\n%s\n\nLe cas apparaîtra dans votre boîte de réception dès votre compte validé.\n\nSi vous ne connaissez pas %s, ignorez ce message : votre adresse sera effacée à l'échéance.",
+            $auteur,
+            $delai,
+            $to,
+            $jours,
+            $this->baseUrl . '/',
+            $auteur
+        ) . self::SIGNATURE);
+    }
+
     private const DESABONNEMENT = "\n\nCes courriels se règlent dans l'écran des cas, onglet « Annuaire ».";
 
     private static function salutation(?string $nom): string

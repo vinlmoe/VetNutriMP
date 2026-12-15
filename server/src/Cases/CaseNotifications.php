@@ -48,7 +48,7 @@ final class CaseNotifications
     }
 
     /** Le cas [$casId] de [$auteurId] vient d'être adressé à [$destinataires]. */
-    public function addressed(string $casId, string $auteurId, array $destinataires, ?string $urgence): void
+    public function addressed(string $casId, string $auteurId, array $destinataires, ?string $urgence, ?string $retourA = null): void
     {
         $auteur = $this->nom($auteurId) ?? 'Un confrère';
         foreach ($destinataires as $id) {
@@ -56,7 +56,10 @@ final class CaseNotifications
             if ($compte === null) {
                 continue;
             }
-            $this->envoyer($this->templates->caseAddressed($compte['email'], $compte['nom'], $auteur, $urgence));
+            // L'auteur du cas d'origine reçoit un retour de référé
+            $this->envoyer((string) $id === $retourA
+                ? $this->templates->caseReturned($compte['email'], $compte['nom'], $auteur)
+                : $this->templates->caseAddressed($compte['email'], $compte['nom'], $auteur, $urgence));
             $this->db->execute('UPDATE shared_case_access SET notified_at = ? WHERE case_id = ? AND user_id = ?', [$this->maintenant(), $casId, (string) $id]);
         }
     }
@@ -99,6 +102,12 @@ final class CaseNotifications
             $this->envoyer($this->templates->caseNewMessage($compte['email'], $compte['nom'], $nom));
             $this->db->execute('UPDATE shared_case_access SET notified_at = ? WHERE case_id = ? AND user_id = ?', [$maintenant, $casId, (string) $a['user_id']]);
         }
+    }
+
+    /** Invitation à s'inscrire : un cas attend l'adresse [$courriel], sans compte. */
+    public function invited(string $courriel, string $auteurId, ?string $urgence, int $jours): void
+    {
+        $this->envoyer($this->templates->caseInvitation($courriel, $this->nom($auteurId) ?? 'Un confrère', $urgence, $jours));
     }
 
     /** [$referentId] a rendu son avis sur le cas [$cas] : son auteur en est prévenu. */

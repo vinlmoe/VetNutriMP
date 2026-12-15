@@ -506,6 +506,7 @@ final class App
             $this->clock(),
             $this->directory(),
             $this->caseNotifications(),
+            $this->blindIndex(),
         ));
     }
 
@@ -572,6 +573,7 @@ final class App
             $this->knownDevices(),
             new \VetNutri\Sync\DeletedRowScrubber($this->db(), $this->rowCodec()),
             $this->requestThrottle(),
+            $this->sharedCases(),
         ));
     }
 

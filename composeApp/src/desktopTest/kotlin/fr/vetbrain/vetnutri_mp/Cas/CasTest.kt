@@ -463,4 +463,43 @@ class CasTest {
         assertEquals(TypeAnnuaire.ENSEIGNANT, MonAnnuaire(allowed = false).typeProposeParDefaut())
         assertNull(MonAnnuaire(allowed = true).typeProposeParDefaut())
     }
+
+    @Test
+    fun retourDeRefereEtEnvoiParAdresse() = runBlocking {
+        val requetes = mutableListOf<String?>()
+        val api = object : AppelApi {
+            override suspend fun appelJson(methode: String, chemin: String, corps: String?): String = when {
+                chemin == "/cases" && methode == "GET" -> """{"sent": [], "received": [
+                    {"id": "0f8fad5b-d9cb-469f-a165-70867728950e", "title": "Rex", "mine": false, "sender": {"userId": "u-7", "displayName": "Dr Traitant"}},
+                    {"id": "k-2", "title": "Retour : Félix", "mine": false, "readOnly": true, "replyTo": {"id": "k-1", "title": "Félix"},
+                     "invitations": [{"email": "a@b.fr"}]}]}"""
+                chemin == "/case-dropboxes" -> """{"dropboxes": []}"""
+                chemin == "/cases" -> { requetes += corps; """{"case": {"id": "k-3", "title": "Retour", "mine": true}, "token": "T"}""" }
+                else -> throw ApiException(404, "not_found", "$methode $chemin")
+            }
+        }
+        val vm = CasViewModel({ ClientCas(api) }, { "https://vetnutri.fr" }, Dispatchers.Unconfined)
+        vm.charger().join()
+        val (origine, retour) = vm.ecran.value.recus
+        assertTrue(retour.readOnly)
+        assertEquals("Félix", retour.replyTo?.title)
+
+        // La fiche dupliquée d'un cas reçu propose le retour à son auteur ; une autre fiche, non
+        assertEquals(origine, casRecuDOrigine("copie-0f8fad5b-d9cb-469f-a165-70867728950e-1-a-1", vm.ecran.value.recus))
+        assertNull(casRecuDOrigine("a-1", vm.ecran.value.recus))
+
+        vm.envoyer("Retour : Rex", "", "a-1", anonymiser = true, options = OptionsEnvoiCas(
+                reponseA = origine.id, lectureSeule = true, courriels = listOf(" Confrere@Exemple.fr ", "confrere@exemple.fr"), urgence = UrgenceCas.URGENT
+        )) { export() }.join()
+        val corps = Json.parseToJsonElement(assertNotNull(requetes.last())).jsonObject
+        assertEquals(origine.id, corps["replyTo"]!!.jsonPrimitive.content)
+        assertEquals("true", corps["readOnly"]!!.jsonPrimitive.content)
+        assertEquals(listOf("Confrere@Exemple.fr"), corps["emails"]!!.jsonArray.map { it.jsonPrimitive.content }, "une adresse, une fois")
+        assertEquals("urgent", corps["urgency"]!!.jsonPrimitive.content)
+        assertEquals(listOf("Confrere@Exemple.fr", "Dr Traitant"), vm.ecran.value.adresseA)
+
+        assertTrue(adresseValide(" a.b@exemple.fr "))
+        assertFalse(adresseValide("a.b@exemple"))
+        assertFalse(adresseValide("a b@exemple.fr"))
+    }
 }

@@ -176,4 +176,82 @@ final class AnnuaireTest extends IntegrationTestCase
         self::assertSame(422, $a->post('/cases', ['title' => 'Encore', 'content' => self::CONTENU, 'recipients' => [$referent->id]])->status());
         self::assertSame(User::STATUS_ACTIVE, $this->app->users()->findById($hors->id)?->status);
     }
+
+    public function testCasAdresseParCourrielEtRetourDeRefere(): void
+    {
+        $auteur = $this->createUser('traitant@example.org', displayName: 'Dr Traitant');
+        $existant = $this->createUser('existant@example.org', displayName: 'Dr Existant');
+        $tiers = $this->createUser('tiers@example.org', displayName: 'Dr Tiers');
+        $a = $this->client()->actingAs($auteur);
+        $x = $this->client()->actingAs($existant);
+        $t = $this->client()->actingAs($tiers);
+
+        self::assertSame(422, $a->post('/cases', ['title' => 'Rex', 'content' => self::CONTENU, 'emails' => ['pas une adresse']])->status());
+        self::assertSame(422, $a->post('/cases', ['title' => 'Rex', 'content' => self::CONTENU, 'emails' => ['Traitant@Example.org']])->status());
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM shared_cases'), 'rien n\'est gardé d\'un envoi refusé');
+
+        $r = $a->post('/cases', [
+            'title' => 'Rex, IRC', 'content' => self::CONTENU, 'urgency' => 'soon',
+            'emails' => [' existant@example.org ', 'nouveau@example.org', 'EXISTANT@example.org'],
+        ]);
+        self::assertSame(201, $r->status());
+        $id = (string) $r->json()['case']['id'];
+
+        // L'auteur voit les adresses saisies, pas qui avait un compte
+        self::assertSame(['existant@example.org', 'nouveau@example.org'], array_column($r->json()['case']['invitations'], 'email'));
+        self::assertSame([], $r->json()['case']['recipients']);
+
+        // Compte existant : le cas est dans son application, un courriel le prévient
+        self::assertSame([$id], array_column($x->get('/cases')->json()['received'], 'id'));
+        $prevenu = $this->mailer->sentTo('existant@example.org');
+        self::assertCount(1, $prevenu);
+        self::assertStringContainsString('Dr Traitant vous adresse un cas', $prevenu[0]->body);
+
+        // Sans compte : invitation à s'inscrire, rien du cas
+        $invitation = $this->mailer->sentTo('nouveau@example.org');
+        self::assertCount(1, $invitation);
+        self::assertStringContainsString('créez votre compte avec cette adresse', $invitation[0]->body);
+        self::assertStringContainsString('48 heures', $invitation[0]->body);
+        foreach (['Rex', 'IRC'] as $secret) {
+            self::assertStringNotContainsString($secret, $invitation[0]->subject . $invitation[0]->body);
+        }
+        $ligne = $this->db()->fetchOne('SELECT email_enc FROM shared_case_invites WHERE claimed_at IS NULL');
+        self::assertNotNull($ligne);
+        self::assertStringNotContainsString('nouveau', (string) $ligne['email_enc']);
+
+        // Inscription avec cette adresse : le cas l'attend
+        $nouveau = $this->createUser('nouveau@example.org', displayName: 'Dr Nouveau');
+        $n = $this->client()->actingAs($nouveau);
+        $recus = $n->get('/cases')->json()['received'];
+        self::assertSame([$id], array_column($recus, 'id'));
+        self::assertTrue($recus[0]['addressed']);
+        self::assertSame(self::CONTENU, $n->get('/cases/' . $id)->json()['case']['content']);
+
+        // Un destinataire par adresse apparaît au suivi de l'auteur une fois le cas ouvert
+        $x->get('/cases/' . $id);
+        $noms = array_column($a->get('/cases/' . $id)->json()['case']['recipients'], 'displayName');
+        sort($noms);
+        self::assertSame(['Dr Existant', 'Dr Nouveau'], $noms);
+
+        // Retour de référé, en lecture seule : à l'auteur du cas reçu, lié au cas d'origine
+        $this->mailer->clear();
+        self::assertSame(422, $a->post('/cases', ['title' => 'Retour', 'content' => self::CONTENU, 'replyTo' => $id])->status(), 'pas de retour à soi-même');
+        self::assertSame(404, $t->post('/cases', ['title' => 'Retour', 'content' => self::CONTENU, 'replyTo' => $id])->status(), 'un tiers ne voit pas le cas');
+        $r = $x->post('/cases', ['title' => 'Retour : Rex', 'content' => self::CONTENU, 'replyTo' => $id, 'readOnly' => true]);
+        self::assertSame(201, $r->status());
+        $retour = (string) $r->json()['case']['id'];
+        self::assertSame(['id' => $id, 'title' => 'Rex, IRC'], $r->json()['case']['replyTo']);
+        $recu = array_values(array_filter($a->get('/cases')->json()['received'], static fn (array $c): bool => $c['id'] === $retour));
+        self::assertCount(1, $recu, 'l\'auteur reçoit le retour sans être dans l\'annuaire');
+        self::assertTrue($recu[0]['readOnly']);
+        self::assertSame($id, $recu[0]['replyTo']['id']);
+        $courriel = $this->mailer->sentTo('traitant@example.org');
+        self::assertCount(1, $courriel);
+        self::assertSame('Retour de référé — VetNutri', $courriel[0]->subject);
+
+        // Purge : les adresses échues sont effacées
+        $this->clock->advance(31 * 86400);
+        self::assertSame(2, $this->app->purger()->run()['caseInvites']);
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM shared_case_invites'));
+    }
 }

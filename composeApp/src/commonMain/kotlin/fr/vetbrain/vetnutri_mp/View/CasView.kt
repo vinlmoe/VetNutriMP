@@ -64,6 +64,8 @@ import fr.vetbrain.vetnutri_mp.Cas.CommentaireCas
 import fr.vetbrain.vetnutri_mp.Cas.NatureCommentaire
 import fr.vetbrain.vetnutri_mp.Cas.OptionsEnvoiCas
 import fr.vetbrain.vetnutri_mp.Cas.UrgenceCas
+import fr.vetbrain.vetnutri_mp.Cas.adresseValide
+import fr.vetbrain.vetnutri_mp.Cas.casRecuDOrigine
 import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
 import fr.vetbrain.vetnutri_mp.Components.TopBar
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
@@ -227,7 +229,10 @@ private fun BoiteDeReception(
                     }
                 }
             }
-            TextButton(onClick = { viewModel.lireContenu(cas, onDupliquer) }, enabled = !ecran.chargement) { Text(translate("cas.dupliquer")) }
+            // Lecture seule (choix de l'auteur) : pas de duplicata
+            if (!cas.readOnly) {
+                TextButton(onClick = { viewModel.lireContenu(cas, onDupliquer) }, enabled = !ecran.chargement) { Text(translate("cas.dupliquer")) }
+            }
             TextButton(onClick = { onRetirer(cas) }) { Text(translate("cas.retirerDeMaListe")) }
         }
     }
@@ -256,8 +261,16 @@ private fun SuiviDesEnvois(ecran: EcranCas, viewModel: CasViewModel, onOuvrir: (
 @Composable
 private fun SuiviDestinataires(cas: CasEnvoye) {
     val destinataires = cas.recipients ?: return
+    // Adresses saisies : envoyées, sans dire si elles avaient un compte
+    cas.invitations.orEmpty().forEach { i ->
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+            Text(i.email, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium)
+            Text(translate("cas.suivi.courriel", dateHeureIsoLisible(i.sentAt)), style = MaterialTheme.typography.body2, color = Color.Gray)
+        }
+    }
     if (destinataires.isEmpty()) {
-        Text(translate("cas.suivi.personne"), style = MaterialTheme.typography.body2, color = Color.Gray)
+        if (cas.invitations.isNullOrEmpty())
+            Text(translate("cas.suivi.personne"), style = MaterialTheme.typography.body2, color = Color.Gray)
         return
     }
     destinataires.forEach { d ->
@@ -326,7 +339,8 @@ private fun resumeDuCas(cas: CasEnvoye): String = listOfNotNull(
         else translate("cas.de", cas.sender?.displayName ?: translate("consultation.auteur.inconnu")),
         dateHeureIsoLisible(cas.createdAt),
         cas.dropbox?.let { translate("cas.depot.dans", it) },
-        translate("cas.adresse").takeIf { cas.addressed },
+        cas.replyTo?.let { translate("cas.retour.sur", it.title) },
+        translate("cas.adresse").takeIf { cas.addressed && cas.replyTo == null },
         when {
             !cas.live -> translate("cas.fige.court")
             cas.updatedAt != null -> translate("cas.vivant.majLe", dateHeureIsoLisible(cas.updatedAt))
@@ -353,6 +367,8 @@ private fun CarteCas(cas: CasEnvoye, onOuvrir: () -> Unit, actions: @Composable 
                     UrgenceCas.URGENT -> Pastille(translate(UrgenceCas.cle(UrgenceCas.URGENT)), VetNutriColors.Error)
                     UrgenceCas.SOUS_48H -> Pastille(translate(UrgenceCas.cle(UrgenceCas.SOUS_48H)), VetNutriColors.Primary)
                 }
+                if (cas.replyTo != null) Pastille(translate("cas.retourDeRefere"), VetNutriColors.Primary)
+                if (cas.readOnly) Pastille(translate("cas.pastille.lectureSeule"), Color.Gray)
                 if (cas.unread) Pastille(translate("cas.nouveau"), VetNutriColors.Primary)
                 if (cas.newComments > 0) Pastille(translate("cas.nouveauxCommentaires", cas.newComments.toString()), VetNutriColors.Primary)
                 if (cas.contentChanged) Pastille(translate("cas.misAJour"), VetNutriColors.Primary)
@@ -625,7 +641,17 @@ fun DialogueEnvoyerCas(
     var depot by remember { mutableStateOf(ecran.dernierDepot) }
     var urgence by remember { mutableStateOf(UrgenceCas.ROUTINE) }
     var choixDestinataires by remember { mutableStateOf(false) }
+    var lectureSeule by remember { mutableStateOf(false) }
+    var courriel by remember { mutableStateOf("") }
+    var courriels by remember { mutableStateOf(listOf<String>()) }
     val destinataires = ecran.destinatairesChoisis
+    // Fiche dupliquée d'un cas reçu : retour de référé proposé à son auteur
+    LaunchedEffect(viewModel) { if (ecran.recus.isEmpty()) viewModel.chargerEnSilence() }
+    val origine = casRecuDOrigine(animal.uuid, ecran.recus)
+    var retour by remember(origine?.id) { mutableStateOf(origine != null) }
+    val reponseA = origine?.id?.takeIf { retour }
+    val nombre = destinataires.size + courriels.size + (if (reponseA != null) 1 else 0)
+    val adresse = destinataires.isNotEmpty() || courriels.isNotEmpty() || reponseA != null
     val fermer = { viewModel.oublierLien(); viewModel.effacerMessage(); onDismiss() }
     val lien = ecran.lienCree
     AlertDialog(
@@ -654,6 +680,15 @@ fun DialogueEnvoyerCas(
                         Text(translate("cas.envoi.unique"), style = MaterialTheme.typography.caption)
                     } else {
                         Text(translate("cas.envoi.aide"), style = MaterialTheme.typography.body2)
+                        origine?.let { o ->
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { retour = !retour }) {
+                                Checkbox(checked = retour, onCheckedChange = { retour = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
+                                Text(
+                                        translate("cas.envoi.retour", o.sender?.displayName ?: translate("consultation.auteur.inconnu"), o.title),
+                                        style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
                         // Destinataires choisis dans l'annuaire : ils reçoivent le cas sans lien
                         Text(translate("cas.envoi.adresser"), style = MaterialTheme.typography.subtitle2)
                         destinataires.forEach { d ->
@@ -665,10 +700,35 @@ fun DialogueEnvoyerCas(
                                 TextButton(onClick = { viewModel.retirerDestinataire(d.userId) }) { Text(translate("cas.envoi.adresser.retirer")) }
                             }
                         }
-                        OutlinedButton(onClick = { choixDestinataires = true }, enabled = ecran.disponible) {
+                        OutlinedButton(onClick = { choixDestinataires = true }, enabled = ecran.disponible && nombre < CasViewModel.DESTINATAIRES_MAX) {
                             Text(translate(if (destinataires.isEmpty()) "cas.envoi.adresser.choisir" else "cas.envoi.adresser.autre"))
                         }
-                        if (destinataires.isNotEmpty()) {
+                        // Par adresse électronique : compte existant → reçu dans l'application ; sinon invitation à s'inscrire
+                        courriels.forEach { c ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(c, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { courriels = courriels - c }) { Text(translate("cas.envoi.adresser.retirer")) }
+                            }
+                        }
+                        val ajouterCourriel = {
+                            val c = courriel.trim()
+                            if (adresseValide(c) && courriels.none { it.equals(c, ignoreCase = true) } && nombre < CasViewModel.DESTINATAIRES_MAX) {
+                                courriels = courriels + c
+                                courriel = ""
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+                            OutlinedTextField(
+                                    value = courriel, onValueChange = { courriel = it.take(254) }, singleLine = true,
+                                    label = { Text(translate("cas.envoi.courriel")) }, modifier = Modifier.weight(1f),
+                                    isError = courriel.isNotBlank() && !adresseValide(courriel)
+                            )
+                            TextButton(onClick = ajouterCourriel, enabled = adresseValide(courriel) && nombre < CasViewModel.DESTINATAIRES_MAX) {
+                                Text(translate("cas.envoi.courriel.ajouter"))
+                            }
+                        }
+                        Text(translate("cas.envoi.courriel.aide"), style = MaterialTheme.typography.caption, color = Color.Gray)
+                        if (adresse) {
                             Text(translate("cas.envoi.urgence"), style = MaterialTheme.typography.subtitle2)
                             UrgenceCas.TOUTES.forEach { valeur ->
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { urgence = valeur }) {
@@ -705,6 +765,10 @@ fun DialogueEnvoyerCas(
                             Checkbox(checked = limite, onCheckedChange = { limite = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
                             Text(translate("cas.envoi.limite"), style = MaterialTheme.typography.body2)
                         }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = lectureSeule, onCheckedChange = { lectureSeule = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
+                            Text(translate("cas.envoi.lectureSeule"), style = MaterialTheme.typography.body2)
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
                             OutlinedTextField(
                                     value = depot, onValueChange = { depot = it.take(500); if (ecran.boiteVerifiee != null) viewModel.oublierBoiteVerifiee() },
@@ -734,7 +798,9 @@ fun DialogueEnvoyerCas(
                                         titre, message, animal.uuid, anonymiser,
                                         OptionsEnvoiCas(
                                                 joursValidite = if (limite) 30 else null, vivant = vivant, depot = depot,
-                                                destinataires = destinataires.map { it.userId }, urgence = urgence
+                                                destinataires = destinataires.map { it.userId }, urgence = urgence,
+                                                courriels = courriels + listOf(courriel.trim()).filter { adresseValide(it) && courriels.none { c -> c.equals(it, true) } },
+                                                reponseA = reponseA, lectureSeule = lectureSeule
                                         ),
                                         exporterAnimal
                                 )
@@ -743,7 +809,8 @@ fun DialogueEnvoyerCas(
                             colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
                     ) {
                         Text(translate(when {
-                            destinataires.isNotEmpty() -> "cas.envoi.adresser.bouton"
+                            reponseA != null && destinataires.isEmpty() && courriels.isEmpty() -> "cas.envoi.retour.bouton"
+                            adresse -> "cas.envoi.adresser.bouton"
                             depot.isBlank() -> "cas.envoi.envoyer"
                             else -> "cas.envoi.deposer"
                         }))
