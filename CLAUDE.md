@@ -384,6 +384,14 @@ puis oublié. Textes `admin.extraction.…` (`admin.recherche.…` = champ de re
   l'administration ; `ExamensEnLigneViewModel.creerEcole` dépose une demande quand la création directe est refusée.
   Un serveur sans ces routes (404) donne une liste vide. Tests : `AdministrationTest`,
   `server/tests/Integration/WorkspaceRequestsTest.php`.
+- **Membres d'un espace partagé** : section « Espaces partagés » de « Mon compte » (`View/MembresEspaceComponents.kt`,
+  `SectionMembresEspaces`, `MembresEspaceViewModel`) : tout membre voit la liste ; le responsable change un rôle,
+  retire un membre, crée et révoque des clés d'invitation (clé brute montrée une seule fois). Client :
+  `Compte/MembresEspace.kt` (`ServiceMembres`, `ClientMembres` sur `AppelApi` : `/workspaces/{id}/members` et
+  `…/invitations`), fourni par `SynchronisationService.membres()` (null sans session). Le **rôle dans l'espace**
+  décide des droits, jamais le type de compte (un enseignant entré comme assistant dans une clinique y devient
+  vétérinaire par ce changement de rôle) ; `RoleEspace.cleLibelle` : le rôle `veterinaire` se lit « enseignant »
+  dans une école. On ne change pas son propre rôle ici. Tests : `Compte/MembresEspaceTest`.
 - **Recherche** : `ChampRechercheAdmin` filtre la liste chargée de chaque onglet de l'administration par
   `Recherche.correspond` (aucun appel au serveur).
 - **Bouton de compte** (`Components/BoutonCompte`, barre du haut de la liste des animaux) : icône discrète qui

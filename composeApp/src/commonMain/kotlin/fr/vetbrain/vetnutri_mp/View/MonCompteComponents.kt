@@ -233,6 +233,9 @@ private fun ContenuMonCompte(synchronisation: SynchronisationService, site: Stri
     }
     if (ecran.formulaireOrganisation) DialogueDemandeOrganisation(ecran, viewModel)
 
+    // Espaces partagés du compte : membres, rôles et clés d'invitation
+    SectionMembresEspaces(synchronisation)
+
     // Double authentification et administration du site
     ecran.securite?.let { securite ->
         Text(translate("compte.securite.titre"), style = MaterialTheme.typography.subtitle2, fontWeight = FontWeight.Bold)

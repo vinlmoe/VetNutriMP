@@ -1,0 +1,139 @@
+package fr.vetbrain.vetnutri_mp.Compte
+
+import fr.vetbrain.vetnutri_mp.Examens.AppelApi
+import fr.vetbrain.vetnutri_mp.Sync.EspaceApi
+import fr.vetbrain.vetnutri_mp.Sync.SyncException
+import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
+import io.ktor.http.encodeURLPathPart
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/**
+ * Rôles d'un membre dans un espace partagé (serveur : `Workspace/Role.php`). Le rôle décide des
+ * droits dans l'espace ; le type de compte (vétérinaire, enseignant…) n'en donne aucun.
+ */
+object RoleEspace {
+    const val RESPONSABLE = "responsable"
+    const val VETERINAIRE = "veterinaire"
+    const val ASSISTANT = "assistant"
+    const val LECTURE = "lecture"
+
+    /** Clé d'une école : inscription d'un étudiant aux examens, sans accès à l'espace. */
+    const val ETUDIANT = "etudiant"
+
+    /** Rôles d'un membre, du plus large au plus restreint. */
+    val MEMBRES = listOf(RESPONSABLE, VETERINAIRE, ASSISTANT, LECTURE)
+
+    /** Rôles qu'une clé d'invitation peut donner dans un espace de ce [typeEspace]. */
+    fun pourCle(typeEspace: String): List<String> =
+            if (typeEspace == TypeOrganisation.ENSEIGNEMENT) MEMBRES + ETUDIANT else MEMBRES
+
+    /**
+     * Clé de traduction du rôle : le rôle « vétérinaire » s'appelle « enseignant » dans un
+     * établissement d'enseignement (mêmes droits : il y prépare et note les examens).
+     */
+    fun cleLibelle(role: String, typeEspace: String): String =
+            if (role == VETERINAIRE && typeEspace == TypeOrganisation.ENSEIGNEMENT) "sync.role.enseignant" else "sync.role.$role"
+}
+
+@Serializable
+data class MembreEspace(
+        val userId: String,
+        val displayName: String = "",
+        /** Type de compte déclaré ([TypeCompte]) : affiché, sans effet sur les droits. */
+        val profession: String = "",
+        /** [RoleEspace]. */
+        val role: String = "",
+        val joinedAt: String? = null
+)
+
+/** Clé d'invitation d'un espace ; [key] (clé brute) n'est connue qu'à la création. */
+@Serializable
+data class CleInvitation(
+        val id: String,
+        val role: String = "",
+        val expiresAt: String? = null,
+        val maxUses: Int = 0,
+        val uses: Int = 0,
+        val revokedAt: String? = null,
+        val createdAt: String? = null,
+        val key: String? = null
+) {
+    val revoquee: Boolean get() = revokedAt != null
+    val epuisee: Boolean get() = maxUses in 1..uses
+}
+
+/**
+ * Gestion d'un espace partagé (clinique, établissement d'enseignement) par ses membres : liste
+ * (tout membre) ; rôle, retrait et clés d'invitation (responsable ; sinon 403 du serveur).
+ */
+interface ServiceMembres {
+    /** Espaces partagés du compte, avec son rôle dans chacun. */
+    suspend fun espacesPartages(): List<EspaceApi>
+    suspend fun membres(espaceId: String): List<MembreEspace>
+    suspend fun changerRole(espaceId: String, userId: String, role: String)
+    suspend fun retirer(espaceId: String, userId: String)
+    suspend fun cles(espaceId: String): List<CleInvitation>
+
+    /** Crée une clé ; la réponse porte la clé brute, montrée une seule fois. */
+    suspend fun creerCle(espaceId: String, role: String, expireLe: String, utilisations: Int): CleInvitation
+    suspend fun revoquerCle(espaceId: String, cleId: String)
+}
+
+/** [ServiceMembres] sur l'API du serveur (`/workspaces/{id}/members` et `/invitations`). */
+class ClientMembres(private val api: AppelApi) : ServiceMembres {
+
+    private suspend fun <T> lire(methode: String, chemin: String, lecteur: KSerializer<T>, corps: String? = null): T {
+        val texte = api.appelJson(methode, chemin, corps)
+        return try {
+            json.decodeFromString(lecteur, texte)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            throw SyncException("Réponse inattendue du serveur.", e)
+        }
+    }
+
+    private fun s(valeur: String) = valeur.encodeURLPathPart()
+
+    override suspend fun espacesPartages(): List<EspaceApi> =
+            lire("GET", "/workspaces", ReponseEspaces.serializer()).workspaces.filter { it.type in TypeOrganisation.TOUS }
+
+    override suspend fun membres(espaceId: String): List<MembreEspace> =
+            lire("GET", "/workspaces/${s(espaceId)}/members", ReponseMembres.serializer()).members
+
+    override suspend fun changerRole(espaceId: String, userId: String, role: String) {
+        api.appelJson("PATCH", "/workspaces/${s(espaceId)}/members/${s(userId)}", buildJsonObject { put("role", role) }.toString())
+    }
+
+    override suspend fun retirer(espaceId: String, userId: String) {
+        api.appelJson("DELETE", "/workspaces/${s(espaceId)}/members/${s(userId)}", null)
+    }
+
+    override suspend fun cles(espaceId: String): List<CleInvitation> =
+            lire("GET", "/workspaces/${s(espaceId)}/invitations", ReponseCles.serializer()).invitations
+
+    override suspend fun creerCle(espaceId: String, role: String, expireLe: String, utilisations: Int): CleInvitation = lire(
+            "POST", "/workspaces/${s(espaceId)}/invitations", CleInvitation.serializer(),
+            buildJsonObject { put("role", role); put("expiresAt", expireLe); put("maxUses", utilisations) }.toString()
+    )
+
+    override suspend fun revoquerCle(espaceId: String, cleId: String) {
+        api.appelJson("DELETE", "/workspaces/${s(espaceId)}/invitations/${s(cleId)}", null)
+    }
+
+    @Serializable
+    private data class ReponseEspaces(val workspaces: List<EspaceApi> = emptyList())
+
+    @Serializable
+    private data class ReponseMembres(val members: List<MembreEspace> = emptyList())
+
+    @Serializable
+    private data class ReponseCles(val invitations: List<CleInvitation> = emptyList())
+
+    private companion object {
+        val json = Json { ignoreUnknownKeys = true }
+    }
+}

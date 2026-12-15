@@ -132,6 +132,12 @@ interface SynchronisationService {
      * sans session ouverte (la fonction est masquée ou expliquée).
      */
     suspend fun cas(): fr.vetbrain.vetnutri_mp.Cas.ServiceCas? = null
+
+    /**
+     * Membres, rôles et clés d'invitation des espaces partagés du compte (« Mon compte ») ; null
+     * sans session ouverte.
+     */
+    suspend fun membres(): fr.vetbrain.vetnutri_mp.Compte.ServiceMembres? = null
 }
 
 /** Lignes de l'appareil par table synchronisée (seulement les tables non vides). */
