@@ -12,8 +12,12 @@ use VetNutri\Support\Dates;
 use VetNutri\Support\Uuid;
 
 /**
- * Cas envoyés pour avis ou correction : copie figée d'une fiche (export JSON), ouverte par un
- * lien avec un compte actif, et commentaires de correction accrochés à ses éléments.
+ * Cas envoyés pour avis ou correction : copie d'une fiche (export JSON de l'animal entier),
+ * ouverte par un lien avec un compte actif, et commentaires de correction accrochés à ses
+ * éléments. Cas figé : le contenu de l'envoi ne change plus. Cas vivant (live) : son auteur
+ * renvoie le contenu quand sa fiche change (updateContent), le lien montre la fiche du moment.
+ * Boîte de dépôt : lien permanent d'un compte (un enseignant) où d'autres comptes déposent leurs
+ * cas ; il ne sert qu'à déposer, jamais à lire.
  *
  * Accès à un cas : son auteur, et tout compte qui l'a ouvert par son lien (shared_case_access).
  * Un cas retiré par son auteur ou expiré ne s'ouvre plus et ne se lit plus par les
@@ -25,6 +29,8 @@ final class SharedCases
     /** Cas qu'un compte peut garder envoyés en même temps. */
     public const MAX_PAR_COMPTE = 100;
     public const MAX_COMMENTAIRES = 500;
+    /** Boîtes de dépôt qu'un compte peut garder. */
+    public const MAX_BOITES = 20;
     public const ANCRES = ['case', 'consultation', 'ration', 'ration_line', 'nutrient'];
     public const NATURES = ['remark', 'error', 'to_fix', 'ok'];
     private const TITRE_MAX = 200;
@@ -44,8 +50,17 @@ final class SharedCases
      *
      * @return array{case: array<string, mixed>, token: string}
      */
-    public function create(string $userId, string $titre, ?string $message, string $contenu, bool $anonymise, ?int $joursValidite): array
-    {
+    public function create(
+        string $userId,
+        string $titre,
+        ?string $message,
+        string $contenu,
+        bool $anonymise,
+        ?int $joursValidite,
+        bool $vivant = false,
+        ?string $animalId = null,
+        ?string $depot = null,
+    ): array {
         $titre = trim($titre);
         if ($titre === '' || mb_strlen($titre) > self::TITRE_MAX) {
             throw ApiException::validation('Le titre du cas est obligatoire (200 caractères au plus).', 'title');
@@ -57,18 +72,19 @@ final class SharedCases
         if ($message !== null && mb_strlen($message) > self::MESSAGE_MAX) {
             throw ApiException::validation('Message trop long.', 'message');
         }
-        $taille = strlen($contenu);
-        if ($taille === 0 || $taille > self::MAX_CONTENT_BYTES) {
-            throw ApiException::validation('Le cas est vide ou trop volumineux (4 Mo au plus).', 'content');
+        $taille = $this->tailleContenu($contenu);
+        $animalId = $animalId === null ? null : trim($animalId);
+        if ($animalId === '') {
+            $animalId = null;
         }
-        if (!is_array(json_decode($contenu, true))) {
-            throw ApiException::validation('Le cas doit être un export JSON.', 'content');
+        if ($animalId !== null && strlen($animalId) > 191) {
+            throw ApiException::validation('Identifiant de l\'animal invalide.', 'animalId');
         }
         if ($joursValidite !== null && ($joursValidite < 1 || $joursValidite > self::DUREE_MAX_JOURS)) {
             throw ApiException::validation('Durée de validité invalide (1 à 365 jours).', 'expiresInDays');
         }
 
-        return $this->db->transaction(function () use ($userId, $titre, $message, $contenu, $taille, $anonymise, $joursValidite): array {
+        return $this->db->transaction(function () use ($userId, $titre, $message, $contenu, $taille, $anonymise, $joursValidite, $vivant, $animalId, $depot): array {
             $compte = $this->db->fetchOne('SELECT status FROM users WHERE id = ? FOR UPDATE', [$userId]);
             if ($compte === null || $compte['status'] !== 'active') {
                 throw ApiException::forbidden('account_not_validated', 'Compte non validé.');
@@ -77,13 +93,21 @@ final class SharedCases
             if ($nombre >= self::MAX_PAR_COMPTE) {
                 throw ApiException::conflict('too_many_shared_cases', 'Trop de cas envoyés : supprimez-en d\'anciens.');
             }
+            // Dépôt dans la boîte d'un autre compte : il reçoit le cas sans échange de lien.
+            $boite = $depot === null ? null : $this->boiteDuLien($depot);
+            if ($boite !== null && (string) $boite['owner_id'] === $userId) {
+                throw ApiException::validation('Cette boîte de dépôt est la vôtre.', 'dropbox');
+            }
             $id = Uuid::v4();
-            $jeton = rtrim(strtr(base64_encode(random_bytes(24)), '+/', '-_'), '=');
+            $jeton = self::jeton();
             $maintenant = $this->clock->now();
             $this->db->insert('shared_cases', [
                 'id' => $id,
                 'token_hash' => hash('sha256', $jeton),
                 'sender_id' => $userId,
+                'dropbox_id' => $boite === null ? null : (string) $boite['id'],
+                'live' => $vivant ? 1 : 0,
+                'source_animal_id' => $animalId,
                 'title_enc' => $this->cipher->encrypt(null, 'shared_cases', 'title_enc', $id, $titre),
                 'message_enc' => $this->cipher->encryptNullable(null, 'shared_cases', 'message_enc', $id, $message),
                 'content_enc' => $this->cipher->encrypt(null, 'shared_cases', 'content_enc', $id, $contenu),
@@ -92,8 +116,170 @@ final class SharedCases
                 'created_at' => Dates::toDb($maintenant),
                 'expires_at' => $joursValidite === null ? null : Dates::toDb($maintenant->modify('+' . $joursValidite . ' days')),
             ]);
+            if ($boite !== null) {
+                $this->db->insert('shared_case_access', [
+                    'case_id' => $id,
+                    'user_id' => (string) $boite['owner_id'],
+                    'opened_at' => Dates::toDb($maintenant),
+                ]);
+            }
             return ['case' => $this->resume($this->ligne($id), $userId), 'token' => $jeton];
         });
+    }
+
+    /**
+     * L'auteur d'un cas vivant renvoie le contenu de sa fiche. Sans effet si rien n'a changé.
+     *
+     * @return array<string, mixed>
+     */
+    public function updateContent(string $userId, string $id, string $contenu): array
+    {
+        $taille = $this->tailleContenu($contenu);
+        $ligne = $this->duCompte($userId, $id);
+        $casId = (string) $ligne['id'];
+        if ((int) $ligne['live'] !== 1) {
+            throw ApiException::conflict('shared_case_frozen', 'Ce cas est figé : son contenu ne change plus.');
+        }
+        $actuel = $this->cipher->decrypt(null, 'shared_cases', 'content_enc', $casId, (string) $ligne['content_enc']);
+        if ($actuel !== $contenu) {
+            $this->db->execute(
+                'UPDATE shared_cases SET content_enc = ?, content_bytes = ?, content_updated_at = ? WHERE id = ?',
+                [$this->cipher->encrypt(null, 'shared_cases', 'content_enc', $casId, $contenu), $taille, Dates::toDb($this->clock->now()), $casId]
+            );
+        }
+        return $this->resume($this->ligne($casId), $userId);
+    }
+
+    // --- Boîtes de dépôt ------------------------------------------------------------------------
+
+    /**
+     * Crée une boîte de dépôt : lien permanent où d'autres comptes envoient leurs cas.
+     *
+     * @return array<string, mixed>
+     */
+    public function createDropbox(string $userId, string $titre): array
+    {
+        $titre = trim($titre);
+        if ($titre === '' || mb_strlen($titre) > self::TITRE_MAX) {
+            throw ApiException::validation('Le nom de la boîte est obligatoire (200 caractères au plus).', 'title');
+        }
+        return $this->db->transaction(function () use ($userId, $titre): array {
+            $compte = $this->db->fetchOne('SELECT status FROM users WHERE id = ? FOR UPDATE', [$userId]);
+            if ($compte === null || $compte['status'] !== 'active') {
+                throw ApiException::forbidden('account_not_validated', 'Compte non validé.');
+            }
+            $nombre = (int) $this->db->fetchValue('SELECT COUNT(*) FROM shared_case_dropboxes WHERE owner_id = ?', [$userId]);
+            if ($nombre >= self::MAX_BOITES) {
+                throw ApiException::conflict('too_many_dropboxes', 'Trop de boîtes de dépôt : supprimez-en d\'anciennes.');
+            }
+            $id = Uuid::v4();
+            $jeton = self::jeton();
+            $this->db->insert('shared_case_dropboxes', [
+                'id' => $id,
+                'token_hash' => hash('sha256', $jeton),
+                'token_enc' => $this->cipher->encrypt(null, 'shared_case_dropboxes', 'token_enc', $id, $jeton),
+                'owner_id' => $userId,
+                'title_enc' => $this->cipher->encrypt(null, 'shared_case_dropboxes', 'title_enc', $id, $titre),
+                'created_at' => Dates::toDb($this->clock->now()),
+            ]);
+            return $this->boite($this->db->fetchOne('SELECT * FROM shared_case_dropboxes WHERE id = ?', [$id]) ?? []);
+        });
+    }
+
+    /**
+     * Boîtes de dépôt du compte, avec leur lien (le propriétaire peut le relire).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function dropboxes(string $userId): array
+    {
+        $lignes = $this->db->fetchAll('SELECT * FROM shared_case_dropboxes WHERE owner_id = ? ORDER BY created_at DESC, id', [$userId]);
+        return array_map(fn (array $l): array => $this->boite($l), $lignes);
+    }
+
+    /** Supprime une boîte : son lien ne reçoit plus rien ; les cas déjà déposés restent. */
+    public function deleteDropbox(string $userId, string $id): void
+    {
+        $retirees = Uuid::isValid($id)
+            ? $this->db->execute('DELETE FROM shared_case_dropboxes WHERE id = ? AND owner_id = ?', [$id, $userId])
+            : 0;
+        if ($retirees === 0) {
+            throw ApiException::notFound('dropbox_not_found', 'Boîte de dépôt introuvable.');
+        }
+    }
+
+    /**
+     * Ce qu'un déposant voit d'une boîte avant d'y envoyer un cas : son nom et son propriétaire.
+     *
+     * @return array<string, mixed>
+     */
+    public function checkDropbox(string $lien): array
+    {
+        $boite = $this->boiteDuLien($lien);
+        $id = (string) $boite['id'];
+        $proprietaire = (string) $boite['owner_id'];
+        $nom = $this->db->fetchValue('SELECT display_name_enc FROM users WHERE id = ?', [$proprietaire]);
+        return [
+            'title' => $this->cipher->decrypt(null, 'shared_case_dropboxes', 'title_enc', $id, (string) $boite['title_enc']),
+            'owner' => [
+                'userId' => $proprietaire,
+                'displayName' => is_string($nom) ? $this->cipher->decrypt(null, 'users', 'display_name_enc', $proprietaire, $nom) : null,
+            ],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $l
+     * @return array<string, mixed>
+     */
+    private function boite(array $l): array
+    {
+        $id = (string) $l['id'];
+        return [
+            'id' => $id,
+            'title' => $this->cipher->decrypt(null, 'shared_case_dropboxes', 'title_enc', $id, (string) $l['title_enc']),
+            'token' => $this->cipher->decrypt(null, 'shared_case_dropboxes', 'token_enc', $id, (string) $l['token_enc']),
+            'createdAt' => Dates::dbToIso((string) $l['created_at']),
+            'cases' => (int) $this->db->fetchValue('SELECT COUNT(*) FROM shared_cases WHERE dropbox_id = ?', [$id]),
+        ];
+    }
+
+    /**
+     * La boîte d'un lien de dépôt (ou de son jeton) ; 404 si elle n'existe pas ou plus.
+     *
+     * @return array<string, mixed>
+     */
+    private function boiteDuLien(string $lien): array
+    {
+        $jeton = self::jetonDuLien($lien, 'depot=');
+        $boite = $jeton === '' ? null : $this->db->fetchOne('SELECT * FROM shared_case_dropboxes WHERE token_hash = ?', [hash('sha256', $jeton)]);
+        return $boite ?? throw ApiException::notFound('dropbox_not_found', 'Ce lien de dépôt n\'est pas valable : boîte supprimée ou lien incomplet.');
+    }
+
+    private static function jeton(): string
+    {
+        return rtrim(strtr(base64_encode(random_bytes(24)), '+/', '-_'), '=');
+    }
+
+    /** Jeton d'un lien complet collé (après $cle), ou le jeton lui-même. */
+    private static function jetonDuLien(string $lien, string $cle): string
+    {
+        $jeton = trim($lien);
+        $position = strrpos($jeton, $cle);
+        return $position === false ? $jeton : substr($jeton, $position + strlen($cle));
+    }
+
+    /** Taille d'un contenu valable (export JSON, 4 Mo au plus). */
+    private function tailleContenu(string $contenu): int
+    {
+        $taille = strlen($contenu);
+        if ($taille === 0 || $taille > self::MAX_CONTENT_BYTES) {
+            throw ApiException::validation('Le cas est vide ou trop volumineux (4 Mo au plus).', 'content');
+        }
+        if (!is_array(json_decode($contenu, true))) {
+            throw ApiException::validation('Le cas doit être un export JSON.', 'content');
+        }
+        return $taille;
     }
 
     /**
@@ -123,12 +309,8 @@ final class SharedCases
      */
     public function open(string $userId, string $jeton): array
     {
-        $jeton = trim($jeton);
         // Lien complet collé : le jeton est après « cas= ».
-        $position = strrpos($jeton, 'cas=');
-        if ($position !== false) {
-            $jeton = substr($jeton, $position + 4);
-        }
+        $jeton = self::jetonDuLien($jeton, 'cas=');
         $ligne = $jeton === '' ? null : $this->db->fetchOne('SELECT * FROM shared_cases WHERE token_hash = ?', [hash('sha256', $jeton)]);
         if ($ligne === null || !$this->ouvert($ligne)) {
             throw ApiException::notFound('shared_case_not_found', 'Ce lien n\'est pas valable : cas retiré, expiré ou lien incomplet.');
@@ -144,7 +326,7 @@ final class SharedCases
     }
 
     /**
-     * Le cas avec son contenu figé (auteur ou destinataire).
+     * Le cas avec son contenu (auteur ou destinataire).
      *
      * @return array<string, mixed>
      */
@@ -363,6 +545,12 @@ final class SharedCases
         return $ligne;
     }
 
+    private function titreBoite(string $id): ?string
+    {
+        $titre = $this->db->fetchValue('SELECT title_enc FROM shared_case_dropboxes WHERE id = ?', [$id]);
+        return is_string($titre) ? $this->cipher->decrypt(null, 'shared_case_dropboxes', 'title_enc', $id, $titre) : null;
+    }
+
     /** @param array<string, mixed> $l */
     private function ouvert(array $l): bool
     {
@@ -391,6 +579,11 @@ final class SharedCases
             ],
             'mine' => $auteur === $userId,
             'anonymized' => (int) $l['anonymized'] === 1,
+            'live' => (int) $l['live'] === 1,
+            // Animal d'origine : l'application de l'auteur y retrouve ses cas à tenir à jour.
+            'animalId' => $auteur === $userId && $l['source_animal_id'] !== null ? (string) $l['source_animal_id'] : null,
+            'dropbox' => $l['dropbox_id'] === null ? null : $this->titreBoite((string) $l['dropbox_id']),
+            'updatedAt' => Dates::dbToIso($l['content_updated_at'] === null ? null : (string) $l['content_updated_at']),
             'bytes' => (int) $l['content_bytes'],
             'open' => $this->ouvert($l),
             'revoked' => $l['revoked_at'] !== null,

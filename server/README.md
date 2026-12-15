@@ -133,6 +133,12 @@ server/
   type de compte est une demande, décidée par `POST /admin/accounts/{id}/profession` `{accept}` (liste :
   `GET /admin/profession-requests` ; 409 `no_profession_request`). Inscription d'un enseignant : `school`
   obligatoire. Migration 0014. Tests : `ProfilTest`.
+- **Pilotage et statistiques** : `GET /admin/stats?months=12` (administrateur validé par TOTP ; 1 à 36 mois)
+  rend les files d'attente de l'administration (`pending` : nombre et date du plus ancien élément) et des
+  statistiques d'usage (`accounts`, `workspaces`, `data`, `catalog`, `teaching`, `research`, `sessions`, et
+  `series` : créations par mois). **Des nombres et des dates seulement** : aucun nom, adresse, identifiant ni
+  détail par espace, rien n'est déchiffré (`Admin/SiteStatistics`). Les comptages parcourent les tables de
+  données : route appelée à la demande, non journalisée. Tests : `SiteStatisticsTest`.
 - **Auteur des consultations** : `GET /workspaces/{id}/consultations/authors?animalId=…` (tout membre) :
   `createdBy`, `updatedBy` (`userId`, `displayName`), dates.
 - **Plafonds par compte** (409) : 20 espaces créés (`too_many_workspaces`), 20 groupes
@@ -1413,13 +1419,22 @@ le barème pendant qu'il peut encore rendre une copie.
 
 ## Cas envoyés pour avis ou correction
 
-Hors examen aussi : un compte actif envoie une copie **figée** d'une consultation (export JSON, 4 Mo au
-plus), chiffrée par la clé du site. Migration `0015_cas_envoyes.sql`, service `src/Cases/SharedCases.php`.
+Hors examen aussi : un compte actif envoie la fiche d'un animal (export JSON de l'animal entier, 4 Mo au
+plus), chiffrée par la clé du site. Cas **figé** : le contenu de l'envoi ne change plus. Cas **vivant**
+(`live`) : l'application de l'auteur renvoie le contenu quand la fiche change. Sans `expiresInDays`, le lien
+vaut jusqu'à son retrait. **Boîte de dépôt** : lien permanent d'un compte (un enseignant) où d'autres comptes
+déposent leurs cas ; il ne sert qu'à déposer, jamais à lire, et son propriétaire peut le relire (jeton gardé
+chiffré). Migrations `0015_cas_envoyes.sql` et `0017_cas_vivants_et_depots.sql`, service
+`src/Cases/SharedCases.php`.
 
 | Route | Rôle |
 |-------|------|
 | `GET /api/v1/cases` | `{sent, received}` |
-| `POST /api/v1/cases` `{title, content, message?, anonymized?, expiresInDays?}` | 201 `{case, token}` ; le jeton du lien n'est donné qu'ici (empreinte SHA-256 en base) |
+| `POST /api/v1/cases` `{title, content, message?, anonymized?, expiresInDays?, live?, animalId?, dropbox?}` | 201 `{case, token}` ; le jeton du lien n'est donné qu'ici (empreinte SHA-256 en base) ; `animalId` : animal d'origine, rendu à l'auteur seul ; `dropbox` : lien de dépôt (`…#depot=<jeton>`), le propriétaire de la boîte reçoit le cas (404 `dropbox_not_found`, 422 dans sa propre boîte) |
+| `POST /api/v1/cases/{id}/content` `{content}` | l'auteur d'un cas vivant renvoie sa fiche (409 `shared_case_frozen` pour un cas figé ; sans effet si rien n'a changé) |
+| `GET`, `POST /api/v1/case-dropboxes` `{title}` | boîtes de dépôt du compte, avec leur lien ; création |
+| `POST /api/v1/case-dropboxes/check` `{token}` | nom et propriétaire d'une boîte, avant d'y déposer |
+| `DELETE /api/v1/case-dropboxes/{id}` | supprime la boîte ; les cas déjà déposés restent |
 | `POST /api/v1/cases/open` `{token}` | ouvre par le lien (`…#cas=<jeton>`) ou le jeton ; note l'accès du compte |
 | `GET /api/v1/cases/{id}` | cas et contenu (auteur, ou compte qui l'a ouvert tant que le lien vaut) |
 | `POST /api/v1/cases/{id}/revoke` | l'auteur retire le lien |
@@ -1429,7 +1444,8 @@ plus), chiffrée par la clé du site. Migration `0015_cas_envoyes.sql`, service 
 | `DELETE …/comments/{commentId}` | son propre commentaire |
 
 Un compte sans accès reçoit 404 (`shared_case_not_found`), comme pour un cas inexistant. Plafonds : 100 cas
-par compte, 500 commentaires par cas, 30 envois et 60 ouvertures par heure. La suppression du compte de
+par compte, 20 boîtes de dépôt, 500 commentaires par cas, 30 envois, 240 renvois de contenu et 60 ouvertures
+(ou vérifications de boîte) par heure. La suppression du compte de
 l'auteur emporte ses cas ; ses commentaires ailleurs restent, sans nom. Tests :
 `tests/Integration/SharedCasesTest.php`.
 
@@ -1446,10 +1462,22 @@ tests : `tests/Unit/AnonymizerTest.php` (chaque règle), `tests/Integration/Rech
 | `PUT …/research/consent` `{granted, policyVersion}` | donne ou retire l'accord (responsable ; école : 403 `research_school_excluded` ; accord sur une autre version que l'actuelle : 409 `policy_outdated`). Chaque décision ajoute une ligne à `research_consents` (jamais effacée) |
 | `GET …/research/opt-outs` · `GET …/research/opt-outs/{animalId}` | animaux exclus de l'espace · opposition d'un animal (tout membre ; `canChange` faux pour le rôle lecture) |
 | `PUT` / `DELETE …/research/opt-outs/{animalId}` | « Exclure de la recherche » / lever l'opposition (responsable, vétérinaire, assistant) ; l'animal n'a pas à être déjà envoyé |
-| `GET /api/v1/admin/research/exports` | journal des extractions et transmissions (`AUTH_ADMIN`), sans destinataire ni fichier |
+| `GET /api/v1/admin/research/exports` | journal des extractions et transmissions (`AUTH_ADMIN`), sans destinataire ni fichier ; `webExport` : la voie web est ouverte |
+| `POST /api/v1/admin/research/exports` `{code, purpose, species[], yearFrom?, yearTo?, minConsultations?, k?}` | lance une extraction ; rend l'identifiant, le nom du fichier, son empreinte et le rapport (des nombres) |
+| `POST …/exports/{id}/transmissions` `{code, recipient, commitmentRef, commitmentDate}` | note la transmission à un chercheur (destinataire chiffré) |
+| `POST …/exports/{id}/download` `{code}` | rend le jeu de données tel qu'extrait (`X-Content-SHA256`) ; 409 `file_altered` si le fichier a changé, 410 `file_missing` s'il n'est plus là |
 
-Aucune route ne lance une extraction ni ne sert un jeu de données. Extraction (administrateur actif,
-double authentification activée, code TOTP ou de secours demandé à chaque lancement) :
+**Depuis l'administration du site** (onglet « Recherche »). Ces trois `POST` exigent, en plus d'une session
+d'administrateur validée par TOTP, un **code de double authentification frais** dans `code` (TOTP ou code de
+secours), vérifié comme en ligne de commande : anti-rejeu (un code ne sert qu'une fois : 403 `totp_invalid`),
+cinq codes faux en un quart d'heure bloquent (429), un code faux est journalisé (`research_auth_failed`). Les
+paramètres sont contrôlés avant le code. Le téléchargement est journalisé (`research_download`) ; aucune route
+`GET` ne sert un jeu de données, et aucune réponse ne donne un chemin du serveur. `research.web_export` à
+`false` dans la configuration ferme ces trois routes (403 `research_web_disabled`) : il ne reste que la ligne
+de commande. Le destinataire d'une transmission ne se relit qu'en ligne de commande (`--list`).
+
+**En ligne de commande** (administrateur actif, double authentification activée, code TOTP ou de secours
+demandé à chaque lancement) :
 
 ```bash
 php bin/research-export.php --admin admin@exemple.fr --purpose "finalité de l'étude (20 caractères au moins)" \

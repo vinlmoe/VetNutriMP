@@ -21,7 +21,8 @@ import kotlinx.serialization.json.JsonObject
  * Administration du site par un compte administrateur dont la session est validée par la double
  * authentification (sinon le serveur répond 403) : comptes (validation des inscriptions, rôles,
  * désactivation, réinitialisation de la double authentification), journal, clés d'invitation,
- * propositions pour la base partagée et publication. Routes `/admin/…` du serveur
+ * propositions pour la base partagée et publication, pilotage et statistiques ([StatistiquesSite]),
+ * extraction pour la recherche ([JournalRecherche]). Routes `/admin/…` du serveur
  * (`server/src/Routes/admin.php`, `admin_catalog.php`).
  */
 interface ServiceAdministration {
@@ -93,6 +94,27 @@ interface ServiceAdministration {
 
     /** Refuse la demande ; [motif] est envoyé au demandeur (jamais journalisé). */
     suspend fun refuserOrganisation(demandeId: String, motif: String): DemandeOrganisation
+
+    /**
+     * Pilotage : files d'attente de l'administration et statistiques d'usage, avec l'évolution
+     * des [mois] derniers mois. Des nombres seulement.
+     */
+    suspend fun statistiques(mois: Int = 12): StatistiquesSite
+
+    /** Journal des extractions pour la recherche et de leurs transmissions (sans destinataire ni fichier). */
+    suspend fun extractionsRecherche(): JournalRecherche
+
+    /**
+     * Lance une extraction de données anonymisées. [DemandeExtraction.code] : code de double
+     * authentification frais (403 `totp_invalid` sinon), comme pour les deux actions suivantes.
+     */
+    suspend fun lancerExtraction(demande: DemandeExtraction): ResultatExtraction
+
+    /** Note la transmission d'un jeu à un chercheur, après signature de son engagement ([signeLe] : AAAA-MM-JJ). */
+    suspend fun noterTransmission(extractionId: String, code: String, destinataire: String, engagement: String, signeLe: String)
+
+    /** Contenu du jeu de données, tel qu'il a été extrait (refusé si le fichier a changé ou disparu). */
+    suspend fun telechargerExtraction(extractionId: String, code: String): String
 }
 
 object StatutCompte {
@@ -383,6 +405,32 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
     override suspend fun refuserOrganisation(demandeId: String, motif: String): DemandeOrganisation =
             lire("POST", "/admin/workspace-requests/${id(demandeId)}/refuse", ReponseDemande.serializer(),
                     corps(CorpsMotif.serializer(), CorpsMotif(motif.trim()))).request
+
+    override suspend fun statistiques(mois: Int): StatistiquesSite =
+            lire("GET", "/admin/stats?months=$mois", StatistiquesSite.serializer())
+
+    override suspend fun extractionsRecherche(): JournalRecherche =
+            lire("GET", "/admin/research/exports", JournalRecherche.serializer())
+
+    override suspend fun lancerExtraction(demande: DemandeExtraction): ResultatExtraction =
+            lire("POST", "/admin/research/exports", ReponseExtraction.serializer(), corps(DemandeExtraction.serializer(), demande)).export
+
+    override suspend fun noterTransmission(extractionId: String, code: String, destinataire: String, engagement: String, signeLe: String) {
+        api.appelJson("POST", "/admin/research/exports/${id(extractionId)}/transmissions",
+                corps(CorpsTransmission.serializer(), CorpsTransmission(code.trim(), destinataire.trim(), engagement.trim(), signeLe.trim())))
+    }
+
+    override suspend fun telechargerExtraction(extractionId: String, code: String): String =
+            api.appelJson("POST", "/admin/research/exports/${id(extractionId)}/download", corps(CorpsCode.serializer(), CorpsCode(code.trim())))
+
+    @Serializable
+    private data class ReponseExtraction(val export: ResultatExtraction)
+
+    @Serializable
+    private data class CorpsTransmission(val code: String, val recipient: String, val commitmentRef: String, val commitmentDate: String)
+
+    @Serializable
+    private data class CorpsCode(val code: String)
 
     @Serializable
     private data class ReponseDemandes(val requests: List<DemandeOrganisation> = emptyList())

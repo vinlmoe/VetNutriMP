@@ -366,26 +366,122 @@ final class RechercheTest extends IntegrationTestCase
         self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM research_exports'));
     }
 
-    public function testAucuneRouteNeLanceNiNeSertUneExtraction(): void
+    /**
+     * Administration du site : extraction, téléchargement et transmission, chacun avec un code
+     * de double authentification frais en plus de la session.
+     */
+    public function testExtractionDepuisLAdministrationAvecUnCodeFraisAChaqueAction(): void
     {
         [$admin, $secret] = $this->createAdmin();
         $veto = $this->createUser('v@example.org');
-        $r = $this->app->researchExporter()->export($this->authentifier($admin, $secret), 'Étude du rationnement des chiens adultes', ['species' => ['DOG']]);
-
         $adminHttp = $this->client()->actingAs($admin, totpVerified: true);
-        foreach ([$adminHttp, $this->client()->actingAs($veto)] as $client) {
-            self::assertContains($client->post('/admin/research/exports', ['purpose' => 'x'])->status(), [404, 405]);
-            self::assertSame(404, $client->get('/admin/research/exports/' . $r['exportId'])->status());
-            self::assertSame(404, $client->get('/admin/research/exports/' . $r['exportId'] . '/file')->status());
-            self::assertSame(404, $client->get('/research/exports/' . $r['exportId'])->status());
-        }
-        // Journal : administrateur avec session validée par TOTP seulement, sans destinataire ni fichier.
+        $code = function () use ($secret): string {
+            // Pas suivant : un code ne sert qu'une fois (anti-rejeu).
+            $this->clock->advance(30);
+            return Totp::code($secret, $this->clock->now()->getTimestamp());
+        };
+        $demande = ['purpose' => 'Étude du rationnement des chiens adultes', 'species' => ['DOG'], 'yearFrom' => 2024];
+
+        // Réservé à un administrateur dont la session est validée par TOTP.
+        self::assertSame(403, $this->client()->actingAs($veto)->post('/admin/research/exports', $demande + ['code' => '123456'])->status());
+        self::assertSame(403, $this->client()->actingAs($admin)->post('/admin/research/exports', $demande + ['code' => $code()])->status());
+        self::assertContains($this->client()->post('/admin/research/exports', $demande + ['code' => '123456'])->status(), [401, 403]);
+
+        // Sans code, ou avec un code faux : rien n'est extrait, l'échec est journalisé.
+        self::assertSame(422, $adminHttp->post('/admin/research/exports', $demande)->status());
+        $r = $adminHttp->post('/admin/research/exports', $demande + ['code' => '000000']);
+        self::assertSame(403, $r->status());
+        self::assertSame('totp_invalid', $r->error());
+        self::assertSame('research_auth_failed', $this->app->adminLog()->list()[0]['action']);
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM research_exports'));
+
+        // Une demande refusée pour ses paramètres ne consomme pas le code.
+        $bon = $code();
+        self::assertSame(422, $adminHttp->post('/admin/research/exports', ['purpose' => 'court', 'species' => ['DOG'], 'code' => $bon])->status());
+        self::assertSame(422, $adminHttp->post('/admin/research/exports', ['species' => ['DRAGON'], 'code' => $bon] + $demande)->status());
+        self::assertSame(422, $adminHttp->post('/admin/research/exports', ['k' => 4, 'code' => $bon] + $demande)->status());
+
+        $r = $adminHttp->post('/admin/research/exports', $demande + ['code' => $bon]);
+        self::assertSame(200, $r->status(), $r->body());
+        $extraction = $r->json()['export'];
+        self::assertSame(0, $extraction['report']['animals']);
+        self::assertSame(5, $extraction['report']['k']);
+        self::assertFileExists($this->dossier . '/' . $extraction['file']);
+        self::assertStringNotContainsString($this->dossier, $r->body(), 'aucun chemin du serveur dans la réponse');
+        self::assertSame('research_export', $this->app->adminLog()->list()[0]['action']);
+
+        // Le même code rejoué ne télécharge rien ; aucune route GET ne sert le fichier.
+        $r = $adminHttp->post("/admin/research/exports/{$extraction['id']}/download", ['code' => $bon]);
+        self::assertSame(403, $r->status());
+        self::assertSame('totp_invalid', $r->error());
+        self::assertSame(404, $adminHttp->get("/admin/research/exports/{$extraction['id']}/file")->status());
+        self::assertContains($adminHttp->get("/admin/research/exports/{$extraction['id']}/download")->status(), [404, 405]);
+        self::assertSame(403, $this->client()->actingAs($veto)->post("/admin/research/exports/{$extraction['id']}/download", ['code' => '123456'])->status());
+
+        $r = $adminHttp->post("/admin/research/exports/{$extraction['id']}/download", ['code' => $code()]);
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertSame('vetnutri-research-dataset', $r->json()['format']);
+        self::assertSame($extraction['sha256'], $r->header('X-Content-SHA256'));
+        self::assertSame($extraction['sha256'], hash('sha256', $r->body()), 'fichier rendu tel quel');
+        self::assertSame('no-store', $r->header('Cache-Control'));
+        $entree = $this->app->adminLog()->list()[0];
+        self::assertSame('research_download', $entree['action']);
+        self::assertSame($extraction['id'], $entree['targetId']);
+
+        // Transmission notée ; le journal web ne rend ni destinataire ni contenu.
+        $transmission = ['recipient' => 'Dr Chercheur, INRAE', 'commitmentRef' => 'ENG-2026-001', 'commitmentDate' => '2026-12-10'];
+        self::assertSame(422, $adminHttp->post("/admin/research/exports/{$extraction['id']}/transmissions", ['commitmentDate' => '2027-06-01', 'code' => $code()] + $transmission)->status());
+        self::assertSame(404, $adminHttp->post('/admin/research/exports/' . Uuid::v4() . '/transmissions', $transmission + ['code' => $code()])->status());
+        $r = $adminHttp->post("/admin/research/exports/{$extraction['id']}/transmissions", $transmission + ['code' => $code()]);
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertSame($extraction['id'], $r->json()['transmission']['exportId']);
+
         self::assertSame(403, $this->client()->actingAs($veto)->get('/admin/research/exports')->status());
         self::assertSame(403, $this->client()->actingAs($admin)->get('/admin/research/exports')->status());
         $journal = $adminHttp->get('/admin/research/exports');
         self::assertSame(200, $journal->status(), $journal->body());
-        self::assertSame($r['exportId'], $journal->json()['exports'][0]['id']);
-        self::assertStringNotContainsString('"animals":[{', $journal->body());
+        self::assertTrue($journal->json()['webExport']);
+        self::assertSame($extraction['id'], $journal->json()['exports'][0]['id']);
+        self::assertSame('ENG-2026-001', $journal->json()['exports'][0]['transmissions'][0]['commitmentRef']);
+        self::assertNull($journal->json()['exports'][0]['transmissions'][0]['recipient']);
+        self::assertStringNotContainsString('Chercheur', $journal->body());
+        self::assertStringNotContainsString('"animals":[', $journal->body());
+
+        // Fichier modifié ou retiré du serveur : plus de téléchargement, sans chemin dans le message.
+        file_put_contents($this->dossier . '/' . $extraction['file'], ' ', FILE_APPEND);
+        $r = $adminHttp->post("/admin/research/exports/{$extraction['id']}/download", ['code' => $code()]);
+        self::assertSame(409, $r->status());
+        self::assertSame('file_altered', $r->error());
+        unlink($this->dossier . '/' . $extraction['file']);
+        $r = $adminHttp->post("/admin/research/exports/{$extraction['id']}/download", ['code' => $code()]);
+        self::assertSame(410, $r->status());
+        self::assertStringNotContainsString($this->dossier, $r->body());
+    }
+
+    public function testVoieWebFermeeParLaConfigurationEtCodesFauxLimites(): void
+    {
+        [$admin, $secret] = $this->createAdmin();
+        $demande = ['purpose' => 'Étude du rationnement des chiens adultes', 'species' => ['DOG']];
+
+        // research.web_export à faux : ligne de commande seulement, même avec un bon code.
+        $ferme = $this->createApp(['research' => ['export_dir' => $this->dossier, 'web_export' => false]]);
+        $client = $this->client($ferme)->actingAs($admin, totpVerified: true);
+        $this->clock->advance(30);
+        $r = $client->post('/admin/research/exports', $demande + ['code' => Totp::code($secret, $this->clock->now()->getTimestamp())]);
+        self::assertSame(403, $r->status());
+        self::assertSame('research_web_disabled', $r->error());
+        self::assertFalse($client->get('/admin/research/exports')->json()['webExport']);
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM research_exports'));
+
+        // Cinq codes faux en un quart d'heure : le suivant est refusé sans être essayé, même bon.
+        $adminHttp = $this->client()->actingAs($admin, totpVerified: true);
+        for ($i = 0; $i < 5; $i++) {
+            self::assertSame(403, $adminHttp->post('/admin/research/exports', $demande + ['code' => '000000'])->status());
+        }
+        $this->clock->advance(30);
+        $r = $adminHttp->post('/admin/research/exports', $demande + ['code' => Totp::code($secret, $this->clock->now()->getTimestamp())]);
+        self::assertSame(429, $r->status());
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM research_exports'));
     }
 
     public function testDossierDansLaRacineWebRefuse(): void

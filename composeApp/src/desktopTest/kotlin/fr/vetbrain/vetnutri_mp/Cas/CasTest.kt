@@ -8,7 +8,8 @@ import fr.vetbrain.vetnutri_mp.Data.RationApi
 import fr.vetbrain.vetnutri_mp.Data.RationItemApi
 import fr.vetbrain.vetnutri_mp.Data.preparerCasAEnvoyer
 import fr.vetbrain.vetnutri_mp.Data.preparerCasRecu
-import fr.vetbrain.vetnutri_mp.Data.resumeCas
+import fr.vetbrain.vetnutri_mp.Data.elementsDuCas
+import fr.vetbrain.vetnutri_mp.Data.identifiantDansLeCas
 import fr.vetbrain.vetnutri_mp.Examens.AppelApi
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationManager
 import fr.vetbrain.vetnutri_mp.Sync.ApiException
@@ -29,8 +30,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Cas envoyés pour avis ou correction : préparation de la copie figée, lecture sans import,
- * duplication, et parcours envoi → lien → commentaires contre un faux serveur.
+ * Cas envoyés pour avis ou correction : préparation de la fiche entière, fiche de lecture et
+ * duplicata, parcours envoi → lien → commentaires, cas vivant et boîte de dépôt contre un faux
+ * serveur.
  */
 class CasTest {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
@@ -58,35 +60,45 @@ class CasTest {
     fun francais() = LocalizationManager.initialize("fr")
 
     @Test
-    fun leCasEstReduitALaConsultationEtAnonymise() {
-        val cas = preparerCasAEnvoyer(export(), "c-1", anonymiser = true)
+    fun leCasPorteLAnimalEntierEtAnonymise() {
+        val cas = preparerCasAEnvoyer(export(), anonymiser = true)
         val animal = json.decodeFromString(ApiEnvelope.serializer(), cas).animals.single()
-        assertEquals(listOf("c-1"), animal.consultations.map { it.uuid })
+        assertEquals(listOf("c-1", "c-2"), animal.consultations.map { it.uuid }, "toutes les consultations partent")
+        assertEquals(listOf("r-1", "r-2"), animal.consultations.first().rations.map { it.uuid })
         assertEquals("anonyme", animal.ownerName)
         assertEquals("anonyme", animal.externalId)
         assertFalse(animal.exam, "un cas n'est pas une copie d'examen")
         assertNull(animal.examStudentNumber)
 
-        val nominatif = json.decodeFromString(ApiEnvelope.serializer(), preparerCasAEnvoyer(export(), "c-1", anonymiser = false)).animals.single()
+        val nominatif = json.decodeFromString(ApiEnvelope.serializer(), preparerCasAEnvoyer(export(), anonymiser = false)).animals.single()
         assertEquals("Mme Durand", nominatif.ownerName)
     }
 
     @Test
-    fun leResumeMontreRationsEtAlimentsSansImport() {
-        val resume = assertNotNull(resumeCas(preparerCasAEnvoyer(export(), "c-1", true)))
-        assertEquals("Rex", resume.animal)
-        val consultation = resume.consultations.single()
-        assertEquals("Surpoids", consultation.objet)
-        assertEquals(listOf("Ration 1", "Ration 2"), consultation.rations.map { it.nom })
-        assertEquals("Croquettes test", consultation.rations.first().lignes.single().aliment)
-        assertEquals(120.0, consultation.rations.first().lignes.single().quantite)
-        assertNull(resumeCas("pas du json"))
-        assertNull(resumeCas(null))
+    fun deuxPreparationsDeLaMemeFicheDonnentLeMemeTexte() {
+        // La date de l'export ne compte pas : un cas vivant ne repart que si la fiche a changé
+        val plusTard = export().replace("\"generatedAtEpochMs\":0", "\"generatedAtEpochMs\":123456")
+        assertTrue(plusTard != export())
+        assertEquals(preparerCasAEnvoyer(export(), true), preparerCasAEnvoyer(plusTard, true))
+    }
+
+    @Test
+    fun lesElementsDuCasNommentChaqueAccroche() {
+        val elements = elementsDuCas(preparerCasAEnvoyer(export(), true))
+        assertEquals("Surpoids", elements[AncreCas.CONSULTATION to "c-1"]?.objet)
+        assertNull(elements[AncreCas.CONSULTATION to "c-1"]?.rationId)
+        val ration = assertNotNull(elements[AncreCas.RATION to "r-2"])
+        assertEquals("c-1" to "Ration 2", ration.consultationId to ration.ration)
+        val ligne = assertNotNull(elements[AncreCas.LIGNE to "l-r-1"])
+        assertEquals(Triple("c-1", "r-1", "Croquettes test"), Triple(ligne.consultationId, ligne.rationId, ligne.aliment))
+        assertNull(elements[AncreCas.LIGNE to "inconnue"])
+        assertTrue(elementsDuCas("pas du json").isEmpty())
+        assertTrue(elementsDuCas(null).isEmpty())
     }
 
     @Test
     fun leDuplicataADesIdentifiantsPropresEtNEstPasUnExamen() {
-        val prete = preparerCasRecu("cas-9", preparerCasAEnvoyer(export(), "c-1", true), alimentsConnus = setOf("f-1"), referencesConnues = emptySet())
+        val prete = preparerCasRecu("cas-9", preparerCasAEnvoyer(export(), true), alimentsConnus = setOf("f-1"), referencesConnues = emptySet())
         assertNull(prete.erreur)
         val importe = json.decodeFromString(ApiEnvelope.serializer(), assertNotNull(prete.json))
         val animal = importe.animals.single()
@@ -94,13 +106,35 @@ class CasTest {
         assertTrue(animal.uuid != "a-1" && animal.uuid.contains("cas-9"), "identifiant propre au cas : ${animal.uuid}")
         assertFalse(animal.exam)
         assertNull(animal.examStudentId)
+        assertEquals(2, animal.consultations.size, "la fiche importée est entière")
         assertTrue(importe.foods.isEmpty(), "un aliment connu du destinataire est cité, pas réécrit")
-        assertEquals("f-1", animal.consultations.single().rations.first().items.single().foodId)
+        assertEquals("f-1", animal.consultations.first().rations.first().items.single().foodId)
+    }
+
+    @Test
+    fun laFicheDeLectureGardeLesAccrochesDeLAuteurSansToucherAuDuplicata() {
+        val casId = "0f8fad5b-d9cb-469f-a165-70867728950e"
+        val contenu = preparerCasAEnvoyer(export(), true)
+        val lecture = preparerCasRecu(casId, contenu, emptySet(), emptySet(), lecture = true)
+        val duplicata = preparerCasRecu(casId, contenu, emptySet(), emptySet())
+        assertTrue(lecture.animalId != duplicata.animalId, "la fiche de lecture ne remplace jamais le duplicata")
+        val animal = json.decodeFromString(ApiEnvelope.serializer(), assertNotNull(lecture.json)).animals.single()
+        // Les identifiants importés ramènent à ceux de la fiche de l'auteur : mêmes accroches pour tous
+        assertEquals("a-1", identifiantDansLeCas(animal.uuid))
+        assertEquals(listOf("c-1", "c-2"), animal.consultations.map { identifiantDansLeCas(it.uuid) })
+        val ration = animal.consultations.first().rations.first()
+        assertEquals("r-1", identifiantDansLeCas(ration.uuid))
+        assertEquals("l-r-1", identifiantDansLeCas(ration.items.single().uuid))
+        assertEquals("r-1", identifiantDansLeCas("r-1"), "un identifiant de l'auteur reste tel quel")
     }
 
     /** Faux serveur : un cas, son jeton, ses commentaires. */
     private class FauxApi : AppelApi {
         var contenu: String? = null
+        var vivant = false
+        var misesAJour = 0
+        var depot: String? = null
+        val boites = mutableListOf<String>() // noms ; jeton = "BOITE-<n>"
         var jeton = "JETON"
         val commentaires = mutableListOf<Triple<String, String, Boolean>>() // id, corps JSON, traité
         var retire = false
@@ -108,8 +142,13 @@ class CasTest {
         private fun cas(mien: Boolean, avecContenu: Boolean = false) = buildJsonObject {
             put("id", JsonPrimitive("k-1")); put("title", JsonPrimitive("Rex")); put("mine", JsonPrimitive(mien))
             put("open", JsonPrimitive(!retire)); put("revoked", JsonPrimitive(retire)); put("comments", JsonPrimitive(commentaires.size))
+            put("live", JsonPrimitive(vivant))
+            if (mien) put("animalId", JsonPrimitive("a-1"))
+            if (misesAJour > 0) put("updatedAt", JsonPrimitive("2026-12-14T10:00:00Z"))
             if (avecContenu) put("content", JsonPrimitive(contenu))
         }.toString()
+
+        private fun boite(i: Int, nom: String) = """{"id": "b-$i", "title": "$nom", "token": "BOITE-$i", "cases": 0}"""
 
         private fun commentaire(c: Triple<String, String, Boolean>): String {
             val o = Json.parseToJsonElement(c.second).jsonObject
@@ -122,9 +161,30 @@ class CasTest {
         override suspend fun appelJson(methode: String, chemin: String, corps: String?): String = when {
             chemin == "/cases" && methode == "GET" -> """{"sent": [${if (contenu != null) cas(true) else ""}], "received": []}"""
             chemin == "/cases" -> {
-                contenu = Json.parseToJsonElement(corps!!).jsonObject["content"]!!.jsonPrimitive.content
+                val envoi = Json.parseToJsonElement(corps!!).jsonObject
+                contenu = envoi["content"]!!.jsonPrimitive.content
+                vivant = envoi["live"]?.jsonPrimitive?.content == "true"
+                depot = envoi["dropbox"]?.jsonPrimitive?.content
                 """{"case": ${cas(true)}, "token": "$jeton"}"""
             }
+            chemin == "/cases/k-1/content" -> {
+                if (!vivant) throw ApiException(409, "shared_case_frozen", "Ce cas est figé.")
+                contenu = Json.parseToJsonElement(corps!!).jsonObject["content"]!!.jsonPrimitive.content
+                misesAJour++
+                """{"case": ${cas(true)}}"""
+            }
+            chemin == "/case-dropboxes" && methode == "GET" ->
+                """{"dropboxes": [${boites.mapIndexed { i, nom -> boite(i, nom) }.joinToString(",")}]}"""
+            chemin == "/case-dropboxes" -> {
+                boites += Json.parseToJsonElement(corps!!).jsonObject["title"]!!.jsonPrimitive.content
+                """{"dropbox": ${boite(boites.size - 1, boites.last())}}"""
+            }
+            chemin == "/case-dropboxes/check" -> {
+                val i = boites.indices.firstOrNull { corps!!.contains("BOITE-$it") }
+                        ?: throw ApiException(404, "dropbox_not_found", "Ce lien de dépôt n'est pas valable.")
+                """{"title": "${boites[i]}", "owner": {"userId": "u-9", "displayName": "Pr Martin"}}"""
+            }
+            methode == "DELETE" && chemin.startsWith("/case-dropboxes/") -> "".also { boites.clear() }
             chemin == "/cases/open" -> {
                 if (!corps!!.contains(jeton) || retire) throw ApiException(404, "shared_case_not_found", "Ce lien n'est pas valable.")
                 """{"case": ${cas(false)}}"""
@@ -148,32 +208,34 @@ class CasTest {
         val api = FauxApi()
         val vm = CasViewModel({ ClientCas(api) }, { "https://vetnutri.fr" }, Dispatchers.Unconfined)
 
-        // Sans consultation choisie, rien ne part
-        vm.envoyer("Rex", "", null, anonymiser = true, joursValidite = 30) { export() }.join()
-        assertNull(api.contenu)
-        assertNotNull(vm.ecran.value.erreur)
-
-        vm.envoyer("Rex", "Votre avis ?", "c-1", anonymiser = true, joursValidite = 30) { export() }.join()
+        vm.envoyer("Rex", "Votre avis ?", "a-1", anonymiser = true, options = OptionsEnvoiCas(joursValidite = 30)) { export() }.join()
         assertEquals("https://vetnutri.fr/#cas=JETON", vm.ecran.value.lienCree)
         assertFalse(assertNotNull(api.contenu).contains("Mme Durand"), "le propriétaire ne part pas")
+        assertTrue(api.contenu!!.contains("c-2"), "la fiche entière part")
         assertEquals(listOf("k-1"), vm.ecran.value.envoyes.map { it.id })
 
-        // Le destinataire colle le lien : le cas s'affiche, lu sans import
-        vm.ouvrirLien("mauvais lien").join()
+        // Le destinataire colle le lien : le cas et son contenu sont remis à la fiche animal
+        var ouverts = 0
+        vm.ouvrirLien("mauvais lien") { ouverts++ }.join()
         assertNotNull(vm.ecran.value.erreur)
         assertNull(vm.ecran.value.ouvert)
-        vm.ouvrirLien(vm.ecran.value.lienCree!!).join()
+        var recu: CasEnvoye? = null
+        vm.ouvrirLien(vm.ecran.value.lienCree!!) { recu = it; ouverts++ }.join()
+        assertEquals(1, ouverts)
+        assertEquals(api.contenu, recu?.content)
         assertEquals("k-1", vm.ecran.value.ouvert?.id)
-        val ligne = assertNotNull(vm.ecran.value.resume).consultations.single().rations.first().lignes.single()
+        assertNull(vm.ecran.value.animalOuvert, "aucune fiche ne montre encore le cas")
+        vm.rattacher("copie-k-1-0-a-1")
+        assertEquals("copie-k-1-0-a-1", vm.ecran.value.animalOuvert)
 
-        vm.commenter(AncreCas.LIGNE, ligne.id, NatureCommentaire.ERREUR, "  ").join()
+        vm.commenter(AncreCas.LIGNE, "l-r-1", NatureCommentaire.ERREUR, "  ").join()
         assertTrue(vm.ecran.value.commentaires.isEmpty(), "un commentaire vide ne part pas")
-        vm.commenter(AncreCas.LIGNE, ligne.id, NatureCommentaire.ERREUR, "Quantité trop élevée").join()
+        vm.commenter(AncreCas.LIGNE, "l-r-1", NatureCommentaire.ERREUR, "Quantité trop élevée").join()
         val commentaire = vm.ecran.value.commentaires.single()
-        assertEquals(ligne.id, commentaire.anchorId)
+        assertEquals("l-r-1", commentaire.anchorId)
         assertEquals(NatureCommentaire.ERREUR, commentaire.kind)
 
-        vm.commenter(AncreCas.LIGNE, ligne.id, NatureCommentaire.REMARQUE, "Corrigé", parentId = commentaire.id).join()
+        vm.commenter(AncreCas.LIGNE, "l-r-1", NatureCommentaire.REMARQUE, "Corrigé", parentId = commentaire.id).join()
         assertEquals(commentaire.id, vm.ecran.value.commentaires.last().parentId)
 
         vm.traiter(commentaire, true).join()
@@ -185,9 +247,79 @@ class CasTest {
 
         vm.fermer().join()
         assertNull(vm.ecran.value.ouvert)
+        assertNull(vm.ecran.value.animalOuvert)
         vm.retirerLien(vm.ecran.value.envoyes.single()).join()
         assertTrue(api.retire)
         assertTrue(vm.ecran.value.envoyes.single().revoked)
+    }
+
+    @Test
+    fun unCasVivantSuitLaFicheEtUnCasFigeNeBougePas() = runBlocking {
+        val api = FauxApi()
+        val vm = CasViewModel({ ClientCas(api) }, { "https://vetnutri.fr" }, Dispatchers.Unconfined)
+        var fiche = export()
+
+        vm.envoyer("Rex", "", "a-1", anonymiser = true, options = OptionsEnvoiCas(vivant = true)) { fiche }.join()
+        assertTrue(api.vivant)
+        assertEquals(listOf("k-1"), vm.ecran.value.casVivants("a-1").map { it.id })
+        assertTrue(vm.ecran.value.casVivants("autre").isEmpty())
+
+        // Fiche quittée sans changement : rien ne repart ; un autre animal ne touche pas au cas
+        vm.actualiserCasVivants("a-1") { fiche }.join()
+        vm.actualiserCasVivants("autre") { error("l'export d'un animal sans cas vivant n'est pas demandé") }.join()
+        assertEquals(0, api.misesAJour)
+
+        // Fiche modifiée : le cas reçoit la nouvelle fiche, toujours anonymisée
+        fiche = fiche.replace("Surpoids", "Surpoids, régime revu")
+        vm.actualiserCasVivants("a-1") { fiche }.join()
+        assertEquals(1, api.misesAJour)
+        assertTrue(api.contenu!!.contains("régime revu"))
+        assertFalse(api.contenu!!.contains("Mme Durand"))
+        assertNotNull(vm.ecran.value.envoyes.single().updatedAt)
+        vm.actualiserCasVivants("a-1") { fiche }.join()
+        assertEquals(1, api.misesAJour, "un contenu déjà envoyé ne repart pas")
+
+        // Un cas figé n'est jamais renvoyé
+        val fige = FauxApi()
+        val vmFige = CasViewModel({ ClientCas(fige) }, { "https://vetnutri.fr" }, Dispatchers.Unconfined)
+        vmFige.envoyer("Rex", "", "a-1", anonymiser = true, options = OptionsEnvoiCas()) { fiche }.join()
+        vmFige.actualiserCasVivants("a-1") { error("un cas figé ne demande pas d'export") }.join()
+        assertEquals(0, fige.misesAJour)
+        assertNull(vmFige.ecran.value.erreur)
+    }
+
+    @Test
+    fun laBoiteDeDepotDUnEnseignantRecoitLeCas() = runBlocking {
+        val api = FauxApi()
+        val enseignant = CasViewModel({ ClientCas(api) }, { "https://vetnutri.fr/" }, Dispatchers.Unconfined)
+        enseignant.creerBoite("  ").join()
+        assertTrue(api.boites.isEmpty())
+        enseignant.creerBoite("TD nutrition A3").join()
+        val boite = enseignant.ecran.value.boites.single()
+        val lien = enseignant.lienDeLaBoite(boite)
+        assertEquals("https://vetnutri.fr/#depot=BOITE-0", lien)
+        assertTrue(estLienDeDepot(lien))
+        assertFalse(estLienDeDepot("https://vetnutri.fr/#cas=JETON"))
+
+        // L'étudiant colle le lien de dépôt là où s'ouvrent les cas : rien ne s'ouvre, le lien est gardé
+        val etudiant = CasViewModel({ ClientCas(api) }, { "https://vetnutri.fr" }, Dispatchers.Unconfined)
+        etudiant.ouvrirLien(lien) { error("un lien de dépôt n'ouvre aucun cas") }.join()
+        assertEquals(lien, etudiant.ecran.value.dernierDepot)
+        assertEquals("Pr Martin", etudiant.ecran.value.boiteVerifiee?.owner?.displayName)
+        assertNotNull(etudiant.ecran.value.message)
+
+        // Un lien de dépôt faux n'envoie rien
+        etudiant.envoyer("Rex", "", "a-1", anonymiser = true, options = OptionsEnvoiCas(depot = "https://vetnutri.fr/#depot=INCONNU")) { export() }.join()
+        assertNull(api.contenu)
+        assertNotNull(etudiant.ecran.value.erreur)
+
+        etudiant.envoyer("Rex", "", "a-1", anonymiser = true, options = OptionsEnvoiCas(depot = lien)) { export() }.join()
+        assertEquals(lien, api.depot)
+        assertEquals("TD nutrition A3", etudiant.ecran.value.depotFait?.title)
+        assertNull(etudiant.ecran.value.erreur)
+
+        enseignant.supprimerBoite(boite).join()
+        assertTrue(enseignant.ecran.value.boites.isEmpty())
     }
 
     @Test

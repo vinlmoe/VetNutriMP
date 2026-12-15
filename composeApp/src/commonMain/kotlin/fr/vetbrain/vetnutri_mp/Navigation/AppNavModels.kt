@@ -45,7 +45,9 @@ internal data class AppNavModels(
     val legacyMigrationViewModel: LegacyMigrationViewModel,
     val bulkAddBiblioToFoodsViewModel: BulkAddBiblioToFoodsViewModel,
     val multiRationViewModel: MultiRationViewModel,
-    val previsionPoidsViewModel: fr.vetbrain.vetnutri_mp.ViewModel.PrevisionPoidsViewModel
+    val previsionPoidsViewModel: fr.vetbrain.vetnutri_mp.ViewModel.PrevisionPoidsViewModel,
+    /** Cas envoyés pour avis : partagé par l'écran des cas et la fiche animal (cas ouvert, commentaires). */
+    val casViewModel: fr.vetbrain.vetnutri_mp.ViewModel.CasViewModel
 )
 
 internal data class AppNavRepositories(

@@ -321,6 +321,12 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
         if (nav.selectedFoodUuid == null && nav.screen == Screen.FoodList) foodListViewModel.loadFoods()
     }
 
+    val casViewModel = rememberViewModel(appContainer.synchronisation) {
+        fr.vetbrain.vetnutri_mp.ViewModel.CasViewModel(
+            { appContainer.synchronisation.cas() },
+            { fr.vetbrain.vetnutri_mp.Compte.PagesLegales.site(appContainer.synchronisation.etat.value.adresseServeur) }
+        )
+    }
     val models = AppNavModels(
         animalListViewModel = animalListViewModel,
         animalDetailViewModel = animalDetailViewModel,
@@ -340,7 +346,8 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
         legacyMigrationViewModel = legacyMigrationViewModel,
         bulkAddBiblioToFoodsViewModel = bulkAddBiblioToFoodsViewModel,
         multiRationViewModel = multiRationViewModel,
-        previsionPoidsViewModel = previsionPoidsViewModel
+        previsionPoidsViewModel = previsionPoidsViewModel,
+        casViewModel = casViewModel
     )
     val repos = AppNavRepositories(
         equationRepository = equationRepository,

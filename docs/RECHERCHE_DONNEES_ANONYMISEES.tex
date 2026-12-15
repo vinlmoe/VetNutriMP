@@ -27,7 +27,8 @@ article~6). Ce jalon met en place :
         fiche) ;
   \item l'\textbf{information} à lire avant l'accord et la \textbf{mention} à remettre aux clients
         (français, anglais, chinois) ;
-  \item l'\textbf{extraction} par un administrateur (commande \code{bin/research-export.php}),
+  \item l'\textbf{extraction} par un administrateur (commande \code{bin/research-export.php} ou
+        onglet \og Recherche\fg{} de l'administration du site),
         ses règles d'anonymisation testées une par une, son rapport et son journal ;
   \item le \textbf{journal des transmissions} d'un jeu de données à un chercheur, après signature
         d'un engagement d'utilisation (modèle en annexe~\ref{sec:engagement}).
@@ -130,7 +131,10 @@ installée, espace associé (null sans session ou sans espace). ViewModels
 
 \section{Extraction}
 \subsection{Qui, comment}
-\code{php bin/research-export.php} (ligne de commande seulement : 404 par le web). Le compte est
+Deux voies, mêmes contrôles : la ligne de commande et, depuis le 15 décembre 2026, l'administration
+du site (section~\ref{sec:voie-web}).
+
+\code{php bin/research-export.php} (le script lui-même répond 404 par le web). Le compte est
 désigné par \code{--admin} (adresse ou identifiant) et \textbf{contrôlé en base} : actif, rôle
 administrateur, double authentification activée ; un code TOTP valide (ou un code de secours) est
 exigé à chaque lancement (\code{--totp}, variable \code{VETNUTRI\_TOTP} ou saisie au clavier), avec
@@ -152,6 +156,32 @@ php bin/research-export.php --admin admin@exemple.fr --list
 \textbf{Finalité} (20 à 2000 caractères) et \textbf{critères} (au moins une espèce) sont
 obligatoires ; \(k\) vaut 5 par défaut, jamais moins (refus).
 
+\subsection{Depuis l'administration du site}\label{sec:voie-web}
+Décision du 15 décembre 2026 : l'extraction n'est plus réservée à la ligne de commande. L'onglet
+\og Recherche\fg{} de l'administration du site (administrateur dont la session est validée par la
+double authentification) lance une extraction, télécharge un jeu et note une transmission :
+\begin{itemize}
+  \item \code{POST /admin/research/exports} (finalité, espèces, années, consultations minimales,
+        \(k\)) : rend le rapport, jamais le contenu ;
+  \item \code{POST /admin/research/exports/\{id\}/download} : rend le fichier, s'il est intact
+        (même empreinte qu'à l'extraction) ; entrée \code{research\_download} au journal
+        d'administration ;
+  \item \code{POST /admin/research/exports/\{id\}/transmissions} : note la transmission.
+\end{itemize}
+Chaque action exige, \textbf{en plus de la session}, un code de double authentification frais
+(TOTP ou code de secours), vérifié par le même \code{ResearchExporter::authenticate} que la ligne
+de commande : anti-rejeu (le code qui a servi est refusé), échec journalisé
+(\code{research\_auth\_failed}), droits relus au moment d'écrire. Cinq codes faux en un quart
+d'heure bloquent le compte pour ces actions (429). Les paramètres sont contrôlés avant le code,
+qui n'est jamais gardé par l'application. Aucune route \code{GET} ne sert un jeu de données
+(pas de lien à suivre ni de cache) ; les réponses ne donnent aucun chemin du serveur ; le
+destinataire d'une transmission ne se relit qu'en ligne de commande. Le fichier téléchargé se
+trouve alors sur le poste de l'administrateur : il le transmet chiffré puis supprime sa copie.
+
+\code{research.web\_export} à \code{false} dans la configuration ferme ces trois routes
+(403 \code{research\_web\_disabled}) et revient à la ligne de commande seule ; l'onglet ne montre
+alors que le journal.
+
 \subsection{Sorties}
 Dossier \code{research.export\_dir} de la configuration (\code{var/research} par défaut), refusé
 s'il est dans la racine web \code{public/}. Fichiers en mode 0600 :
@@ -164,7 +194,7 @@ s'il est dans la racine web \code{public/}. Fichiers en mode 0600 :
 \end{itemize}
 Journal \code{research\_exports} : date, administrateur, finalité, critères, \(k\), version de la
 règle, nombres d'animaux et d'exclusions, rapport, empreinte SHA-256 et nom du fichier ; entrée
-\code{research\_export} au journal d'administration. Le journal ne contient aucun identifiant
+\code{research\_export} au journal d'administration (\code{research\_download} à chaque téléchargement). Le journal ne contient aucun identifiant
 d'animal ni d'espace extrait.
 
 \subsection{Données lues}

@@ -18,8 +18,9 @@ use VetNutri\Workspace\WorkspaceType;
 /**
  * Extraction d'un jeu de données anonymisé et journal des transmissions
  * (docs/RECHERCHE_DONNEES_ANONYMISEES.tex). Lancée par bin/research-export.php
- * seulement : aucune route HTTP ne lance une extraction ni ne sert un jeu de
- * données.
+ * ou, si research.web_export le permet, par l'administration du site
+ * (Routes/research.php) : dans les deux cas un code de double authentification
+ * frais est exigé à chaque action, et aucune route GET ne sert un jeu de données.
  *
  * Seul un administrateur actif, avec la double authentification activée, qui
  * donne un code valide ({@see authenticate()}), peut extraire ou transmettre.
@@ -293,19 +294,9 @@ final class ResearchExporter
         if ($date === false || $date->format('Y-m-d') !== $signeLe || $date > $this->clock->now()) {
             throw new ResearchException('invalid_commitment', 'Date de signature de l\'engagement : AAAA-MM-JJ, pas dans le futur.');
         }
-        $extraction = Uuid::isValid($exportId)
-            ? $this->db->fetchOne('SELECT id, file_name, file_sha256 FROM research_exports WHERE id = ?', [$exportId])
-            : null;
-        if ($extraction === null || $extraction['file_name'] === null) {
-            throw new ResearchException('export_not_found', 'Extraction inconnue.');
-        }
-        $chemin = $this->dossier() . '/' . basename((string) $extraction['file_name']);
-        if (!is_file($chemin)) {
-            throw new ResearchException('file_missing', 'Fichier du jeu de données introuvable : ' . $chemin);
-        }
-        if (!hash_equals((string) $extraction['file_sha256'], (string) hash_file('sha256', $chemin))) {
-            throw new ResearchException('file_altered', 'Le fichier du jeu de données a changé depuis l\'extraction : transmission refusée.');
-        }
+        $fichier = $this->fichierIntact($exportId);
+        $chemin = $fichier['chemin'];
+        $extraction = ['file_sha256' => $fichier['sha256']];
         $id = Uuid::v4();
         $maintenant = Dates::toDb($this->clock->now());
         $this->db->transaction(function () use ($id, $exportId, $destinataire, $engagement, $date, $admin, $maintenant): void {
@@ -321,6 +312,49 @@ final class ResearchExporter
             $this->adminLog->record($admin->user->id, 'research_transmission', 'research_export', $exportId, ['transmission' => $id]);
         });
         return ['id' => $id, 'exportId' => $exportId, 'file' => $chemin, 'sha256' => (string) $extraction['file_sha256']];
+    }
+
+    /**
+     * Contenu d'un jeu de données déjà extrait, pour son téléchargement par
+     * l'administration du site. Le fichier doit être intact ; la lecture est
+     * inscrite au journal d'administration (research_download).
+     *
+     * @return array{exportId: string, name: string, sha256: string, content: string}
+     */
+    public function read(AuthenticatedAdmin $admin, string $exportId): array
+    {
+        $this->reverifier($admin);
+        $fichier = $this->fichierIntact($exportId);
+        $contenu = file_get_contents($fichier['chemin']);
+        if ($contenu === false) {
+            throw new ResearchException('file_missing', 'Fichier du jeu de données illisible : ' . $fichier['chemin']);
+        }
+        $this->adminLog->record($admin->user->id, 'research_download', 'research_export', $exportId);
+        return ['exportId' => $exportId, 'name' => $fichier['nom'], 'sha256' => $fichier['sha256'], 'content' => $contenu];
+    }
+
+    /**
+     * Fichier d'une extraction, présent et de même empreinte qu'à l'extraction.
+     *
+     * @return array{chemin: string, nom: string, sha256: string}
+     */
+    private function fichierIntact(string $exportId): array
+    {
+        $extraction = Uuid::isValid($exportId)
+            ? $this->db->fetchOne('SELECT id, file_name, file_sha256 FROM research_exports WHERE id = ?', [$exportId])
+            : null;
+        if ($extraction === null || $extraction['file_name'] === null) {
+            throw new ResearchException('export_not_found', 'Extraction inconnue.');
+        }
+        $nom = basename((string) $extraction['file_name']);
+        $chemin = $this->dossier() . '/' . $nom;
+        if (!is_file($chemin)) {
+            throw new ResearchException('file_missing', 'Fichier du jeu de données introuvable : ' . $chemin);
+        }
+        if (!hash_equals((string) $extraction['file_sha256'], (string) hash_file('sha256', $chemin))) {
+            throw new ResearchException('file_altered', 'Le fichier du jeu de données a changé depuis l\'extraction : transmission refusée.');
+        }
+        return ['chemin' => $chemin, 'nom' => $nom, 'sha256' => (string) $extraction['file_sha256']];
     }
 
     /**

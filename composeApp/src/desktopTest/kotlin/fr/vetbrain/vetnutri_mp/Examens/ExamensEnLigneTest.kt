@@ -425,6 +425,56 @@ class ExamensEnLigneTest {
         }
     }
 
+    /**
+     * Cas reçu pour avis, ouvert dans la fiche animal : la fiche de lecture est l'animal entier,
+     * importé sous des identifiants propres au cas, puis retiré avec l'aliment importé pour elle.
+     * Le duplicata (« Dupliquer dans ma base ») n'est ni remplacé ni retiré.
+     */
+    @Test
+    fun ficheDeLectureDUnCasImporteePuisRetiree() = runBlocking<Unit> {
+        val base = BaseEnseignant(db)
+        val casId = "0f8fad5b-d9cb-469f-a165-70867728950e"
+        suspend fun importer(contenu: String, lecture: Boolean): String {
+            val fini = CompletableDeferred<Pair<String?, String?>>()
+            base.notation.importerCasRecu(casId, contenu, lecture) { animalId, erreur -> fini.complete(animalId to erreur) }
+            val (animalId, erreur) = withTimeout(30_000) { fini.await() }
+            assertNull(erreur)
+            return assertNotNull(animalId)
+        }
+        suspend fun retirer() {
+            val fini = CompletableDeferred<Unit>()
+            base.notation.retirerFichesDeLecture { fini.complete(Unit) }
+            withTimeout(30_000) { fini.await() }
+        }
+
+        val lecture = importer(exportAnimal(), lecture = true)
+        val fiche = assertNotNull(base.animaux.getAnimalById(lecture))
+        assertEquals(2, fiche.consultations.size, "la fiche de lecture porte l'animal entier")
+        assertEquals("animal-etudiant", fr.vetbrain.vetnutri_mp.Data.identifiantDansLeCas(fiche.uuid))
+        assertEquals(setOf("consult-1", "consult-2"), fiche.consultations.map { fr.vetbrain.vetnutri_mp.Data.identifiantDansLeCas(it.uuid) }.toSet())
+        // Aliment inconnu du destinataire : importé sous un identifiant propre au cas
+        val alimentImporte = prefixeCopieRemise(casId, 0) + "aliment-perso"
+        assertNotNull(base.aliments.getFoodById(alimentImporte))
+
+        // Cas vivant rouvert après un changement : la fiche de lecture est remplacée, pas doublée
+        val relue = importer(exportAnimal(nomRation = "Ration corrigée"), lecture = true)
+        assertEquals(lecture, relue)
+        val consultation = DatabaseConsultationRepository(db.consultationDao(), base.aliments)
+                .getConsultationById(prefixeCopieRemise(casId, 0) + "consult-1")
+        assertEquals("Ration corrigée", assertNotNull(consultation).rations.single().name)
+        assertEquals(alimentImporte, consultation.rations.single().alimentMutableList.single().aliment?.uuid)
+        assertEquals(1, base.animaux.getAllAnimals().size)
+
+        val duplicata = importer(exportAnimal(), lecture = false)
+        assertTrue(duplicata != lecture)
+
+        retirer()
+        assertNull(base.animaux.getAnimalById(lecture), "la fiche de lecture quitte la base")
+        assertNull(base.aliments.getFoodById(alimentImporte), "l'aliment importé pour elle aussi")
+        assertNotNull(base.animaux.getAnimalById(duplicata), "le duplicata reste")
+        assertEquals(1, base.animaux.getAllAnimals().size)
+    }
+
     @Test
     fun copiesNonChargeesHorsDeLEspaceDeLEcole() = runBlocking<Unit> {
         System.setProperty("user.home", home.absolutePath)

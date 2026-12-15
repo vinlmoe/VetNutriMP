@@ -6,9 +6,15 @@ declare(strict_types=1);
  * Cas envoyés pour avis ou correction (VetNutri\Cases\SharedCases). Session d'un compte actif.
  *
  *   GET    /cases                         {sent, received}
- *   POST   /cases {title, content, message?, anonymized?, expiresInDays?}  → 201 {case, token}
+ *   POST   /cases {title, content, message?, anonymized?, expiresInDays?, live?, animalId?, dropbox?}  → 201 {case, token}
+ *          live : cas vivant (l'auteur renvoie le contenu) ; dropbox : lien d'une boîte de dépôt
+ *   POST   /cases/{id}/content {content}  l'auteur d'un cas vivant renvoie sa fiche → {case}
+ *   GET    /case-dropboxes                boîtes de dépôt du compte, avec leur lien → {dropboxes}
+ *   POST   /case-dropboxes {title}        → 201 {dropbox}
+ *   POST   /case-dropboxes/check {token}  nom et propriétaire d'une boîte, avant d'y déposer
+ *   DELETE /case-dropboxes/{id}           → 204 (les cas déposés restent)
  *   POST   /cases/open {token}            ouvre un cas par son lien (ou son jeton) → {case}
- *   GET    /cases/{id}                    cas et contenu figé
+ *   GET    /cases/{id}                    cas et contenu
  *   POST   /cases/{id}/revoke             l'auteur retire le lien → 204
  *   DELETE /cases/{id}                    l'auteur supprime ; un destinataire le retire de sa liste → 204
  *   GET    /cases/{id}/comments           {comments}
@@ -54,8 +60,46 @@ return static function (Router $r): void {
             (string) $texte($req, 'content'),
             ($corps['anonymized'] ?? true) !== false,
             $jours,
+            ($corps['live'] ?? false) === true,
+            $texte($req, 'animalId'),
+            $texte($req, 'dropbox'),
         );
         return Response::json($resultat, 201);
+    });
+
+    $r->post('/cases/{id}/content', static function (Request $req, App $app) use ($texte): array {
+        $user = $req->requireUser();
+        $limiteur = $app->rateLimiter();
+        if ($limiteur->isLimited('shared_case_update', $user->id, 240, 3600)) {
+            throw ApiException::tooManyRequests(3600, 'Trop de mises à jour de cas. Réessayez plus tard.');
+        }
+        $limiteur->hit('shared_case_update', $user->id);
+        return ['case' => $app->sharedCases()->updateContent($user->id, $req->param('id'), (string) $texte($req, 'content'))];
+    });
+
+    $r->get('/case-dropboxes', static fn (Request $req, App $app): array => [
+        'dropboxes' => $app->sharedCases()->dropboxes($req->requireUser()->id),
+    ]);
+
+    $r->post('/case-dropboxes', static function (Request $req, App $app) use ($texte): Response {
+        $boite = $app->sharedCases()->createDropbox($req->requireUser()->id, (string) $texte($req, 'title'));
+        return Response::json(['dropbox' => $boite], 201);
+    });
+
+    $r->post('/case-dropboxes/check', static function (Request $req, App $app) use ($texte): array {
+        $user = $req->requireUser();
+        // Même compteur que l'ouverture d'un cas : les jetons ne se devinent pas.
+        $limiteur = $app->rateLimiter();
+        if ($limiteur->isLimited('shared_case_open', $user->id, 60, 3600)) {
+            throw ApiException::tooManyRequests(3600, 'Trop d\'essais. Réessayez plus tard.');
+        }
+        $limiteur->hit('shared_case_open', $user->id);
+        return $app->sharedCases()->checkDropbox((string) $texte($req, 'token'));
+    });
+
+    $r->delete('/case-dropboxes/{id}', static function (Request $req, App $app): Response {
+        $app->sharedCases()->deleteDropbox($req->requireUser()->id, $req->param('id'));
+        return Response::noContent();
     });
 
     $r->post('/cases/open', static function (Request $req, App $app) use ($texte): array {

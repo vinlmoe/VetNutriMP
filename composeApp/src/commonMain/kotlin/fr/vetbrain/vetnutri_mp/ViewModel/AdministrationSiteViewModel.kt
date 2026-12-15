@@ -14,6 +14,15 @@ import kotlinx.serialization.json.JsonPrimitive
 import fr.vetbrain.vetnutri_mp.Administration.CompteAdmin
 import fr.vetbrain.vetnutri_mp.Administration.EntreeJournal
 import fr.vetbrain.vetnutri_mp.Administration.InvitationAdmin
+import fr.vetbrain.vetnutri_mp.Administration.DemandeExtraction
+import fr.vetbrain.vetnutri_mp.Administration.ExtractionRecherche
+import fr.vetbrain.vetnutri_mp.Administration.FormulaireExtraction
+import fr.vetbrain.vetnutri_mp.Administration.JeuRecherche
+import fr.vetbrain.vetnutri_mp.Administration.JournalRecherche
+import fr.vetbrain.vetnutri_mp.Administration.ResultatExtraction
+import fr.vetbrain.vetnutri_mp.Administration.dateIsoPlausible
+import fr.vetbrain.vetnutri_mp.Administration.PERIODES_STATISTIQUES
+import fr.vetbrain.vetnutri_mp.Administration.StatistiquesSite
 import fr.vetbrain.vetnutri_mp.Administration.PropositionAdmin
 import fr.vetbrain.vetnutri_mp.Administration.ServiceAdministration
 import fr.vetbrain.vetnutri_mp.Administration.StatutCompte
@@ -69,13 +78,29 @@ data class EcranAdministration(
         val journal: List<EntreeJournal> = emptyList(),
         /** Faux quand la dernière page du journal a été lue. */
         val journalASuivre: Boolean = false,
-        val invitations: List<InvitationAdmin> = emptyList()
+        val invitations: List<InvitationAdmin> = emptyList(),
+        // Pilotage
+        /** Relevé du serveur ; null avant la première lecture ou si le serveur ne le fournit pas. */
+        val statistiques: StatistiquesSite? = null,
+        /** Période de l'évolution, en mois. */
+        val periodeStatistiques: Int = 12,
+        /** Le serveur, d'une version antérieure, n'a pas le pilotage (404). */
+        val statistiquesIndisponibles: Boolean = false,
+        // Recherche
+        /** Journal des extractions ; null avant la première lecture ou si le serveur ne le fournit pas. */
+        val journalRecherche: JournalRecherche? = null,
+        /** Le serveur, d'une version antérieure, n'a pas le journal des extractions (404). */
+        val rechercheIndisponible: Boolean = false,
+        /** Rapport de l'extraction que cet écran vient de lancer. */
+        val derniereExtraction: ResultatExtraction? = null,
+        /** Jeu téléchargé, à enregistrer par la vue puis à oublier ([AdministrationSiteViewModel.jeuEnregistre]). */
+        val jeuAEnregistrer: JeuRecherche? = null
 )
 
 /**
  * Administration du site : validation des inscriptions, rôles, désactivation, réinitialisation
  * de la double authentification, propositions pour la base partagée et publication, journal,
- * clés d'invitation. [fournisseur] donne le service de la session (null sans compte connecté).
+ * clés d'invitation, pilotage (files d'attente et statistiques), extraction pour la recherche. [fournisseur] donne le service de la session (null sans compte connecté).
  * Chaque action relit ce qu'elle a changé : la liste affichée est toujours celle du serveur.
  */
 class AdministrationSiteViewModel(
@@ -130,6 +155,102 @@ class AdministrationSiteViewModel(
         lireDemandes(s)
         lirePropositions(s)
         lireChangements(s)
+        lireStatistiques(s)
+    }
+
+    // --- Pilotage -----------------------------------------------------------------------------
+
+    private suspend fun lireStatistiques(s: ServiceAdministration) {
+        val releve = try {
+            s.statistiques(_ecran.value.periodeStatistiques)
+        } catch (e: ApiException) {
+            // Serveur d'une version antérieure, sans le pilotage.
+            if (e.status != 404) throw e
+            null
+        }
+        _ecran.update { it.copy(statistiques = releve, statistiquesIndisponibles = releve == null) }
+    }
+
+    /** Relit le relevé (les décisions prises dans les autres onglets changent les files d'attente). */
+    fun chargerStatistiques(): Job = action { lireStatistiques(it) }
+
+    /** Change la période de l'évolution par mois ([PERIODES_STATISTIQUES]) et relit le relevé. */
+    fun choisirPeriodeStatistiques(mois: Int): Job {
+        if (mois !in PERIODES_STATISTIQUES) return Job().apply { complete() }
+        _ecran.update { it.copy(periodeStatistiques = mois) }
+        return action { lireStatistiques(it) }
+    }
+
+    // --- Recherche ----------------------------------------------------------------------------
+
+    private suspend fun lireRecherche(s: ServiceAdministration) {
+        val journal = try {
+            s.extractionsRecherche()
+        } catch (e: ApiException) {
+            // Serveur d'une version antérieure, sans la recherche.
+            if (e.status != 404) throw e
+            null
+        }
+        _ecran.update { it.copy(journalRecherche = journal, rechercheIndisponible = journal == null) }
+    }
+
+    fun chargerRecherche(): Job = action { lireRecherche(it) }
+
+    private fun saisieRefusee(cle: String): Job {
+        _ecran.update { it.copy(erreur = translate(cle), message = null) }
+        return Job().apply { complete() }
+    }
+
+    /**
+     * Lance l'extraction saisie avec un [code] de double authentification frais. Une saisie en
+     * erreur ne part pas : le code n'est pas consommé pour rien.
+     */
+    fun lancerExtraction(formulaire: FormulaireExtraction, code: String): Job {
+        formulaire.erreur()?.let { return saisieRefusee(it) }
+        val demande: DemandeExtraction = formulaire.demande(code) ?: return saisieRefusee("admin.extraction.erreur.code")
+        return action { s ->
+            val resultat = s.lancerExtraction(demande)
+            _ecran.update {
+                it.copy(
+                        derniereExtraction = resultat,
+                        message = translate("admin.extraction.extraite", resultat.report.animals.toString(), resultat.report.consultations.toString())
+                )
+            }
+            lireRecherche(s)
+        }
+    }
+
+    /** Note la transmission d'un jeu à un chercheur qui a signé l'engagement ([signeLe] : AAAA-MM-JJ). */
+    fun noterTransmission(extraction: ExtractionRecherche, destinataire: String, engagement: String, signeLe: String, code: String): Job {
+        when {
+            destinataire.trim().length !in 3..500 -> return saisieRefusee("admin.extraction.erreur.destinataire")
+            engagement.trim().length !in 1..255 -> return saisieRefusee("admin.extraction.erreur.engagement")
+            !dateIsoPlausible(signeLe) -> return saisieRefusee("admin.extraction.erreur.date")
+            code.isBlank() -> return saisieRefusee("admin.extraction.erreur.code")
+        }
+        return action { s ->
+            s.noterTransmission(extraction.id, code, destinataire, engagement, signeLe)
+            _ecran.update { it.copy(message = translate("admin.extraction.transmise")) }
+            lireRecherche(s)
+        }
+    }
+
+    /** Télécharge le jeu de données : la vue l'enregistre puis appelle [jeuEnregistre]. */
+    fun telechargerJeu(extraction: ExtractionRecherche, code: String): Job {
+        if (code.isBlank()) return saisieRefusee("admin.extraction.erreur.code")
+        return action { s ->
+            val contenu = s.telechargerExtraction(extraction.id, code)
+            _ecran.update { it.copy(jeuAEnregistrer = JeuRecherche(extraction.file ?: "research-${extraction.id}.json", contenu)) }
+        }
+    }
+
+    /** Le jeu téléchargé a été proposé à l'enregistrement : il n'est plus gardé en mémoire. */
+    fun jeuEnregistre(enregistre: Boolean, nom: String) = _ecran.update {
+        it.copy(
+                jeuAEnregistrer = null,
+                message = if (enregistre) translate("admin.extraction.telecharge", nom) else null,
+                erreur = if (enregistre) null else translate("admin.extraction.nonEnregistre")
+        )
     }
 
     private suspend fun lireDemandes(s: ServiceAdministration) {

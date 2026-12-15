@@ -1,12 +1,16 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -18,6 +22,9 @@ import androidx.compose.material.Card
 import androidx.compose.material.Checkbox
 import androidx.compose.material.CheckboxDefaults
 import androidx.compose.material.Divider
+import androidx.compose.material.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.RateReview
 import androidx.compose.material.LinearProgressIndicator
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.OutlinedButton
@@ -41,13 +48,19 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Cas.AncreCas
+import fr.vetbrain.vetnutri_mp.Cas.BoiteDepot
 import fr.vetbrain.vetnutri_mp.Cas.CasEnvoye
 import fr.vetbrain.vetnutri_mp.Cas.CommentaireCas
 import fr.vetbrain.vetnutri_mp.Cas.NatureCommentaire
+import fr.vetbrain.vetnutri_mp.Cas.OptionsEnvoiCas
 import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
 import fr.vetbrain.vetnutri_mp.Components.TopBar
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
-import fr.vetbrain.vetnutri_mp.Data.ResumeCas
+import fr.vetbrain.vetnutri_mp.Data.ConsultationEv
+import fr.vetbrain.vetnutri_mp.Data.ElementCas
+import fr.vetbrain.vetnutri_mp.Data.elementsDuCas
+import fr.vetbrain.vetnutri_mp.Data.Ration
+import fr.vetbrain.vetnutri_mp.Data.identifiantDansLeCas
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Theme.AppSizes
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
@@ -60,25 +73,23 @@ import fr.vetbrain.vetnutri_mp.ViewModel.EcranCas
 private data class SaisieCommentaire(val ancre: String, val ancreId: String?, val libelle: String, val parentId: String? = null)
 
 /**
- * Cas envoyés pour avis ou correction : cas reçus (ouverts par un lien) et cas envoyés ; un cas
- * ouvert montre la consultation et ses rations, avec les commentaires accrochés à chaque élément.
- * [onDupliquer] : importe le cas dans la base du compte (fiche ordinaire, modifiable).
+ * Cas envoyés pour avis ou correction : cas reçus (ouverts par un lien, ou déposés dans une boîte
+ * du compte), cas envoyés et boîtes de dépôt. Un cas s'ouvre dans la fiche animal habituelle
+ * ([onOuvrir], avec son contenu), où se lisent et s'écrivent ses commentaires. [onDupliquer] :
+ * importe le cas dans la base du compte (fiche ordinaire, modifiable).
  */
 @Composable
 fun CasView(
         viewModel: CasViewModel,
         onNavigateBack: () -> Unit,
         onSettings: () -> Unit,
-        onDupliquer: (CasEnvoye, String) -> Unit
+        onOuvrir: (CasEnvoye) -> Unit,
+        onDupliquer: (CasEnvoye) -> Unit
 ) {
     val ecran by viewModel.ecran.collectAsState()
     LaunchedEffect(viewModel) { viewModel.charger() }
     Column(Modifier.fillMaxSize()) {
-        TopBar(
-                title = ecran.ouvert?.title ?: translate("cas.titre"),
-                onBackClick = { if (ecran.ouvert != null) viewModel.fermer() else onNavigateBack() },
-                onSettingsClick = onSettings
-        )
+        TopBar(title = translate("cas.titre"), onBackClick = onNavigateBack, onSettingsClick = onSettings)
         if (ecran.chargement) LinearProgressIndicator(Modifier.fillMaxWidth(), color = VetNutriColors.Primary)
         Column(
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(AppSizes.paddingMedium),
@@ -87,18 +98,14 @@ fun CasView(
             Column(Modifier.widthIn(max = 900.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AppSizes.paddingMedium)) {
                 ecran.erreur?.let { Text(it, color = VetNutriColors.Error) }
                 ecran.message?.let { Text(it, color = VetNutriColors.Primary) }
-                when {
-                    !ecran.disponible -> Text(translate("cas.sansCompte"))
-                    ecran.ouvert != null -> CasOuvert(ecran, ecran.ouvert!!, viewModel, onDupliquer)
-                    else -> ListesDeCas(ecran, viewModel)
-                }
+                if (!ecran.disponible) Text(translate("cas.sansCompte")) else ListesDeCas(ecran, viewModel, onOuvrir, onDupliquer)
             }
         }
     }
 }
 
 @Composable
-private fun ListesDeCas(ecran: EcranCas, viewModel: CasViewModel) {
+private fun ListesDeCas(ecran: EcranCas, viewModel: CasViewModel, onOuvrir: (CasEnvoye) -> Unit, onDupliquer: (CasEnvoye) -> Unit) {
     var lien by remember { mutableStateOf("") }
     var aSupprimer by remember { mutableStateOf<CasEnvoye?>(null) }
     Text(translate("cas.aide"), style = MaterialTheme.typography.body2)
@@ -108,23 +115,28 @@ private fun ListesDeCas(ecran: EcranCas, viewModel: CasViewModel) {
                 label = { Text(translate("cas.lien.coller")) }, modifier = Modifier.weight(1f)
         )
         Button(
-                onClick = { viewModel.ouvrirLien(lien); lien = "" }, enabled = lien.isNotBlank() && !ecran.chargement,
+                onClick = { viewModel.ouvrirLien(lien, onOuvrir); lien = "" }, enabled = lien.isNotBlank() && !ecran.chargement,
                 colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
         ) { Text(translate("cas.lien.ouvrir")) }
     }
 
     Text(translate("cas.recus"), style = MaterialTheme.typography.h6)
     if (ecran.recus.isEmpty()) Text(translate("cas.recus.aucun"), style = MaterialTheme.typography.body2, color = Color.Gray)
-    ecran.recus.forEach { cas -> CarteCas(cas, onOuvrir = { viewModel.ouvrir(cas) }) {
+    ecran.recus.forEach { cas -> CarteCas(cas, onOuvrir = { viewModel.ouvrir(cas, onOuvrir) }) {
+        TextButton(onClick = { viewModel.ouvrir(cas, onOuvrir) }, enabled = !ecran.chargement) { Text(translate("cas.ouvrirFiche")) }
+        TextButton(onClick = { viewModel.lireContenu(cas, onDupliquer) }, enabled = !ecran.chargement) { Text(translate("cas.dupliquer")) }
         TextButton(onClick = { aSupprimer = cas }) { Text(translate("cas.retirerDeMaListe")) }
     } }
 
     Text(translate("cas.envoyes"), style = MaterialTheme.typography.h6)
     if (ecran.envoyes.isEmpty()) Text(translate("cas.envoyes.aucun"), style = MaterialTheme.typography.body2, color = Color.Gray)
-    ecran.envoyes.forEach { cas -> CarteCas(cas, onOuvrir = { viewModel.ouvrir(cas) }) {
+    ecran.envoyes.forEach { cas -> CarteCas(cas, onOuvrir = { viewModel.ouvrir(cas, onOuvrir) }) {
+        TextButton(onClick = { viewModel.ouvrir(cas, onOuvrir) }, enabled = !ecran.chargement) { Text(translate("cas.ouvrirFiche")) }
         if (cas.open) TextButton(onClick = { viewModel.retirerLien(cas) }) { Text(translate("cas.retirerLien")) }
         TextButton(onClick = { aSupprimer = cas }) { Text(translate("cas.supprimer"), color = VetNutriColors.Error) }
     } }
+
+    BoitesDeDepot(ecran, viewModel)
 
     aSupprimer?.let { cas ->
         ConfirmDialog(
@@ -138,89 +150,196 @@ private fun ListesDeCas(ecran: EcranCas, viewModel: CasViewModel) {
     }
 }
 
+/** Boîtes de dépôt du compte : liens permanents à donner (à ses étudiants) pour recevoir leurs cas. */
+@Composable
+private fun BoitesDeDepot(ecran: EcranCas, viewModel: CasViewModel) {
+    val pressePapiers = LocalClipboardManager.current
+    var nom by remember { mutableStateOf("") }
+    var aSupprimer by remember { mutableStateOf<BoiteDepot?>(null) }
+    Text(translate("cas.depot.titre"), style = MaterialTheme.typography.h6)
+    Text(translate("cas.depot.aide"), style = MaterialTheme.typography.body2)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+        OutlinedTextField(
+                value = nom, onValueChange = { nom = it.take(200) }, singleLine = true,
+                label = { Text(translate("cas.depot.nom")) }, modifier = Modifier.weight(1f)
+        )
+        OutlinedButton(onClick = { viewModel.creerBoite(nom); nom = "" }, enabled = nom.isNotBlank() && !ecran.chargement) {
+            Text(translate("cas.depot.creer"))
+        }
+    }
+    ecran.boites.forEach { boite ->
+        val lien = viewModel.lienDeLaBoite(boite)
+        Card(modifier = Modifier.fillMaxWidth(), elevation = 1.dp) {
+            Column(Modifier.padding(AppSizes.paddingMedium), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(boite.title, style = MaterialTheme.typography.subtitle1, fontWeight = FontWeight.Medium)
+                Text(
+                        listOf(translate("cas.depot.deposes", boite.cases.toString()), dateHeureIsoLisible(boite.createdAt)).joinToString(" · "),
+                        style = MaterialTheme.typography.caption, color = Color.Gray
+                )
+                SelectionContainer { Text(lien, style = MaterialTheme.typography.body2) }
+                Row {
+                    TextButton(onClick = { pressePapiers.setText(AnnotatedString(lien)) }) { Text(translate("cas.lien.copier")) }
+                    TextButton(onClick = { aSupprimer = boite }) { Text(translate("cas.supprimer"), color = VetNutriColors.Error) }
+                }
+            }
+        }
+    }
+    aSupprimer?.let { boite ->
+        ConfirmDialog(
+                title = translate("cas.depot.supprimer"),
+                message = translate("cas.depot.supprimer.confirmer", boite.title),
+                onConfirm = { viewModel.supprimerBoite(boite); aSupprimer = null },
+                onDismiss = { aSupprimer = null },
+                confirmText = translate("cas.supprimer"),
+                dismissText = translate("general.cancel")
+        )
+    }
+}
+
+/** Ce qui décrit un cas en une ligne : auteur ou lecteurs, date, nature, commentaires, état du lien. */
+private fun resumeDuCas(cas: CasEnvoye): String = listOfNotNull(
+        if (cas.mine) cas.readers?.let { translate("cas.lecteurs", it.toString()) }
+        else translate("cas.de", cas.sender?.displayName ?: translate("consultation.auteur.inconnu")),
+        dateHeureIsoLisible(cas.createdAt),
+        cas.dropbox?.let { translate("cas.depot.dans", it) },
+        when {
+            !cas.live -> translate("cas.fige.court")
+            cas.updatedAt != null -> translate("cas.vivant.majLe", dateHeureIsoLisible(cas.updatedAt))
+            else -> translate("cas.vivant.court")
+        },
+        translate("cas.commentaires", cas.comments.toString(), cas.openComments.toString()),
+        when {
+            cas.revoked -> translate("cas.etat.retire")
+            !cas.open -> translate("cas.etat.expire")
+            else -> cas.expiresAt?.let { translate("cas.etat.jusquau", dateHeureIsoLisible(it)) }
+        }
+).joinToString(" · ")
+
 @Composable
 private fun CarteCas(cas: CasEnvoye, onOuvrir: () -> Unit, actions: @Composable () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onOuvrir), elevation = 1.dp) {
         Column(Modifier.padding(AppSizes.paddingMedium), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(cas.title, style = MaterialTheme.typography.subtitle1, fontWeight = FontWeight.Medium)
-            Text(
-                    listOfNotNull(
-                            if (cas.mine) cas.readers?.let { translate("cas.lecteurs", it.toString()) }
-                            else translate("cas.de", cas.sender?.displayName ?: translate("consultation.auteur.inconnu")),
-                            dateHeureIsoLisible(cas.createdAt),
-                            translate("cas.commentaires", cas.comments.toString(), cas.openComments.toString()),
-                            when {
-                                cas.revoked -> translate("cas.etat.retire")
-                                !cas.open -> translate("cas.etat.expire")
-                                else -> cas.expiresAt?.let { translate("cas.etat.jusquau", dateHeureIsoLisible(it)) }
-                            }
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.caption, color = Color.Gray
-            )
+            Text(resumeDuCas(cas), style = MaterialTheme.typography.caption, color = Color.Gray)
+            cas.message?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.body2, maxLines = 2) }
             Row { actions() }
         }
     }
 }
 
+/**
+ * Bandeau de la fiche animal qui montre un cas : titre, auteur, nature (figé ou vivant) et accès
+ * aux commentaires. [onActualiser] (auteur d'un cas vivant) : renvoie la fiche maintenant.
+ */
 @Composable
-private fun CasOuvert(ecran: EcranCas, cas: CasEnvoye, viewModel: CasViewModel, onDupliquer: (CasEnvoye, String) -> Unit) {
-    var saisie by remember { mutableStateOf<SaisieCommentaire?>(null) }
-    val resume = ecran.resume
-    Text(
-            listOfNotNull(
-                    if (cas.mine) translate("cas.envoyeParMoi") else translate("cas.de", cas.sender?.displayName ?: translate("consultation.auteur.inconnu")),
-                    dateHeureIsoLisible(cas.createdAt),
-                    translate("cas.anonymise").takeIf { cas.anonymized }
-            ).joinToString(" · "),
-            style = MaterialTheme.typography.caption, color = Color.Gray
-    )
-    cas.message?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.body1) }
-    Text(translate("cas.fige"), style = MaterialTheme.typography.caption)
-    if (!cas.mine) {
-        OutlinedButton(onClick = { cas.content?.let { onDupliquer(cas, it) } }, enabled = cas.content != null && !ecran.chargement) {
-            Text(translate("cas.dupliquer"))
+fun BandeauCas(ecran: EcranCas, cas: CasEnvoye, panneauOuvert: Boolean, onPanneau: () -> Unit, onActualiser: (() -> Unit)?) {
+    Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().background(VetNutriColors.Primary.copy(alpha = 0.08f)).padding(horizontal = 16.dp, vertical = 6.dp)
+    ) {
+        Icon(Icons.Default.RateReview, contentDescription = null, tint = VetNutriColors.Primary, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(cas.title, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium, maxLines = 1)
+            Text(
+                    listOfNotNull(
+                            if (cas.mine) translate("cas.envoyeParMoi") else translate("cas.de", cas.sender?.displayName ?: translate("consultation.auteur.inconnu")),
+                            when {
+                                !cas.live -> translate("cas.fige.court")
+                                cas.updatedAt != null -> translate("cas.vivant.majLe", dateHeureIsoLisible(cas.updatedAt))
+                                else -> translate("cas.vivant.court")
+                            },
+                            translate("cas.anonymise").takeIf { cas.anonymized && !cas.mine }
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.caption, color = Color.Gray, maxLines = 1
+            )
+        }
+        onActualiser?.let { TextButton(onClick = it, enabled = !ecran.chargement) { Text(translate("cas.vivant.actualiser")) } }
+        TextButton(onClick = onPanneau) {
+            val aTraiter = ecran.commentaires.count { it.parentId == null && !it.resolved }
+            Text(translate(if (panneauOuvert) "cas.panneau.masquer" else "cas.panneau.montrer", ecran.commentaires.size.toString(), aTraiter.toString()))
         }
     }
+}
 
-    // Commentaires sur l'ensemble du cas
-    BlocCommentaires(ecran, AncreCas.CAS, null, translate("cas.general"), viewModel) { saisie = it }
+/**
+ * Commentaires d'un cas, à côté de la fiche animal : sur l'ensemble du cas, sur la consultation
+ * et la ration affichées (et chacun de ses aliments), puis ceux des autres éléments de la fiche,
+ * qu'[onAfficher] montre. Les accroches sont les identifiants de la fiche de l'auteur
+ * ([identifiantDansLeCas]) : les mêmes pour l'auteur et pour chaque lecteur.
+ */
+@Composable
+fun PanneauCommentairesCas(
+        ecran: EcranCas,
+        cas: CasEnvoye,
+        viewModel: CasViewModel,
+        animal: AnimalEv,
+        consultation: ConsultationEv?,
+        ration: Ration?,
+        onAfficher: (ConsultationEv, rationId: String?) -> Unit,
+        modifier: Modifier = Modifier
+) {
+    var saisie by remember { mutableStateOf<SaisieCommentaire?>(null) }
+    // Éléments du cas lus dans son contenu : la fiche ne charge les rations que de la consultation affichée
+    val elements = remember(cas.id, cas.content) { elementsDuCas(cas.content) }
+    Column(
+            modifier = modifier.verticalScroll(rememberScrollState()).padding(AppSizes.paddingMedium),
+            verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
+    ) {
+        Text(translate("cas.panneau.titre"), style = MaterialTheme.typography.h6)
+        ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
+        cas.message?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.body2) }
+        Text(translate(if (cas.live) "cas.vivant.aide" else "cas.fige"), style = MaterialTheme.typography.caption, color = Color.Gray)
 
-    if (resume == null) {
-        Text(translate("cas.illisible"), color = VetNutriColors.Error)
-    } else {
-        Text(
-                listOf(resume.animal, resume.race).filter { it.isNotBlank() }.joinToString(" · "),
-                style = MaterialTheme.typography.h6
-        )
-        resume.consultations.forEach { consultation ->
-            Card(modifier = Modifier.fillMaxWidth(), elevation = 1.dp) {
-                Column(Modifier.padding(AppSizes.paddingMedium), verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
-                    Text(
-                            listOfNotNull(
-                                    consultation.date?.enTexte(),
-                                    consultation.objet.takeIf { it.isNotBlank() },
-                                    consultation.poidsKg?.let { translate("cas.poids", it.toString()) }
-                            ).joinToString(" · "),
-                            style = MaterialTheme.typography.subtitle1, fontWeight = FontWeight.Medium
-                    )
-                    consultation.observation.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.body2) }
-                    BlocCommentaires(ecran, AncreCas.CONSULTATION, consultation.id, translate("cas.consultation"), viewModel) { saisie = it }
-                    consultation.rations.forEach { ration ->
-                        Divider()
-                        Text(
-                                ration.nom.ifBlank { translate("cas.ration") } + if (ration.actuelle) " · " + translate("cas.ration.actuelle") else "",
-                                style = MaterialTheme.typography.subtitle2, fontWeight = FontWeight.Bold
-                        )
-                        BlocCommentaires(ecran, AncreCas.RATION, ration.id, ration.nom.ifBlank { translate("cas.ration") }, viewModel) { saisie = it }
-                        ration.lignes.forEach { ligne ->
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(ligne.aliment, style = MaterialTheme.typography.body2, modifier = Modifier.weight(1f))
-                                Text(translate("cas.quantite", ligne.quantite.toString()), style = MaterialTheme.typography.body2)
-                            }
-                            BlocCommentaires(ecran, AncreCas.LIGNE, ligne.id, ligne.aliment, viewModel, discret = true) { saisie = it }
-                        }
+        Text(translate("cas.panneau.ensemble"), style = MaterialTheme.typography.subtitle2, fontWeight = FontWeight.Bold)
+        BlocCommentaires(ecran, AncreCas.CAS, null, translate("cas.general"), viewModel) { saisie = it }
+
+        val affiches = mutableSetOf<Pair<String, String?>>(AncreCas.CAS to null)
+        consultation?.let { c ->
+            val id = identifiantDansLeCas(c.uuid)
+            affiches += AncreCas.CONSULTATION to id
+            Divider()
+            Text(translate("cas.panneau.consultation", libelleConsultation(c)), style = MaterialTheme.typography.subtitle2, fontWeight = FontWeight.Bold)
+            BlocCommentaires(ecran, AncreCas.CONSULTATION, id, translate("cas.consultation"), viewModel) { saisie = it }
+        }
+        ration?.let { r ->
+            val id = identifiantDansLeCas(r.uuid)
+            affiches += AncreCas.RATION to id
+            Divider()
+            Text(translate("cas.panneau.ration", libelleRation(r)), style = MaterialTheme.typography.subtitle2, fontWeight = FontWeight.Bold)
+            BlocCommentaires(ecran, AncreCas.RATION, id, libelleRation(r), viewModel) { saisie = it }
+            r.alimentMutableList.forEach { ligne ->
+                val idLigne = identifiantDansLeCas(ligne.uuid)
+                affiches += AncreCas.LIGNE to idLigne
+                val nom = ligne.aliment?.nom?.takeIf { it.isNotBlank() } ?: translate("cas.aliment")
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(nom, style = MaterialTheme.typography.body2, modifier = Modifier.weight(1f))
+                    Text(translate("cas.quantite", ligne.quantite.toString()), style = MaterialTheme.typography.caption)
+                }
+                BlocCommentaires(ecran, AncreCas.LIGNE, idLigne, nom, viewModel, discret = true) { saisie = it }
+            }
+        }
+
+        // Commentaires des éléments qui ne sont pas à l'écran : nommés, et affichables d'un clic
+        val ailleurs = ecran.commentaires.filter { it.parentId == null && (it.anchorType to it.anchorId) !in affiches }
+                .groupBy { it.anchorType to it.anchorId }
+        if (ailleurs.isNotEmpty()) {
+            Divider()
+            Text(translate("cas.panneau.ailleurs"), style = MaterialTheme.typography.subtitle2, fontWeight = FontWeight.Bold)
+            ailleurs.forEach { (ancre, _) ->
+                val element = ancre.second?.let { elements[ancre.first to it] }
+                val libelle = element?.let { libelleElement(it) } ?: translate("cas.panneau.elementAbsent")
+                // Consultation de la fiche affichée qui porte cet élément (identifiants préfixés dans une fiche de lecture)
+                val cible = element?.let { e -> animal.consultations.firstOrNull { identifiantDansLeCas(it.uuid) == e.consultationId } }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(libelle, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    if (element != null && cible != null) {
+                        TextButton(onClick = {
+                            onAfficher(cible, element.rationId?.let { cible.uuid.removeSuffix(element.consultationId) + it })
+                        }) { Text(translate("cas.panneau.afficher"), style = MaterialTheme.typography.caption) }
                     }
                 }
+                BlocCommentaires(ecran, ancre.first, ancre.second, libelle, viewModel, discret = true) { saisie = it }
             }
         }
     }
@@ -232,6 +351,18 @@ private fun CasOuvert(ecran: EcranCas, cas: CasEnvoye, viewModel: CasViewModel, 
         }, onFermer = { saisie = null })
     }
 }
+
+private fun libelleConsultation(c: ConsultationEv): String =
+        listOfNotNull(c.date?.enTexte(), c.objectConsult.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank { translate("cas.consultation") }
+
+private fun libelleRation(r: Ration): String = r.name.ifBlank { translate("cas.ration") }
+
+private fun libelleElement(e: ElementCas): String = listOfNotNull(
+        e.date?.enTexte(),
+        e.objet.takeIf { it.isNotBlank() && e.rationId == null },
+        e.rationId?.let { e.ration?.takeIf { nom -> nom.isNotBlank() } ?: translate("cas.ration") },
+        e.aliment?.let { it.ifBlank { translate("cas.aliment") } }
+).joinToString(" · ").ifBlank { translate("cas.consultation") }
 
 /** Commentaires accrochés à un élément, avec leurs réponses, et le bouton pour en ajouter un. */
 @Composable
@@ -331,25 +462,25 @@ private fun DialogueCommentaire(cible: SaisieCommentaire, onEnvoyer: (String, St
 }
 
 /**
- * « Envoyer pour avis ou correction » (fiche animal) : envoie une copie figée de la consultation
- * choisie, puis montre le lien à transmettre au confrère ou à l'enseignant.
+ * « Envoyer pour avis ou correction » (fiche animal) : envoie la fiche entière de l'animal, figée
+ * ou vivante, puis montre le lien à transmettre ; avec le lien de dépôt d'un enseignant, le cas
+ * lui parvient directement.
  */
 @Composable
 fun DialogueEnvoyerCas(
         viewModel: CasViewModel,
         animal: AnimalEv,
-        consultationInitiale: String?,
         exporterAnimal: suspend () -> String,
         onDismiss: () -> Unit
 ) {
     val ecran by viewModel.ecran.collectAsState()
     val pressePapiers = LocalClipboardManager.current
-    val consultations = remember(animal) { animal.consultations.sortedByDescending { it.date } }
-    var consultationId by remember { mutableStateOf(consultationInitiale ?: consultations.firstOrNull()?.uuid) }
     var titre by remember { mutableStateOf(animal.nom) }
     var message by remember { mutableStateOf("") }
     var anonymiser by remember { mutableStateOf(true) }
-    var limite by remember { mutableStateOf(true) }
+    var vivant by remember { mutableStateOf(false) }
+    var limite by remember { mutableStateOf(false) }
+    var depot by remember { mutableStateOf(ecran.dernierDepot) }
     val fermer = { viewModel.oublierLien(); viewModel.effacerMessage(); onDismiss() }
     val lien = ecran.lienCree
     AlertDialog(
@@ -363,7 +494,13 @@ fun DialogueEnvoyerCas(
                     if (ecran.chargement) LinearProgressIndicator(Modifier.fillMaxWidth(), color = VetNutriColors.Primary)
                     if (!ecran.disponible) Text(translate("cas.sansCompte"))
                     if (lien != null) {
-                        Text(translate("cas.envoi.fait"), style = MaterialTheme.typography.body2)
+                        ecran.depotFait?.let { boite ->
+                            Text(
+                                    translate("cas.depot.fait", boite.title, boite.owner?.displayName ?: translate("consultation.auteur.inconnu")),
+                                    style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium
+                            )
+                        }
+                        Text(translate(if (ecran.depotFait == null) "cas.envoi.fait" else "cas.envoi.fait.depot"), style = MaterialTheme.typography.body2)
                         SelectionContainer { Text(lien, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium) }
                         OutlinedButton(onClick = { pressePapiers.setText(AnnotatedString(lien)) }) { Text(translate("cas.lien.copier")) }
                         Text(translate("cas.envoi.unique"), style = MaterialTheme.typography.caption)
@@ -373,23 +510,19 @@ fun DialogueEnvoyerCas(
                                 value = titre, onValueChange = { titre = it.take(200) }, singleLine = true,
                                 label = { Text(translate("cas.envoi.titre")) }, modifier = Modifier.fillMaxWidth()
                         )
-                        Text(translate("cas.envoi.consultation"), style = MaterialTheme.typography.caption)
-                        consultations.forEach { c ->
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { consultationId = c.uuid }) {
-                                RadioButton(
-                                        selected = consultationId == c.uuid, onClick = { consultationId = c.uuid },
-                                        colors = RadioButtonDefaults.colors(selectedColor = VetNutriColors.Primary)
-                                )
-                                Text(
-                                        listOfNotNull(c.date?.enTexte(), c.objectConsult.takeIf { it.isNotBlank() }).joinToString(" · "),
-                                        style = MaterialTheme.typography.body2
-                                )
-                            }
-                        }
                         OutlinedTextField(
                                 value = message, onValueChange = { message = it.take(2000) }, minLines = 2,
                                 label = { Text(translate("cas.envoi.message")) }, modifier = Modifier.fillMaxWidth()
                         )
+                        listOf(false to "cas.envoi.fige", true to "cas.envoi.vivant").forEach { (valeur, cle) ->
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { vivant = valeur }) {
+                                RadioButton(
+                                        selected = vivant == valeur, onClick = { vivant = valeur },
+                                        colors = RadioButtonDefaults.colors(selectedColor = VetNutriColors.Primary)
+                                )
+                                Text(translate(cle), style = MaterialTheme.typography.body2)
+                            }
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = anonymiser, onCheckedChange = { anonymiser = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
                             Text(translate("cas.envoi.anonymiser"), style = MaterialTheme.typography.body2)
@@ -398,6 +531,23 @@ fun DialogueEnvoyerCas(
                             Checkbox(checked = limite, onCheckedChange = { limite = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
                             Text(translate("cas.envoi.limite"), style = MaterialTheme.typography.body2)
                         }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+                            OutlinedTextField(
+                                    value = depot, onValueChange = { depot = it.take(500); if (ecran.boiteVerifiee != null) viewModel.oublierBoiteVerifiee() },
+                                    singleLine = true, label = { Text(translate("cas.envoi.depot")) }, modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = { viewModel.verifierDepot(depot) }, enabled = depot.isNotBlank() && !ecran.chargement) {
+                                Text(translate("cas.envoi.depot.verifier"))
+                            }
+                        }
+                        val boite = ecran.boiteVerifiee
+                        Text(
+                                if (boite != null && depot.isNotBlank()) {
+                                    translate("cas.depot.reconnu", boite.title, boite.owner?.displayName ?: translate("consultation.auteur.inconnu"))
+                                } else translate("cas.envoi.depot.aide"),
+                                style = MaterialTheme.typography.caption,
+                                color = if (boite != null && depot.isNotBlank()) VetNutriColors.Primary else Color.Gray
+                        )
                     }
                     ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
                 }
@@ -405,10 +555,16 @@ fun DialogueEnvoyerCas(
             confirmButton = {
                 if (lien == null) {
                     Button(
-                            onClick = { viewModel.envoyer(titre, message, consultationId, anonymiser, if (limite) 30 else null, exporterAnimal) },
-                            enabled = titre.isNotBlank() && consultationId != null && !ecran.chargement && ecran.disponible,
+                            onClick = {
+                                viewModel.envoyer(
+                                        titre, message, animal.uuid, anonymiser,
+                                        OptionsEnvoiCas(joursValidite = if (limite) 30 else null, vivant = vivant, depot = depot),
+                                        exporterAnimal
+                                )
+                            },
+                            enabled = titre.isNotBlank() && !ecran.chargement && ecran.disponible,
                             colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
-                    ) { Text(translate("cas.envoi.envoyer")) }
+                    ) { Text(translate(if (depot.isBlank()) "cas.envoi.envoyer" else "cas.envoi.deposer")) }
                 }
             },
             dismissButton = { TextButton(onClick = fermer) { Text(translate(if (lien == null) "general.cancel" else "examens.fermer")) } }

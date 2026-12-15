@@ -6,6 +6,7 @@ namespace VetNutri;
 
 use VetNutri\Admin\AdminBootstrap;
 use VetNutri\Admin\AdminLog;
+use VetNutri\Admin\SiteStatistics;
 use VetNutri\Auth\KnownDevices;
 use VetNutri\Auth\OneTimeTokens;
 use VetNutri\Auth\PasswordHasher;
@@ -413,7 +414,7 @@ final class App
         return $this->service('researchOptOuts', fn (): ResearchOptOuts => new ResearchOptOuts($this->db(), $this->clock()));
     }
 
-    /** Extraction anonymisée et transmissions (bin/research-export.php ; dossier : config research.export_dir). */
+    /** Extraction anonymisée et transmissions (bin/research-export.php et administration du site ; dossier : config research.export_dir). */
     public function researchExporter(): ResearchExporter
     {
         return $this->service('researchExporter', function (): ResearchExporter {
@@ -480,6 +481,12 @@ final class App
     public function adminLog(): AdminLog
     {
         return $this->service('adminLog', fn (): AdminLog => new AdminLog($this->db(), $this->clock()));
+    }
+
+    /** Pilotage et statistiques du site (nombres seulement). */
+    public function siteStatistics(): SiteStatistics
+    {
+        return $this->service('siteStatistics', fn (): SiteStatistics => new SiteStatistics($this->db(), $this->clock()));
     }
 
     public function mailer(): Mailer

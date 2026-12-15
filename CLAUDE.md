@@ -211,7 +211,8 @@ Vues `View/RechercheComponents.kt` : `SectionRechercheAnonymisee` (Paramètres >
 colonne de droite ; Compte en web : information, accord, historique, mention à remettre aux clients) et
 `CaseExclusionRecherche` (Identification de la fiche animal ; masquée en lecture seule, phrase pour un
 troupeau, explication sans compte). Accord : responsable seulement (titulaire d'un espace personnel), jamais
-une école. Extraction : administrateur avec code TOTP à chaque lancement, en ligne de commande seulement ;
+une école. Extraction : administrateur avec code TOTP frais à chaque action, en ligne de commande ou par l'onglet
+« Recherche » de l'administration (voir « Extraction pour la recherche (administration) ») ;
 règles dans `Research/Anonymizer` (une par test, `AnonymizerTest`). Jeu publié (format 3 : délais à la semaine,
 poids arrondis, groupes sur au moins deux espaces) : ni année ni âge par
 consultation (ils redonnaient dates de visite et de naissance), seulement délais en jours, année et classe d'âge
@@ -327,7 +328,7 @@ entrées `admin_log` visant le compte sans cible ; mot de passe et code TOTP si 
 `SynchronisationService.administration()` (null sans session). Écran `Screen.AdministrationSite`
 (`View/AdministrationSiteView.kt`, `AdministrationSiteViewModel`) : onglets Comptes (inscriptions à valider ou
 refuser, rôle, désactivation, réinitialisation du TOTP), Base partagée (propositions comparées à la fiche
-actuelle, décision avec la `rowVersion` relue ; changements en attente ; publication), Journal, Clés d'invitation.
+actuelle, décision avec la `rowVersion` relue ; changements en attente ; publication), Journal, Recherche (extraction de données anonymisées), Clés d'invitation.
 Une proposition s'ouvre en pleine page (`View/RevuePropositionView.kt`) : toute la fiche proposée case par case,
 avant / après (`Data/RevueProposition`, moteur pur, construit de la comparaison du serveur et du contenu lu par
 `contenuProposition` = `GET /catalog/proposals/{id}`) ; chaque écart se retient, s'écarte ou se retouche, et
@@ -339,6 +340,38 @@ par `LocalOuvrirAdministrationSite` (fourni par `AppNavHost` autour de Paramètr
 `ServiceCompte.securite()` (`EtatSecurite` : rôle, TOTP actif, session validée), `preparerTotp` (mot de passe →
 secret), `confirmerTotp` (code → codes de secours, montrés une seule fois ; `DialogueActivationTotp`). Le premier
 administrateur se nomme toujours par `server/bin/make-admin.php`. Tests : `Administration/AdministrationTest`.
+
+### Pilotage et statistiques (administration)
+Premier onglet de l'administration du site, « Pilotage » (`View/PilotageSiteView.kt`, `OngletPilotage`) : files
+d'attente (inscriptions, types de compte, organisations, propositions, changements à publier ; « Ouvrir » mène à
+l'onglet sur l'état qui attend), chiffres clés, évolution par mois (série et période de 6, 12 ou 24 mois),
+répartitions, export CSV (`Utils/Csv`). Serveur : `GET /admin/stats?months=` (`Admin/SiteStatistics`, 36 mois au
+plus) ne rend que **des nombres et des dates** — ni nom, ni adresse, ni identifiant, ni détail par espace, rien
+de déchiffré ; un indicateur ajouté doit rester un agrégat de tout le site. Client : `Administration/PilotageSite.kt`
+(`StatistiquesSite`, `aTraiter()` : décisions d'abord, la plus ancienne en tête, ancienneté comptée jusqu'à la
+date du relevé ; `csv(libelle)`), `ServiceAdministration.statistiques`, `AdministrationSiteViewModel`
+(`chargerStatistiques`, `choisirPeriodeStatistiques` ; serveur sans la route, 404 : `statistiquesIndisponibles`).
+Libellés : `libellePilotage` (commun à l'écran et au CSV, `admin.pilotage.…`). « Compte vu » = dernière connexion
+ou dernière requête d'une session. Tests : `AdministrationTest`, `server/tests/Integration/SiteStatisticsTest.php`.
+
+### Extraction pour la recherche (administration)
+Onglet « Recherche » de l'administration du site (`View/ExportRechercheView.kt`, `OngletRecherche`) : formulaire
+d'extraction (finalité, espèces, années, consultations minimales, k), rapport de la dernière extraction, journal,
+« Télécharger le jeu », « Noter une transmission ». Serveur (`Routes/research.php`) : `POST /admin/research/exports`,
+`…/{id}/download`, `…/{id}/transmissions` exigent, **en plus** de la session validée par TOTP, un code de double
+authentification frais dans `code` (même `ResearchExporter::authenticate` que la commande : anti-rejeu, échec
+journalisé ; 5 codes faux en 15 min → 429) ; téléchargement journalisé (`research_download`), fichier intact
+seulement ; aucune route `GET` ne sert un jeu, aucune réponse ne donne un chemin du serveur, le destinataire d'une
+transmission ne se relit qu'en ligne de commande. `research.web_export` à faux (configuration) : 403
+`research_web_disabled`, l'onglet ne montre que le journal (`JournalRecherche.webExport`). Client :
+`Administration/ExportRecherche.kt` (`FormulaireExtraction.erreur()` / `demande(code)` : saisie contrôlée avant de
+demander un code), `ServiceAdministration.extractionsRecherche` / `lancerExtraction` / `noterTransmission` /
+`telechargerExtraction`, `AdministrationSiteViewModel` (`chargerRecherche`, `lancerExtraction`, `telechargerJeu`,
+`jeuEnregistre` ; serveur sans la route, 404 : `rechercheIndisponible`). Le code ne vit que dans le dialogue
+(`DialogueCodeRecherche`), jamais dans l'état de l'écran ; le jeu téléchargé est enregistré par `exportJsonToFile`
+puis oublié. Textes `admin.extraction.…` (`admin.recherche.…` = champ de recherche des onglets). Tests :
+`AdministrationTest`, `RechercheTest::testExtractionDepuisLAdministrationAvecUnCodeFraisAChaqueAction`,
+`testVoieWebFermeeParLaConfigurationEtCodesFauxLimites`.
 
 ### Organisations, recherche de l'administration et bouton de compte
 - **Organisations** (clinique = `cabinet`, enseignement = `ecole`) : leur création passe par une demande validée
@@ -390,20 +423,37 @@ administrateur se nomme toujours par `server/bin/make-admin.php`. Tests : `Admin
   ni indices (kg⁰·⁷⁵, H₂O), et Compose ne sait pas les télécharger. Ligne 7 de `?galerie`.
 
 ### Cas envoyés pour avis ou correction (hors examen aussi)
-Copie **figée** d'une consultation et de ses rations, envoyée à un confrère ou à un enseignant ; la fiche de
-l'auteur n'est jamais modifiée (pas d'édition par lien : le destinataire duplique). Serveur : migration 0015
-(`shared_cases`, `shared_case_access`, `shared_case_comments` ; titre, contenu et commentaires chiffrés par la
-clé du site ; aucune table Room), `Cases/SharedCases`, `Routes/cases.php` (`/cases`, `/cases/open`,
-`/cases/{id}`, `…/revoke`, `…/comments`, `…/resolve`). Le lien porte un jeton aléatoire montré une seule fois
-(seule son empreinte est gardée) et s'ouvre avec un compte actif ; l'ouverture est notée, ce qui donne les « cas
-reçus ». Un tiers reçoit 404 comme pour un cas inexistant. Client : `Cas/ServiceCas.kt` (`ClientCas` sur
-`AppelApi`, fourni par `SynchronisationService.cas()`, null sans session), moteur pur `Data/CasEnvoye.kt`
-(`preparerCasAEnvoyer` : export réduit à la consultation, anonymisé par défaut, sans rattachement d'examen ;
-`resumeCas` : lecture sans import ; `preparerCasRecu` : mêmes garanties que `preparerCopieRemise`, préfixe
-`copie-<cas>-1-`), `CasViewModel`, `View/CasView.kt` (`Screen.CasEnvoyes`, icône de la liste des animaux,
-compte connecté ; `DialogueEnvoyerCas` dans le menu de la fiche animal). Commentaires accrochés au cas, à la
-consultation, à une ration ou à une ligne (`AncreCas`, nature `NatureCommentaire`, réponses, « traité »).
-« Dupliquer dans ma base » : `ExamGradingViewModel.importerCasRecu`. Tests : `Cas/CasTest`,
+Fiche **entière** d'un animal (toutes ses consultations, rations, pesées) envoyée à un confrère ou à un
+enseignant, qui l'ouvre dans la **fiche animal habituelle** (pas de vue simplifiée) ; la fiche de l'auteur n'est
+jamais modifiée par le destinataire (il commente, ou duplique). Trois façons :
+- **figé** (défaut) : le contenu de l'envoi ne change plus ;
+- **vivant** (`live`) : `CasViewModel.actualiserCasVivants` renvoie la fiche quand l'auteur la quitte (retour de
+  `AnimalDetailView`) ou par « Mettre à jour le cas » ; un contenu inchangé ne repart pas (`preparerCasAEnvoyer`
+  neutralise la date de l'export) ;
+- **boîte de dépôt** : lien permanent d'un compte (`…#depot=<jeton>`, relisible par son propriétaire) ; l'étudiant
+  le colle dans le dialogue d'envoi et l'enseignant reçoit le cas sans échange de lien. Il ne sert qu'à déposer.
+Le lien d'un cas (`…#cas=<jeton>`, montré une seule fois, seule son empreinte est gardée) ne périme pas, sauf
+« 30 jours » coché. Serveur : migrations 0015 et 0017 (`shared_cases`, `shared_case_access`,
+`shared_case_comments`, `shared_case_dropboxes` ; titre, contenu, commentaires et jeton de boîte chiffrés par la
+clé du site ; aucune table Room), `Cases/SharedCases`, `Routes/cases.php` (`/cases`, `/cases/open`, `/cases/{id}`,
+`…/content`, `…/revoke`, `…/comments`, `…/resolve`, `/case-dropboxes`, `…/check`). Un tiers reçoit 404 comme
+pour un cas inexistant. Client : `Cas/ServiceCas.kt` (`ClientCas` sur `AppelApi`, fourni par
+`SynchronisationService.cas()`, null sans session), moteur pur `Data/CasEnvoye.kt` (`preparerCasAEnvoyer`,
+anonymisé par défaut, sans rattachement d'examen ; `preparerCasRecu` : mêmes garanties que
+`preparerCopieRemise` ; `identifiantDansLeCas` ; `elementsDuCas`), `CasViewModel` — **un seul pour
+l'application** (`AppNavModels.casViewModel`) : l'écran des cas (`View/CasView.kt`, `Screen.CasEnvoyes`, icône de
+la liste des animaux) et la fiche animal partagent le cas ouvert.
+Ouverture (`AppNavHost`, `Screen.CasEnvoyes`) : l'auteur retrouve sa propre fiche, modifiable
+(`AnimalDetailViewModel.openAnimalIfPresent`) ; un destinataire (ou l'auteur sans la fiche dans cette base) lit
+une **fiche de lecture** : `ExamGradingViewModel.importerCasRecu(lecture = true)` l'importe sous le préfixe
+`copie-<cas>-0-`, `openAnimalReadOnly` l'ouvre, `retirerFichesDeLecture` la retire au retour (animal, aliments et
+référentiels importés pour elle). Le duplicata (« Dupliquer dans ma base », préfixe `copie-<cas>-1-`) est une
+fiche ordinaire, jamais remplacée ni retirée. Dans la fiche : `BandeauCas` et `PanneauCommentairesCas` (à côté
+au-delà de 960 dp, sinon en dialogue) : commentaires de l'ensemble du cas, de la consultation et de la ration
+affichées et de ses aliments, puis des autres éléments (nommés par `elementsDuCas`, bouton « Afficher »).
+Accroches (`AncreCas`) = identifiants de la fiche de l'auteur : toujours passer par `identifiantDansLeCas` (une
+fiche importée porte des identifiants préfixés). Nature `NatureCommentaire`, réponses, « traité ».
+Tests : `Cas/CasTest`, `ExamensEnLigneTest.ficheDeLectureDUnCasImporteePuisRetiree`,
 `server/tests/Integration/SharedCasesTest.php`.
 
 ### Robustesse de la synchronisation

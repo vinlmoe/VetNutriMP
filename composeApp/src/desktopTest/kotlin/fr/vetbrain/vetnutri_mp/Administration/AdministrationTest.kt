@@ -5,6 +5,8 @@ import fr.vetbrain.vetnutri_mp.Examens.AppelApi
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationManager
 import fr.vetbrain.vetnutri_mp.Sync.ApiException
 import fr.vetbrain.vetnutri_mp.View.cleLisible
+import fr.vetbrain.vetnutri_mp.View.libellePilotage
+import fr.vetbrain.vetnutri_mp.View.moisCourt
 import fr.vetbrain.vetnutri_mp.View.valeurLisible
 import fr.vetbrain.vetnutri_mp.ViewModel.AdministrationSiteViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.MonCompteViewModel
@@ -19,6 +21,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import fr.vetbrain.vetnutri_mp.View.criteresLisibles
 import kotlinx.serialization.json.JsonPrimitive
 import fr.vetbrain.vetnutri_mp.Data.NatureCellule
 import kotlinx.serialization.json.double
@@ -52,6 +56,29 @@ class AdministrationTest {
         /** Demandes d'organisation : identifiant → statut. */
         val demandes = mutableMapOf("d-1" to "pending")
         var motifRefus: String? = null
+        /** Faux : serveur d'une version antérieure, sans `/admin/stats`. */
+        var pilotageDisponible = true
+        /** Recherche : null = serveur sans la route ; sinon la voie web est ouverte ou non. */
+        var voieWebRecherche: Boolean? = true
+        /** Seul code de double authentification accepté, consommé à chaque action (anti-rejeu). */
+        var codeRecherche = "111111"
+        val extractions = mutableListOf("e-1")
+        val transmissions = mutableListOf<String>()
+
+        private fun codeRechercheBon(o: JsonObject?) {
+            if (voieWebRecherche != true) throw ApiException(403, "research_web_disabled", "Ligne de commande seulement.")
+            if (o?.get("code")?.jsonPrimitive?.content != codeRecherche) throw ApiException(403, "totp_invalid", "Code invalide ou déjà utilisé.")
+            codeRecherche = (codeRecherche.toInt() + 111111).toString()
+        }
+
+        private fun extraction(id: String) =
+                """{"id": "$id", "createdBy": "u-0", "createdAt": "2026-12-10T09:00:00Z", "purpose": "Rationnement des chiens adultes en surpoids",
+                    "criteria": {"species": ["CAT", "DOG"], "yearFrom": 2024, "yearTo": null, "minConsultations": 2},
+                    "policyVersion": "2026-12-13", "k": 5, "animals": 42, "excluded": 9,
+                    "excludedByReason": ${if (id == "e-1") "[]" else "{\"espace_ecole\": 4, \"opposition\": 0, \"k_anonymat\": 5}"},
+                    "sha256": "abc123", "file": "research-$id.json",
+                    "transmissions": [${if (id == "e-1") transmissions.joinToString(",") { "{\"id\": \"t-1\", \"recipient\": null, \"commitmentRef\": \"$it\", \"commitmentSignedOn\": \"2026-12-10\", \"transmittedBy\": \"u-0\", \"transmittedAt\": \"2026-12-12T09:00:00Z\"}" } else ""}]}"""
+
         /** Profil du compte connecté et changement de type demandé. */
         var nomProfil = "Dr Moi"
         var ecoleProfil: String? = null
@@ -210,6 +237,54 @@ class AdministrationTest {
                         "maxUses": 30, "uses": 2, "revokedAt": null, "valid": true,
                         "usedBy": [{"userId": "u-3", "usedAt": "2026-12-03T10:00:00Z"}],
                         "workspace": {"id": "w-1", "type": "school", "name": "École test"}}]}"""
+                route == "/admin/research/exports" && methode == "GET" -> {
+                    if (voieWebRecherche == null) throw ApiException(404, "not_found", "Route inconnue")
+                    """{"exports": [${extractions.reversed().joinToString(",") { extraction(it) }}], "webExport": $voieWebRecherche}"""
+                }
+                route == "/admin/research/exports" && methode == "POST" -> {
+                    codeRechercheBon(o)
+                    extractions += "e-${extractions.size + 1}"
+                    """{"export": {"id": "${extractions.last()}", "file": "research-${extractions.last()}.json", "sha256": "def456",
+                        "report": {"k": 5, "workspacesWithConsent": 3, "animals": 42, "consultations": 120, "generalizedBreeds": 2,
+                            "generalizedYears": 1, "generalizedNeutered": 0,
+                            "excluded": {"espace_ecole": 4, "opposition": 0, "k_anonymat": 5}, "excludedTotal": 9}}}"""
+                }
+                route.startsWith("/admin/research/exports/") && route.endsWith("/transmissions") -> {
+                    codeRechercheBon(o)
+                    transmissions += o!!["commitmentRef"]!!.jsonPrimitive.content
+                    """{"transmission": {"id": "t-1", "exportId": "e-1", "sha256": "abc123"}}"""
+                }
+                route.startsWith("/admin/research/exports/") && route.endsWith("/download") -> {
+                    codeRechercheBon(o)
+                    """{"format": "vetnutri-research-dataset", "formatVersion": 3, "animals": []}"""
+                }
+                route == "/admin/stats" -> {
+                    if (!pilotageDisponible) throw ApiException(404, "not_found", "Route inconnue")
+                    val mois = parametres.substringAfter("months=").substringBefore('&').toInt()
+                    val enAttente = statuts.count { it.value == "pending_admin" }
+                    """{"generatedAt": "2026-12-15T10:00:00Z", "months": $mois,
+                        "pending": {"accounts": {"count": $enAttente, "oldestAt": ${if (enAttente > 0) "\"2026-12-01T10:00:00Z\"" else "null"}},
+                            "professionRequests": {"count": 0, "oldestAt": null},
+                            "workspaceRequests": {"count": ${demandes.count { it.value == "pending" }}, "oldestAt": "2026-12-04T10:00:00Z"},
+                            "proposals": {"count": ${if (statutProposition == "pending") 1 else 0}, "oldestAt": "2026-12-02T10:00:00Z"},
+                            "proposalsNeedingInfo": {"count": 2, "oldestAt": "2026-10-01T10:00:00Z"},
+                            "catalogChanges": {"count": $changements, "oldestAt": "2026-12-15T09:00:00Z"}},
+                        "accounts": {"total": 9, "byStatus": {"pending_email": 1, "pending_admin": $enAttente, "active": 5, "refused": 1, "disabled": 0},
+                            "byProfession": {"veterinaire": 3, "etudiant": 1, "enseignant": 1, "autre": 0},
+                            "admins": 1, "totp": 2, "invitedOnly": 1, "neverLoggedIn": 1, "active7": 2, "active30": 4, "active90": 5,
+                            "validationDelayHours": 5.5},
+                        "workspaces": {"byType": {"personal": 5, "cabinet": 1, "ecole": 1}, "organisationMembers": 4, "students": 12, "active30": 3},
+                        "data": {"animals": 40, "herds": 2, "consultations": 75, "rations": 120, "personalFoods": 8, "personalReferences": 1},
+                        "catalog": {"version": $versionCatalogue, "publishedAt": "2026-12-10T10:00:00Z", "foods": 5000, "references": 30,
+                            "equations": 60, "biblio": 200, "proposalsByStatus": {"pending": 1, "needs_info": 2, "accepted": 4, "refused": 1, "withdrawn": 0},
+                            "groups": 2},
+                        "teaching": {"examsByStatus": {"brouillon": 1, "publie": 2, "clos": 3}, "submissions": 25, "gradedSubmissions": 20,
+                            "cases": 7, "liveCases": 2, "openCases": 6, "caseComments": 15, "dropboxes": 1},
+                        "research": {"consentingWorkspaces": 2, "optOuts": 3, "exports": 1},
+                        "sessions": {"open": 6, "persistent": 4},
+                        "futurIndicateur": {"inconnu": 1},
+                        "series": [${(0 until mois).joinToString(",") { """{"month": "2026-${(it % 12 + 1).toString().padStart(2, '0')}", "signups": $it, "animals": 2, "consultations": 3, "proposals": 0, "cases": 1, "submissions": 0}""" }}]}"""
+                }
                 else -> throw ApiException(404, "not_found", "Route inconnue : $methode $chemin")
             }
         }
@@ -242,6 +317,191 @@ class AdministrationTest {
         assertEquals("refused", api.statuts["u-2"])
         assertTrue(api.appels.last { it.second.endsWith("/refuse") }.third!!.contains("Profession non vérifiable"))
         assertTrue(vm.ecran.value.comptes.isEmpty())
+    }
+
+    @Test
+    fun lExtractionDeRechercheDemandeUnCodeFraisAChaqueAction() = runBlocking {
+        val vm = viewModel()
+        vm.chargerRecherche().join()
+        val journal = assertNotNull(vm.ecran.value.journalRecherche)
+        assertTrue(journal.webExport)
+        assertEquals(listOf("e-1"), journal.exports.map { it.id })
+        assertEquals(listOf("CAT", "DOG"), journal.exports[0].criteria.species)
+        assertTrue(journal.exports[0].exclusions().isEmpty(), "ancienne extraction sans rapport : liste vide tolérée")
+        assertTrue(criteresLisibles(journal.exports[0]).contains("2024"), criteresLisibles(journal.exports[0]))
+
+        // Saisie en erreur : rien ne part, aucun code n'est consommé.
+        val formulaire = FormulaireExtraction(finalite = "Rationnement des chiens adultes en surpoids", especes = setOf("DOG", "CAT"), anneeDebut = "2024", consultationsMin = "2")
+        val avant = api.appels.size
+        vm.lancerExtraction(formulaire.copy(finalite = "trop court"), "111111").join()
+        vm.lancerExtraction(formulaire.copy(especes = emptySet()), "111111").join()
+        vm.lancerExtraction(formulaire.copy(anneeDebut = "2026", anneeFin = "2024"), "111111").join()
+        vm.lancerExtraction(formulaire.copy(k = "4"), "111111").join()
+        vm.lancerExtraction(formulaire, "  ").join()
+        assertEquals(avant, api.appels.size)
+        assertNotNull(vm.ecran.value.erreur)
+
+        // Code faux : refus montré, l'écran reste ouvert.
+        vm.lancerExtraction(formulaire, "000000").join()
+        assertNotNull(vm.ecran.value.erreur)
+        assertFalse(vm.ecran.value.accesRefuse)
+        assertNull(vm.ecran.value.derniereExtraction)
+
+        vm.lancerExtraction(formulaire, " 111111 ").join()
+        assertNull(vm.ecran.value.erreur)
+        val envoi = api.appels.last { it.first == "POST" && it.second == "/admin/research/exports" }.third!!
+        val corps = Json.parseToJsonElement(envoi).jsonObject
+        assertEquals("111111", corps["code"]!!.jsonPrimitive.content)
+        assertEquals("[\"DOG\",\"CAT\"]", corps["species"].toString())
+        assertEquals("2024", corps["yearFrom"].toString())
+        assertEquals("2", corps["minConsultations"].toString())
+        assertEquals("5", corps["k"].toString())
+        val resultat = assertNotNull(vm.ecran.value.derniereExtraction)
+        assertEquals(42, resultat.report.animals)
+        assertEquals(listOf("espace_ecole" to 4, "opposition" to 0, "k_anonymat" to 5), resultat.report.exclusions())
+        assertEquals(listOf("e-2", "e-1"), vm.ecran.value.journalRecherche!!.exports.map { it.id }, "journal relu après l'extraction")
+
+        // Le code qui vient de servir ne télécharge rien ; le suivant, si.
+        val extraction = vm.ecran.value.journalRecherche!!.exports.last()
+        vm.telechargerJeu(extraction, "111111").join()
+        assertNotNull(vm.ecran.value.erreur)
+        assertNull(vm.ecran.value.jeuAEnregistrer)
+        vm.telechargerJeu(extraction, "222222").join()
+        val jeu = assertNotNull(vm.ecran.value.jeuAEnregistrer)
+        assertEquals("research-e-1.json", jeu.nom)
+        assertTrue(jeu.contenu.contains("vetnutri-research-dataset"))
+        vm.jeuEnregistre(true, jeu.nom)
+        assertNull(vm.ecran.value.jeuAEnregistrer, "le jeu n'est pas gardé en mémoire")
+        assertNotNull(vm.ecran.value.message)
+
+        // Transmission : saisie contrôlée avant l'envoi, puis notée et relue.
+        val appels = api.appels.size
+        vm.noterTransmission(extraction, "Dr", "ENG-1", "2026-12-10", "333333").join()
+        vm.noterTransmission(extraction, "Dr Chercheur, INRAE", " ", "2026-12-10", "333333").join()
+        vm.noterTransmission(extraction, "Dr Chercheur, INRAE", "ENG-1", "10/12/2026", "333333").join()
+        assertEquals(appels, api.appels.size)
+        vm.noterTransmission(extraction, "Dr Chercheur, INRAE", "ENG-2026-001", "2026-12-10", "333333").join()
+        assertNull(vm.ecran.value.erreur)
+        assertEquals("ENG-2026-001", vm.ecran.value.journalRecherche!!.exports.last().transmissions.single().commitmentRef)
+        assertFalse(vm.ecran.value.toString().contains("333333"), "aucun code gardé dans l'état de l'écran")
+    }
+
+    @Test
+    fun laRechercheResteLisibleQuandLeServeurNAcceptePasLaVoieWeb() = runBlocking {
+        api.voieWebRecherche = false
+        val vm = viewModel()
+        vm.chargerRecherche().join()
+        assertFalse(assertNotNull(vm.ecran.value.journalRecherche).webExport)
+        assertEquals(1, vm.ecran.value.journalRecherche!!.exports.size)
+
+        // Serveur d'une version antérieure : l'onglet l'explique, le reste de l'administration marche.
+        api.voieWebRecherche = null
+        vm.chargerRecherche().join()
+        assertNull(vm.ecran.value.journalRecherche)
+        assertTrue(vm.ecran.value.rechercheIndisponible)
+        assertNull(vm.ecran.value.erreur)
+        assertFalse(vm.ecran.value.accesRefuse)
+    }
+
+    @Test
+    fun laSaisieDUneExtractionEstControleeAvantLeCode() {
+        val bon = FormulaireExtraction(finalite = "Rationnement des chiens adultes en surpoids", especes = setOf("CAT"))
+        assertNull(bon.erreur())
+        assertEquals("admin.extraction.erreur.finalite", bon.copy(finalite = "x".repeat(2001)).erreur())
+        assertEquals("admin.extraction.erreur.especes", bon.copy(especes = setOf("DRAGON")).erreur())
+        assertEquals("admin.extraction.erreur.annees", bon.copy(anneeFin = "1500").erreur())
+        assertEquals("admin.extraction.erreur.consultations", bon.copy(consultationsMin = "0").erreur())
+        assertEquals("admin.extraction.erreur.k", bon.copy(k = "").erreur())
+        assertNull(bon.demande(""))
+        val demande = assertNotNull(bon.copy(especes = setOf("CAT", "DOG", "DRAGON"), anneeFin = "2026").demande("123456"))
+        assertEquals(listOf("DOG", "CAT"), demande.species, "espèces connues seulement, dans l'ordre proposé")
+        assertNull(demande.yearFrom)
+        assertEquals(2026, demande.yearTo)
+        assertTrue(dateIsoPlausible("2026-12-10"))
+        assertFalse(dateIsoPlausible("2026-13-10"))
+        assertFalse(dateIsoPlausible("10/12/2026"))
+    }
+
+    @Test
+    fun lePilotageListeCeQuiAttendUneDecisionLePlusAncienDAbord() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        val releve = assertNotNull(vm.ecran.value.statistiques)
+        assertFalse(vm.ecran.value.statistiquesIndisponibles)
+        assertEquals(12, releve.series.size)
+        assertEquals(5, releve.accounts.actifs)
+        assertEquals(6, releve.teaching.examens)
+
+        // Les files vides n'apparaissent pas ; celles qui demandent une décision d'abord, la plus
+        // ancienne en tête ; les compléments attendus des auteurs viennent après, même plus anciens.
+        val files = releve.aTraiter()
+        assertEquals(
+                listOf(FilePilotage.INSCRIPTIONS, FilePilotage.PROPOSITIONS, FilePilotage.ORGANISATIONS, FilePilotage.COMPLEMENTS),
+                files.map { it.file }
+        )
+        assertEquals(listOf(14, 13, 11, 75), files.map { it.jours }, "ancienneté comptée jusqu'à la date du relevé")
+        assertEquals(2 + 1 + 1, releve.decisionsEnAttente(), "les compléments attendus ne sont pas des décisions")
+
+        // Une décision prise dans un autre onglet se retrouve au prochain relevé
+        vm.valider(vm.ecran.value.comptes.first()).join()
+        vm.chargerStatistiques().join()
+        assertEquals(1, vm.ecran.value.statistiques!!.pending.accounts.count)
+
+        // Période de l'évolution : seules les périodes proposées partent au serveur
+        vm.choisirPeriodeStatistiques(24).join()
+        assertEquals("/admin/stats?months=24", api.appels.last().second)
+        assertEquals(24, vm.ecran.value.statistiques!!.series.size)
+        val avant = api.appels.size
+        vm.choisirPeriodeStatistiques(500).join()
+        assertEquals(avant, api.appels.size)
+        assertEquals(24, vm.ecran.value.periodeStatistiques)
+    }
+
+    @Test
+    fun unServeurSansPilotageNeBloquePasLAdministration() = runBlocking {
+        api.pilotageDisponible = false
+        val vm = viewModel()
+        vm.charger().join()
+        assertNull(vm.ecran.value.erreur)
+        assertNull(vm.ecran.value.statistiques)
+        assertTrue(vm.ecran.value.statistiquesIndisponibles)
+        assertEquals(listOf("u-1", "u-2"), vm.ecran.value.comptes.map { it.id })
+
+        // Un refus d'accès, lui, ferme l'écran comme pour les autres onglets
+        api.interdit = true
+        vm.chargerStatistiques().join()
+        assertTrue(vm.ecran.value.accesRefuse)
+    }
+
+    @Test
+    fun leReleveSExporteEnCsvSansFormule() {
+        val releve = runBlocking { ClientAdministration(api).statistiques(6) }
+        val csv = releve.csv { cle -> if (cle == "comptes.admins") "=Administrateurs" else libellePilotage(cle) }
+        val lignes = csv.lines()
+        assertEquals("Rubrique;Indicateur;Valeur", lignes.first())
+        assertTrue("En attente;Inscriptions à valider;2" in lignes, csv)
+        assertTrue("Comptes;Actifs;5" in lignes, "répartition par état, libellés des autres onglets")
+        assertTrue("Comptes;Vétérinaire;3" in lignes)
+        assertTrue("Comptes;'=Administrateurs;1" in lignes, "un libellé qui commence par « = » est neutralisé")
+        assertTrue("Comptes;Délai moyen de validation d'une inscription (90 jours);5.5" in lignes)
+        assertTrue("Espaces et activité;Clinique;1" in lignes)
+        assertTrue("Enseignement et cas envoyés;Clos;3" in lignes)
+        // Évolution : une colonne par série, une ligne par mois
+        val entete = lignes.indexOf("Mois;Inscriptions;Animaux;Consultations;Propositions;Cas envoyés;Copies d'examen")
+        assertTrue(entete > 0, csv)
+        assertEquals("2026-01;0;2;3;0;1;0", lignes[entete + 1])
+        assertEquals(6, lignes.size - entete - 1)
+        assertEquals("12/26", moisCourt("2026-12"))
+        assertEquals("?", moisCourt("?"))
+    }
+
+    @Test
+    fun lAncienneteDUneFileSeCompteEnJoursEntiers() {
+        assertEquals(0, joursEntre("2026-12-15T09:00:00Z", "2026-12-15T10:00:00Z"))
+        assertEquals(1, joursEntre("2026-12-14T09:00:00Z", "2026-12-15T10:00:00Z"))
+        assertEquals(0, joursEntre("2026-12-16T09:00:00Z", "2026-12-15T10:00:00Z"), "horloges décalées : jamais négatif")
+        assertNull(joursEntre(null, "2026-12-15T10:00:00Z"))
+        assertNull(joursEntre("hier", "2026-12-15T10:00:00Z"))
     }
 
     @Test

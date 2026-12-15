@@ -8,7 +8,8 @@ use VetNutri\Tests\Support\IntegrationTestCase;
 
 /**
  * Cas envoyés pour avis ou correction : envoi d'une copie figée, ouverture par lien avec un
- * compte, commentaires accrochés, retrait du lien, cloisonnement entre comptes.
+ * compte, commentaires accrochés, retrait du lien, cloisonnement entre comptes ; cas vivant
+ * (contenu renvoyé par l'auteur) ; boîte de dépôt (lien permanent d'un enseignant).
  */
 final class SharedCasesTest extends IntegrationTestCase
 {
@@ -90,6 +91,114 @@ final class SharedCasesTest extends IntegrationTestCase
         self::assertSame(404, $t->delete('/cases/' . $id)->status());
         self::assertSame(204, $a->delete('/cases/' . $id)->status());
         self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM shared_case_comments'));
+    }
+
+    public function testCasVivantSeMetAJourParSonAuteurSeulement(): void
+    {
+        $auteur = $this->createUser('vivant@example.org');
+        $confrere = $this->createUser('lecteur@example.org');
+        $a = $this->client()->actingAs($auteur);
+        $c = $this->client()->actingAs($confrere);
+        $suite = '{"version":"1","animals":[{"uuid":"a-1","name":"Rex","consultations":[{"uuid":"c-2"}]}]}';
+
+        $r = $a->post('/cases', ['title' => 'Suivi', 'content' => self::CONTENU, 'live' => true, 'animalId' => 'a-1']);
+        self::assertSame(201, $r->status());
+        $id = (string) $r->json()['case']['id'];
+        self::assertTrue($r->json()['case']['live']);
+        self::assertSame('a-1', $r->json()['case']['animalId']);
+        self::assertNull($r->json()['case']['expiresAt'], 'sans durée demandée, le lien ne périme pas');
+        self::assertNull($r->json()['case']['updatedAt']);
+        self::assertSame(200, $c->post('/cases/open', ['token' => $r->json()['token']])->status());
+        // L'animal d'origine n'est donné qu'à l'auteur.
+        self::assertNull($c->get('/cases/' . $id)->json()['case']['animalId']);
+
+        // Un commentaire reste accroché quand la fiche change.
+        self::assertSame(201, $c->post('/cases/' . $id . '/comments', ['anchorType' => 'consultation', 'anchorId' => 'c-1', 'body' => 'À revoir'])->status());
+
+        // Renvoi identique : rien ne change ; fiche modifiée : le lecteur lit la nouvelle.
+        $r = $a->post('/cases/' . $id . '/content', ['content' => self::CONTENU]);
+        self::assertSame(200, $r->status());
+        self::assertNull($r->json()['case']['updatedAt']);
+        $r = $a->post('/cases/' . $id . '/content', ['content' => $suite]);
+        self::assertSame(200, $r->status());
+        self::assertNotNull($r->json()['case']['updatedAt']);
+        self::assertSame($suite, $c->get('/cases/' . $id)->json()['case']['content']);
+        self::assertCount(1, $c->get('/cases/' . $id . '/comments')->json()['comments']);
+        $ligne = $this->db()->fetchOne('SELECT content_enc, content_bytes FROM shared_cases WHERE id = ?', [$id]);
+        self::assertNotNull($ligne);
+        self::assertStringNotContainsString('Rex', (string) $ligne['content_enc']);
+        self::assertSame(strlen($suite), (int) $ligne['content_bytes']);
+
+        // Seul l'auteur renvoie ; contenu invalide refusé.
+        self::assertSame(404, $c->post('/cases/' . $id . '/content', ['content' => self::CONTENU])->status());
+        self::assertSame(422, $a->post('/cases/' . $id . '/content', ['content' => 'pas du json'])->status());
+        self::assertSame($suite, $a->get('/cases/' . $id)->json()['case']['content']);
+
+        // Un cas figé ne change plus.
+        $fige = (string) $a->post('/cases', ['title' => 'Figé', 'content' => self::CONTENU])->json()['case']['id'];
+        self::assertFalse($a->get('/cases/' . $fige)->json()['case']['live']);
+        self::assertSame(409, $a->post('/cases/' . $fige . '/content', ['content' => $suite])->status());
+        self::assertSame(self::CONTENU, $a->get('/cases/' . $fige)->json()['case']['content']);
+    }
+
+    public function testBoiteDeDepotRecoitLesCasSansEchangeDeLien(): void
+    {
+        $enseignant = $this->createUser('enseignant@example.org', displayName: 'Pr Martin');
+        $etudiant = $this->createUser('etudiant@example.org');
+        $autre = $this->createUser('autre-etudiant@example.org');
+        $e = $this->client()->actingAs($enseignant);
+        $s = $this->client()->actingAs($etudiant);
+        $o = $this->client()->actingAs($autre);
+
+        self::assertSame(422, $e->post('/case-dropboxes', ['title' => ' '])->status());
+        $r = $e->post('/case-dropboxes', ['title' => 'TD nutrition A3']);
+        self::assertSame(201, $r->status());
+        $boite = $r->json()['dropbox'];
+        $jeton = (string) $boite['token'];
+        self::assertSame('TD nutrition A3', $boite['title']);
+        self::assertSame(0, $boite['cases']);
+
+        // Lien gardé chiffré, relisible par son propriétaire seulement.
+        $ligne = $this->db()->fetchOne('SELECT token_enc, title_enc FROM shared_case_dropboxes WHERE id = ?', [(string) $boite['id']]);
+        self::assertNotNull($ligne);
+        self::assertStringNotContainsString($jeton, (string) $ligne['token_enc']);
+        self::assertStringNotContainsString('nutrition', (string) $ligne['title_enc']);
+        self::assertSame($jeton, $e->get('/case-dropboxes')->json()['dropboxes'][0]['token']);
+        self::assertSame([], $s->get('/case-dropboxes')->json()['dropboxes']);
+
+        // Avant de déposer : nom de la boîte et de l'enseignant ; un lien faux ne dit rien.
+        $r = $s->post('/case-dropboxes/check', ['token' => 'https://vetnutri.fr/#depot=' . $jeton]);
+        self::assertSame(200, $r->status());
+        self::assertSame('TD nutrition A3', $r->json()['title']);
+        self::assertSame('Pr Martin', $r->json()['owner']['displayName']);
+        self::assertSame(404, $s->post('/case-dropboxes/check', ['token' => 'faux'])->status());
+
+        // Dépôt : l'enseignant reçoit le cas sans ouvrir de lien, et le commente.
+        $r = $s->post('/cases', ['title' => 'Chat obèse', 'content' => self::CONTENU, 'dropbox' => 'https://vetnutri.fr/#depot=' . $jeton]);
+        self::assertSame(201, $r->status());
+        $id = (string) $r->json()['case']['id'];
+        self::assertSame('TD nutrition A3', $r->json()['case']['dropbox']);
+        self::assertSame([$id], array_column($e->get('/cases')->json()['received'], 'id'));
+        self::assertSame(self::CONTENU, $e->get('/cases/' . $id)->json()['case']['content']);
+        self::assertSame(201, $e->post('/cases/' . $id . '/comments', ['body' => 'Bon début'])->status());
+        self::assertSame(1, $e->get('/case-dropboxes')->json()['dropboxes'][0]['cases']);
+
+        // Le lien de dépôt ne donne accès à rien : ni comme lien de cas, ni aux autres déposants.
+        self::assertSame(404, $o->post('/cases/open', ['token' => $jeton])->status());
+        self::assertSame(404, $o->get('/cases/' . $id)->status());
+        self::assertSame([], $o->get('/cases')->json()['received']);
+
+        // Pas de dépôt dans sa propre boîte ni dans une boîte inconnue (rien n'est créé).
+        self::assertSame(422, $e->post('/cases', ['title' => 'Moi', 'content' => self::CONTENU, 'dropbox' => $jeton])->status());
+        self::assertSame(404, $s->post('/cases', ['title' => 'Perdu', 'content' => self::CONTENU, 'dropbox' => 'inconnu'])->status());
+        self::assertCount(1, $s->get('/cases')->json()['sent']);
+
+        // Seul le propriétaire supprime la boîte ; les cas déposés restent lisibles.
+        self::assertSame(404, $s->delete('/case-dropboxes/' . $boite['id'])->status());
+        self::assertSame(204, $e->delete('/case-dropboxes/' . $boite['id'])->status());
+        self::assertSame(404, $o->post('/cases', ['title' => 'Trop tard', 'content' => self::CONTENU, 'dropbox' => $jeton])->status());
+        self::assertSame([$id], array_column($e->get('/cases')->json()['received'], 'id'));
+        self::assertNull($e->get('/cases/' . $id)->json()['case']['dropbox']);
     }
 
     public function testContenuInvalideEtCompteNonValide(): void

@@ -101,6 +101,10 @@ return [
         // authentification). HORS de la racine web : refusé dans public/.
         // null : dossier var/research du serveur.
         'export_dir' => null,
+        // Extraction, transmission et téléchargement depuis l'administration
+        // du site (administrateur, session validée par TOTP ET code frais à
+        // chaque action). false : ligne de commande seulement.
+        'web_export' => true,
     ],
 
     'sync' => [

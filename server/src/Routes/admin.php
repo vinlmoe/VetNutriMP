@@ -14,6 +14,7 @@ declare(strict_types=1);
  *   POST /admin/users/{id}/totp/reset           réinitialise la double authentification
  *                                               d'un compte non administrateur
  *   GET  /admin/log                             journal des actions d'administration
+ *   GET  /admin/stats?months=12                 pilotage et statistiques (nombres seulement)
  *   GET  /admin/invitations                     toutes les clés d'invitation et leurs utilisations
  *   GET  /admin/workspace-requests?status=pending   demandes de création d'une organisation
  *   POST /admin/workspace-requests/{id}/accept      accepte : crée le cabinet ou l'école
@@ -26,6 +27,7 @@ declare(strict_types=1);
  * d'envoi est journalisé sans annuler l'action.
  */
 
+use VetNutri\Admin\SiteStatistics;
 use VetNutri\App;
 use VetNutri\Http\ApiException;
 use VetNutri\Http\Request;
@@ -240,6 +242,14 @@ return static function (Router $r): void {
             $entierRequete($req, 'limit', 100, 1, 500),
             $avant === null || $avant === '' ? null : $entierRequete($req, 'before', 0, 1, PHP_INT_MAX),
         )];
+    }, $admin);
+
+    // Pilotage : files d'attente de l'administration et statistiques d'usage.
+    // Des nombres seulement (voir SiteStatistics) ; une lecture n'est pas journalisée.
+    $r->get('/admin/stats', static function (Request $req, App $app) use ($entierRequete): array {
+        return $app->siteStatistics()->summary(
+            $entierRequete($req, 'months', SiteStatistics::MOIS_DEFAUT, 1, SiteStatistics::MOIS_MAX)
+        );
     }, $admin);
 
     $r->get('/admin/invitations', static function (Request $req, App $app) use ($entierRequete): array {

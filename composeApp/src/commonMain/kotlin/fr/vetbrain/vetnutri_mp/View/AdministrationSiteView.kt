@@ -46,6 +46,7 @@ import fr.vetbrain.vetnutri_mp.Administration.ChangementEnAttente
 import fr.vetbrain.vetnutri_mp.Administration.ComparaisonProposition
 import fr.vetbrain.vetnutri_mp.Administration.CompteAdmin
 import fr.vetbrain.vetnutri_mp.Administration.EntreeJournal
+import fr.vetbrain.vetnutri_mp.Administration.FilePilotage
 import fr.vetbrain.vetnutri_mp.Administration.InvitationAdmin
 import fr.vetbrain.vetnutri_mp.Administration.LigneComparee
 import fr.vetbrain.vetnutri_mp.Administration.PropositionAdmin
@@ -91,17 +92,21 @@ internal fun cleLisible(cle: JsonElement?): String = when (cle) {
 }
 
 /**
- * « Administration du site » : onglets Comptes (inscriptions à valider, rôles, désactivation,
- * double authentification), Base partagée (propositions, changements en attente, publication),
- * Journal et Clés d'invitation. Réservé aux administrateurs dont la session est validée par la
+ * « Administration du site » : onglets Pilotage (files d'attente et statistiques, voir
+ * [OngletPilotage]), Comptes (inscriptions à valider, rôles, désactivation, double
+ * authentification), Organisations, Base partagée (propositions, changements en attente, publication),
+ * Recherche (extraction de données anonymisées, voir [OngletRecherche]), Journal et Clés d'invitation. Réservé aux administrateurs dont la session est validée par la
  * double authentification ; sinon l'écran explique ce qui manque.
  */
 @Composable
 fun AdministrationSiteView(viewModel: AdministrationSiteViewModel, onNavigateBack: () -> Unit) {
     val ecran by viewModel.ecran.collectAsState()
-    var onglet by remember { mutableStateOf(0) }
+    var onglet by remember { mutableStateOf(ONGLET_PILOTAGE) }
     LaunchedEffect(viewModel) { viewModel.charger() }
     LaunchedEffect(onglet) {
+        // Retour au pilotage : les décisions prises dans les autres onglets ont changé les files.
+        if (onglet == ONGLET_PILOTAGE && ecran.statistiques != null) viewModel.chargerStatistiques()
+        if (onglet == ONGLET_RECHERCHE) viewModel.chargerRecherche()
         if (onglet == ONGLET_JOURNAL && ecran.journal.isEmpty()) viewModel.chargerJournal()
         if (onglet == ONGLET_CLES && ecran.invitations.isEmpty()) viewModel.chargerInvitations()
     }
@@ -119,6 +124,7 @@ fun AdministrationSiteView(viewModel: AdministrationSiteViewModel, onNavigateBac
             if (ecran.chargement) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = VetNutriColors.Primary)
             IconButton(onClick = {
                 viewModel.charger()
+                if (onglet == ONGLET_RECHERCHE) viewModel.chargerRecherche()
                 if (onglet == ONGLET_JOURNAL) viewModel.chargerJournal()
                 if (onglet == ONGLET_CLES) viewModel.chargerInvitations()
             }) {
@@ -132,10 +138,10 @@ fun AdministrationSiteView(viewModel: AdministrationSiteViewModel, onNavigateBac
             )
             return@Column
         }
-        AdaptiveTabRow(selectedTabIndex = onglet, tabCount = 5) {
+        AdaptiveTabRow(selectedTabIndex = onglet, tabCount = 7) {
             listOf(
-                    "admin.onglet.comptes", "admin.onglet.organisations", "admin.onglet.catalogue",
-                    "admin.onglet.journal", "admin.onglet.cles"
+                    "admin.onglet.pilotage", "admin.onglet.comptes", "admin.onglet.organisations", "admin.onglet.catalogue",
+                    "admin.onglet.recherche", "admin.onglet.journal", "admin.onglet.cles"
             ).forEachIndexed { i, cle ->
                 Tab(selected = onglet == i, onClick = { onglet = i }, text = { Text(translate(cle)) })
             }
@@ -145,11 +151,32 @@ fun AdministrationSiteView(viewModel: AdministrationSiteViewModel, onNavigateBac
                 verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             MessagesAdmin(ecran) { viewModel.effacerMessage() }
-            ChampRechercheAdmin(recherche) { recherche = it }
+            if (onglet != ONGLET_PILOTAGE) ChampRechercheAdmin(recherche) { recherche = it }
             when (onglet) {
-                0 -> OngletComptes(viewModel, ecran, recherche)
-                1 -> OngletOrganisations(viewModel, ecran, recherche)
-                2 -> OngletCatalogue(viewModel, ecran, recherche)
+                ONGLET_PILOTAGE -> OngletPilotage(viewModel, ecran) { file ->
+                    // La file s'ouvre dans son onglet, sur l'état qui attend.
+                    when (file) {
+                        FilePilotage.INSCRIPTIONS -> {
+                            if (ecran.statutComptes != StatutCompte.EN_ATTENTE) viewModel.choisirStatutComptes(StatutCompte.EN_ATTENTE)
+                            onglet = ONGLET_COMPTES
+                        }
+                        FilePilotage.TYPES_DE_COMPTE -> onglet = ONGLET_COMPTES
+                        FilePilotage.ORGANISATIONS -> {
+                            if (ecran.statutDemandes != StatutDemande.EN_ATTENTE) viewModel.choisirStatutDemandes(StatutDemande.EN_ATTENTE)
+                            onglet = ONGLET_ORGANISATIONS
+                        }
+                        FilePilotage.PROPOSITIONS, FilePilotage.COMPLEMENTS -> {
+                            val statut = if (file == FilePilotage.PROPOSITIONS) StatutProposition.EN_ATTENTE else StatutProposition.COMPLEMENT_DEMANDE
+                            if (ecran.statutPropositions != statut) viewModel.choisirStatutPropositions(statut)
+                            onglet = ONGLET_CATALOGUE
+                        }
+                        FilePilotage.PUBLICATION -> onglet = ONGLET_CATALOGUE
+                    }
+                }
+                ONGLET_COMPTES -> OngletComptes(viewModel, ecran, recherche)
+                ONGLET_ORGANISATIONS -> OngletOrganisations(viewModel, ecran, recherche)
+                ONGLET_CATALOGUE -> OngletCatalogue(viewModel, ecran, recherche)
+                ONGLET_RECHERCHE -> OngletRecherche(viewModel, ecran, recherche)
                 ONGLET_JOURNAL -> OngletJournal(viewModel, ecran, recherche)
                 else -> OngletCles(ecran, recherche)
             }
@@ -158,8 +185,13 @@ fun AdministrationSiteView(viewModel: AdministrationSiteViewModel, onNavigateBac
 
 }
 
-private const val ONGLET_JOURNAL = 3
-private const val ONGLET_CLES = 4
+private const val ONGLET_PILOTAGE = 0
+private const val ONGLET_COMPTES = 1
+private const val ONGLET_ORGANISATIONS = 2
+private const val ONGLET_CATALOGUE = 3
+private const val ONGLET_RECHERCHE = 4
+private const val ONGLET_JOURNAL = 5
+private const val ONGLET_CLES = 6
 
 /** Recherche dans la liste de l'onglet : chaque mot doit figurer dans un champ (voir [Recherche]). */
 @Composable
@@ -210,7 +242,7 @@ internal fun CarteAdmin(titre: String, aide: String? = null, contenu: @Composabl
 
 /** Filtre par statut : une rangée de boutons défilante, le statut courant en plein. */
 @Composable
-private fun FiltreStatut(statuts: List<String>, courant: String, prefixe: String, onChoisir: (String) -> Unit) {
+internal fun FiltreStatut(statuts: List<String>, courant: String, prefixe: String, onChoisir: (String) -> Unit) {
     Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)

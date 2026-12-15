@@ -168,6 +168,11 @@ internal fun AppNavHost(
                     onNavigateBack = {
                         val retour = nav.detailReturnScreen
                         nav.detailReturnScreen = Screen.List
+                        if (retour == Screen.CasEnvoyes) {
+                            // Cas refermé : sa fiche de lecture quitte la base du compte
+                            models.casViewModel.fermer()
+                            models.examGradingViewModel.retirerFichesDeLecture { models.animalListViewModel.loadAnimals() }
+                        }
                         nav.navigate(retour)
                     },
                     onOpenSettings = { nav.navigate(Screen.Settings) },
@@ -176,7 +181,8 @@ internal fun AppNavHost(
                     recipeRepository = repos.recipeRepository,
                     conseilRepository = repos.conseilRepository,
                     isExamMode = examSession != null,
-                    previsionPoidsViewModel = models.previsionPoidsViewModel
+                    previsionPoidsViewModel = models.previsionPoidsViewModel,
+                    casViewModel = models.casViewModel
                 )
             }
         }
@@ -476,22 +482,56 @@ internal fun AppNavHost(
         }
 
         Screen.CasEnvoyes -> {
-            val synchronisation = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
-            val casViewModel = fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel(synchronisation) {
-                fr.vetbrain.vetnutri_mp.ViewModel.CasViewModel(
-                    { synchronisation?.cas() },
-                    { fr.vetbrain.vetnutri_mp.Compte.PagesLegales.site(synchronisation?.etat?.value?.adresseServeur) }
-                )
+            val casViewModel = models.casViewModel
+            // Fiche de lecture restée d'un cas quitté autrement que par « Retour » (Paramètres…)
+            androidx.compose.runtime.LaunchedEffect(Unit) { models.examGradingViewModel.retirerFichesDeLecture() }
+            val montrerFiche: (String) -> Unit = { animalId ->
+                casViewModel.rattacher(animalId)
+                nav.detailReturnScreen = Screen.CasEnvoyes
+                nav.navigate(Screen.Detail)
+            }
+            // Cas reçu (ou fiche d'origine absente de cette base) : fiche de lecture, en lecture seule
+            val ouvrirFicheDeLecture: (fr.vetbrain.vetnutri_mp.Cas.CasEnvoye) -> Unit = { cas ->
+                val contenu = cas.content
+                if (contenu == null) {
+                    casViewModel.signaler(fr.vetbrain.vetnutri_mp.Localization.translate("cas.illisible"))
+                } else {
+                    models.examGradingViewModel.importerCasRecu(cas.id, contenu, lecture = true) { animalId, erreur ->
+                        if (animalId == null || erreur != null) {
+                            casViewModel.signaler(erreur ?: fr.vetbrain.vetnutri_mp.Localization.translate("cas.illisible"))
+                        } else {
+                            models.animalDetailViewModel.openAnimalReadOnly(animalId, null) { montrerFiche(animalId) }
+                        }
+                    }
+                }
             }
             fr.vetbrain.vetnutri_mp.View.CasView(
                 viewModel = casViewModel,
                 onNavigateBack = { nav.navigate(Screen.List) },
                 onSettings = { nav.navigate(Screen.Settings) },
+                // Le cas s'ouvre dans la fiche animal habituelle, entière. L'auteur retrouve sa
+                // propre fiche (modifiable) avec les commentaires reçus ; un destinataire lit une
+                // fiche de lecture importée le temps de la consultation.
+                onOuvrir = { cas ->
+                    val origine = cas.animalId?.takeIf { cas.mine }
+                    if (origine == null) {
+                        ouvrirFicheDeLecture(cas)
+                    } else {
+                        models.animalDetailViewModel.openAnimalIfPresent(origine, onAbsent = { ouvrirFicheDeLecture(cas) }) {
+                            montrerFiche(origine)
+                        }
+                    }
+                },
                 // Duplicata : fiche ordinaire du compte, visible dans la liste des animaux
-                onDupliquer = { cas, contenu ->
-                    models.examGradingViewModel.importerCasRecu(cas.id, contenu) { _, erreur ->
-                        if (erreur == null) models.animalListViewModel.loadAnimals()
-                        casViewModel.duplique(erreur)
+                onDupliquer = { cas ->
+                    val contenu = cas.content
+                    if (contenu == null) {
+                        casViewModel.duplique(fr.vetbrain.vetnutri_mp.Localization.translate("cas.illisible"))
+                    } else {
+                        models.examGradingViewModel.importerCasRecu(cas.id, contenu) { _, erreur ->
+                            if (erreur == null) models.animalListViewModel.loadAnimals()
+                            casViewModel.duplique(erreur)
+                        }
                     }
                 }
             )

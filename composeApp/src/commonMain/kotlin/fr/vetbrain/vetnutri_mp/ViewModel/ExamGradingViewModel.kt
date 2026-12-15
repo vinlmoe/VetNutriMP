@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -768,28 +769,87 @@ class ExamGradingViewModel(
         }
     }
 
+    /** Fiches de lecture importées (cas ouverts dans la fiche animal) : animal, aliments, référentiels. */
+    private class FicheDeLecture(val animalId: String, val aliments: List<String>, val references: List<String>)
+    private val fichesDeLecture = mutableMapOf<String, FicheDeLecture>()
+    private val verrouCas = kotlinx.coroutines.sync.Mutex()
+
     /**
-     * « Dupliquer dans ma base » d'un cas reçu pour avis ([fr.vetbrain.vetnutri_mp.Data.preparerCasRecu]) :
-     * même import sûr qu'une copie d'examen (aucune fiche du compte réécrite), sans rattachement à
-     * un examen. [onFini] reçoit l'identifiant de l'animal créé (ou déjà présent), ou l'erreur.
+     * Importe un cas reçu pour avis ([fr.vetbrain.vetnutri_mp.Data.preparerCasRecu]) : même import
+     * sûr qu'une copie d'examen (aucune fiche du compte réécrite), sans rattachement à un examen.
+     * [lecture] faux : « Dupliquer dans ma base », fiche ordinaire gardée. [lecture] vrai : fiche
+     * de lecture, à ouvrir en lecture seule dans la fiche animal ; elle remplace celle d'une
+     * ouverture précédente (un cas vivant a pu changer) et se retire par [retirerFichesDeLecture].
+     * [onFini] reçoit l'identifiant de l'animal créé (ou déjà présent), ou l'erreur.
      */
-    fun importerCasRecu(casId: String, contenu: String, onFini: (animalId: String?, erreur: String?) -> Unit) {
+    fun importerCasRecu(casId: String, contenu: String, lecture: Boolean = false, onFini: (animalId: String?, erreur: String?) -> Unit) {
         viewModelScope.launch {
             try {
-                val (aliments, references) = fichesCiteesParCopie(contenu)
-                val prete = fr.vetbrain.vetnutri_mp.Data.preparerCasRecu(
-                        casId, contenu,
-                        alimentsConnus = aliments.filter { id -> foodRepository?.getFoodById(id) != null }.toSet(),
-                        referencesConnues = references.filter { id -> referenceRepository?.getReferenceEvById(id) != null }.toSet()
-                )
-                if (prete.erreur != null) return@launch onFini(null, prete.erreur)
-                val dejaLa = prete.animalId?.let { animalRepository?.getAnimalById(it) } != null
-                if (!dejaLa) importerCopieComplete(prete)
-                onFini(prete.animalId, null)
+                val animalId = verrouCas.withLock {
+                    val (aliments, references) = fichesCiteesParCopie(contenu)
+                    val prete = fr.vetbrain.vetnutri_mp.Data.preparerCasRecu(
+                            casId, contenu,
+                            alimentsConnus = aliments.filter { id -> foodRepository?.getFoodById(id) != null }.toSet(),
+                            referencesConnues = references.filter { id -> referenceRepository?.getReferenceEvById(id) != null }.toSet(),
+                            lecture = lecture
+                    )
+                    if (prete.erreur != null) return@launch onFini(null, prete.erreur)
+                    if (lecture) {
+                        retirerFicheDeLecture(casId, prete.animalId)
+                        importerCopieComplete(prete)
+                        val importe = json.decodeFromString(fr.vetbrain.vetnutri_mp.Data.ApiEnvelope.serializer(), prete.json!!)
+                        fichesDeLecture[casId] = FicheDeLecture(
+                                prete.animalId.orEmpty(), importe.foods.map { it.uuid }, importe.references.map { it.uuid }
+                        )
+                    } else if (prete.animalId?.let { animalRepository?.getAnimalById(it) } == null) {
+                        importerCopieComplete(prete)
+                    }
+                    prete.animalId
+                }
+                onFini(animalId, null)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 onFini(null, e.message ?: translate("cas.erreur"))
             }
+        }
+    }
+
+    /** Retire la fiche de lecture d'un cas : l'animal, puis les aliments et référentiels importés avec lui. */
+    private suspend fun retirerFicheDeLecture(casId: String, animalId: String?) {
+        val fiche = fichesDeLecture.remove(casId)
+        (fiche?.animalId ?: animalId)?.let { id -> animalRepository?.getAnimalById(id)?.let { animalRepository.deleteAnimal(it) } }
+        fiche ?: return
+        // Fiches propres au cas (identifiants préfixés) : aucune autre fiche du compte ne les cite
+        fiche.aliments.forEach { id ->
+            try {
+                foodRepository?.deleteFood(id)
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                fr.vetbrain.vetnutri_mp.Utils.AppLog.w("ExamGradingViewModel", "Aliment d'une fiche de lecture non retiré : ${e.message}")
+            }
+        }
+        fiche.references.forEach { id ->
+            try {
+                referenceRepository?.deleteReferenceEv(id)
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                fr.vetbrain.vetnutri_mp.Utils.AppLog.w("ExamGradingViewModel", "Référentiel d'une fiche de lecture non retiré : ${e.message}")
+            }
+        }
+    }
+
+    /** Retire les fiches de lecture des cas ouverts (fiche animal quittée) ; [onFini] : liste à relire. */
+    fun retirerFichesDeLecture(onFini: () -> Unit = {}) {
+        viewModelScope.launch {
+            try {
+                verrouCas.withLock {
+                    fichesDeLecture.keys.toList().forEach { casId -> retirerFicheDeLecture(casId, null) }
+                }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                fr.vetbrain.vetnutri_mp.Utils.AppLog.w("ExamGradingViewModel", "Fiche de lecture non retirée : ${e.message}")
+            }
+            onFini()
         }
     }
 

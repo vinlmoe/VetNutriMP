@@ -422,7 +422,7 @@ class AnimalDetailViewModel(
      * @param consultationASelectionner consultation à ouvrir (ex. ration issue de l'exploration
      * multiration) ; par défaut, la plus récente
      */
-    /** Ouvre une copie d'examen en lecture seule, sur sa consultation notée. */
+    /** Ouvre une copie d'examen (sur sa consultation notée) ou un cas reçu pour avis, en lecture seule. */
     fun openAnimalReadOnly(animalId: String, consultationId: String?, onPret: () -> Unit) {
         // Lecture seule tout de suite : aucune écriture possible pendant le chargement
         _lectureSeule.value = true
@@ -434,8 +434,24 @@ class AnimalDetailViewModel(
         }
     }
 
+    /**
+     * Ouvre la fiche (modifiable) de l'animal [animalId] s'il est dans cette base, sinon appelle
+     * [onAbsent] : l'auteur d'un cas retrouve sa propre fiche, sauf supprimée ou gardée ailleurs.
+     */
+    fun openAnimalIfPresent(animalId: String, onAbsent: () -> Unit, onPret: () -> Unit) {
+        viewModelScope.launch {
+            val animal = animalRepository.getAnimalById(animalId)
+            if (animal == null) {
+                onAbsent()
+            } else {
+                setAnimal(animal, lectureSeule = false)
+                onPret()
+            }
+        }
+    }
+
     private val _lectureSeule = kotlinx.coroutines.flow.MutableStateFlow(false)
-    /** Fiche ouverte en lecture seule (copie d'examen consultée depuis la notation). */
+    /** Fiche ouverte en lecture seule (copie d'examen consultée depuis la notation, cas reçu pour avis). */
     val lectureSeule: kotlinx.coroutines.flow.StateFlow<Boolean> = _lectureSeule
 
     /**

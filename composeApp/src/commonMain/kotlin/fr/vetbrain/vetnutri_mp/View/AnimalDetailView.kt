@@ -90,7 +90,9 @@ fun AnimalDetailView(
         recipeRepository: RecipeRepository,
         conseilRepository: fr.vetbrain.vetnutri_mp.Repository.ConseilRepository,
         isExamMode: Boolean = false,
-        previsionPoidsViewModel: fr.vetbrain.vetnutri_mp.ViewModel.PrevisionPoidsViewModel? = null
+        previsionPoidsViewModel: fr.vetbrain.vetnutri_mp.ViewModel.PrevisionPoidsViewModel? = null,
+        // Cas envoyés pour avis : envoi, cas ouvert dans cette fiche et ses commentaires
+        casViewModel: fr.vetbrain.vetnutri_mp.ViewModel.CasViewModel? = null
 ) {
         val animal by viewModel.animal.collectAsState()
         val currentSection by viewModel.currentSection.collectAsState()
@@ -119,6 +121,16 @@ fun AnimalDetailView(
                 }
         }
 
+        // Cas vivants tirés de cette fiche : elle leur est renvoyée telle qu'elle est maintenant
+        val actualiserCasVivants: () -> Unit = {
+                val fiche = viewModel.animal.value
+                if (casViewModel != null && fiche != null && !viewModel.lectureSeule.value) {
+                        casViewModel.actualiserCasVivants(fiche.uuid) {
+                                settingsViewModel.exportAnimalJson(fiche, equationRepository, recipeRepository, conseilRepository)
+                        }
+                }
+        }
+
         // Fonction pour gérer la navigation avec sauvegarde automatique
         val handleNavigateBack: () -> Unit = {
                 val currentConsultation = selectedConsultation
@@ -126,9 +138,11 @@ fun AnimalDetailView(
                         // Sauvegarder avant de naviguer
                         scope.launch {
                                 viewModel.saveFromFullScreen(currentConsultation)
+                                actualiserCasVivants()
                                 onNavigateBack()
                         }
                 } else {
+                        actualiserCasVivants()
                         onNavigateBack()
                 }
         }
@@ -188,12 +202,38 @@ fun AnimalDetailView(
         animal?.let { animalDetails ->
                 // Utiliser BoxWithConstraints pour déterminer si l'écran est large
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                        val isWideScreen = maxWidth > AppSizes.breakpointWideScreen
+                        // Cas ouvert dans cette fiche : bandeau et commentaires, à côté sur un écran large
+                        val ecranCas = casViewModel?.ecran?.collectAsState()?.value
+                        val casAffiche = ecranCas?.ouvert?.takeIf { ecranCas.animalOuvert == animalDetails.uuid }
+                        var panneauCas by remember(casAffiche?.id) { mutableStateOf(casAffiche != null) }
+                        val largeurPanneauCas = 360.dp
+                        val panneauACote = casAffiche != null && panneauCas &&
+                                maxWidth >= AppSizes.breakpointCompact + largeurPanneauCas
+                        val isWideScreen = maxWidth - (if (panneauACote) largeurPanneauCas else 0.dp) > AppSizes.breakpointWideScreen
+                        val rationDuCas by viewModel.selectedRation.collectAsState()
+                        val panneauDuCas: @Composable (Modifier) -> Unit = { modifierPanneau ->
+                                if (casViewModel != null && ecranCas != null && casAffiche != null) {
+                                        PanneauCommentairesCas(
+                                                ecran = ecranCas, cas = casAffiche, viewModel = casViewModel, animal = animalDetails,
+                                                consultation = selectedConsultation, ration = rationDuCas,
+                                                onAfficher = { consultation, rationId -> viewModel.selectConsultation(consultation, rationId) },
+                                                modifier = modifierPanneau
+                                        )
+                                }
+                        }
 
                         // Écran large : menu en barre latérale ; écran étroit : menu en tiroir
                         Column(Modifier.fillMaxSize()) {
-                        if (lectureSeule) BandeauLectureSeule()
-                        Box(Modifier.weight(1f)) {
+                        if (lectureSeule) BandeauLectureSeule(casRecu = casAffiche != null)
+                        if (ecranCas != null && casAffiche != null) {
+                                BandeauCas(
+                                        ecran = ecranCas, cas = casAffiche, panneauOuvert = panneauCas,
+                                        onPanneau = { panneauCas = !panneauCas },
+                                        onActualiser = actualiserCasVivants.takeIf { casAffiche.mine && casAffiche.live && !lectureSeule }
+                                )
+                        }
+                        Row(Modifier.weight(1f)) {
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
                         AnimalDetailLayout(
                                 isWideScreen = isWideScreen,
                                 drawerState = drawerState,
@@ -214,9 +254,30 @@ fun AnimalDetailView(
                                 recipeRepository = recipeRepository,
                                 conseilRepository = conseilRepository,
                                 isExamMode = isExamMode,
-                                previsionPoidsViewModel = previsionPoidsViewModel
+                                previsionPoidsViewModel = previsionPoidsViewModel,
+                                casViewModel = casViewModel,
+                                casRecuOuvert = casAffiche != null && lectureSeule
                         )
                         }
+                        if (panneauACote) {
+                                androidx.compose.material.Surface(elevation = 2.dp, modifier = Modifier.width(largeurPanneauCas).fillMaxHeight()) {
+                                        panneauDuCas(Modifier.fillMaxSize())
+                                }
+                        }
+                        }
+                        }
+                        // Écran étroit : les commentaires s'ouvrent par-dessus la fiche
+                        if (casAffiche != null && panneauCas && !panneauACote) {
+                                androidx.compose.ui.window.Dialog(onDismissRequest = { panneauCas = false }) {
+                                        androidx.compose.material.Surface(shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().fillMaxHeight(0.9f)) {
+                                                Column {
+                                                        Box(Modifier.weight(1f)) { panneauDuCas(Modifier.fillMaxSize()) }
+                                                        TextButton(onClick = { panneauCas = false }, modifier = Modifier.align(Alignment.End)) {
+                                                                Text(translate("examens.fermer"))
+                                                        }
+                                                }
+                                        }
+                                }
                         }
 
                         // Boîte de dialogue de confirmation de suppression
@@ -262,9 +323,12 @@ fun AnimalDetailView(
         }
 }
 
-/** Bandeau d'une fiche ouverte en lecture seule (copie d'examen) ; le bouton Retour du menu ramène à la notation. */
+/**
+ * Bandeau d'une fiche ouverte en lecture seule : copie d'examen (le bouton Retour du menu ramène
+ * à la notation) ou cas reçu pour avis ([casRecu] : il ramène aux cas).
+ */
 @Composable
-private fun BandeauLectureSeule() {
+private fun BandeauLectureSeule(casRecu: Boolean = false) {
         Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
@@ -273,7 +337,7 @@ private fun BandeauLectureSeule() {
         ) {
                 Icon(Icons.Default.Lock, contentDescription = null, tint = Color(0xFF8A6D1B), modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(translate("lectureSeule.bandeau"), color = Color(0xFF8A6D1B), fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text(translate(if (casRecu) "cas.lectureSeule" else "lectureSeule.bandeau"), color = Color(0xFF8A6D1B), fontSize = 13.sp, modifier = Modifier.weight(1f))
         }
 }
 
@@ -301,7 +365,10 @@ private fun AnimalDetailLayout(
         recipeRepository: RecipeRepository,
         conseilRepository: fr.vetbrain.vetnutri_mp.Repository.ConseilRepository,
         isExamMode: Boolean = false,
-        previsionPoidsViewModel: fr.vetbrain.vetnutri_mp.ViewModel.PrevisionPoidsViewModel? = null
+        previsionPoidsViewModel: fr.vetbrain.vetnutri_mp.ViewModel.PrevisionPoidsViewModel? = null,
+        casViewModel: fr.vetbrain.vetnutri_mp.ViewModel.CasViewModel? = null,
+        // Cas reçu ouvert en lecture seule : le bouton Retour ramène aux cas
+        casRecuOuvert: Boolean = false
 ) {
         // Scope pour les coroutines
         val scope = rememberCoroutineScope()
@@ -608,8 +675,8 @@ private fun AnimalDetailLayout(
                                 }
                         }
 
-                        // Envoyer une copie figée de la consultation pour avis ou correction (hors examen aussi)
-                        if (sessionExamens && !lectureSeuleExamens) {
+                        // Envoyer la fiche pour avis ou correction (hors examen aussi)
+                        if (sessionExamens && !lectureSeuleExamens && casViewModel != null) {
                                 Spacer(modifier = Modifier.height(AppSizes.paddingSmall))
                                 OutlinedButton(onClick = { showEnvoyerCas = true }, modifier = Modifier.fillMaxWidth()) {
                                         Icon(imageVector = Icons.Default.RateReview, contentDescription = null)
@@ -635,8 +702,11 @@ private fun AnimalDetailLayout(
                                 )
                                 Spacer(modifier = Modifier.width(AppSizes.paddingSmall))
                                 // Copie ouverte depuis la notation : ce même bouton y ramène (pas de second bouton)
-                                Text(text = if (viewModel.lectureSeule.collectAsState().value) translate("lectureSeule.retourNotation")
-                                        else translate(AnimalDetail.BACK))
+                                Text(text = when {
+                                        casRecuOuvert -> translate("cas.retour")
+                                        viewModel.lectureSeule.collectAsState().value -> translate("lectureSeule.retourNotation")
+                                        else -> translate(AnimalDetail.BACK)
+                                })
                         }
 
                         // Ajout de l'option Paramètres en bas du menu
@@ -661,17 +731,10 @@ private fun AnimalDetailLayout(
         val contenu: @Composable BoxScope.() -> Unit = {
                 SnackbarHost(hostState = snackbarHostState)
 
-                if (showEnvoyerCas && synchronisationExamens != null) {
-                        val casViewModel = fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel(synchronisationExamens, animalDetails.uuid, "cas") {
-                                fr.vetbrain.vetnutri_mp.ViewModel.CasViewModel(
-                                        { synchronisationExamens.cas() },
-                                        { fr.vetbrain.vetnutri_mp.Compte.PagesLegales.site(synchronisationExamens.etat.value.adresseServeur) }
-                                )
-                        }
+                if (showEnvoyerCas && casViewModel != null) {
                         DialogueEnvoyerCas(
                                 viewModel = casViewModel,
                                 animal = animalDetails,
-                                consultationInitiale = consultationExamens?.uuid,
                                 exporterAnimal = {
                                         settingsViewModel.exportAnimalJson(animalDetails, equationRepository, recipeRepository, conseilRepository)
                                 },

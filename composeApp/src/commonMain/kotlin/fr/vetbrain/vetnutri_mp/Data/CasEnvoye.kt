@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Data
 
+import fr.vetbrain.vetnutri_mp.Cas.AncreCas
 import fr.vetbrain.vetnutri_mp.Examens.CopieRemise
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
@@ -12,83 +13,96 @@ private val jsonCas = Json {
 }
 
 /**
- * Cas à envoyer pour avis ou correction : export JSON de l'animal ([exportJson]) réduit à la
- * consultation [consultationId] et à ses rations, propriétaire et identifiant externe retirés si
- * [anonymiser]. Lève [IllegalArgumentException] sans animal ou sans la consultation.
+ * Cas à envoyer pour avis ou correction : export JSON de l'animal ([exportJson]) **entier** (toutes
+ * ses consultations, rations et pesées : le destinataire ouvre la même fiche que l'auteur),
+ * propriétaire et identifiant externe retirés si [anonymiser]. La date de l'export est neutralisée :
+ * deux préparations de la même fiche donnent le même texte (un cas vivant n'est renvoyé que s'il a
+ * changé). Lève [IllegalArgumentException] sans animal unique.
  */
-fun preparerCasAEnvoyer(exportJson: String, consultationId: String, anonymiser: Boolean): String {
+fun preparerCasAEnvoyer(exportJson: String, anonymiser: Boolean): String {
     val envelope = jsonCas.decodeFromString(ApiEnvelope.serializer(), exportJson)
     val animal = envelope.animals.singleOrNull() ?: throw IllegalArgumentException("Le cas doit contenir un seul animal.")
-    val consultation = animal.consultations.firstOrNull { it.uuid == consultationId }
-            ?: throw IllegalArgumentException("Consultation introuvable dans la fiche de l'animal.")
     // Un cas n'est pas une copie d'examen : les rattachements à un examen ne partent pas.
-    val reduit = animal.copy(
-            exam = false, examStudentId = null, examStudentNumber = null, examExerciseId = null,
-            consultations = listOf(consultation)
-    )
+    val entier = animal.copy(exam = false, examStudentId = null, examStudentNumber = null, examExerciseId = null)
     // Anonymisation faite ici, sur l'objet : `anonymizeExportJson` rend le texte inchangé quand
     // elle ne sait pas le relire, ce qui enverrait le nom du propriétaire sans le dire.
-    val envoye = if (anonymiser) reduit.copy(externalId = "anonyme", ownerName = "anonyme") else reduit
-    return jsonCas.encodeToString(ApiEnvelope.serializer(), envelope.copy(animals = listOf(envoye)))
+    val envoye = if (anonymiser) entier.copy(externalId = "anonyme", ownerName = "anonyme") else entier
+    return jsonCas.encodeToString(ApiEnvelope.serializer(), envelope.copy(generatedAtEpochMs = 0, animals = listOf(envoye)))
 }
 
-/** Ligne d'une ration d'un cas, pour l'affichage et l'accroche d'un commentaire. */
-data class LigneCas(val id: String, val aliment: String, val quantite: Double)
+/** Numéro des identifiants d'une fiche de lecture d'un cas (le duplicata garde le n° 1). */
+private const val NUMERO_LECTURE = 0
 
-data class RationCas(val id: String, val nom: String, val actuelle: Boolean, val lignes: List<LigneCas>)
+private val idImporte = Regex("^" + PREFIXE_COPIE_EN_LIGNE + ".{36}-\\d+-(.+)$")
 
-data class ConsultationCas(
-        val id: String,
+/**
+ * Identifiant d'un élément tel qu'il est dans le cas : celui de la fiche de l'auteur. Une fiche
+ * importée (lecture ou duplicata) porte des identifiants préfixés ([prefixeCopieRemise]) ; les
+ * commentaires s'accrochent toujours à l'identifiant d'origine, le même pour tous les lecteurs.
+ */
+fun identifiantDansLeCas(id: String): String = idImporte.matchEntire(id)?.groupValues?.get(1) ?: id
+
+/**
+ * Élément d'un cas auquel un commentaire peut s'accrocher, lu dans son contenu : la consultation
+ * (date, objet) et, pour une ration ou une de ses lignes, la ration et l'aliment. Identifiants de
+ * la fiche de l'auteur.
+ */
+data class ElementCas(
+        val consultationId: String,
         val date: LocalDate?,
         val objet: String,
-        val observation: String,
-        val poidsKg: Double?,
-        val rations: List<RationCas>
+        val rationId: String? = null,
+        val ration: String? = null,
+        val aliment: String? = null
 )
 
-/** Ce qu'un cas montre sans l'importer : animal, consultation, rations et leurs lignes. */
-data class ResumeCas(val animal: String, val espece: String, val race: String, val consultations: List<ConsultationCas>)
-
-/** Lit le contenu figé d'un cas ; null s'il n'est pas un export d'un seul animal. */
-fun resumeCas(contenu: String?): ResumeCas? {
-    contenu ?: return null
+/**
+ * Éléments d'un cas par accroche (type, identifiant) : nomme un commentaire dont l'élément n'est
+ * pas à l'écran et dit quelle consultation et quelle ration afficher pour le voir. Vide si le
+ * contenu ne se lit pas.
+ */
+fun elementsDuCas(contenu: String?): Map<Pair<String, String>, ElementCas> {
+    contenu ?: return emptyMap()
     val envelope = try {
         jsonCas.decodeFromString(ApiEnvelope.serializer(), contenu)
     } catch (e: kotlinx.serialization.SerializationException) {
-        return null
+        return emptyMap()
     } catch (e: IllegalArgumentException) {
-        return null
+        return emptyMap()
     }
-    val animal = envelope.animals.singleOrNull() ?: return null
     val noms = envelope.foods.associate { it.uuid to it.name.orEmpty() }
-    return ResumeCas(
-            animal = animal.name,
-            espece = animal.specieId,
-            race = animal.breed,
-            consultations = animal.consultations.map { c ->
-                ConsultationCas(
-                        id = c.uuid, date = c.date, objet = c.objective, observation = c.observation, poidsKg = c.weightKg,
-                        rations = c.rations.sortedBy { it.number }.map { r ->
-                            RationCas(
-                                    id = r.uuid, nom = r.name, actuelle = r.isCurrent,
-                                    lignes = r.items.map { l ->
-                                        LigneCas(l.uuid, noms[l.foodId]?.takeIf { it.isNotBlank() } ?: l.foodId, l.quantity)
-                                    }
-                            )
-                        }
-                )
+    val elements = mutableMapOf<Pair<String, String>, ElementCas>()
+    envelope.animals.forEach { animal ->
+        animal.consultations.forEach { c ->
+            val consultation = ElementCas(c.uuid, c.date, c.objective)
+            elements[AncreCas.CONSULTATION to c.uuid] = consultation
+            c.rations.forEach { r ->
+                val ration = consultation.copy(rationId = r.uuid, ration = r.name)
+                elements[AncreCas.RATION to r.uuid] = ration
+                r.items.forEach { l -> elements[AncreCas.LIGNE to l.uuid] = ration.copy(aliment = noms[l.foodId].orEmpty()) }
             }
-    )
+        }
+    }
+    return elements
 }
 
 /**
- * Cas reçu prêt à être dupliqué dans la base du destinataire : mêmes garanties qu'une copie
+ * Cas reçu prêt à être importé dans la base du destinataire : mêmes garanties qu'une copie
  * d'examen ([preparerCopieRemise] : identifiants propres au cas, aucune fiche du destinataire
- * réécrite), sans rattachement à un examen. Le duplicata est une fiche ordinaire, modifiable.
+ * réécrite), sans rattachement à un examen. [lecture] faux : duplicata, fiche ordinaire et
+ * modifiable. [lecture] vrai : fiche de lecture, ouverte en lecture seule dans la fiche animal
+ * puis retirée ; ses identifiants diffèrent de ceux du duplicata, qu'elle ne remplace jamais.
  */
-fun preparerCasRecu(casId: String, contenu: String, alimentsConnus: Set<String>, referencesConnues: Set<String>): CopieRemisePreparee {
+fun preparerCasRecu(
+        casId: String,
+        contenu: String,
+        alimentsConnus: Set<String>,
+        referencesConnues: Set<String>,
+        lecture: Boolean = false
+): CopieRemisePreparee {
     val prete = preparerCopieRemise(
-            CopieRemise(id = casId, studentUserId = "", attempt = 1, copy = contenu), "", "", alimentsConnus, referencesConnues
+            CopieRemise(id = casId, studentUserId = "", attempt = if (lecture) NUMERO_LECTURE else 1, copy = contenu),
+            "", "", alimentsConnus, referencesConnues
     )
     val texte = prete.json ?: return prete
     val envelope = jsonCas.decodeFromString(ApiEnvelope.serializer(), texte)
