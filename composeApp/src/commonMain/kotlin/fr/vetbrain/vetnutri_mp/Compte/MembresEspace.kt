@@ -76,6 +76,9 @@ interface ServiceMembres {
     suspend fun membres(espaceId: String): List<MembreEspace>
     suspend fun changerRole(espaceId: String, userId: String, role: String)
     suspend fun retirer(espaceId: String, userId: String)
+
+    /** Renomme l'espace (responsable) ; rend le nom enregistré. */
+    suspend fun renommer(espaceId: String, nom: String): String
     suspend fun cles(espaceId: String): List<CleInvitation>
 
     /** Crée une clé ; la réponse porte la clé brute, montrée une seule fois. */
@@ -111,6 +114,9 @@ class ClientMembres(private val api: AppelApi) : ServiceMembres {
     override suspend fun retirer(espaceId: String, userId: String) {
         api.appelJson("DELETE", "/workspaces/${s(espaceId)}/members/${s(userId)}", null)
     }
+
+    override suspend fun renommer(espaceId: String, nom: String): String =
+            lire("PATCH", "/workspaces/${s(espaceId)}", EspaceApi.serializer(), buildJsonObject { put("name", nom) }.toString()).name
 
     override suspend fun cles(espaceId: String): List<CleInvitation> =
             lire("GET", "/workspaces/${s(espaceId)}/invitations", ReponseCles.serializer()).invitations

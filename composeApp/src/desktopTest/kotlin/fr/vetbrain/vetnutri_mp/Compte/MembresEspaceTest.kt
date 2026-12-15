@@ -27,6 +27,8 @@ class MembresEspaceTest {
         val cles = mutableListOf<Triple<String, String, Boolean>>() // id, rôle, révoquée
         var dernierCorps: String? = null
         var refus: String? = null
+        var nomClinique = "Clinique du Parc"
+        var ecoleQuittee = false
 
         override suspend fun appelJson(methode: String, chemin: String, corps: String?): String {
             appels += "$methode $chemin"
@@ -37,8 +39,16 @@ class MembresEspaceTest {
             return when {
                 methode == "GET" && chemin == "/workspaces" -> """{"workspaces":[
                     {"id":"perso","type":"personal","name":"Moi","role":"responsable"},
-                    {"id":"cli","type":"cabinet","name":"Clinique du Parc","role":"$monRoleClinique"},
-                    {"id":"eco","type":"ecole","name":"École","role":"veterinaire"}]}"""
+                    {"id":"cli","type":"cabinet","name":"$nomClinique","role":"$monRoleClinique"}
+                    ${if (ecoleQuittee) "" else """,{"id":"eco","type":"ecole","name":"École","role":"veterinaire"}"""}]}"""
+                methode == "PATCH" && chemin == "/workspaces/cli" -> {
+                    nomClinique = Json.parseToJsonElement(corps!!).jsonObject.getValue("name").jsonPrimitive.content
+                    """{"id":"cli","type":"cabinet","name":"$nomClinique","role":"$monRoleClinique","coordonnees":null}"""
+                }
+                methode == "DELETE" && chemin == "/workspaces/eco/members/moi" -> {
+                    ecoleQuittee = true
+                    ""
+                }
                 methode == "GET" && chemin == "/workspaces/cli/members" -> """{"members":[""" + roles.entries.joinToString(",") { (id, role) ->
                     """{"userId":"$id","displayName":"Nom $id","profession":"${if (id == "prof") "enseignant" else "veterinaire"}","role":"$role","joinedAt":"2026-12-01T10:00:00Z","inconnu":1}"""
                 } + "]}"
@@ -72,7 +82,7 @@ class MembresEspaceTest {
     }
 
     private fun modele(serveur: FauxServeurMembres) = MembresEspaceViewModel(
-            { ClientMembres(serveur) }, Dispatchers.Unconfined, { Instant.parse("2026-12-15T08:00:00Z") }
+            { ClientMembres(serveur) }, {}, Dispatchers.Unconfined, { Instant.parse("2026-12-15T08:00:00Z") }
     )
 
     @Test
@@ -157,6 +167,60 @@ class MembresEspaceTest {
     }
 
     @Test
+    fun responsableRenommeLEspace() = runBlocking {
+        val serveur = FauxServeurMembres()
+        var relectures = 0
+        val vm = MembresEspaceViewModel({ ClientMembres(serveur) }, { relectures++ }, Dispatchers.Unconfined)
+        vm.charger().join()
+        vm.ouvrir(vm.ecran.value.espaces!!.first()).join()
+
+        // Nom vide ou inchangé : rien ne part.
+        val avant = serveur.appels.size
+        vm.renommer("   ").join()
+        assertNotNull(vm.ecran.value.erreur)
+        vm.renommer(" Clinique du Parc ").join()
+        assertEquals(avant, serveur.appels.size)
+        assertEquals(0, relectures)
+
+        vm.renommer("  Clinique des Lilas ").join()
+        assertEquals("""{"name":"Clinique des Lilas"}""", serveur.dernierCorps)
+        assertEquals("Clinique des Lilas", vm.ecran.value.espace?.name)
+        assertEquals("Clinique des Lilas", vm.ecran.value.espaces?.first()?.name)
+        assertNull(vm.ecran.value.erreur)
+        assertEquals(1, relectures)
+    }
+
+    @Test
+    fun quitterUnEspaceSaufCeluiQuiEstUtilise() = runBlocking {
+        val serveur = FauxServeurMembres()
+        var relectures = 0
+        val vm = MembresEspaceViewModel({ ClientMembres(serveur) }, { relectures++ }, Dispatchers.Unconfined)
+        vm.charger().join()
+        val ecole = vm.ecran.value.espaces!!.single { it.id == "eco" }
+
+        // L'espace ouvert dans la page (ou associé à l'appareil) ne se quitte pas : rien ne part.
+        vm.ouvrir(ecole).join()
+        vm.quitter("moi", espaceUtiliseId = "eco").join()
+        assertFalse(serveur.ecoleQuittee)
+        assertNotNull(vm.ecran.value.erreur)
+        assertNotNull(vm.ecran.value.espace)
+
+        vm.quitter("moi", espaceUtiliseId = "cli").join()
+        assertTrue(serveur.ecoleQuittee)
+        assertNull(vm.ecran.value.espace)
+        assertEquals(listOf("cli"), vm.ecran.value.espaces?.map { it.id })
+        assertEquals(1, relectures)
+
+        // Refus du serveur (dernier responsable) : l'espace reste, le message est montré.
+        vm.ouvrir(vm.ecran.value.espaces!!.single()).join()
+        serveur.refus = "Nommez d'abord un autre responsable."
+        vm.quitter("moi", espaceUtiliseId = null).join()
+        assertEquals("Nommez d'abord un autre responsable.", vm.ecran.value.erreur)
+        assertNotNull(vm.ecran.value.espace)
+        assertEquals(1, relectures)
+    }
+
+    @Test
     fun simpleMembreVoitLaListeSansDemanderLesCles() = runBlocking {
         val serveur = FauxServeurMembres(monRoleClinique = "veterinaire")
         val vm = modele(serveur)
@@ -170,7 +234,7 @@ class MembresEspaceTest {
 
     @Test
     fun sansSessionRienNEstAffiche() = runBlocking {
-        val vm = MembresEspaceViewModel({ null }, Dispatchers.Unconfined)
+        val vm = MembresEspaceViewModel({ null }, dispatcher = Dispatchers.Unconfined)
         vm.charger().join()
         assertNull(vm.ecran.value.espaces)
         assertFalse(vm.ecran.value.chargement)

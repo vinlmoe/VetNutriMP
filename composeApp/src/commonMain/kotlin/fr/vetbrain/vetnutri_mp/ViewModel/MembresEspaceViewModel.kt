@@ -48,6 +48,8 @@ data class EcranMembresEspace(
  */
 class MembresEspaceViewModel(
         private val fournisseur: suspend () -> ServiceMembres?,
+        /** Appelé après un renommage ou un départ : les autres écrans relisent la liste des espaces. */
+        private val apresChangement: suspend () -> Unit = {},
         dispatcher: CoroutineDispatcher = AppDispatchers.Main,
         private val maintenant: () -> kotlin.time.Instant = { Clock.System.now() }
 ) : ViewModel() {
@@ -113,6 +115,48 @@ class MembresEspaceViewModel(
         s.retirer(espace.id, membre.userId)
         lire(s)
         _ecran.update { it.copy(message = translate("membres.retire", membre.displayName)) }
+    }
+
+    /** Nouveau nom de l'espace ouvert (responsable) : 1 à 200 caractères. */
+    fun renommer(nom: String): Job = action { s ->
+        val espace = _ecran.value.espace ?: return@action
+        val saisi = nom.trim()
+        if (saisi.isEmpty() || saisi.length > 200) {
+            _ecran.update { it.copy(erreur = translate("membres.renommer.saisie")) }
+            return@action
+        }
+        if (saisi == espace.name) return@action
+        val renomme = espace.copy(name = s.renommer(espace.id, saisi))
+        _ecran.update { e ->
+            e.copy(
+                    espace = if (e.espace?.id == renomme.id) renomme else e.espace,
+                    espaces = e.espaces?.map { if (it.id == renomme.id) renomme else it },
+                    message = translate("membres.renomme", renomme.name)
+            )
+        }
+        apresChangement()
+    }
+
+    /**
+     * Le compte [monId] quitte l'espace ouvert. Refusé sur le poste pour l'espace [espaceUtiliseId]
+     * (ouvert dans la page, ou associé à l'appareil) : ses données sont à l'écran ou en cours de
+     * synchronisation. Le serveur refuse le départ du dernier responsable.
+     */
+    fun quitter(monId: String?, espaceUtiliseId: String?): Job = action { s ->
+        val espace = _ecran.value.espace ?: return@action
+        if (monId == null) return@action
+        if (espace.id == espaceUtiliseId) {
+            _ecran.update { it.copy(erreur = translate("membres.quitter.espaceOuvert")) }
+            return@action
+        }
+        s.retirer(espace.id, monId)
+        _ecran.update { e ->
+            e.copy(
+                    espace = null, membres = emptyList(), cles = emptyList(), cleCreee = null,
+                    espaces = e.espaces?.filterNot { it.id == espace.id }
+            )
+        }
+        apresChangement()
     }
 
     /** Nouvelle clé : [jours] de validité (1 à 365), [utilisations] possibles (au moins 1). */

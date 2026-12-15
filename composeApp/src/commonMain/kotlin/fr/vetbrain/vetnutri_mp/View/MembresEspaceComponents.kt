@@ -62,7 +62,7 @@ private fun libelleRole(role: String, typeEspace: String): String = translate(Ro
 fun SectionMembresEspaces(synchronisation: SynchronisationService) {
     val etatSync by synchronisation.etat.collectAsState()
     val viewModel = rememberViewModel(synchronisation, etatSync.sessionOuverte, etatSync.compte?.id) {
-        MembresEspaceViewModel({ synchronisation.membres() })
+        MembresEspaceViewModel({ synchronisation.membres() }, { synchronisation.rechargerEspaces() })
     }
     val ecran by viewModel.ecran.collectAsState()
     LaunchedEffect(viewModel) { viewModel.charger() }
@@ -93,11 +93,18 @@ fun SectionMembresEspaces(synchronisation: SynchronisationService) {
             }
         }
     }
-    ecran.espace?.let { DialogueMembres(it, ecran, viewModel, etatSync.compte?.id) }
+    ecran.espace?.let { DialogueMembres(it, ecran, viewModel, etatSync.compte?.id, etatSync.espace?.id) }
 }
 
 @Composable
-private fun DialogueMembres(espace: EspaceApi, ecran: EcranMembresEspace, viewModel: MembresEspaceViewModel, monId: String?) {
+private fun DialogueMembres(
+        espace: EspaceApi,
+        ecran: EcranMembresEspace,
+        viewModel: MembresEspaceViewModel,
+        monId: String?,
+        espaceUtiliseId: String?
+) {
+    var aQuitter by remember { mutableStateOf(false) }
     var aRetirer by remember { mutableStateOf<MembreEspace?>(null) }
     var aRevoquer by remember { mutableStateOf<CleInvitation?>(null) }
 
@@ -116,6 +123,23 @@ private fun DialogueMembres(espace: EspaceApi, ecran: EcranMembresEspace, viewMo
                             translate(if (ecran.gestion) "membres.dialogue.aideResponsable" else "membres.dialogue.aideMembre"),
                             style = MaterialTheme.typography.caption
                     )
+
+                    if (ecran.gestion) {
+                        var nom by remember(espace.id, espace.name) { mutableStateOf(espace.name) }
+                        Row(
+                                Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
+                        ) {
+                            OutlinedTextField(
+                                    value = nom, onValueChange = { nom = it.take(200) }, singleLine = true,
+                                    label = { Text(translate("membres.renommer.nom")) }, modifier = Modifier.weight(1f)
+                            )
+                            OutlinedButton(
+                                    onClick = { viewModel.renommer(nom) },
+                                    enabled = !ecran.chargement && nom.isNotBlank() && nom.trim() != espace.name
+                            ) { Text(translate("membres.renommer")) }
+                        }
+                    }
 
                     ecran.membres.forEach { membre ->
                         LigneMembre(membre, espace, ecran, monId, onRole = { viewModel.changerRole(membre, it) }, onRetirer = { aRetirer = membre })
@@ -159,8 +183,25 @@ private fun DialogueMembres(espace: EspaceApi, ecran: EcranMembresEspace, viewMo
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = viewModel::fermer) { Text(translate("general.close")) } }
+            confirmButton = { TextButton(onClick = viewModel::fermer) { Text(translate("general.close")) } },
+            dismissButton = {
+                TextButton(onClick = { aQuitter = true }, enabled = !ecran.chargement && monId != null) {
+                    Text(translate("membres.quitter"), color = VetNutriColors.Error)
+                }
+            }
     )
+
+    if (aQuitter) {
+        ConfirmDialog(
+                title = translate("membres.quitter"),
+                message = translate("membres.quitter.confirmer", espace.name),
+                onConfirm = { viewModel.quitter(monId, espaceUtiliseId); aQuitter = false },
+                onDismiss = { aQuitter = false },
+                confirmText = translate("membres.quitter"),
+                dismissText = translate("general.cancel"),
+                isDestructive = true
+        )
+    }
 
     aRetirer?.let { membre ->
         ConfirmDialog(
