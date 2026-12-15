@@ -20,6 +20,16 @@ import fr.vetbrain.vetnutri_mp.EnLigne.CodecsEnLigne
 object FicheAliment {
     const val TABLE = "FOOD"
 
+    /**
+     * Espèces d'une demande de révision : une espèce gardée reste écrite comme dans la fiche
+     * ouverte (« CHIEN » et non son identifiant « 0 »), sinon elle ressort comme un retrait suivi
+     * d'un ajout ; une espèce ajoutée s'écrit par son identifiant, comme à l'enregistrement.
+     */
+    fun especesPourRevision(ouvertes: List<String>, choisies: List<fr.vetbrain.vetnutri_mp.Enumer.Espece>): List<String> =
+            choisies.map { espece ->
+                ouvertes.firstOrNull { fr.vetbrain.vetnutri_mp.Enumer.Espece.getFromString(it) == espece } ?: espece.id
+            }
+
     fun lignes(aliment: AlimentEv): LignesFiche {
         val id = aliment.uuid
         return mapOf(

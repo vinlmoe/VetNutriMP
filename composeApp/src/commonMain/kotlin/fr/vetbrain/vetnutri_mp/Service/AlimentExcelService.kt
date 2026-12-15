@@ -89,6 +89,12 @@ class AlimentExcelService {
                     logInfo("Contenu ligne: ${line.take(100)}${if (line.length > 100) "..." else ""}")
                     
                     val row = parseCsvLine(line, headers, index + 2, dataB)
+                    // Ligne où seules des colonnes recopiées (marque, groupe, type) sont remplies :
+                    // sans nom, ce n'est pas un aliment.
+                    if (row.nom.isNullOrBlank()) {
+                        warnings.add("Ligne ${index + 2} sans nom : ignorée")
+                        return@forEachIndexed
+                    }
                     logInfo("AlimentExcelRow créé: nom='${row.nom}', nutriments=${row.nutriments.size}, dataB='${row.dataB}'")
                     
                     val aliment = AlimentExcelRow.toAlimentEv(row)

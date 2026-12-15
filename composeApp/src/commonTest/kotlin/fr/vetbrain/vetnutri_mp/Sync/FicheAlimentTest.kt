@@ -3,6 +3,7 @@ package fr.vetbrain.vetnutri_mp.Sync
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Data.ComparaisonFiche
 import fr.vetbrain.vetnutri_mp.Data.NatureChangement
+import fr.vetbrain.vetnutri_mp.Enumer.Espece
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,5 +41,22 @@ class FicheAlimentTest {
         assertEquals(25.0, proteines.avant!!.jsonPrimitive.double)
         assertEquals(27.5, proteines.apres!!.jsonPrimitive.double)
         assertEquals(NatureChangement.AJOUTEE, ecarts.single { it.table == "ESPECES_ALIMENTS" }.nature)
+    }
+
+    @Test
+    fun retirerDuMarcheNeToucheNiLesEspecesNiLeReste() {
+        // Fiche partagée écrite « CHIEN » ; l'écran connaît l'espèce par son identifiant « 0 ».
+        for (ecrite in listOf("CHIEN", "CHAT", "chien", "0", "DOG")) {
+            val ouvert = aliment().copy(especes = mutableListOf(ecrite))
+            val choisie = Espece.getFromString(ecrite)!!
+            val saisi = ouvert.copy(
+                    deprecated = true,
+                    especes = FicheAliment.especesPourRevision(ouvert.especes, listOf(choisie)).toMutableList(),
+            ).also { a -> ouvert.valMap.forEach { (n, v) -> a.valMap[n] = v } }
+            val ecarts = ComparaisonFiche.comparer("FOOD", FicheAliment.lignes(ouvert), FicheAliment.lignes(saisi))
+            assertEquals(listOf("deprecated"), ecarts.map { it.colonne }, "$ecrite : $ecarts")
+        }
+        // Une espèce ajoutée s'écrit par son identifiant, la première reste telle quelle
+        assertEquals(listOf("CHIEN", "1"), FicheAliment.especesPourRevision(listOf("CHIEN"), listOf(Espece.CHIEN, Espece.CHAT)))
     }
 }

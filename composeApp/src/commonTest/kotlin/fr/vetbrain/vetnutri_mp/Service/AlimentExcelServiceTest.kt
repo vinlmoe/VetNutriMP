@@ -114,6 +114,21 @@ class AlimentExcelServiceTest {
     }
 
     @Test
+    fun importFromCsv_ignoreUneLigneSansNom() {
+        // Marque, groupe ou type recopiés sur des lignes sans aliment : rien à créer, et on le dit.
+        val csv =
+            "UUID;Nom;Marque;Données Base\n" +
+                ";;Aides culinaires;\n" +
+                "food-1;Aliment test;Aides culinaires;VF2026\n" +
+                "food-2; ;B;\n"
+
+        val result = service.importFromCsv(csv)
+
+        assertEquals(listOf("food-1"), result.aliments.map { it.uuid })
+        assertEquals(listOf("Ligne 2 sans nom : ignorée", "Ligne 4 sans nom : ignorée"), result.errors)
+    }
+
+    @Test
     fun importFromCsv_garde_une_ligne_sans_identifiant_mais_nommee() {
         val csv = "UUID;Nom;Marque;Données Base\n;Aliment sans identifiant;;"
 
