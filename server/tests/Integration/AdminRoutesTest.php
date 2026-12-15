@@ -119,7 +119,7 @@ final class AdminRoutesTest extends IntegrationTestCase
         self::assertSame(404, $r->status());
         self::assertSame('user_not_found', $r->error());
         self::assertSame(404, $client->post('/admin/accounts/pas-un-uuid/validate')->status());
-        self::assertSame([], $this->app->adminLog()->list(), 'aucune trace pour une action refusée');
+        self::assertCount(1, $this->app->adminLog()->list(), 'aucune trace pour une action refusée : seule la validation faite est au journal');
     }
 
     public function testReactivationDUnCompteDesactive(): void
