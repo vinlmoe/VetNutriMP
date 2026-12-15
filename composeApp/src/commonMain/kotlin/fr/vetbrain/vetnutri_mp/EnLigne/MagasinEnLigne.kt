@@ -73,7 +73,7 @@ class MagasinEnLigne(val api: ClientApiEnLigne) {
     private var empreinteGroupe: String? = null
 
     /** Clés vues supprimées depuis le chargement (une fiche ouverte avant ne doit pas les recréer). */
-    private val supprimees = mutableMapOf<String, MutableSet<String>>()
+    private val supprimees = mutableMapOf<String, MutableMap<String, Long?>>() // table → clé → version de la suppression
     private var revision = 0L
 
     /** Un envoi a échoué sur le réseau : il a pu être appliqué, l'espace est relu avant le suivant. */
@@ -159,7 +159,10 @@ class MagasinEnLigne(val api: ClientApiEnLigne) {
     fun ligne(table: String, cle: String): LigneEnLigne? = tables[table]?.get(cle)
 
     /** Vrai si la ligne [cle] de [table] a été vue supprimée depuis le chargement de l'espace. */
-    fun estSupprimee(table: String, cle: String): Boolean = supprimees[table]?.contains(cle) == true
+    fun estSupprimee(table: String, cle: String): Boolean = supprimees[table]?.containsKey(cle) == true
+
+    /** Version de la ligne supprimée [cle] (base d'une restauration), null si inconnue. */
+    fun versionSupprimee(table: String, cle: String): Long? = supprimees[table]?.get(cle)
 
     /**
      * Envoie [modifications] en un seul `POST …/sync`, tout ou rien (`atomic`) ; rend, pour chacune,
@@ -237,7 +240,7 @@ class MagasinEnLigne(val api: ClientApiEnLigne) {
         val table = tables.getOrPut(c.table) { LinkedHashMap() }
         if (c.deleted) {
             table.remove(cle)
-            supprimees.getOrPut(c.table) { mutableSetOf() } += cle
+            supprimees.getOrPut(c.table) { mutableMapOf() }[cle] = c.rowVersion
         } else {
             table[cle] = LigneEnLigne(c.row, c.rowVersion, c.server)
             supprimees[c.table]?.remove(cle)

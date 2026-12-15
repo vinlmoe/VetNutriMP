@@ -64,7 +64,7 @@ class EcritureEnLigne(
  *   avancer ; après un conflit, elle passe à la version du serveur (la saisie suivante est faite
  *   en connaissance de cause) ;
  * - une ligne jamais lue par ce poste (ajoutée ailleurs depuis) n'est pas supprimée, une ligne vue
- *   supprimée n'est pas recréée.
+ *   supprimée ailleurs n'est pas recréée (une ligne supprimée par ce poste peut l'être).
  * L'envoi est tout ou rien (`atomic`) : un conflit ou un refus n'enregistre rien.
  * Une ligne de la base partagée ou d'un groupe qui changerait fait refuser toute l'écriture
  * (« Dupliquer dans ma base »). Une fiche personnelle citée que le serveur refuse de modifier en
@@ -90,6 +90,15 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
     private val creesIci = HashMap<String, MutableSet<String>>()
 
     /**
+     * Lignes supprimées par ce poste (table → clés) : il peut les recréer (fiche de lecture d'un cas
+     * retirée au retour puis réimportée sous les mêmes identifiants à la réouverture). Une ligne
+     * supprimée ailleurs, elle, n'est jamais recréée par une fiche ouverte avant. Lignes enfants
+     * supprimées en cascade par le serveur comprises. La restauration part de la version de la
+     * suppression ([MagasinEnLigne.versionSupprimee]) : le serveur refuse une création sur une ligne supprimée.
+     */
+    private val supprimeesIci = HashMap<String, MutableSet<String>>()
+
+    /**
      * Versions produites par les écritures de ce poste (table → clé → version de base → version
      * obtenue). Une saisie ouverte avant un enregistrement fait ici (fiche gardée à l'écran après
      * « Sauvegarder ») porte encore l'ancienne version : elle est suivie le long de cette chaîne,
@@ -101,6 +110,7 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
     suspend fun oublier() = verrouEcriture.withLock {
         versionsLues.clear()
         creesIci.clear()
+        supprimeesIci.clear()
         successeurs.clear()
     }
 
@@ -361,6 +371,8 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
                         }
                         continue
                     }
+                    // Ligne supprimée par ce poste (cascade comprise) : il pourra la recréer
+                    supprimeesIci.getOrPut(definition.nom) { mutableSetOf() } += cle
                     if (definition.cle.size == 1) {
                         (connue.row[definition.cle.single()] as? JsonPrimitive)?.contentOrNull?.let {
                             supprimees.getOrPut(definition.nom) { mutableSetOf() } += it
@@ -396,9 +408,11 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
                     continue
                 }
                 if (connue == null) {
-                    if (magasin.estSupprimee(definition.nom, cle)) continue
+                    val restauree = magasin.estSupprimee(definition.nom, cle)
+                    if (restauree && supprimeesIci[definition.nom]?.contains(cle) != true) continue
                     if (ecriture.filtre(definition.nom, NatureModification.CREATION)) {
-                        creationsEtModifs += Envoi(ModificationEnLigne(definition.nom, ligne, null), NatureModification.CREATION)
+                        val base = if (restauree) magasin.versionSupprimee(definition.nom, cle) else null
+                        creationsEtModifs += Envoi(ModificationEnLigne(definition.nom, ligne, base), NatureModification.CREATION)
                     }
                     continue
                 }
@@ -468,6 +482,7 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
                 successeurs.getOrPut(m.table) { HashMap() }.getOrPut(cle) { HashMap() }[avant] = obtenue
             }
             if (avant == null && !m.supprimer) creesIci.getOrPut(m.table) { mutableSetOf() } += cle
+            if (!m.supprimer) supprimeesIci[m.table]?.remove(cle)
             val apres = magasin.ligne(m.table, cle)
             if (apres == null) versionsLues[m.table]?.remove(cle)
             else versionsLues.getOrPut(m.table) { HashMap() }[cle] = apres.rowVersion

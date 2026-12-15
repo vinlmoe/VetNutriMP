@@ -431,6 +431,31 @@ class DepotsEnLigneTest {
             assertEquals(6, relue.rations.single().alimentMutableList.size)
         }
 
+        // Ouverture réelle d'un cas reçu par l'application : import par le modèle de notation, puis relecture
+        val notation = fr.vetbrain.vetnutri_mp.ViewModel.ExamGradingViewModel(c.notation, c.exportImport,
+                fr.vetbrain.vetnutri_mp.Service.FileService(), c.aliments, c.referentiels, c.animaux)
+        repeat(2) { fois ->
+            val fini = kotlinx.coroutines.CompletableDeferred<Pair<String?, String?>>()
+            notation.importerCasRecu("0f8fad5b-d9cb-469f-a165-70867728950e", export, lecture = true) { id, erreur -> fini.complete(id to erreur) }
+            val (idLecture, erreur) = kotlinx.coroutines.withTimeout(30_000) { fini.await() }
+            assertEquals(null, erreur)
+            val fiche = assertNotNull(c.animaux.getAnimalById(assertNotNull(idLecture)), "fiche de lecture relue (ouverture ${fois + 1})")
+            assertEquals(3, fiche.consultations.size)
+            // Retour de la fiche : elle est retirée ; l'ouverture suivante la réimporte
+            val retiree = kotlinx.coroutines.CompletableDeferred<Unit>()
+            notation.retirerFichesDeLecture { retiree.complete(Unit) }
+            kotlinx.coroutines.withTimeout(30_000) { retiree.await() }
+            assertEquals(null, c.animaux.getAnimalById(idLecture), "fiche de lecture retirée au retour")
+        }
+
+        // Cas rouvert : l'ancienne fiche de lecture retirée et la nouvelle importée dans le même envoi
+        c.exportImport.groupe.grouper {
+            c.animaux.deleteAnimal(assertNotNull(c.animaux.getAnimalById("cas-animal")))
+            c.exportImport.importAll(export)
+        }
+        assertEquals(3, assertNotNull(c.animaux.getAnimalById("cas-animal"), "fiche réimportée sur la même page").consultations.size)
+        assertEquals(3, assertNotNull(page().animaux.getAnimalById("cas-animal"), "fiche réimportée au serveur").consultations.size)
+
         envois = requetesEnvoi()
         c.exportImport.groupe.grouper {
             c.animaux.deleteAnimal(assertNotNull(c.animaux.getAnimalById("cas-animal")))
