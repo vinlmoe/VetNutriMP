@@ -237,7 +237,15 @@ final class App
             $this->invitations(),
             $this->clock(),
             $this->config->bool('accounts.require_validation', true),
+            $this->autoValidatedDomains(),
+            $this->adminLog(),
         ));
+    }
+
+    /** Domaines d'adresse validés automatiquement à l'inscription (administration). */
+    public function autoValidatedDomains(): \VetNutri\User\AutoValidatedDomains
+    {
+        return $this->service('autoValidatedDomains', fn (): \VetNutri\User\AutoValidatedDomains => new \VetNutri\User\AutoValidatedDomains($this->db(), $this->clock()));
     }
 
     public function revisions(): Revisions

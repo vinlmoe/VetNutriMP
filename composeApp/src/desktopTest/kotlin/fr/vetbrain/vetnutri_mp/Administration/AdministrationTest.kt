@@ -587,6 +587,43 @@ class AdministrationTest {
     }
 
     @Test
+    fun domainesValidesAutomatiquement() = runBlocking {
+        val domaines = sortedMapOf<String, String?>()
+        val appels = mutableListOf<String>()
+        val serveur = object : AppelApi {
+            override suspend fun appelJson(methode: String, chemin: String, corps: String?): String {
+                appels += "$methode $chemin"
+                when {
+                    methode == "POST" -> {
+                        val o = Json.parseToJsonElement(corps!!).jsonObject
+                        domaines[o["domain"]!!.jsonPrimitive.content.lowercase()] = o["note"]?.jsonPrimitive?.content
+                    }
+                    methode == "DELETE" -> domaines.remove(chemin.substringAfterLast('/'))
+                }
+                return """{"domains": [${domaines.entries.joinToString { (d, n) -> """{"domain": "$d", "note": ${n?.let { "\"$it\"" } ?: "null"}}""" }}]}"""
+            }
+        }
+        val vm = AdministrationSiteViewModel({ ClientAdministration(serveur) }, Dispatchers.Unconfined)
+        vm.chargerDomainesValides().join()
+        assertEquals(emptyList(), vm.ecran.value.domainesValides)
+        vm.ajouterDomaineValide(" vetagro-sup.fr ", "  ").join()
+        vm.ajouterDomaineValide("vet-alfort.fr", "École d'Alfort").join()
+        assertEquals(listOf("vet-alfort.fr", "vetagro-sup.fr"), vm.ecran.value.domainesValides?.map { it.domain })
+        assertNull(vm.ecran.value.domainesValides?.last()?.note, "note vide non envoyée")
+        vm.retirerDomaineValide("vetagro-sup.fr").join()
+        assertEquals(listOf("vet-alfort.fr"), vm.ecran.value.domainesValides?.map { it.domain })
+        assertEquals("DELETE /admin/auto-domains/vetagro-sup.fr", appels.last())
+
+        // Serveur sans la liste : carte masquée (null), pas d'erreur
+        val ancien = AdministrationSiteViewModel({ ClientAdministration(object : AppelApi {
+            override suspend fun appelJson(methode: String, chemin: String, corps: String?): String = throw ApiException(404, "not_found", "Route inconnue")
+        }) }, Dispatchers.Unconfined)
+        ancien.chargerDomainesValides().join()
+        assertNull(ancien.ecran.value.domainesValides)
+        assertNull(ancien.ecran.value.erreur)
+    }
+
+    @Test
     fun unServeurSansDemandesDOrganisationNeBloquePasLEcran() = runBlocking {
         val ancien = object : AppelApi {
             override suspend fun appelJson(methode: String, chemin: String, corps: String?): String =

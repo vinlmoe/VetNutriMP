@@ -445,6 +445,13 @@ puis oublié. Textes `admin.extraction.…` (`admin.recherche.…` = champ de re
 `pending_admin` après la confirmation de son adresse (onglet Comptes) ; à faux, il est actif aussitôt
 (`UserRepository::confirmEmail`), sans restriction `invitedOnly` pour une entrée par clé. Test :
 `server/tests/Integration/InscriptionSansValidationTest.php`.
+**Domaines validés automatiquement** (migration 0022, `User/AutoValidatedDomains`) : une adresse confirmée d'un
+domaine de la liste ou d'un sous-domaine (`etu.vetagro-sup.fr` pour `vetagro-sup.fr`) active le compte dans
+`UserRepository::confirmEmail` (journal `user_auto_validate`, sans administrateur). Messageries ouvertes à tous
+refusées (`OUVERTS`). Routes `/admin/auto-domains` (GET, POST {domain, note}, DELETE `/{domain}`) ; client
+`ServiceAdministration.domainesValides` / `ajouterDomaineValide` / `retirerDomaineValide`, carte repliable en tête
+de l'onglet Comptes (`CarteDomainesValides`, masquée sur un serveur sans la route). Tests :
+`AdministrationTest.domainesValidesAutomatiquement`, `server/tests/Integration/DomainesValidesTest.php`.
 Compte resté en `pending_email` (courriel jamais reçu) : bouton « Valider sans confirmation du courriel » du
 statut « Adresse à confirmer » (confirmation obligatoire), `ServiceAdministration.valider(id, sansCourriel = true)`
 → `{withoutEmail: true}`, `UserRepository::activateUnconfirmed` ; l'adresse reste non confirmée

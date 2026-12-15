@@ -19,6 +19,9 @@ declare(strict_types=1);
  *   GET  /admin/workspace-requests?status=pending   demandes de création d'une organisation
  *   POST /admin/workspace-requests/{id}/accept      accepte : crée le cabinet ou l'école
  *   POST /admin/workspace-requests/{id}/refuse {reason}  refuse avec un motif
+ *   GET    /admin/auto-domains                  domaines d'adresse validés automatiquement
+ *   POST   /admin/auto-domains {domain, note?}  ajoute un domaine (ou change sa note)
+ *   DELETE /admin/auto-domains/{domain}         retire un domaine
  *
  * Chaque modification est inscrite dans admin_log, dans la même transaction
  * que l'action : pas d'action sans trace. Le journal ne contient que des
@@ -268,6 +271,39 @@ return static function (Router $r): void {
         return $app->siteStatistics()->summary(
             $entierRequete($req, 'months', SiteStatistics::MOIS_DEFAUT, 1, SiteStatistics::MOIS_MAX)
         );
+    }, $admin);
+
+    // Domaines validés automatiquement : une inscription dont l'adresse confirmée en est
+    // devient active sans attendre (User\AutoValidatedDomains).
+    $r->get('/admin/auto-domains', static function (Request $req, App $app): array {
+        return ['domains' => $app->autoValidatedDomains()->list()];
+    }, $admin);
+
+    $r->post('/admin/auto-domains', static function (Request $req, App $app): array {
+        $adminId = $req->requireUser()->id;
+        $corps = $req->json();
+        $saisie = $corps['domain'] ?? null;
+        $note = $corps['note'] ?? null;
+        if (!is_string($saisie) || ($note !== null && !is_string($note))) {
+            throw ApiException::validation('Domaine attendu.', 'domain');
+        }
+        $app->db()->transaction(static function () use ($app, $adminId, $saisie, $note): void {
+            $domaine = $app->autoValidatedDomains()->add($saisie, $note, $adminId);
+            $app->adminLog()->record($adminId, 'auto_domain_add', 'domain', null, ['domain' => $domaine]);
+        });
+        return ['domains' => $app->autoValidatedDomains()->list()];
+    }, $admin);
+
+    $r->delete('/admin/auto-domains/{domain}', static function (Request $req, App $app): array {
+        $adminId = $req->requireUser()->id;
+        $saisie = $req->param('domain');
+        $app->db()->transaction(static function () use ($app, $adminId, $saisie): void {
+            if (!$app->autoValidatedDomains()->remove($saisie)) {
+                throw ApiException::notFound('domain_not_found', 'Domaine introuvable.');
+            }
+            $app->adminLog()->record($adminId, 'auto_domain_remove', 'domain', null, ['domain' => strtolower($saisie)]);
+        });
+        return ['domains' => $app->autoValidatedDomains()->list()];
     }, $admin);
 
     $r->get('/admin/invitations', static function (Request $req, App $app) use ($entierRequete): array {

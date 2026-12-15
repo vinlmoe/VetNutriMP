@@ -265,6 +265,63 @@ internal fun FiltreStatut(statuts: List<String>, courant: String, prefixe: Strin
 /** Action sur un compte qui demande une confirmation. */
 private enum class ActionCompte { NOMMER, RETIRER, DESACTIVER, REINITIALISER_TOTP, VALIDER_SANS_COURRIEL }
 
+/**
+ * Domaines d'adresse validés automatiquement (école, organisme) : une inscription confirmée d'un
+ * de ces domaines est active sans attendre. Repliée par défaut ; masquée si le serveur ne l'a pas.
+ */
+@Composable
+private fun CarteDomainesValides(viewModel: AdministrationSiteViewModel, ecran: EcranAdministration) {
+    LaunchedEffect(viewModel) { if (ecran.domainesValides == null) viewModel.chargerDomainesValides() }
+    val domaines = ecran.domainesValides ?: return
+    var ouvert by remember { mutableStateOf(false) }
+    var domaine by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var aRetirer by remember { mutableStateOf<String?>(null) }
+    CarteAdmin(translate("admin.domaines.titre", domaines.size.toString()), translate("admin.domaines.aide")) {
+        TextButton(onClick = { ouvert = !ouvert }) {
+            Text(translate(if (ouvert) "admin.domaines.masquer" else "admin.domaines.gerer"))
+        }
+        if (!ouvert) return@CarteAdmin
+        if (domaines.isEmpty()) Text(translate("admin.domaines.aucun"), style = MaterialTheme.typography.body2, color = discretAdmin())
+        domaines.forEach { d ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(d.domain, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium)
+                    val details = listOfNotNull(d.note, d.createdAt?.let { translate("admin.domaines.depuis", dateHeureIsoLisible(it)) })
+                    if (details.isNotEmpty()) Text(details.joinToString(" · "), style = MaterialTheme.typography.caption, color = discretAdmin())
+                }
+                TextButton(onClick = { aRetirer = d.domain }, enabled = !ecran.chargement) {
+                    Text(translate("admin.domaines.retirer"), color = VetNutriColors.Error)
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+            OutlinedTextField(
+                    value = domaine, onValueChange = { domaine = it.take(253) }, singleLine = true,
+                    label = { Text(translate("admin.domaines.domaine")) }, modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                    value = note, onValueChange = { note = it.take(200) }, singleLine = true,
+                    label = { Text(translate("admin.domaines.note")) }, modifier = Modifier.weight(1f)
+            )
+        }
+        Button(
+                onClick = { viewModel.ajouterDomaineValide(domaine, note); domaine = ""; note = "" },
+                enabled = domaine.isNotBlank() && !ecran.chargement,
+                colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
+        ) { Text(translate("admin.domaines.ajouter")) }
+    }
+    aRetirer?.let { d ->
+        ConfirmDialog(
+                title = translate("admin.domaines.retirer"),
+                message = translate("admin.domaines.retirer.confirmer", d),
+                confirmText = translate("admin.domaines.retirer"),
+                onConfirm = { viewModel.retirerDomaineValide(d); aRetirer = null },
+                onDismiss = { aRetirer = null }
+        )
+    }
+}
+
 @Composable
 private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAdministration, recherche: String) {
     var aRefuser by remember { mutableStateOf<CompteAdmin?>(null) }
@@ -304,6 +361,7 @@ private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAd
             }
         }
     }
+    CarteDomainesValides(viewModel, ecran)
     FiltreStatut(StatutCompte.TOUS, ecran.statutComptes, "admin.comptes.statut") { viewModel.choisirStatutComptes(it) }
     if (ecran.comptes.isEmpty() && !ecran.chargement) {
         Text(translate("admin.comptes.aucun"), color = discretAdmin())

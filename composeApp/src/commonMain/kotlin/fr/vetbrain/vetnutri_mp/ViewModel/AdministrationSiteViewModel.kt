@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import fr.vetbrain.vetnutri_mp.Administration.CompteAdmin
 import fr.vetbrain.vetnutri_mp.Administration.EntreeJournal
 import fr.vetbrain.vetnutri_mp.Administration.InvitationAdmin
+import fr.vetbrain.vetnutri_mp.Administration.DomaineValide
 import fr.vetbrain.vetnutri_mp.Administration.DemandeExtraction
 import fr.vetbrain.vetnutri_mp.Administration.ExtractionRecherche
 import fr.vetbrain.vetnutri_mp.Administration.FormulaireExtraction
@@ -79,6 +80,8 @@ data class EcranAdministration(
         /** Faux quand la dernière page du journal a été lue. */
         val journalASuivre: Boolean = false,
         val invitations: List<InvitationAdmin> = emptyList(),
+        /** Domaines validés automatiquement ; null avant la lecture ou si le serveur n'a pas la liste (404). */
+        val domainesValides: List<DomaineValide>? = null,
         // Pilotage
         /** Relevé du serveur ; null avant la première lecture ou si le serveur ne le fournit pas. */
         val statistiques: StatistiquesSite? = null,
@@ -478,6 +481,29 @@ class AdministrationSiteViewModel(
         val dernier = _ecran.value.journal.lastOrNull()?.id ?: return@action
         val entrees = s.journal(dernier)
         _ecran.update { it.copy(journal = it.journal + entrees, journalASuivre = entrees.size >= PAGE_JOURNAL) }
+    }
+
+    // --- Domaines validés automatiquement ------------------------------------------------------
+
+    fun chargerDomainesValides(): Job = action { s ->
+        val liste = try {
+            s.domainesValides()
+        } catch (e: ApiException) {
+            // Serveur d'une version antérieure, sans la liste.
+            if (e.status != 404) throw e
+            null
+        }
+        _ecran.update { it.copy(domainesValides = liste) }
+    }
+
+    fun ajouterDomaineValide(domaine: String, note: String?): Job = action { s ->
+        val liste = s.ajouterDomaineValide(domaine, note)
+        _ecran.update { it.copy(domainesValides = liste) }
+    }
+
+    fun retirerDomaineValide(domaine: String): Job = action { s ->
+        val liste = s.retirerDomaineValide(domaine)
+        _ecran.update { it.copy(domainesValides = liste) }
     }
 
     fun chargerInvitations(): Job = action { s ->

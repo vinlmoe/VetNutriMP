@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace VetNutri\User;
 
+use VetNutri\Admin\AdminLog;
 use VetNutri\Auth\PasswordHasher;
 use VetNutri\Crypto\BlindIndex;
 use VetNutri\Crypto\FieldCipher;
@@ -52,6 +53,9 @@ final class UserRepository
         private readonly Clock $clock,
         /** Une inscription sans clé d'invitation attend-elle un administrateur (accounts.require_validation) ? */
         private readonly bool $validationRequise = true,
+        /** Domaines d'adresse validés automatiquement (null : aucun). */
+        private readonly ?AutoValidatedDomains $domainesAuto = null,
+        private readonly ?AdminLog $journal = null,
     ) {
     }
 
@@ -222,6 +226,10 @@ final class UserRepository
             } elseif (!$this->validationRequise) {
                 // Pas de validation des inscriptions : l'adresse confirmée suffit.
                 $this->activate($userId, null);
+            } elseif (($domaine = $this->domainesAuto?->matching($user->email)) !== null) {
+                // Adresse confirmée d'un domaine validé automatiquement (école, organisme)
+                $this->activate($userId, null);
+                $this->journal?->record(null, 'user_auto_validate', 'user', $userId, ['domain' => $domaine]);
             } else {
                 $this->changerStatut($user, User::STATUS_PENDING_ADMIN);
             }

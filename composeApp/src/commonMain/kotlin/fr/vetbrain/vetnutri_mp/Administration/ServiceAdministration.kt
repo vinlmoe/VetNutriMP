@@ -119,7 +119,23 @@ interface ServiceAdministration {
 
     /** Contenu du jeu de données, tel qu'il a été extrait (refusé si le fichier a changé ou disparu). */
     suspend fun telechargerExtraction(extractionId: String, code: String): String
+
+    /**
+     * Domaines d'adresse validés automatiquement : une inscription dont l'adresse confirmée en est
+     * (sous-domaines compris) devient active sans attendre. 404 : serveur sans cette liste.
+     */
+    suspend fun domainesValides(): List<DomaineValide>
+
+    /** Ajoute un domaine (ou change sa note) ; rend la liste. 422 : domaine invalide ou messagerie ouverte à tous. */
+    suspend fun ajouterDomaineValide(domaine: String, note: String?): List<DomaineValide>
+
+    /** Retire un domaine ; rend la liste. */
+    suspend fun retirerDomaineValide(domaine: String): List<DomaineValide>
 }
+
+/** Domaine d'adresse validé automatiquement à l'inscription. */
+@Serializable
+data class DomaineValide(val domain: String = "", val note: String? = null, val createdAt: String? = null)
 
 object StatutCompte {
     const val EN_ATTENTE = "pending_admin"
@@ -379,6 +395,16 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
     override suspend fun journal(avant: Long?): List<EntreeJournal> =
             lire("GET", "/admin/log?limit=100" + (avant?.let { "&before=$it" } ?: ""), ReponseJournal.serializer()).entries
 
+    override suspend fun domainesValides(): List<DomaineValide> =
+            lire("GET", "/admin/auto-domains", ReponseDomaines.serializer()).domains
+
+    override suspend fun ajouterDomaineValide(domaine: String, note: String?): List<DomaineValide> =
+            lire("POST", "/admin/auto-domains", ReponseDomaines.serializer(),
+                    corps(CorpsDomaine.serializer(), CorpsDomaine(domaine.trim(), note?.trim()?.takeIf { it.isNotEmpty() }))).domains
+
+    override suspend fun retirerDomaineValide(domaine: String): List<DomaineValide> =
+            lire("DELETE", "/admin/auto-domains/${id(domaine)}", ReponseDomaines.serializer()).domains
+
     override suspend fun invitations(): List<InvitationAdmin> =
             lire("GET", "/admin/invitations?limit=500", ReponseInvitations.serializer()).invitations
 
@@ -481,6 +507,12 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
 
     @Serializable
     private data class ReponseInvitations(val invitations: List<InvitationAdmin> = emptyList())
+
+    @Serializable
+    private data class ReponseDomaines(val domains: List<DomaineValide> = emptyList())
+
+    @Serializable
+    private data class CorpsDomaine(val domain: String, val note: String? = null)
 
     @Serializable
     private data class ReponseChangements(val changes: List<ChangementEnAttente> = emptyList())
