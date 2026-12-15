@@ -66,13 +66,28 @@ internal fun AppNavHost(
                                 )
                             }
                             if (sessionOuverte) {
-                                IconButtonWithTooltip(
-                                    imageVector = androidx.compose.material.icons.Icons.Default.RateReview,
-                                    contentDescription = translate("cas.titre"),
-                                    tooltip = translate("cas.titre"),
-                                    onClick = { nav.navigate(Screen.CasEnvoyes) },
-                                    tint = VetNutriColors.Primary
-                                )
+                                // Pastille : cas reçus ou envoyés qui ont du nouveau (relus à chaque retour à la liste)
+                                val ecranCas = models.casViewModel.ecran.collectAsState().value
+                                androidx.compose.runtime.LaunchedEffect(Unit) { models.casViewModel.chargerEnSilence() }
+                                androidx.compose.foundation.layout.Box {
+                                    IconButtonWithTooltip(
+                                        imageVector = androidx.compose.material.icons.Icons.Default.RateReview,
+                                        contentDescription = translate("cas.titre"),
+                                        tooltip = if (ecranCas.nouveautes > 0) translate("cas.pastille", ecranCas.nouveautes.toString()) else translate("cas.titre"),
+                                        onClick = { nav.navigate(Screen.CasEnvoyes) },
+                                        tint = VetNutriColors.Primary
+                                    )
+                                    if (ecranCas.nouveautes > 0) {
+                                        androidx.compose.material.Text(
+                                            ecranCas.nouveautes.toString(),
+                                            color = androidx.compose.ui.graphics.Color.White,
+                                            style = androidx.compose.material.MaterialTheme.typography.caption,
+                                            modifier = Modifier.align(androidx.compose.ui.Alignment.TopEnd)
+                                                .background(VetNutriColors.Error, androidx.compose.foundation.shape.CircleShape)
+                                                .padding(horizontal = 5.dp)
+                                        )
+                                    }
+                                }
                             }
                             // Compte : connexion et déconnexion discrètes (réglages complets dans Paramètres)
                             fr.vetbrain.vetnutri_mp.Components.BoutonCompte(
@@ -473,7 +488,7 @@ internal fun AppNavHost(
         Screen.AdministrationSite -> {
             val synchronisation = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
             val administrationViewModel = fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel(synchronisation) {
-                fr.vetbrain.vetnutri_mp.ViewModel.AdministrationSiteViewModel({ synchronisation?.administration() })
+                fr.vetbrain.vetnutri_mp.ViewModel.AdministrationSiteViewModel({ synchronisation?.administration() }, apresPublication = { synchronisation?.synchroniserMaintenant() })
             }
             fr.vetbrain.vetnutri_mp.View.AdministrationSiteView(
                 viewModel = administrationViewModel,

@@ -5,7 +5,8 @@ declare(strict_types=1);
 /**
  * Cas envoyés pour avis ou correction (VetNutri\Cases\SharedCases). Session d'un compte actif.
  *
- *   GET    /cases                         {sent, received}
+ *   GET    /cases                         {sent, received}, dernière activité d'abord ; chaque cas porte son suivi :
+ *          unread, newComments, contentChanged, lastActivityAt, status (destinataire), recipients (auteur)
  *   POST   /cases {title, content, message?, anonymized?, expiresInDays?, live?, animalId?, dropbox?}  → 201 {case, token}
  *          live : cas vivant (l'auteur renvoie le contenu) ; dropbox : lien d'une boîte de dépôt
  *   POST   /cases/{id}/content {content}  l'auteur d'un cas vivant renvoie sa fiche → {case}
@@ -15,6 +16,7 @@ declare(strict_types=1);
  *   DELETE /case-dropboxes/{id}           → 204 (les cas déposés restent)
  *   POST   /cases/open {token}            ouvre un cas par son lien (ou son jeton) → {case}
  *   GET    /cases/{id}                    cas et contenu
+ *   POST   /cases/{id}/status {status}    le destinataire dit où il en est : new, in_progress, done → {case}
  *   POST   /cases/{id}/revoke             l'auteur retire le lien → 204
  *   DELETE /cases/{id}                    l'auteur supprime ; un destinataire le retire de sa liste → 204
  *   GET    /cases/{id}/comments           {comments}
@@ -114,6 +116,10 @@ return static function (Router $r): void {
     });
 
     $r->get('/cases/{id}', static fn (Request $req, App $app): array => ['case' => $app->sharedCases()->get($req->requireUser()->id, $req->param('id'))]);
+
+    $r->post('/cases/{id}/status', static function (Request $req, App $app) use ($texte): array {
+        return ['case' => $app->sharedCases()->setStatus($req->requireUser()->id, $req->param('id'), (string) $texte($req, 'status'))];
+    });
 
     $r->post('/cases/{id}/revoke', static function (Request $req, App $app): Response {
         $app->sharedCases()->revoke($req->requireUser()->id, $req->param('id'));

@@ -5,11 +5,13 @@ import fr.vetbrain.vetnutri_mp.Cas.BoiteDepot
 import fr.vetbrain.vetnutri_mp.Cas.BoiteVerifiee
 import fr.vetbrain.vetnutri_mp.Cas.CasEnvoye
 import fr.vetbrain.vetnutri_mp.Cas.CommentaireCas
+import fr.vetbrain.vetnutri_mp.Cas.FiltreReception
 import fr.vetbrain.vetnutri_mp.Cas.OptionsEnvoiCas
 import fr.vetbrain.vetnutri_mp.Cas.ServiceCas
 import fr.vetbrain.vetnutri_mp.Cas.estLienDeDepot
 import fr.vetbrain.vetnutri_mp.Cas.lienDeDepot
 import fr.vetbrain.vetnutri_mp.Cas.lienDuCas
+import fr.vetbrain.vetnutri_mp.Cas.nouveautes
 import fr.vetbrain.vetnutri_mp.Data.preparerCasAEnvoyer
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
@@ -48,8 +50,15 @@ data class EcranCas(
         /** Dernier lien de dépôt utilisé ou collé : proposé au prochain envoi. */
         val dernierDepot: String = "",
         val message: String? = null,
-        val erreur: String? = null
+        val erreur: String? = null,
+        /** Onglet, filtre et recherche de l'écran des cas : gardés pendant l'aller-retour vers une fiche. */
+        val onglet: Int = 0,
+        val filtre: FiltreReception = FiltreReception.A_TRAITER,
+        val recherche: String = ""
 ) {
+    /** Cas reçus ou envoyés qui ont du nouveau à lire (pastille de l'icône des cas). */
+    val nouveautes: Int get() = recus.nouveautes() + envoyes.nouveautes()
+
     /** Cas vivants du compte tirés de l'animal [animalId] : à renvoyer quand sa fiche change. */
     fun casVivants(animalId: String): List<CasEnvoye> = envoyes.filter { it.live && !it.revoked && it.animalId == animalId }
 }
@@ -106,6 +115,35 @@ class CasViewModel(
     }
 
     fun charger(): Job = action { lireListes(it) }
+
+    /**
+     * Relit les listes sans rien montrer (pastille de l'icône des cas, depuis la liste des
+     * animaux) : ni barre de progression, ni message, et une panne ne s'affiche pas.
+     */
+    fun chargerEnSilence(): Job = scope.launch {
+        try {
+            val service = fournisseur() ?: return@launch
+            lireListes(service)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            fr.vetbrain.vetnutri_mp.Utils.AppLog.d("CasViewModel", "Cas non relus : ${e.message}")
+        }
+    }
+
+    /** Le destinataire dit où il en est d'un cas reçu ([fr.vetbrain.vetnutri_mp.Cas.EtatCas]). */
+    fun changerEtat(cas: CasEnvoye, etat: String): Job = action { s ->
+        val modifie = s.changerEtat(cas.id, etat)
+        _ecran.update { e ->
+            e.copy(recus = e.recus.map { if (it.id == modifie.id) modifie else it },
+                    ouvert = e.ouvert?.let { if (it.id == modifie.id) modifie.copy(content = it.content) else it })
+        }
+    }
+
+    fun choisirOnglet(onglet: Int) = _ecran.update { it.copy(onglet = onglet, recherche = "") }
+
+    fun choisirFiltre(filtre: FiltreReception) = _ecran.update { it.copy(filtre = filtre) }
+
+    fun chercher(texte: String) = _ecran.update { it.copy(recherche = texte.take(200)) }
 
     fun effacerMessage() = _ecran.update { it.copy(message = null, erreur = null) }
 

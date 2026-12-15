@@ -72,6 +72,12 @@ class EcritureEnLigne(
  */
 class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) {
 
+    init {
+        // « Actualiser », « Synchroniser maintenant », publication : la base partagée suit.
+        magasin.apresRafraichissement = { catalogue.actualiser() }
+    }
+
+
     private val verrouEcriture = Mutex()
 
     /**

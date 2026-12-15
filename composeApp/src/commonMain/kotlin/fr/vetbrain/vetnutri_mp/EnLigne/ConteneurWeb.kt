@@ -45,7 +45,7 @@ class ConteneurWeb(
     private val lecture = chargerInstantane ?: { client -> InstantaneTexte(client.instantaneTexte(allege = true)) }
 
     /** Base partagée, lue une fois par page (le navigateur revalide l'instantané par son ETag). */
-    val catalogue = CatalogueEnLigne(valeursDistantes = api) { lecture(api) }
+    val catalogue = CatalogueEnLigne(valeursDistantes = api, versionPubliee = { api.versionCatalogue()?.version }) { lecture(api) }
     val base = BaseEnLigne(magasin, catalogue)
     val daos = DaosEnLigne(base)
 
@@ -149,6 +149,9 @@ private class DepotsWeb(base: BaseEnLigne, daos: DaosEnLigne) {
             biblioRepository = bibliographie,
             consultationRepository = consultations,
             recipeRepository = recettes,
-            conseilRepository = conseils
+            conseilRepository = conseils,
+            groupe = object : fr.vetbrain.vetnutri_mp.Repository.GroupeEcritures {
+                override suspend fun <T> grouper(bloc: suspend () -> T): T = base.ecrire { bloc() }
+            }
     )
 }

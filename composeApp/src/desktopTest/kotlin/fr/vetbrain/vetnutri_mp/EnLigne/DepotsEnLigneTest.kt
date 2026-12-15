@@ -350,4 +350,90 @@ class DepotsEnLigneTest {
         assertEquals(1.0, contenu.valeurs.pour("a").single().value)
         assertEquals(1L, contenu.serveur["FOOD"]?.get("a")?.version?.toLong())
     }
+
+    @Test
+    fun nouvelleVersionPublieeRelueSansRechargerLaPage() = runBlocking {
+        fun instantane(vararg noms: String) = "{\"format\": \"vetnutri-catalog-snapshot\", \"tables\": {\n\"FOOD\": [\n" +
+                noms.mapIndexed { i, n -> "{\"uuid\":\"f$i\",\"nameDef\":\"$n\"}" }.joinToString(",\n") + "\n]\n}}\n"
+        var version: Int? = 1
+        var texte = instantane("k/d v1")
+        var lectures = 0
+        val catalogue = CatalogueEnLigne(versionPubliee = { version }) { lectures++; InstantaneTexte(texte) }
+        fun noms(c: CatalogueEnLigne.Contenu) = c.table(CodecsEnLigne.FOOD)!!.parCle.values.map { it.nameDef }
+
+        // Avant le premier chargement, puis sans nouvelle version : rien à relire.
+        assertEquals(false, catalogue.actualiser())
+        assertEquals(listOf("k/d v1"), noms(catalogue.contenu()))
+        assertEquals(false, catalogue.actualiser())
+        assertEquals(1, lectures)
+
+        // Une révision est publiée : la page la voit à l'actualisation suivante.
+        version = 2
+        texte = instantane("k/d v1", "k/d v2")
+        assertEquals(true, catalogue.actualiser())
+        assertEquals(listOf("k/d v1", "k/d v2"), noms(catalogue.contenu()))
+        assertEquals(false, catalogue.actualiser())
+        assertEquals(2, lectures)
+
+        // Version illisible (réseau) : le contenu connu reste.
+        version = null
+        assertEquals(false, catalogue.actualiser())
+        assertEquals(listOf("k/d v1", "k/d v2"), noms(catalogue.contenu()))
+    }
+
+    @Test
+    fun actualiserLEspaceRelitLaBasePartageePubliee() = runBlocking {
+        cataloguePartage(2)
+        val c = page()
+        assertNotNull(c.aliments.getFoodById("std-1"))
+        val avant = serveur.telechargementsInstantaneAllege
+        c.magasin.rafraichir()
+        assertEquals(avant, serveur.telechargementsInstantaneAllege, "même version : pas de relecture")
+        cataloguePartage(3)
+        serveur.versionCatalogue++
+        c.magasin.rafraichir()
+        assertEquals(avant + 1, serveur.telechargementsInstantaneAllege)
+        assertEquals("Aliment 3", c.aliments.getFoodById("std-3")?.nom)
+    }
+
+    @Test
+    fun ficheDeLectureDUnCasEnUnSeulEnvoi() = runBlocking<Unit> {
+        val c = page()
+        val export = kotlinx.serialization.json.Json { encodeDefaults = true; explicitNulls = false }.encodeToString(
+                fr.vetbrain.vetnutri_mp.Data.ApiEnvelope.serializer(),
+                fr.vetbrain.vetnutri_mp.Data.ApiEnvelope(
+                        version = "3", generatedAtEpochMs = 0,
+                        animals = listOf(fr.vetbrain.vetnutri_mp.Data.AnimalApi(
+                                uuid = "cas-animal", name = "Rex", isDead = false, sexId = 1, specieId = "CHIEN",
+                                ownerName = "", breed = "", summary = "",
+                                weights = listOf(fr.vetbrain.vetnutri_mp.Data.WeightEntryApi("cas-pesee", kotlinx.datetime.LocalDate(2026, 12, 1), 12.5)),
+                                consultations = (1..3).map { n ->
+                                    fr.vetbrain.vetnutri_mp.Data.ConsultationApi(uuid = "cas-consult-$n", date = kotlinx.datetime.LocalDate(2026, 12, n), rations = listOf(
+                                            fr.vetbrain.vetnutri_mp.Data.RationApi(uuid = "cas-ration-$n", consultationId = "cas-consult-$n", name = "Ration $n", coef = 1.0,
+                                                    isCurrent = true, number = 1, specie = "CHIEN", isRecipe = false, description = "",
+                                                    items = (1..6).map { fr.vetbrain.vetnutri_mp.Data.RationItemApi("cas-ligne-$n-$it", "cas-aliment-$it", 50.0, 1.0) })
+                                    ))
+                                }
+                        )),
+                        foods = (1..6).map { fr.vetbrain.vetnutri_mp.Data.FoodApi(uuid = "cas-aliment-$it", name = "Aliment du cas $it") }
+                ))
+        // Fiche de lecture d'un cas : un seul envoi pour l'import, un seul pour le retrait (au lieu
+        // d'un aller-retour par aliment, par consultation…).
+        var envois = requetesEnvoi()
+        c.exportImport.groupe.grouper { c.exportImport.importAll(export) }
+        assertEquals(1, requetesEnvoi() - envois)
+        assertEquals(3, assertNotNull(c.animaux.getAnimalById("cas-animal")).consultations.size)
+        assertEquals("Aliment du cas 6", c.aliments.getFoodById("cas-aliment-6")?.nom)
+
+        envois = requetesEnvoi()
+        c.exportImport.groupe.grouper {
+            c.animaux.deleteAnimal(assertNotNull(c.animaux.getAnimalById("cas-animal")))
+            (1..6).forEach { c.aliments.deleteFood("cas-aliment-$it") }
+        }
+        assertEquals(1, requetesEnvoi() - envois)
+        assertEquals(null, c.animaux.getAnimalById("cas-animal"))
+        assertEquals(null, c.aliments.getFoodById("cas-aliment-1"))
+        // Une nouvelle page ne retrouve rien : le retrait est bien parti au serveur
+        assertEquals(null, page().animaux.getAnimalById("cas-animal"))
+    }
 }

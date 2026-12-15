@@ -213,4 +213,82 @@ final class SharedCasesTest extends IntegrationTestCase
         self::assertFalse($r->json()['case']['anonymized']);
         self::assertNotNull($r->json()['case']['expiresAt']);
     }
+
+    public function testBoiteDeReceptionEtSuivi(): void
+    {
+        $etudiant = $this->createUser('etudiant@example.org', displayName: 'Léa Étudiante');
+        $enseignant = $this->createUser('enseignant@example.org', displayName: 'Pr Martin');
+        $confrere = $this->createUser('confrere@example.org', displayName: 'Dr Confrère');
+        $s = $this->client()->actingAs($etudiant);
+        $e = $this->client()->actingAs($enseignant);
+        $c = $this->client()->actingAs($confrere);
+
+        $jetonBoite = (string) $e->post('/case-dropboxes', ['title' => 'TD A3'])->json()['dropbox']['token'];
+        $r = $s->post('/cases', ['title' => 'Chat obèse', 'content' => self::CONTENU, 'dropbox' => $jetonBoite, 'live' => true, 'animalId' => 'animal-1']);
+        self::assertSame(201, $r->status());
+        $id = (string) $r->json()['case']['id'];
+        $jeton = (string) $r->json()['token'];
+
+        // Déposé : dans la boîte de réception de l'enseignant, jamais ouvert, à traiter.
+        $recu = $e->get('/cases')->json()['received'][0];
+        self::assertTrue($recu['unread']);
+        self::assertSame('new', $recu['status']);
+        self::assertSame(0, $recu['newComments']);
+        self::assertArrayNotHasKey('recipients', $recu);
+        // Suivi de l'étudiant : reçu, pas encore lu.
+        $envoye = $s->get('/cases')->json()['sent'][0];
+        self::assertNull($envoye['status']);
+        self::assertFalse($envoye['unread']);
+        self::assertCount(1, $envoye['recipients']);
+        self::assertSame('Pr Martin', $envoye['recipients'][0]['displayName']);
+        self::assertNull($envoye['recipients'][0]['seenAt']);
+        self::assertSame('new', $envoye['recipients'][0]['status']);
+
+        // L'enseignant ouvre le cas : lu. Son premier commentaire le passe « en cours ».
+        $this->clock->advance(60);
+        self::assertTrue($e->get('/cases/' . $id)->json()['case']['unread'], 'la réponse garde l\'état d\'avant la lecture');
+        self::assertFalse($e->get('/cases')->json()['received'][0]['unread']);
+        $this->clock->advance(60);
+        self::assertSame(201, $e->post('/cases/' . $id . '/comments', ['kind' => 'to_fix', 'body' => 'Trop de lipides.'])->status());
+        self::assertSame('in_progress', $e->get('/cases')->json()['received'][0]['status']);
+        self::assertSame(0, $e->get('/cases')->json()['received'][0]['newComments'], 'son propre commentaire n\'est pas nouveau pour lui');
+
+        // L'étudiant voit un commentaire nouveau et l'état ; sa lecture remet le compteur à zéro.
+        $envoye = $s->get('/cases')->json()['sent'][0];
+        self::assertSame(1, $envoye['newComments']);
+        self::assertNotNull($envoye['recipients'][0]['seenAt']);
+        self::assertSame('in_progress', $envoye['recipients'][0]['status']);
+        $this->clock->advance(60);
+        $s->get('/cases/' . $id);
+        self::assertSame(0, $s->get('/cases')->json()['sent'][0]['newComments']);
+
+        // Réponse de l'étudiant et mise à jour du cas vivant : nouveautés pour l'enseignant.
+        $this->clock->advance(60);
+        self::assertSame(201, $s->post('/cases/' . $id . '/comments', ['body' => 'Corrigé.'])->status());
+        self::assertSame(200, $s->post('/cases/' . $id . '/content', ['content' => str_replace('Rex', 'Rex 2', self::CONTENU)])->status());
+        $recu = $e->get('/cases')->json()['received'][0];
+        self::assertSame(1, $recu['newComments']);
+        self::assertTrue($recu['contentChanged']);
+
+        // Avis rendu : l'étudiant le lit dans son suivi. État inconnu refusé ; l'auteur n'a pas d'état.
+        self::assertSame(422, $e->post('/cases/' . $id . '/status', ['status' => 'fini'])->status());
+        self::assertSame(404, $s->post('/cases/' . $id . '/status', ['status' => 'done'])->status());
+        $r = $e->post('/cases/' . $id . '/status', ['status' => 'done']);
+        self::assertSame(200, $r->status());
+        self::assertSame('done', $r->json()['case']['status']);
+        self::assertSame('done', $s->get('/cases')->json()['sent'][0]['recipients'][0]['status']);
+
+        // Un confrère qui ouvre le lien s'ajoute au suivi ; un tiers ne peut rien changer.
+        self::assertSame(404, $c->post('/cases/' . $id . '/status', ['status' => 'done'])->status());
+        self::assertSame(200, $c->post('/cases/open', ['token' => $jeton])->status());
+        self::assertSame(['Pr Martin', 'Dr Confrère'], array_column($s->get('/cases')->json()['sent'][0]['recipients'], 'displayName'));
+
+        // Dernière activité d'abord dans la boîte de réception.
+        $this->clock->advance(60);
+        $autre = (string) $s->post('/cases', ['title' => 'Chien âgé', 'content' => self::CONTENU, 'dropbox' => $jetonBoite])->json()['case']['id'];
+        self::assertSame([$autre, $id], array_column($e->get('/cases')->json()['received'], 'id'));
+        $this->clock->advance(60);
+        $s->post('/cases/' . $id . '/comments', ['body' => 'Merci.']);
+        self::assertSame([$id, $autre], array_column($e->get('/cases')->json()['received'], 'id'));
+    }
 }

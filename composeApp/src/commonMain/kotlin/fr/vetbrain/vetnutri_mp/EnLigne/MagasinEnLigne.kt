@@ -143,8 +143,15 @@ class MagasinEnLigne(val api: ClientApiEnLigne) {
         val id = espace ?: return@withLock
         recevoirDepuis(id, revision)
         lireGroupe(id)
+        apresRafraichissement?.invoke()
         _version.value++
     }
+
+    /**
+     * Appelé à chaque [rafraichir], avant que les listes relisent : [BaseEnLigne] y relit la base
+     * partagée quand une nouvelle version a été publiée.
+     */
+    var apresRafraichissement: (suspend () -> Unit)? = null
 
     /** Lignes vivantes de [table]. */
     fun lignes(table: String): List<JsonObject> = tables[table]?.values?.map { it.row }.orEmpty()

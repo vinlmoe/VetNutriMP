@@ -296,9 +296,14 @@ final class SharedCases
             [$userId, $userId]
         );
         $recus = array_values(array_filter($recus, fn (array $l): bool => $this->ouvert($l)));
+        // Dernière activité d'abord (envoi, mise à jour d'un cas vivant, commentaire).
+        $parActivite = static function (array $cas): array {
+            usort($cas, static fn (array $a, array $b): int => strcmp((string) $b['lastActivityAt'], (string) $a['lastActivityAt']));
+            return $cas;
+        };
         return [
-            'sent' => array_map(fn (array $l): array => $this->resume($l, $userId), $envoyes),
-            'received' => array_map(fn (array $l): array => $this->resume($l, $userId), $recus),
+            'sent' => $parActivite(array_map(fn (array $l): array => $this->resume($l, $userId), $envoyes)),
+            'received' => $parActivite(array_map(fn (array $l): array => $this->resume($l, $userId), $recus)),
         ];
     }
 
@@ -333,9 +338,42 @@ final class SharedCases
     public function get(string $userId, string $id): array
     {
         $ligne = $this->accessible($userId, $id);
-        return $this->resume($ligne, $userId) + [
+        $cas = $this->resume($ligne, $userId) + [
             'content' => $this->cipher->decrypt(null, 'shared_cases', 'content_enc', (string) $ligne['id'], (string) $ligne['content_enc']),
         ];
+        // Le cas est lu : ce qui était nouveau (cas, commentaires, mise à jour) ne l'est plus à la
+        // prochaine liste. La réponse garde l'état d'avant la lecture.
+        $maintenant = Dates::toDb($this->clock->now());
+        if ((string) $ligne['sender_id'] === $userId) {
+            $this->db->execute('UPDATE shared_cases SET sender_seen_at = ? WHERE id = ?', [$maintenant, (string) $ligne['id']]);
+        } else {
+            $this->db->execute('UPDATE shared_case_access SET seen_at = ? WHERE case_id = ? AND user_id = ?', [$maintenant, (string) $ligne['id'], $userId]);
+        }
+        return $cas;
+    }
+
+    public const ETATS = ['new', 'in_progress', 'done'];
+
+    /**
+     * Le destinataire dit où il en est du cas (à traiter, en cours, avis rendu) ; l'auteur le lit
+     * dans son suivi. L'auteur n'a pas d'état à donner à son propre cas (404, comme un tiers).
+     *
+     * @return array<string, mixed>
+     */
+    public function setStatus(string $userId, string $id, string $etat): array
+    {
+        if (!in_array($etat, self::ETATS, true)) {
+            throw ApiException::validation('État inconnu.', 'status');
+        }
+        $ligne = $this->accessible($userId, $id);
+        if ((string) $ligne['sender_id'] === $userId) {
+            throw ApiException::notFound('shared_case_not_found', 'Cas introuvable.');
+        }
+        $this->db->execute(
+            'UPDATE shared_case_access SET status = ?, status_at = ? WHERE case_id = ? AND user_id = ?',
+            [$etat, Dates::toDb($this->clock->now()), (string) $ligne['id'], $userId]
+        );
+        return $this->resume($ligne, $userId);
     }
 
     /** L'auteur retire le lien : les destinataires ne lisent plus le cas. */
@@ -435,6 +473,13 @@ final class SharedCases
             'created_at' => $maintenant,
             'updated_at' => $maintenant,
         ]);
+        // Premier commentaire d'un destinataire : son suivi passe de « à traiter » à « en cours ».
+        if ((string) $ligne['sender_id'] !== $userId) {
+            $this->db->execute(
+                "UPDATE shared_case_access SET status = 'in_progress', status_at = ? WHERE case_id = ? AND user_id = ? AND status = 'new'",
+                [Dates::toDb($this->clock->now()), (string) $ligne['id'], $userId]
+            );
+        }
         return $this->commentaireParId($commentaireId, $userId);
     }
 
@@ -594,6 +639,49 @@ final class SharedCases
             'readers' => $auteur === $userId
                 ? (int) $this->db->fetchValue('SELECT COUNT(*) FROM shared_case_access WHERE case_id = ?', [$id])
                 : null,
+        ] + $this->suivi($l, $userId);
+    }
+
+    /**
+     * Suivi du cas pour le compte : ce qui est nouveau depuis sa dernière lecture, et, pour
+     * l'auteur, où en est chaque destinataire.
+     *
+     * @param array<string, mixed> $l
+     * @return array<string, mixed>
+     */
+    private function suivi(array $l, string $userId): array
+    {
+        $id = (string) $l['id'];
+        $auteur = (string) $l['sender_id'] === $userId;
+        $acces = $auteur ? null : $this->db->fetchOne('SELECT seen_at, status FROM shared_case_access WHERE case_id = ? AND user_id = ?', [$id, $userId]);
+        // Dernière lecture : l'auteur a vu son cas en l'envoyant ; un destinataire, peut-être jamais.
+        $vu = $auteur ? (string) ($l['sender_seen_at'] ?? $l['created_at']) : ($acces['seen_at'] ?? null);
+        $nouveaux = (int) $this->db->fetchValue(
+            'SELECT COUNT(*) FROM shared_case_comments WHERE case_id = ? AND (author_id IS NULL OR author_id <> ?)' . ($vu === null ? '' : ' AND created_at > ?'),
+            $vu === null ? [$id, $userId] : [$id, $userId, (string) $vu]
+        );
+        $dernier = $this->db->fetchValue('SELECT MAX(created_at) FROM shared_case_comments WHERE case_id = ?', [$id]);
+        $activite = max((string) $l['created_at'], (string) ($l['content_updated_at'] ?? ''), is_string($dernier) ? $dernier : '');
+        $suivi = [
+            'unread' => !$auteur && $vu === null,
+            'newComments' => $nouveaux,
+            'contentChanged' => !$auteur && $vu !== null && $l['content_updated_at'] !== null && (string) $l['content_updated_at'] > (string) $vu,
+            'lastActivityAt' => Dates::dbToIso($activite),
+            'status' => $auteur ? null : (string) ($acces['status'] ?? 'new'),
         ];
+        if ($auteur) {
+            $suivi['recipients'] = array_map(function (array $a): array {
+                $compte = (string) $a['user_id'];
+                $nom = $this->db->fetchValue('SELECT display_name_enc FROM users WHERE id = ?', [$compte]);
+                return [
+                    'displayName' => is_string($nom) ? $this->cipher->decrypt(null, 'users', 'display_name_enc', $compte, $nom) : null,
+                    'receivedAt' => Dates::dbToIso((string) $a['opened_at']),
+                    'seenAt' => Dates::dbToIso($a['seen_at'] === null ? null : (string) $a['seen_at']),
+                    'status' => (string) $a['status'],
+                    'statusAt' => Dates::dbToIso($a['status_at'] === null ? null : (string) $a['status_at']),
+                ];
+            }, $this->db->fetchAll('SELECT * FROM shared_case_access WHERE case_id = ? ORDER BY opened_at, user_id LIMIT 50', [$id]));
+        }
+        return $suivi;
     }
 }

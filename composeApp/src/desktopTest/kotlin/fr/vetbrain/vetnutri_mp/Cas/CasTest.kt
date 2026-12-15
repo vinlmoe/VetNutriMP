@@ -329,4 +329,71 @@ class CasTest {
         assertFalse(vm.ecran.value.disponible)
         assertNull(vm.ecran.value.erreur)
     }
+
+    @Test
+    fun boiteDeReceptionFiltreeParEtatEtRecherche() {
+        fun recu(id: String, etat: String?, nonLu: Boolean = false, nouveaux: Int = 0, de: String = "Léa", boite: String? = null) =
+                fr.vetbrain.vetnutri_mp.Cas.CasEnvoye(id = id, title = "Cas $id", status = etat, unread = nonLu, newComments = nouveaux,
+                        sender = fr.vetbrain.vetnutri_mp.Cas.PersonneCas("u", de), dropbox = boite)
+        val recus = listOf(
+                recu("a", EtatCas.A_TRAITER, nonLu = true, boite = "TD A3"),
+                recu("b", EtatCas.EN_COURS, de = "Dr Élodie"),
+                recu("c", EtatCas.AVIS_RENDU),
+                // Avis rendu, puis réponse de l'auteur : le cas revient dans « À traiter »
+                recu("d", EtatCas.AVIS_RENDU, nouveaux = 2)
+        )
+        assertEquals(listOf("a", "d"), recus.filtres(FiltreReception.A_TRAITER).map { it.id })
+        assertEquals(listOf("b"), recus.filtres(FiltreReception.EN_COURS).map { it.id })
+        assertEquals(listOf("c"), recus.filtres(FiltreReception.AVIS_RENDUS).map { it.id })
+        assertEquals(4, recus.filtres(FiltreReception.TOUS).size)
+        // Recherche sans accents ni casse : auteur, boîte de dépôt
+        assertEquals(listOf("b"), recus.filtres(FiltreReception.TOUS, "elodie").map { it.id })
+        assertEquals(listOf("a"), recus.filtres(FiltreReception.TOUS, "td a3").map { it.id })
+        assertEquals(2, recus.nouveautes())
+
+        val envoyes = listOf(fr.vetbrain.vetnutri_mp.Cas.CasEnvoye(id = "e", title = "Chat obèse", mine = true,
+                recipients = listOf(fr.vetbrain.vetnutri_mp.Cas.DestinataireCas(displayName = "Pr Martin"))))
+        assertEquals(listOf("e"), envoyes.recherches("martin").map { it.id })
+        assertTrue(envoyes.recherches("dupont").isEmpty())
+    }
+
+    @Test
+    fun leDestinataireDitOuIlEnEst() = runBlocking {
+        var etat = EtatCas.A_TRAITER
+        var nonLu = true
+        val appels = mutableListOf<String>()
+        fun cas() = """{"id": "k-1", "title": "Rex", "mine": false, "status": "$etat", "unread": $nonLu, "newComments": 1}"""
+        val api = object : AppelApi {
+            override suspend fun appelJson(methode: String, chemin: String, corps: String?): String {
+                appels += "$methode $chemin"
+                return when {
+                    chemin == "/cases" -> """{"sent": [], "received": [${cas()}]}"""
+                    chemin == "/case-dropboxes" -> """{"dropboxes": []}"""
+                    chemin == "/cases/k-1/status" -> {
+                        etat = Json.parseToJsonElement(corps!!).jsonObject["status"]!!.jsonPrimitive.content
+                        """{"case": ${cas()}}"""
+                    }
+                    else -> throw ApiException(404, "not_found", "Route inconnue : $methode $chemin")
+                }
+            }
+        }
+        val vm = CasViewModel({ ClientCas(api) }, { "https://vetnutri.fr" }, Dispatchers.Default)
+        // Pastille de l'icône : lecture silencieuse, sans barre de progression
+        vm.chargerEnSilence().join()
+        assertEquals(1, vm.ecran.value.nouveautes)
+        assertEquals(false, vm.ecran.value.chargement)
+        val recu = vm.ecran.value.recus.single()
+        assertTrue(recu.unread)
+
+        vm.changerEtat(recu, EtatCas.AVIS_RENDU).join()
+        assertNull(vm.ecran.value.erreur)
+        assertEquals(EtatCas.AVIS_RENDU, vm.ecran.value.recus.single().status)
+        assertTrue("POST /cases/k-1/status" in appels)
+
+        // Filtre et onglet gardés par le modèle (aller-retour vers la fiche)
+        vm.choisirOnglet(1)
+        vm.choisirFiltre(FiltreReception.TOUS)
+        assertEquals(1, vm.ecran.value.onglet)
+        assertEquals(FiltreReception.TOUS, vm.ecran.value.filtre)
+    }
 }

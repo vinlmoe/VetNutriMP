@@ -105,7 +105,9 @@ data class EcranAdministration(
  */
 class AdministrationSiteViewModel(
         private val fournisseur: suspend () -> ServiceAdministration?,
-        dispatcher: CoroutineDispatcher = AppDispatchers.Main
+        dispatcher: CoroutineDispatcher = AppDispatchers.Main,
+        /** Après une publication : la page (ou l'application) relit la base partagée. */
+        private val apresPublication: () -> Unit = {}
 ) : ViewModel() {
     private val scope = CoroutineScope(dispatcher + SupervisorJob())
 
@@ -457,6 +459,7 @@ class AdministrationSiteViewModel(
     fun publier(notes: String): Job = action { s ->
         if (notes.isBlank()) return@action
         val publication = s.publier(notes)
+        apresPublication()
         lireChangements(s)
         lirePropositions(s)
         _ecran.update {

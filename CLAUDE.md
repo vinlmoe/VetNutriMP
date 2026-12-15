@@ -481,7 +481,7 @@ jamais modifiée par le destinataire (il commente, ou duplique). Trois façons :
 - **boîte de dépôt** : lien permanent d'un compte (`…#depot=<jeton>`, relisible par son propriétaire) ; l'étudiant
   le colle dans le dialogue d'envoi et l'enseignant reçoit le cas sans échange de lien. Il ne sert qu'à déposer.
 Le lien d'un cas (`…#cas=<jeton>`, montré une seule fois, seule son empreinte est gardée) ne périme pas, sauf
-« 30 jours » coché. Serveur : migrations 0015 et 0017 (`shared_cases`, `shared_case_access`,
+« 30 jours » coché. Serveur : migrations 0015, 0017 et 0020 (`shared_cases`, `shared_case_access`,
 `shared_case_comments`, `shared_case_dropboxes` ; titre, contenu, commentaires et jeton de boîte chiffrés par la
 clé du site ; aucune table Room), `Cases/SharedCases`, `Routes/cases.php` (`/cases`, `/cases/open`, `/cases/{id}`,
 `…/content`, `…/revoke`, `…/comments`, `…/resolve`, `/case-dropboxes`, `…/check`). Un tiers reçoit 404 comme
@@ -501,7 +501,18 @@ au-delà de 960 dp, sinon en dialogue) : commentaires de l'ensemble du cas, de l
 affichées et de ses aliments, puis des autres éléments (nommés par `elementsDuCas`, bouton « Afficher »).
 Accroches (`AncreCas`) = identifiants de la fiche de l'auteur : toujours passer par `identifiantDansLeCas` (une
 fiche importée porte des identifiants préfixés). Nature `NatureCommentaire`, réponses, « traité ».
-Tests : `Cas/CasTest`, `ExamensEnLigneTest.ficheDeLectureDUnCasImporteePuisRetiree`,
+**Boîte de réception et suivi** (migration 0020 ; `Cas/SuiviCas.kt`, moteur pur) : l'écran des cas a trois onglets
+(Boîte de réception / Envoyés et suivi / Boîtes de dépôt ; onglet, filtre et recherche dans `EcranCas`). Le
+serveur note la dernière lecture de chacun (`shared_case_access.seen_at`, `shared_cases.sender_seen_at`, posées
+par `GET /cases/{id}`) et rend par cas `unread`, `newComments` (commentaires des autres depuis sa lecture),
+`contentChanged`, `lastActivityAt` (ordre des listes), `status` du destinataire (`EtatCas` : `new`,
+`in_progress` au premier commentaire, `done` ; `POST /cases/{id}/status`, `CasViewModel.changerEtat`) et, pour
+l'auteur, `recipients` (`DestinataireCas` : reçu, lu, état). Filtres `FiltreReception` (un avis rendu qui reçoit
+du nouveau revient dans « À traiter »). Pastille de l'icône des cas : `EcranCas.nouveautes`,
+`chargerEnSilence`. Un serveur sans ces champs : tout est « à traiter », sans pastille.
+**Ouverture** : la fiche de lecture s'importe et se retire en un seul envoi en version web
+(`ExportImportRepository.groupe`, `GroupeEcritures` : `base.ecrire` en ligne, direct ailleurs).
+Tests : `Cas/CasTest`, `DepotsEnLigneTest.ficheDeLectureDUnCasEnUnSeulEnvoi`, `ExamensEnLigneTest.ficheDeLectureDUnCasImporteePuisRetiree`,
 `server/tests/Integration/SharedCasesTest.php`.
 
 ### Robustesse de la synchronisation

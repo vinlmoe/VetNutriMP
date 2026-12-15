@@ -48,7 +48,19 @@ data class CasEnvoye(
         /** Comptes qui ont ouvert le lien (auteur seulement). */
         val readers: Int? = null,
         /** Export JSON de l'animal (lecture d'un cas seulement). */
-        val content: String? = null
+        val content: String? = null,
+        /** Reçu et jamais ouvert (destinataire). */
+        val unread: Boolean = false,
+        /** Commentaires des autres depuis la dernière lecture du compte. */
+        val newComments: Int = 0,
+        /** Fiche vivante modifiée depuis la dernière lecture (destinataire). */
+        val contentChanged: Boolean = false,
+        /** Envoi, mise à jour ou dernier commentaire : ordre des listes. */
+        val lastActivityAt: String? = null,
+        /** Où en est le compte, destinataire du cas ([EtatCas]) ; null pour l'auteur. */
+        val status: String? = null,
+        /** Suivi de chaque destinataire (auteur seulement). */
+        val recipients: List<DestinataireCas>? = null
 )
 
 /** Commentaire de correction accroché à un élément du cas ([AncreCas]), ou réponse ([parentId]). */
@@ -141,6 +153,9 @@ interface ServiceCas {
 
     /** Le cas avec son contenu. */
     suspend fun lire(casId: String): CasEnvoye
+
+    /** Le destinataire dit où il en est ([EtatCas]) ; l'auteur le lit dans son suivi. */
+    suspend fun changerEtat(casId: String, etat: String): CasEnvoye
 
     /** L'auteur retire le lien : les destinataires ne lisent plus le cas. */
     suspend fun retirerLien(casId: String)
@@ -255,6 +270,12 @@ class ClientCas(private val api: AppelApi) : ServiceCas {
             lire("POST", "/cases/open", ReponseCas.serializer(), json.encodeToString(CorpsLien.serializer(), CorpsLien(lien.trim()))).case
 
     override suspend fun lire(casId: String): CasEnvoye = lire("GET", "/cases/${id(casId)}", ReponseCas.serializer()).case
+
+    @Serializable
+    private data class CorpsEtat(val status: String)
+
+    override suspend fun changerEtat(casId: String, etat: String): CasEnvoye =
+            lire("POST", "/cases/${id(casId)}/status", ReponseCas.serializer(), json.encodeToString(CorpsEtat.serializer(), CorpsEtat(etat))).case
 
     override suspend fun retirerLien(casId: String) {
         api.appelJson("POST", "/cases/${id(casId)}/revoke", "{}")

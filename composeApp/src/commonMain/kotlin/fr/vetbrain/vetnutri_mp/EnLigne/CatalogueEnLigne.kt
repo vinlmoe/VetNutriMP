@@ -296,6 +296,8 @@ data class MesureCatalogue(val millisecondes: Long, val lignes: Int, val valeurs
  */
 class CatalogueEnLigne(
         private val valeursDistantes: SourceValeursNutritives? = null,
+        /** Version publiée de la base partagée (null : inconnue) ; sert à savoir quand relire. */
+        private val versionPubliee: (suspend () -> Int?)? = null,
         private val source: suspend () -> SourceInstantane
 ) {
 
@@ -329,8 +331,40 @@ class CatalogueEnLigne(
         contenu ?: withContext(AppDispatchers.IO) { charger() }
     }
 
-    private suspend fun charger(): Contenu {
+    /** Version publiée connue juste avant le dernier chargement réussi. */
+    private var versionLue: Int? = null
+
+    /**
+     * Relit la base partagée si le serveur en a publié une nouvelle version depuis le chargement
+     * (révision acceptée, import) ; vrai si le contenu a changé. Sans chargement préalable, ou si
+     * la version ne se lit pas, rien n'est fait ; une lecture qui échoue garde l'ancien contenu.
+     */
+    suspend fun actualiser(): Boolean {
+        val lire = versionPubliee ?: return false
+        if (contenu == null) return false
+        val publiee = try {
+            withContext(AppDispatchers.IO) { lire() }
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            AppLog.w("CatalogueEnLigne", "Version de la base partagée illisible : ${e.message}")
+            null
+        } ?: return false
+        if (publiee == versionLue) return false
+        return verrou.withLock {
+            val avant = contenu
+            withContext(AppDispatchers.IO) { charger(publiee) }
+            contenu !== avant
+        }
+    }
+
+    private suspend fun charger(versionConnue: Int? = null): Contenu {
         val debut = TimeSource.Monotonic.markNow()
+        val version = versionConnue ?: try {
+            versionPubliee?.invoke()
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            null
+        }
         val s = try {
             source()
         } catch (e: Exception) {
@@ -396,6 +430,9 @@ class CatalogueEnLigne(
         ) { it in idsAliments }
         mesure = MesureCatalogue(debut.elapsedNow().inWholeMilliseconds, lignes, compactes.taille)
         AppLog.d("CatalogueEnLigne", "Base partagée chargée : $mesure (valeurs à la demande : ${partagees.aLaDemande})")
-        return Contenu(tables, partagees, serveur).also { contenu = it }
+        return Contenu(tables, partagees, serveur).also {
+            contenu = it
+            versionLue = version
+        }
     }
 }

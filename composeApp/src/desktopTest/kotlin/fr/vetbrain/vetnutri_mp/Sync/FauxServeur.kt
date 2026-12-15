@@ -102,7 +102,8 @@ class FauxServeur(val espace: String = "ws-1") {
     var autresEspaces: List<String> = emptyList()
     private var compteurCopies = 0
 
-    val requetes = mutableListOf<String>()
+    // Lue par les tests pendant que des lectures de fond écrivent encore : liste sûre entre threads
+    val requetes: MutableList<String> = java.util.concurrent.CopyOnWriteArrayList()
 
     /** Défi anti-robot de l'inscription : bits exigés ; null = pas de défi ([defiConnu] faux : route absente, 404). */
     var difficulteDefi: Int? = null

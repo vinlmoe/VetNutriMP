@@ -789,20 +789,24 @@ class ExamGradingViewModel(
                     val (aliments, references) = fichesCiteesParCopie(contenu)
                     val prete = fr.vetbrain.vetnutri_mp.Data.preparerCasRecu(
                             casId, contenu,
-                            alimentsConnus = aliments.filter { id -> foodRepository?.getFoodById(id) != null }.toSet(),
+                            // Une seule lecture pour tous les aliments cités (en ligne : un appel, pas un par aliment)
+                            alimentsConnus = foodRepository?.getFoodsByUuids(aliments.toList())?.keys.orEmpty(),
                             referencesConnues = references.filter { id -> referenceRepository?.getReferenceEvById(id) != null }.toSet(),
                             lecture = lecture
                     )
                     if (prete.erreur != null) return@launch onFini(null, prete.erreur)
                     if (lecture) {
-                        retirerFicheDeLecture(casId, prete.animalId)
-                        importerCopieComplete(prete)
+                        // Ancienne fiche de lecture retirée et nouvelle importée en un seul enregistrement
+                        exportImportRepository.groupe.grouper {
+                            retirerFicheDeLecture(casId, prete.animalId)
+                            importerCopieComplete(prete)
+                        }
                         val importe = json.decodeFromString(fr.vetbrain.vetnutri_mp.Data.ApiEnvelope.serializer(), prete.json!!)
                         fichesDeLecture[casId] = FicheDeLecture(
                                 prete.animalId.orEmpty(), importe.foods.map { it.uuid }, importe.references.map { it.uuid }
                         )
                     } else if (prete.animalId?.let { animalRepository?.getAnimalById(it) } == null) {
-                        importerCopieComplete(prete)
+                        exportImportRepository.groupe.grouper { importerCopieComplete(prete) }
                     }
                     prete.animalId
                 }
@@ -843,7 +847,11 @@ class ExamGradingViewModel(
         viewModelScope.launch {
             try {
                 verrouCas.withLock {
-                    fichesDeLecture.keys.toList().forEach { casId -> retirerFicheDeLecture(casId, null) }
+                    if (fichesDeLecture.isNotEmpty()) {
+                        exportImportRepository.groupe.grouper {
+                            fichesDeLecture.keys.toList().forEach { casId -> retirerFicheDeLecture(casId, null) }
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()

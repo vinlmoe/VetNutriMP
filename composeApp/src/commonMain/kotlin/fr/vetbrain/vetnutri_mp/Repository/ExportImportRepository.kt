@@ -44,7 +44,9 @@ class ExportImportRepository(
         private val biblioRepository: BiblioRefRepository? = null,
         private val consultationRepository: ConsultationRepository? = null,
         private val recipeRepository: RecipeRepository? = null,
-        private val conseilRepository: ConseilRepository? = null
+        private val conseilRepository: ConseilRepository? = null,
+        /** Regroupement des écritures d'une opération composée (version web : un seul envoi). */
+        val groupe: GroupeEcritures = GroupeEcritures.Direct
 ) {
         class ImportProgressListener(val onProgress: (Double) -> Unit, val onLog: (String) -> Unit)
 
