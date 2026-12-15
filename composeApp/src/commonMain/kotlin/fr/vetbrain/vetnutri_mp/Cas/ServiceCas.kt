@@ -4,6 +4,7 @@ import fr.vetbrain.vetnutri_mp.Examens.AppelApi
 import fr.vetbrain.vetnutri_mp.Sync.ApiException
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -60,7 +61,11 @@ data class CasEnvoye(
         /** Où en est le compte, destinataire du cas ([EtatCas]) ; null pour l'auteur. */
         val status: String? = null,
         /** Suivi de chaque destinataire (auteur seulement). */
-        val recipients: List<DestinataireCas>? = null
+        val recipients: List<DestinataireCas>? = null,
+        /** Délai souhaité par l'auteur ([UrgenceCas]) ; null : non précisé. */
+        val urgency: String? = null,
+        /** Adressé au compte par l'annuaire, sans lien (destinataire). */
+        val addressed: Boolean = false
 )
 
 /** Commentaire de correction accroché à un élément du cas ([AncreCas]), ou réponse ([parentId]). */
@@ -120,7 +125,11 @@ data class OptionsEnvoiCas(
         val vivant: Boolean = false,
         val animalId: String? = null,
         /** Lien d'une boîte de dépôt (ou son jeton). */
-        val depot: String? = null
+        val depot: String? = null,
+        /** Comptes de l'annuaire qui reçoivent le cas aussitôt (5 au plus). */
+        val destinataires: List<String> = emptyList(),
+        /** [UrgenceCas], pour un cas adressé. */
+        val urgence: String? = null
 )
 
 data class CasDuCompte(val envoyes: List<CasEnvoye> = emptyList(), val recus: List<CasEnvoye> = emptyList())
@@ -170,6 +179,21 @@ interface ServiceCas {
     suspend fun traiter(casId: String, commentaireId: String, traite: Boolean): CommentaireCas
 
     suspend fun supprimerCommentaire(casId: String, commentaireId: String)
+
+    /** Recherche dans l'annuaire (inscriptions volontaires) ; null si le serveur ne le connaît pas. */
+    suspend fun annuaire(recherche: String, type: String?, domaine: String?): List<FicheAnnuaire>?
+
+    /** Inscription du compte ; null si le serveur ne connaît pas l'annuaire. */
+    suspend fun monAnnuaire(): MonAnnuaire?
+
+    suspend fun inscrireAnnuaire(domaines: List<String>, structure: String?, localite: String?, presentation: String?, accepteCas: Boolean): FicheAnnuaire
+
+    suspend fun retirerAnnuaire()
+
+    /** Courriels de suivi des cas ([CourrielsCas]) ; null si le serveur ne les connaît pas. */
+    suspend fun courriels(): String?
+
+    suspend fun choisirCourriels(choix: String): String
 }
 
 /** Adresse à transmettre au destinataire ; il la colle dans « Ouvrir un lien ». */
@@ -208,7 +232,8 @@ class ClientCas(private val api: AppelApi) : ServiceCas {
     @Serializable
     private data class CorpsEnvoi(
             val title: String, val message: String?, val content: String, val anonymized: Boolean, val expiresInDays: Int?,
-            val live: Boolean, val animalId: String?, val dropbox: String?
+            val live: Boolean, val animalId: String?, val dropbox: String?,
+            val recipients: List<String>? = null, val urgency: String? = null
     )
 
     @Serializable
@@ -240,7 +265,9 @@ class ClientCas(private val api: AppelApi) : ServiceCas {
     override suspend fun envoyer(titre: String, message: String?, contenu: String, anonymise: Boolean, options: OptionsEnvoiCas): CasCree {
         val corps = CorpsEnvoi(
                 titre.trim(), message?.trim()?.takeIf { it.isNotEmpty() }, contenu, anonymise, options.joursValidite,
-                options.vivant, options.animalId, options.depot?.trim()?.takeIf { it.isNotEmpty() }
+                options.vivant, options.animalId, options.depot?.trim()?.takeIf { it.isNotEmpty() },
+                options.destinataires.distinct().takeIf { it.isNotEmpty() },
+                options.urgence.takeIf { options.destinataires.isNotEmpty() }
         )
         val reponse = lire("POST", "/cases", ReponseCas.serializer(), json.encodeToString(CorpsEnvoi.serializer(), corps))
         return CasCree(reponse.case, reponse.token)
@@ -299,4 +326,55 @@ class ClientCas(private val api: AppelApi) : ServiceCas {
     override suspend fun supprimerCommentaire(casId: String, commentaireId: String) {
         api.appelJson("DELETE", "/cases/${id(casId)}/comments/${id(commentaireId)}", null)
     }
+
+    // --- Annuaire et courriels de suivi ---------------------------------------------------------
+
+    @Serializable
+    private data class ReponseAnnuaire(val entries: List<FicheAnnuaire> = emptyList())
+
+    @Serializable
+    private data class ReponseFiche(val entry: FicheAnnuaire = FicheAnnuaire())
+
+    @Serializable
+    private data class CorpsInscription(
+            val specialties: List<String>, val structure: String?, val city: String?, val presentation: String?, val acceptsCases: Boolean
+    )
+
+    @Serializable
+    private data class Courriels(val mail: String = CourrielsCas.CHAQUE)
+
+    /** Serveur plus ancien, sans annuaire : null. */
+    private suspend fun <T> siConnu(bloc: suspend () -> T): T? = try {
+        bloc()
+    } catch (e: ApiException) {
+        if (e.status == 404) null else throw e
+    }
+
+    override suspend fun annuaire(recherche: String, type: String?, domaine: String?): List<FicheAnnuaire>? = siConnu {
+        val parametres = listOfNotNull(
+                recherche.trim().takeIf { it.isNotEmpty() }?.let { "q=" + it.take(200).encodeURLParameter() },
+                type?.let { "kind=" + it.encodeURLParameter() },
+                domaine?.let { "specialty=" + it.encodeURLParameter() }
+        )
+        lire("GET", "/directory" + if (parametres.isEmpty()) "" else "?" + parametres.joinToString("&"), ReponseAnnuaire.serializer()).entries
+    }
+
+    override suspend fun monAnnuaire(): MonAnnuaire? = siConnu { lire("GET", "/directory/me", MonAnnuaire.serializer()) }
+
+    override suspend fun inscrireAnnuaire(domaines: List<String>, structure: String?, localite: String?, presentation: String?, accepteCas: Boolean): FicheAnnuaire {
+        val corps = CorpsInscription(
+                domaines.distinct(), structure?.trim()?.takeIf { it.isNotEmpty() }, localite?.trim()?.takeIf { it.isNotEmpty() },
+                presentation?.trim()?.takeIf { it.isNotEmpty() }, accepteCas
+        )
+        return lire("PUT", "/directory/me", ReponseFiche.serializer(), json.encodeToString(CorpsInscription.serializer(), corps)).entry
+    }
+
+    override suspend fun retirerAnnuaire() {
+        api.appelJson("DELETE", "/directory/me", null)
+    }
+
+    override suspend fun courriels(): String? = siConnu { lire("GET", "/case-notifications", Courriels.serializer()).mail }
+
+    override suspend fun choisirCourriels(choix: String): String =
+            lire("PUT", "/case-notifications", Courriels.serializer(), json.encodeToString(Courriels.serializer(), Courriels(choix))).mail
 }

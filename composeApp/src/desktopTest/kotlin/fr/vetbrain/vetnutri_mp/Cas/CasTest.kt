@@ -26,6 +26,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -395,5 +396,71 @@ class CasTest {
         vm.choisirFiltre(FiltreReception.TOUS)
         assertEquals(1, vm.ecran.value.onglet)
         assertEquals(FiltreReception.TOUS, vm.ecran.value.filtre)
+    }
+
+    @Test
+    fun unEtudiantAdresseSonCasAUnEnseignantDeLAnnuaire() = runBlocking {
+        val requetes = mutableListOf<Pair<String, String?>>()
+        val api = object : AppelApi {
+            override suspend fun appelJson(methode: String, chemin: String, corps: String?): String {
+                requetes += "$methode $chemin" to corps
+                return when {
+                    chemin == "/directory/me" -> """{"entry": null, "allowed": false, "kind": null}"""
+                    chemin.startsWith("/directory") -> """{"entries": [
+                        {"userId": "u-1", "displayName": "Pr Paul", "kind": "enseignant", "specialties": ["nutrition"], "structure": "École", "acceptsCases": true},
+                        {"userId": "u-2", "displayName": "Dr Fermé", "kind": "veterinaire", "acceptsCases": false}]}"""
+                    chemin == "/case-notifications" && methode == "GET" -> """{"mail": "each"}"""
+                    chemin == "/case-notifications" -> corps!!
+                    chemin == "/cases" && methode == "POST" -> """{"case": {"id": "k-9", "title": "Rex", "mine": true}, "token": "T"}"""
+                    else -> throw ApiException(404, "not_found", "$methode $chemin")
+                }
+            }
+        }
+        val vm = CasViewModel({ ClientCas(api) }, { "https://vetnutri.fr" }, Dispatchers.Unconfined)
+
+        // Un étudiant ne s'inscrit pas : les enseignants lui sont proposés d'abord
+        vm.chargerAnnuaire().join()
+        assertEquals("GET /directory?kind=enseignant", requetes.last().first)
+        assertEquals(listOf("u-1", "u-2"), vm.ecran.value.annuaire.map { it.userId })
+        assertFalse(assertNotNull(vm.ecran.value.monAnnuaire).allowed)
+        assertEquals(CourrielsCas.CHAQUE, vm.ecran.value.courriels)
+        vm.chercherAnnuaire(" élodie lyon ", null, "nephrologie").join()
+        assertEquals("GET /directory?q=%C3%A9lodie%20lyon&specialty=nephrologie", requetes.last().first)
+
+        // Un compte qui ne prend pas de cas ne se choisit pas ; pas de doublon
+        val (paul, ferme) = vm.ecran.value.annuaire
+        vm.ajouterDestinataire(ferme)
+        assertTrue(vm.ecran.value.destinatairesChoisis.isEmpty())
+        vm.ajouterDestinataire(paul)
+        vm.ajouterDestinataire(paul)
+        assertEquals(listOf("u-1"), vm.ecran.value.destinatairesChoisis.map { it.userId })
+
+        vm.envoyer("Rex", "", "a-1", anonymiser = true, options = OptionsEnvoiCas(destinataires = listOf("u-1"), urgence = UrgenceCas.SOUS_48H)) { export() }.join()
+        val envoi = Json.parseToJsonElement(assertNotNull(requetes.last().second)).jsonObject
+        assertEquals(listOf("u-1"), envoi["recipients"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals("soon", envoi["urgency"]!!.jsonPrimitive.content)
+        assertEquals(listOf("Pr Paul"), vm.ecran.value.adresseA)
+        assertTrue(vm.ecran.value.destinatairesChoisis.isEmpty(), "le choix ne vaut que pour cet envoi")
+        vm.oublierLien()
+        assertTrue(vm.ecran.value.adresseA.isEmpty())
+
+        // Sans destinataire, l'urgence ne part pas
+        vm.envoyer("Rex", "", "a-1", anonymiser = true, options = OptionsEnvoiCas(urgence = UrgenceCas.URGENT)) { export() }.join()
+        val simple = Json.parseToJsonElement(assertNotNull(requetes.last().second)).jsonObject
+        assertNull(simple["recipients"])
+        assertNull(simple["urgency"])
+
+        vm.choisirCourriels(CourrielsCas.AUCUN).join()
+        assertEquals(CourrielsCas.AUCUN, vm.ecran.value.courriels)
+
+        // Serveur sans annuaire : l'onglet le dit, sans erreur
+        val ancien = CasViewModel({ ClientCas(object : AppelApi {
+            override suspend fun appelJson(methode: String, chemin: String, corps: String?): String = throw ApiException(404, "not_found", "Route inconnue")
+        }) }, { "https://vetnutri.fr" }, Dispatchers.Unconfined)
+        ancien.chargerAnnuaire().join()
+        assertFalse(ancien.ecran.value.annuaireDisponible)
+        assertNull(ancien.ecran.value.erreur)
+        assertEquals(TypeAnnuaire.ENSEIGNANT, MonAnnuaire(allowed = false).typeProposeParDefaut())
+        assertNull(MonAnnuaire(allowed = true).typeProposeParDefaut())
     }
 }

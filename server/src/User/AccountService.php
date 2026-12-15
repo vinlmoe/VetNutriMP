@@ -59,6 +59,7 @@ final class AccountService
         private readonly AdminLog $adminLog,
         private readonly Clock $clock,
         private readonly ?Revisions $revisions = null,
+        private readonly ?\VetNutri\Cases\Directory $directory = null,
     ) {
     }
 
@@ -237,6 +238,8 @@ final class AccountService
             'roomSchemaVersion' => RoomTables::ROOM_VERSION,
             'profile' => $user->toArray(),
             'terms' => Terms::status($user->termsVersion, Dates::dbToIso($user->termsAcceptedAt)),
+            // Inscription à l'annuaire des référents (null : pas inscrit)
+            'directory' => $this->directory?->export($user->id),
             'security' => [
                 'totpEnabled' => $user->totpEnabled,
                 'recoveryCodesLeft' => (int) $this->db->fetchValue(

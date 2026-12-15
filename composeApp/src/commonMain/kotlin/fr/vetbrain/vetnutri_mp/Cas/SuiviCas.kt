@@ -14,7 +14,10 @@ object EtatCas {
 /** Suivi d'un destinataire, lu par l'auteur du cas ; [displayName] null si le compte n'existe plus. */
 @Serializable
 data class DestinataireCas(
+        val userId: String? = null,
         val displayName: String? = null,
+        /** Adressé par l'annuaire (et non par un lien ou une boîte de dépôt). */
+        val addressed: Boolean = false,
         /** Lien ouvert, ou cas déposé dans sa boîte. */
         val receivedAt: String? = null,
         /** Dernière lecture du cas (null : reçu, jamais ouvert). */

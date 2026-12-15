@@ -8,7 +8,8 @@ declare(strict_types=1);
  *   GET    /cases                         {sent, received}, dernière activité d'abord ; chaque cas porte son suivi :
  *          unread, newComments, contentChanged, lastActivityAt, status (destinataire), recipients (auteur)
  *   POST   /cases {title, content, message?, anonymized?, expiresInDays?, live?, animalId?, dropbox?}  → 201 {case, token}
- *          live : cas vivant (l'auteur renvoie le contenu) ; dropbox : lien d'une boîte de dépôt
+ *          live : cas vivant (l'auteur renvoie le contenu) ; dropbox : lien d'une boîte de dépôt ;
+ *          recipients : comptes de l'annuaire (5 au plus), qui reçoivent le cas aussitôt ; urgency : routine, soon, urgent
  *   POST   /cases/{id}/content {content}  l'auteur d'un cas vivant renvoie sa fiche → {case}
  *   GET    /case-dropboxes                boîtes de dépôt du compte, avec leur lien → {dropboxes}
  *   POST   /case-dropboxes {title}        → 201 {dropbox}
@@ -65,6 +66,8 @@ return static function (Router $r): void {
             ($corps['live'] ?? false) === true,
             $texte($req, 'animalId'),
             $texte($req, 'dropbox'),
+            is_array($corps['recipients'] ?? null) ? array_values($corps['recipients']) : [],
+            $texte($req, 'urgency'),
         );
         return Response::json($resultat, 201);
     });

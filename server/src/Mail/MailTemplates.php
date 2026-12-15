@@ -209,6 +209,52 @@ final class MailTemplates
         ) . self::SIGNATURE);
     }
 
+    /**
+     * Courriels de suivi des cas : ils ne disent rien du cas (ni titre, ni animal, ni contenu),
+     * seulement qu'il y a du nouveau, avec le nom du compte qui l'a fait. $urgence : routine,
+     * soon (sous 48 heures), urgent, ou null.
+     */
+    public function caseAddressed(string $to, ?string $nom, string $auteur, ?string $urgence): Message
+    {
+        $delai = match ($urgence) {
+            'urgent' => ' Il est marqué urgent.',
+            'soon' => ' Une réponse est souhaitée sous 48 heures.',
+            default => '',
+        };
+        return new Message($to, ($urgence === 'urgent' ? 'Urgent : un' : 'Un') . ' cas vous est adressé — VetNutri', sprintf(
+            "%s\n\n%s vous adresse un cas pour avis.%s\n\nIl vous attend dans VetNutri, rubrique « Cas envoyés pour avis » (boîte de réception) :\n\n%s%s",
+            self::salutation($nom),
+            $auteur,
+            $delai,
+            $this->baseUrl . '/',
+            self::DESABONNEMENT
+        ) . self::SIGNATURE);
+    }
+
+    public function caseNewMessage(string $to, ?string $nom, string $auteur): Message
+    {
+        return new Message($to, 'Nouveau message sur un cas — VetNutri', sprintf(
+            "%s\n\n%s a écrit sur un cas que vous suivez dans VetNutri :\n\n%s\n\nVous ne recevrez pas d'autre courriel pour ce cas avant de l'avoir ouvert.%s",
+            self::salutation($nom),
+            $auteur,
+            $this->baseUrl . '/',
+            self::DESABONNEMENT
+        ) . self::SIGNATURE);
+    }
+
+    public function caseAdviceGiven(string $to, ?string $nom, string $referent): Message
+    {
+        return new Message($to, 'Avis rendu sur votre cas — VetNutri', sprintf(
+            "%s\n\n%s a rendu son avis sur un cas que vous lui avez envoyé. Retrouvez-le dans VetNutri, rubrique « Cas envoyés pour avis » (envoyés et suivi) :\n\n%s%s",
+            self::salutation($nom),
+            $referent,
+            $this->baseUrl . '/',
+            self::DESABONNEMENT
+        ) . self::SIGNATURE);
+    }
+
+    private const DESABONNEMENT = "\n\nCes courriels se règlent dans l'écran des cas, onglet « Annuaire ».";
+
     private static function salutation(?string $nom): string
     {
         return $nom === null || $nom === '' ? 'Bonjour,' : 'Bonjour ' . $nom . ',';

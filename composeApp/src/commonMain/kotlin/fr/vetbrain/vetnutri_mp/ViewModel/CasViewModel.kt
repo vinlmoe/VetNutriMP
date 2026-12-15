@@ -5,6 +5,10 @@ import fr.vetbrain.vetnutri_mp.Cas.BoiteDepot
 import fr.vetbrain.vetnutri_mp.Cas.BoiteVerifiee
 import fr.vetbrain.vetnutri_mp.Cas.CasEnvoye
 import fr.vetbrain.vetnutri_mp.Cas.CommentaireCas
+import fr.vetbrain.vetnutri_mp.Cas.DomainesAnnuaire
+import fr.vetbrain.vetnutri_mp.Cas.FicheAnnuaire
+import fr.vetbrain.vetnutri_mp.Cas.MonAnnuaire
+import fr.vetbrain.vetnutri_mp.Cas.typeProposeParDefaut
 import fr.vetbrain.vetnutri_mp.Cas.FiltreReception
 import fr.vetbrain.vetnutri_mp.Cas.OptionsEnvoiCas
 import fr.vetbrain.vetnutri_mp.Cas.ServiceCas
@@ -54,7 +58,19 @@ data class EcranCas(
         /** Onglet, filtre et recherche de l'écran des cas : gardés pendant l'aller-retour vers une fiche. */
         val onglet: Int = 0,
         val filtre: FiltreReception = FiltreReception.A_TRAITER,
-        val recherche: String = ""
+        val recherche: String = "",
+        /** Résultats de la dernière recherche dans l'annuaire. */
+        val annuaire: List<FicheAnnuaire> = emptyList(),
+        /** Faux : le serveur ne connaît pas l'annuaire. */
+        val annuaireDisponible: Boolean = true,
+        /** Inscription du compte connecté (null : pas encore lue). */
+        val monAnnuaire: MonAnnuaire? = null,
+        /** Courriels de suivi ([fr.vetbrain.vetnutri_mp.Cas.CourrielsCas]) ; null : pas encore lus, ou inconnus du serveur. */
+        val courriels: String? = null,
+        /** Destinataires choisis dans l'annuaire pour le prochain envoi. */
+        val destinatairesChoisis: List<FicheAnnuaire> = emptyList(),
+        /** Noms des comptes à qui le cas qui vient d'être envoyé a été adressé. */
+        val adresseA: List<String> = emptyList()
 ) {
     /** Cas reçus ou envoyés qui ont du nouveau à lire (pastille de l'icône des cas). */
     val nouveautes: Int get() = recus.nouveautes() + envoyes.nouveautes()
@@ -147,7 +163,7 @@ class CasViewModel(
 
     fun effacerMessage() = _ecran.update { it.copy(message = null, erreur = null) }
 
-    fun oublierLien() = _ecran.update { it.copy(lienCree = null, depotFait = null) }
+    fun oublierLien() = _ecran.update { it.copy(lienCree = null, depotFait = null, adresseA = emptyList()) }
 
     fun signaler(erreur: String) = _ecran.update { it.copy(erreur = erreur, message = null) }
 
@@ -243,11 +259,13 @@ class CasViewModel(
             _ecran.update { it.copy(erreur = e.message ?: translate("cas.erreur")) }
             return@action
         }
+        val choisis = _ecran.value.destinatairesChoisis.filter { it.userId in options.destinataires }
         val cree = s.envoyer(titre, message, contenu, anonymiser, options.copy(animalId = animalId, depot = depot))
         contenusEnvoyes[cree.cas.id] = contenu
         _ecran.update {
             it.copy(lienCree = lienDuCas(site(), cree.jeton), depotFait = boite, boiteVerifiee = boite ?: it.boiteVerifiee,
-                    dernierDepot = depot ?: it.dernierDepot, envoyes = listOf(cree.cas) + it.envoyes)
+                    dernierDepot = depot ?: it.dernierDepot, envoyes = listOf(cree.cas) + it.envoyes,
+                    adresseA = choisis.map { c -> c.displayName }, destinatairesChoisis = emptyList())
         }
     }
 
@@ -313,4 +331,66 @@ class CasViewModel(
 
     /** Le lien de dépôt saisi a changé : la boîte vérifiée ne vaut plus. */
     fun oublierBoiteVerifiee() = _ecran.update { it.copy(boiteVerifiee = null) }
+
+    // --- Annuaire (inscription volontaire) et courriels de suivi --------------------------------
+
+    /**
+     * Lit l'inscription du compte et ses courriels de suivi, puis cherche dans l'annuaire : les
+     * enseignants d'abord pour un compte qui ne peut pas s'inscrire (étudiant).
+     */
+    fun chargerAnnuaire(): Job = action { s ->
+        val mon = s.monAnnuaire()
+        if (mon == null) {
+            _ecran.update { it.copy(annuaireDisponible = false) }
+            return@action
+        }
+        val courriels = s.courriels()
+        _ecran.update { it.copy(monAnnuaire = mon, courriels = courriels, annuaireDisponible = true) }
+        lireAnnuaire(s, "", mon.typeProposeParDefaut(), null)
+    }
+
+    private suspend fun lireAnnuaire(s: ServiceCas, recherche: String, type: String?, domaine: String?) {
+        val fiches = s.annuaire(recherche, type, domaine)
+        _ecran.update { it.copy(annuaire = fiches.orEmpty(), annuaireDisponible = fiches != null) }
+    }
+
+    fun chercherAnnuaire(recherche: String, type: String?, domaine: String?): Job = action { lireAnnuaire(it, recherche, type, domaine) }
+
+    /** Inscrit le compte dans l'annuaire (ou modifie son inscription). */
+    fun enregistrerAnnuaire(domaines: List<String>, structure: String, localite: String, presentation: String, accepteCas: Boolean): Job = action { s ->
+        val fiche = s.inscrireAnnuaire(domaines.filter { it in DomainesAnnuaire.TOUS }.take(DomainesAnnuaire.MAX), structure, localite, presentation, accepteCas)
+        _ecran.update { e ->
+            e.copy(monAnnuaire = (e.monAnnuaire ?: MonAnnuaire(allowed = true, kind = fiche.kind)).copy(entry = fiche),
+                    annuaire = if (e.annuaire.any { it.userId == fiche.userId }) e.annuaire.map { if (it.userId == fiche.userId) fiche else it } else e.annuaire,
+                    message = translate("annuaire.enregistre"))
+        }
+    }
+
+    /** Retire le compte de l'annuaire : on ne le trouve plus, on ne lui adresse plus de cas. */
+    fun retirerAnnuaire(): Job = action { s ->
+        s.retirerAnnuaire()
+        _ecran.update { e ->
+            e.copy(monAnnuaire = e.monAnnuaire?.copy(entry = null), annuaire = e.annuaire.filterNot { it.mine },
+                    message = translate("annuaire.retire"))
+        }
+    }
+
+    fun choisirCourriels(choix: String): Job = action { s ->
+        val retenu = s.choisirCourriels(choix)
+        _ecran.update { it.copy(courriels = retenu) }
+    }
+
+    /** Ajoute un destinataire au prochain envoi (5 au plus ; pas soi-même, ni un compte qui refuse les cas). */
+    fun ajouterDestinataire(fiche: FicheAnnuaire) = _ecran.update { e ->
+        if (fiche.mine || !fiche.acceptsCases || e.destinatairesChoisis.any { it.userId == fiche.userId } ||
+                e.destinatairesChoisis.size >= DESTINATAIRES_MAX) e
+        else e.copy(destinatairesChoisis = e.destinatairesChoisis + fiche)
+    }
+
+    fun retirerDestinataire(userId: String) = _ecran.update { e -> e.copy(destinatairesChoisis = e.destinatairesChoisis.filter { it.userId != userId }) }
+
+    companion object {
+        /** Destinataires d'un envoi, au plus (comme le serveur). */
+        const val DESTINATAIRES_MAX = 5
+    }
 }

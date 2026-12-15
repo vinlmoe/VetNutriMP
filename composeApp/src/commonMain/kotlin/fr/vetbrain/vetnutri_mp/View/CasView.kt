@@ -63,6 +63,7 @@ import fr.vetbrain.vetnutri_mp.Components.AdaptiveTabRow
 import fr.vetbrain.vetnutri_mp.Cas.CommentaireCas
 import fr.vetbrain.vetnutri_mp.Cas.NatureCommentaire
 import fr.vetbrain.vetnutri_mp.Cas.OptionsEnvoiCas
+import fr.vetbrain.vetnutri_mp.Cas.UrgenceCas
 import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
 import fr.vetbrain.vetnutri_mp.Components.TopBar
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
@@ -119,11 +120,12 @@ private fun ListesDeCas(ecran: EcranCas, viewModel: CasViewModel, onOuvrir: (Cas
     var aSupprimer by remember { mutableStateOf<CasEnvoye?>(null) }
     val nouveauxRecus = ecran.recus.nouveautes()
     val nouveauxEnvoyes = ecran.envoyes.nouveautes()
-    AdaptiveTabRow(selectedTabIndex = ecran.onglet, tabCount = 3, minTabWidth = 150.dp) {
+    AdaptiveTabRow(selectedTabIndex = ecran.onglet, tabCount = 4, minTabWidth = 150.dp) {
         listOf(
                 translate("cas.onglet.reception") to nouveauxRecus,
                 translate("cas.onglet.suivi") to nouveauxEnvoyes,
-                translate("cas.onglet.boites") to 0
+                translate("cas.onglet.boites") to 0,
+                translate("cas.onglet.annuaire") to 0
         ).forEachIndexed { i, (titre, nouveaux) ->
             Tab(selected = ecran.onglet == i, onClick = { viewModel.choisirOnglet(i) }, text = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -136,7 +138,8 @@ private fun ListesDeCas(ecran: EcranCas, viewModel: CasViewModel, onOuvrir: (Cas
     when (ecran.onglet) {
         0 -> BoiteDeReception(ecran, viewModel, onOuvrir, onDupliquer) { aSupprimer = it }
         1 -> SuiviDesEnvois(ecran, viewModel, onOuvrir) { aSupprimer = it }
-        else -> BoitesDeDepot(ecran, viewModel)
+        2 -> BoitesDeDepot(ecran, viewModel)
+        else -> OngletAnnuaire(ecran, viewModel)
     }
 
     aSupprimer?.let { cas ->
@@ -323,6 +326,7 @@ private fun resumeDuCas(cas: CasEnvoye): String = listOfNotNull(
         else translate("cas.de", cas.sender?.displayName ?: translate("consultation.auteur.inconnu")),
         dateHeureIsoLisible(cas.createdAt),
         cas.dropbox?.let { translate("cas.depot.dans", it) },
+        translate("cas.adresse").takeIf { cas.addressed },
         when {
             !cas.live -> translate("cas.fige.court")
             cas.updatedAt != null -> translate("cas.vivant.majLe", dateHeureIsoLisible(cas.updatedAt))
@@ -345,6 +349,10 @@ private fun CarteCas(cas: CasEnvoye, onOuvrir: () -> Unit, actions: @Composable 
                         cas.title, style = MaterialTheme.typography.subtitle1, modifier = Modifier.weight(1f, fill = false),
                         fontWeight = if (cas.aDuNouveau) FontWeight.Bold else FontWeight.Medium
                 )
+                when (cas.urgency) {
+                    UrgenceCas.URGENT -> Pastille(translate(UrgenceCas.cle(UrgenceCas.URGENT)), VetNutriColors.Error)
+                    UrgenceCas.SOUS_48H -> Pastille(translate(UrgenceCas.cle(UrgenceCas.SOUS_48H)), VetNutriColors.Primary)
+                }
                 if (cas.unread) Pastille(translate("cas.nouveau"), VetNutriColors.Primary)
                 if (cas.newComments > 0) Pastille(translate("cas.nouveauxCommentaires", cas.newComments.toString()), VetNutriColors.Primary)
                 if (cas.contentChanged) Pastille(translate("cas.misAJour"), VetNutriColors.Primary)
@@ -615,6 +623,9 @@ fun DialogueEnvoyerCas(
     var vivant by remember { mutableStateOf(false) }
     var limite by remember { mutableStateOf(false) }
     var depot by remember { mutableStateOf(ecran.dernierDepot) }
+    var urgence by remember { mutableStateOf(UrgenceCas.ROUTINE) }
+    var choixDestinataires by remember { mutableStateOf(false) }
+    val destinataires = ecran.destinatairesChoisis
     val fermer = { viewModel.oublierLien(); viewModel.effacerMessage(); onDismiss() }
     val lien = ecran.lienCree
     AlertDialog(
@@ -634,12 +645,41 @@ fun DialogueEnvoyerCas(
                                     style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium
                             )
                         }
-                        Text(translate(if (ecran.depotFait == null) "cas.envoi.fait" else "cas.envoi.fait.depot"), style = MaterialTheme.typography.body2)
+                        if (ecran.adresseA.isNotEmpty()) {
+                            Text(translate("cas.adresse.fait", ecran.adresseA.joinToString(", ")), style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium)
+                        }
+                        Text(translate(if (ecran.depotFait == null && ecran.adresseA.isEmpty()) "cas.envoi.fait" else "cas.envoi.fait.depot"), style = MaterialTheme.typography.body2)
                         SelectionContainer { Text(lien, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium) }
                         OutlinedButton(onClick = { pressePapiers.setText(AnnotatedString(lien)) }) { Text(translate("cas.lien.copier")) }
                         Text(translate("cas.envoi.unique"), style = MaterialTheme.typography.caption)
                     } else {
                         Text(translate("cas.envoi.aide"), style = MaterialTheme.typography.body2)
+                        // Destinataires choisis dans l'annuaire : ils reçoivent le cas sans lien
+                        Text(translate("cas.envoi.adresser"), style = MaterialTheme.typography.subtitle2)
+                        destinataires.forEach { d ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                        listOfNotNull(d.displayName, d.structure).joinToString(" · "),
+                                        style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = { viewModel.retirerDestinataire(d.userId) }) { Text(translate("cas.envoi.adresser.retirer")) }
+                            }
+                        }
+                        OutlinedButton(onClick = { choixDestinataires = true }, enabled = ecran.disponible) {
+                            Text(translate(if (destinataires.isEmpty()) "cas.envoi.adresser.choisir" else "cas.envoi.adresser.autre"))
+                        }
+                        if (destinataires.isNotEmpty()) {
+                            Text(translate("cas.envoi.urgence"), style = MaterialTheme.typography.subtitle2)
+                            UrgenceCas.TOUTES.forEach { valeur ->
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { urgence = valeur }) {
+                                    RadioButton(
+                                            selected = urgence == valeur, onClick = { urgence = valeur },
+                                            colors = RadioButtonDefaults.colors(selectedColor = VetNutriColors.Primary)
+                                    )
+                                    Text(translate(UrgenceCas.cle(valeur)), style = MaterialTheme.typography.body2)
+                                }
+                            }
+                        }
                         OutlinedTextField(
                                 value = titre, onValueChange = { titre = it.take(200) }, singleLine = true,
                                 label = { Text(translate("cas.envoi.titre")) }, modifier = Modifier.fillMaxWidth()
@@ -692,15 +732,25 @@ fun DialogueEnvoyerCas(
                             onClick = {
                                 viewModel.envoyer(
                                         titre, message, animal.uuid, anonymiser,
-                                        OptionsEnvoiCas(joursValidite = if (limite) 30 else null, vivant = vivant, depot = depot),
+                                        OptionsEnvoiCas(
+                                                joursValidite = if (limite) 30 else null, vivant = vivant, depot = depot,
+                                                destinataires = destinataires.map { it.userId }, urgence = urgence
+                                        ),
                                         exporterAnimal
                                 )
                             },
                             enabled = titre.isNotBlank() && !ecran.chargement && ecran.disponible,
                             colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
-                    ) { Text(translate(if (depot.isBlank()) "cas.envoi.envoyer" else "cas.envoi.deposer")) }
+                    ) {
+                        Text(translate(when {
+                            destinataires.isNotEmpty() -> "cas.envoi.adresser.bouton"
+                            depot.isBlank() -> "cas.envoi.envoyer"
+                            else -> "cas.envoi.deposer"
+                        }))
+                    }
                 }
             },
             dismissButton = { TextButton(onClick = fermer) { Text(translate(if (lien == null) "general.cancel" else "examens.fermer")) } }
     )
+    if (choixDestinataires) DialogueChoixDestinataires(viewModel) { choixDestinataires = false }
 }

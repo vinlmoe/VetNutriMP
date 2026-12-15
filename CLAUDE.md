@@ -515,6 +515,21 @@ par `GET /cases/{id}`) et rend par cas `unread`, `newComments` (commentaires des
 l'auteur, `recipients` (`DestinataireCas` : reçu, lu, état). Filtres `FiltreReception` (un avis rendu qui reçoit
 du nouveau revient dans « À traiter »). Pastille de l'icône des cas : `EcranCas.nouveautes`,
 `chargerEnSilence`. Un serveur sans ces champs : tout est « à traiter », sans pastille.
+**Annuaire et cas adressés** (migration 0021) : annuaire des référents et des enseignants, **inscription volontaire
+seulement** (un compte vétérinaire ou enseignant s'inscrit lui-même, s'en retire quand il veut : ligne effacée ; un
+étudiant consulte sans s'inscrire). Montré : nom, type (suit le type du compte), domaines (liste fermée
+`Cases/Directory::DOMAINES` = `Cas/Annuaire.kt` `DomainesAnnuaire.TOUS`, à changer ensemble avec les textes
+`annuaire.domaine.…`), structure, localité, présentation (chiffrées), « accepte des cas » ; jamais l'adresse ni le numéro
+d'ordre. `POST /cases` accepte `recipients` (5 comptes de l'annuaire qui acceptent des cas, sinon 422) et `urgency` :
+le destinataire reçoit le cas aussitôt, sans lien (`shared_case_access.addressed`). Courriels de suivi
+(`Cases/CaseNotifications`, `users.case_mail`, `/case-notifications`) : cas adressé, nouveau message (un seul par cas
+tant que le compte ne l'a pas relu : `notified_at`), avis rendu ; **rien du cas** (ni titre, ni animal, ni contenu).
+Serveur : `Cases/Directory`, `Routes/directory.php` (`/directory`, `/directory/me`), inscription dans l'export du compte.
+Client : `ServiceCas.annuaire` / `monAnnuaire` / `inscrireAnnuaire` / `courriels` (404 : `annuaireDisponible` faux),
+`CasViewModel.chargerAnnuaire` (enseignants proposés d'abord à un compte qui ne peut pas s'inscrire :
+`typeProposeParDefaut`), `ajouterDestinataire` ; vues `View/AnnuaireCasView.kt` (onglet « Annuaire » de l'écran des
+cas, `DialogueChoixDestinataires` du dialogue d'envoi). Tests : `CasTest.unEtudiantAdresseSonCasAUnEnseignantDeLAnnuaire`,
+`server/tests/Integration/AnnuaireTest.php`.
 **Ouverture** : la fiche de lecture s'importe et se retire en un seul envoi en version web
 (`ExportImportRepository.groupe`, `GroupeEcritures` : `base.ecrire` en ligne, direct ailleurs).
 Tests : `Cas/CasTest`, `DepotsEnLigneTest.ficheDeLectureDUnCasEnUnSeulEnvoi`, `ExamensEnLigneTest.ficheDeLectureDUnCasImporteePuisRetiree`,

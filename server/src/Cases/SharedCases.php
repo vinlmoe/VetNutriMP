@@ -19,6 +19,10 @@ use VetNutri\Support\Uuid;
  * Boîte de dépôt : lien permanent d'un compte (un enseignant) où d'autres comptes déposent leurs
  * cas ; il ne sert qu'à déposer, jamais à lire.
  *
+ * Cas adressé : l'auteur choisit ses destinataires dans l'annuaire (Directory, inscription
+ * volontaire) ; ils le reçoivent aussitôt, sans lien, et un courriel les prévient
+ * (CaseNotifications), comme les messages et l'avis rendu qui suivent.
+ *
  * Accès à un cas : son auteur, et tout compte qui l'a ouvert par son lien (shared_case_access).
  * Un cas retiré par son auteur ou expiré ne s'ouvre plus et ne se lit plus par les
  * destinataires ; l'auteur le voit encore dans sa liste jusqu'à sa suppression.
@@ -37,11 +41,16 @@ final class SharedCases
     private const MESSAGE_MAX = 2000;
     private const COMMENTAIRE_MAX = 4000;
     private const DUREE_MAX_JOURS = 365;
+    /** Destinataires choisis dans l'annuaire, au plus, par envoi. */
+    public const DESTINATAIRES_MAX = 5;
+    public const URGENCES = ['routine', 'soon', 'urgent'];
 
     public function __construct(
         private readonly Database $db,
         private readonly FieldCipher $cipher,
         private readonly Clock $clock,
+        private readonly ?Directory $directory = null,
+        private readonly ?CaseNotifications $notifications = null,
     ) {
     }
 
@@ -60,7 +69,32 @@ final class SharedCases
         bool $vivant = false,
         ?string $animalId = null,
         ?string $depot = null,
+        array $destinataires = [],
+        ?string $urgence = null,
     ): array {
+        if ($urgence !== null && !in_array($urgence, self::URGENCES, true)) {
+            throw ApiException::validation('Urgence inconnue.', 'urgency');
+        }
+        $adresses = [];
+        foreach ($destinataires as $d) {
+            if (!is_string($d) || !Uuid::isValid($d)) {
+                throw ApiException::validation('Destinataire invalide.', 'recipients');
+            }
+            $adresses[$d] = true;
+        }
+        $adresses = array_keys($adresses);
+        if (count($adresses) > self::DESTINATAIRES_MAX) {
+            throw ApiException::validation('Cinq destinataires au plus.', 'recipients');
+        }
+        if (in_array($userId, $adresses, true)) {
+            throw ApiException::validation('Vous ne pouvez pas vous adresser un cas.', 'recipients');
+        }
+        foreach ($adresses as $d) {
+            // Seul l'annuaire (inscription volontaire) dit qui accepte de recevoir des cas
+            if ($this->directory === null || !$this->directory->acceptsCases($d)) {
+                throw ApiException::validation('Ce destinataire n\'est plus dans l\'annuaire ou n\'accepte pas de cas.', 'recipients');
+            }
+        }
         $titre = trim($titre);
         if ($titre === '' || mb_strlen($titre) > self::TITRE_MAX) {
             throw ApiException::validation('Le titre du cas est obligatoire (200 caractères au plus).', 'title');
@@ -84,7 +118,7 @@ final class SharedCases
             throw ApiException::validation('Durée de validité invalide (1 à 365 jours).', 'expiresInDays');
         }
 
-        return $this->db->transaction(function () use ($userId, $titre, $message, $contenu, $taille, $anonymise, $joursValidite, $vivant, $animalId, $depot): array {
+        $resultat = $this->db->transaction(function () use ($userId, $titre, $message, $contenu, $taille, $anonymise, $joursValidite, $vivant, $animalId, $depot, $adresses, $urgence): array {
             $compte = $this->db->fetchOne('SELECT status FROM users WHERE id = ? FOR UPDATE', [$userId]);
             if ($compte === null || $compte['status'] !== 'active') {
                 throw ApiException::forbidden('account_not_validated', 'Compte non validé.');
@@ -107,6 +141,7 @@ final class SharedCases
                 'sender_id' => $userId,
                 'dropbox_id' => $boite === null ? null : (string) $boite['id'],
                 'live' => $vivant ? 1 : 0,
+                'urgency' => $urgence,
                 'source_animal_id' => $animalId,
                 'title_enc' => $this->cipher->encrypt(null, 'shared_cases', 'title_enc', $id, $titre),
                 'message_enc' => $this->cipher->encryptNullable(null, 'shared_cases', 'message_enc', $id, $message),
@@ -123,8 +158,20 @@ final class SharedCases
                     'opened_at' => Dates::toDb($maintenant),
                 ]);
             }
+            foreach ($adresses as $d) {
+                $this->db->execute(
+                    'INSERT INTO shared_case_access (case_id, user_id, opened_at, addressed) VALUES (?, ?, ?, 1)
+                     ON DUPLICATE KEY UPDATE addressed = 1',
+                    [$id, $d, Dates::toDb($maintenant)]
+                );
+            }
             return ['case' => $this->resume($this->ligne($id), $userId), 'token' => $jeton];
         });
+        // Après l'écriture : un courriel qui ne part pas n'annule rien
+        if ($adresses !== []) {
+            $this->notifications?->addressed((string) $resultat['case']['id'], $userId, $adresses, $urgence);
+        }
+        return $resultat;
     }
 
     /**
@@ -369,6 +416,10 @@ final class SharedCases
         if ((string) $ligne['sender_id'] === $userId) {
             throw ApiException::notFound('shared_case_not_found', 'Cas introuvable.');
         }
+        $avant = $this->db->fetchValue('SELECT status FROM shared_case_access WHERE case_id = ? AND user_id = ?', [(string) $ligne['id'], $userId]);
+        if ($etat === 'done' && $avant !== 'done') {
+            $this->notifications?->adviceGiven($ligne, $userId);
+        }
         $this->db->execute(
             'UPDATE shared_case_access SET status = ?, status_at = ? WHERE case_id = ? AND user_id = ?',
             [$etat, Dates::toDb($this->clock->now()), (string) $ligne['id'], $userId]
@@ -480,6 +531,7 @@ final class SharedCases
                 [Dates::toDb($this->clock->now()), (string) $ligne['id'], $userId]
             );
         }
+        $this->notifications?->newMessage($ligne, $userId);
         return $this->commentaireParId($commentaireId, $userId);
     }
 
@@ -625,6 +677,8 @@ final class SharedCases
             'mine' => $auteur === $userId,
             'anonymized' => (int) $l['anonymized'] === 1,
             'live' => (int) $l['live'] === 1,
+            // Délai souhaité par l'auteur (routine, soon, urgent) ; null : non précisé
+            'urgency' => isset($l['urgency']) ? (string) $l['urgency'] : null,
             // Animal d'origine : l'application de l'auteur y retrouve ses cas à tenir à jour.
             'animalId' => $auteur === $userId && $l['source_animal_id'] !== null ? (string) $l['source_animal_id'] : null,
             'dropbox' => $l['dropbox_id'] === null ? null : $this->titreBoite((string) $l['dropbox_id']),
@@ -653,7 +707,7 @@ final class SharedCases
     {
         $id = (string) $l['id'];
         $auteur = (string) $l['sender_id'] === $userId;
-        $acces = $auteur ? null : $this->db->fetchOne('SELECT seen_at, status FROM shared_case_access WHERE case_id = ? AND user_id = ?', [$id, $userId]);
+        $acces = $auteur ? null : $this->db->fetchOne('SELECT seen_at, status, addressed FROM shared_case_access WHERE case_id = ? AND user_id = ?', [$id, $userId]);
         // Dernière lecture : l'auteur a vu son cas en l'envoyant ; un destinataire, peut-être jamais.
         $vu = $auteur ? (string) ($l['sender_seen_at'] ?? $l['created_at']) : ($acces['seen_at'] ?? null);
         $nouveaux = (int) $this->db->fetchValue(
@@ -668,13 +722,17 @@ final class SharedCases
             'contentChanged' => !$auteur && $vu !== null && $l['content_updated_at'] !== null && (string) $l['content_updated_at'] > (string) $vu,
             'lastActivityAt' => Dates::dbToIso($activite),
             'status' => $auteur ? null : (string) ($acces['status'] ?? 'new'),
+            // Adressé au compte par son auteur (annuaire), sans lien
+            'addressed' => !$auteur && (int) ($acces['addressed'] ?? 0) === 1,
         ];
         if ($auteur) {
             $suivi['recipients'] = array_map(function (array $a): array {
                 $compte = (string) $a['user_id'];
                 $nom = $this->db->fetchValue('SELECT display_name_enc FROM users WHERE id = ?', [$compte]);
                 return [
+                    'userId' => $compte,
                     'displayName' => is_string($nom) ? $this->cipher->decrypt(null, 'users', 'display_name_enc', $compte, $nom) : null,
+                    'addressed' => (int) ($a['addressed'] ?? 0) === 1,
                     'receivedAt' => Dates::dbToIso((string) $a['opened_at']),
                     'seenAt' => Dates::dbToIso($a['seen_at'] === null ? null : (string) $a['seen_at']),
                     'status' => (string) $a['status'],

@@ -475,6 +475,7 @@ final class App
             $this->adminLog(),
             $this->clock(),
             $this->revisions(),
+            $this->directory(),
         ));
     }
 
@@ -502,6 +503,30 @@ final class App
         return $this->service('sharedCases', fn (): \VetNutri\Cases\SharedCases => new \VetNutri\Cases\SharedCases(
             $this->db(),
             $this->cipher(),
+            $this->clock(),
+            $this->directory(),
+            $this->caseNotifications(),
+        ));
+    }
+
+    /** Annuaire des référents et des enseignants (inscription volontaire). */
+    public function directory(): \VetNutri\Cases\Directory
+    {
+        return $this->service('directory', fn (): \VetNutri\Cases\Directory => new \VetNutri\Cases\Directory(
+            $this->db(),
+            $this->cipher(),
+            $this->clock(),
+        ));
+    }
+
+    /** Courriels de suivi des cas (adressé, message, avis rendu). */
+    public function caseNotifications(): \VetNutri\Cases\CaseNotifications
+    {
+        return $this->service('caseNotifications', fn (): \VetNutri\Cases\CaseNotifications => new \VetNutri\Cases\CaseNotifications(
+            $this->db(),
+            $this->cipher(),
+            $this->mailer(),
+            $this->mailTemplates(),
             $this->clock(),
         ));
     }
