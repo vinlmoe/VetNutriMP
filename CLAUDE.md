@@ -530,6 +530,16 @@ Client : `ServiceCas.annuaire` / `monAnnuaire` / `inscrireAnnuaire` / `courriels
 `typeProposeParDefaut`), `ajouterDestinataire` ; vues `View/AnnuaireCasView.kt` (onglet « Annuaire » de l'écran des
 cas, `DialogueChoixDestinataires` du dialogue d'envoi). Tests : `CasTest.unEtudiantAdresseSonCasAUnEnseignantDeLAnnuaire`,
 `server/tests/Integration/AnnuaireTest.php`.
+**Par adresse électronique** (`emails`, 5 destinataires en tout, 30 adresses par jour) : compte actif de l'adresse →
+reçu aussitôt (`via_email`) et courriel ; sans compte → invitation à s'inscrire (`shared_case_invites`, adresse
+chiffrée + index aveugle, 30 jours, remise au compte à sa première liste de cas : `remettreInvitations`, purge
+`caseInvites`). L'auteur ne voit **jamais** si l'adresse avait un compte : `invitations` (adresses saisies) et
+destinataire par adresse dans `recipients` seulement après ouverture. **Retour de référé** (`replyTo`) : depuis le
+duplicata d'un cas reçu (`casRecuDOrigine`, préfixe `copie-<cas>-1-`), le dialogue d'envoi propose le retour à son
+auteur, sans passer par l'annuaire ; `replyTo` {id, titre} si le cas d'origine se lit encore, courriel « Retour de
+référé ». **Lecture seule** (`readOnly`) : pas de « Dupliquer » chez le destinataire (protection de l'application,
+pas technique : le contenu reste lisible). Tests : `CasTest.retourDeRefereEtEnvoiParAdresse`,
+`AnnuaireTest::testCasAdresseParCourrielEtRetourDeRefere`.
 **Ouverture** : la fiche de lecture s'importe et se retire en un seul envoi en version web
 (`ExportImportRepository.groupe`, `GroupeEcritures` : `base.ecrire` en ligne, direct ailleurs).
 Tests : `Cas/CasTest`, `DepotsEnLigneTest.ficheDeLectureDUnCasEnUnSeulEnvoi`, `ExamensEnLigneTest.ficheDeLectureDUnCasImporteePuisRetiree`,

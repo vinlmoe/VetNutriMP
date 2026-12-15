@@ -92,7 +92,8 @@ final class SharedCases
             if ($c === '' || strlen($c) > 254 || filter_var($c, FILTER_VALIDATE_EMAIL) === false) {
                 throw ApiException::validation('Adresse électronique invalide.', 'emails');
             }
-            $adressesCourriel[mb_strtolower($c)] = $c;
+            // Première saisie gardée telle quelle
+            $adressesCourriel[mb_strtolower($c)] ??= $c;
         }
         $adressesCourriel = array_values($adressesCourriel);
         if ($adressesCourriel !== [] && $this->blindIndex === null) {
