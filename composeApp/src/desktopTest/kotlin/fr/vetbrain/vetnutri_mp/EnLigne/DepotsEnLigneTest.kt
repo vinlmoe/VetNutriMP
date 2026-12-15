@@ -424,6 +424,12 @@ class DepotsEnLigneTest {
         assertEquals(1, requetesEnvoi() - envois)
         assertEquals(3, assertNotNull(c.animaux.getAnimalById("cas-animal")).consultations.size)
         assertEquals("Aliment du cas 6", c.aliments.getFoodById("cas-aliment-6")?.nom)
+        // Choisir une consultation de la fiche : relue par son identifiant, avec sa ration
+        (1..3).forEach { n ->
+            val relue = assertNotNull(c.consultations.getConsultationById("cas-consult-$n"), "consultation $n")
+            assertEquals("Ration $n", relue.rations.single().name)
+            assertEquals(6, relue.rations.single().alimentMutableList.size)
+        }
 
         envois = requetesEnvoi()
         c.exportImport.groupe.grouper {

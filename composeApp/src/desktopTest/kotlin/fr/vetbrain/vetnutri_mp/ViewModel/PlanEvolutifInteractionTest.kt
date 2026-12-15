@@ -189,6 +189,19 @@ class PlanEvolutifInteractionTest {
     }
 
     @Test
+    fun lectureSeule_choisirUneAutreConsultation() = run {
+        consultationEnBase()
+        repo.saveConsultation(ConsultationEv(uuid = "c2", idAnim = "a", weight = 7.0))
+        // Fiche ouverte en lecture seule (cas reçu, copie d'examen) sur la consultation « c »
+        vm.setAnimal(AnimalEv(uuid = "a", nom = "Rex"), consultationASelectionner = "c", lectureSeule = true); idle()
+        attendreQue { vm.selectedConsultation.value?.uuid == "c" }
+        vm.selectConsultation(ConsultationEv(uuid = "c2", idAnim = "a")); idle()
+        attendreQue { vm.selectedConsultation.value?.uuid == "c2" }
+        assertEquals(7.0, consultation().weight)
+        delay(500)
+    }
+
+    @Test
     fun lectureSeule_aucuneEcritureEnBase() = run {
         val c = consultationEnBase()
         attendreQue { vm.selectedConsultation.value?.uuid == "c" }
