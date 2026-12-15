@@ -7,6 +7,8 @@ import fr.vetbrain.vetnutri_mp.Data.FoodApi
 import fr.vetbrain.vetnutri_mp.Data.RationApi
 import fr.vetbrain.vetnutri_mp.Data.RationItemApi
 import fr.vetbrain.vetnutri_mp.Data.preparerCasAEnvoyer
+import fr.vetbrain.vetnutri_mp.Data.anonymiserAnimal
+import fr.vetbrain.vetnutri_mp.Data.NOM_ANIMAL_ANONYME
 import fr.vetbrain.vetnutri_mp.Data.preparerCasRecu
 import fr.vetbrain.vetnutri_mp.Data.elementsDuCas
 import fr.vetbrain.vetnutri_mp.Data.identifiantDansLeCas
@@ -73,6 +75,21 @@ class CasTest {
 
         val nominatif = json.decodeFromString(ApiEnvelope.serializer(), preparerCasAEnvoyer(export(), anonymiser = false)).animals.single()
         assertEquals("Mme Durand", nominatif.ownerName)
+    }
+
+    @Test
+    fun lAnonymisationRetireAussiLeNomDeLAnimalEtLeJourDeNaissance() {
+        val animal = AnimalApi(
+                uuid = "a-1", name = "Rex", isDead = false, externalId = "250268", sexId = 1, specieId = "1",
+                ownerName = "Mme Jeanne Durand", birthdate = kotlinx.datetime.LocalDate(2024, 5, 17), breed = "Beagle",
+                summary = "Rex vit chez Mme Durand ; REX est gourmand. Durandal n'est pas visé.",
+                consultations = listOf(ConsultationApi(uuid = "c-1", observation = "Puce 250268, propriétaire Jeanne."))
+        )
+        val a = anonymiserAnimal(animal)
+        assertEquals(NOM_ANIMAL_ANONYME, a.name)
+        assertEquals(kotlinx.datetime.LocalDate(2024, 5, 1), a.birthdate, "le mois reste")
+        assertEquals("[…] vit chez Mme […] ; […] est gourmand. Durandal n'est pas visé.", a.summary, "mots entiers seulement")
+        assertEquals("Puce […], propriétaire […].", a.consultations.single().observation)
     }
 
     @Test

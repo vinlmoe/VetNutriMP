@@ -49,9 +49,9 @@ return [
     ],
 
     'session' => [
-        // Secondes : 30 min d'inactivité, 12 h au plus.
-        'idle_timeout' => 1800,
-        'absolute_timeout' => 43200,
+        // Secondes : 4 h d'inactivité, 24 h au plus.
+        'idle_timeout' => 14400,
+        'absolute_timeout' => 86400,
     ],
 
     'security' => [

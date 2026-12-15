@@ -15,7 +15,7 @@ private val jsonCas = Json {
 /**
  * Cas à envoyer pour avis ou correction : export JSON de l'animal ([exportJson]) **entier** (toutes
  * ses consultations, rations et pesées : le destinataire ouvre la même fiche que l'auteur),
- * propriétaire et identifiant externe retirés si [anonymiser]. La date de l'export est neutralisée :
+ * anonymisé si [anonymiser] ([anonymiserAnimal]). La date de l'export est neutralisée :
  * deux préparations de la même fiche donnent le même texte (un cas vivant n'est renvoyé que s'il a
  * changé). Lève [IllegalArgumentException] sans animal unique.
  */
@@ -26,7 +26,7 @@ fun preparerCasAEnvoyer(exportJson: String, anonymiser: Boolean): String {
     val entier = animal.copy(exam = false, examStudentId = null, examStudentNumber = null, examExerciseId = null)
     // Anonymisation faite ici, sur l'objet : `anonymizeExportJson` rend le texte inchangé quand
     // elle ne sait pas le relire, ce qui enverrait le nom du propriétaire sans le dire.
-    val envoye = if (anonymiser) entier.copy(externalId = "anonyme", ownerName = "anonyme") else entier
+    val envoye = if (anonymiser) anonymiserAnimal(entier) else entier
     return jsonCas.encodeToString(ApiEnvelope.serializer(), envelope.copy(generatedAtEpochMs = 0, animals = listOf(envoye)))
 }
 
@@ -110,4 +110,43 @@ fun preparerCasRecu(
         it.copy(exam = false, examStudentId = null, examStudentNumber = null, examExerciseId = null)
     }
     return prete.copy(json = jsonCas.encodeToString(ApiEnvelope.serializer(), envelope.copy(animals = animaux)))
+}
+
+/** Nom donné à l'animal d'un cas anonymisé. */
+const val NOM_ANIMAL_ANONYME = "Animal anonyme"
+
+/**
+ * Animal d'un cas anonymisé : nom de l'animal, propriétaire et identifiant externe retirés, jour de
+ * naissance ramené au premier du mois (l'âge au mois près reste juste, utile en croissance), et ces
+ * noms effacés des textes libres (résumé, objet, observation, compte rendu). Le reste de ces textes
+ * part tel qu'il est écrit : le dialogue d'envoi le dit.
+ */
+fun anonymiserAnimal(animal: AnimalApi): AnimalApi {
+    val noms = listOf(animal.name, animal.ownerName, animal.externalId.orEmpty())
+    val effacer = { texte: String -> effacerNoms(texte, noms) }
+    return animal.copy(
+            name = NOM_ANIMAL_ANONYME,
+            ownerName = "anonyme",
+            externalId = "anonyme",
+            birthdate = animal.birthdate?.let { LocalDate(it.year, it.month, 1) },
+            summary = effacer(animal.summary),
+            consultations = animal.consultations.map { c ->
+                c.copy(objective = effacer(c.objective), observation = effacer(c.observation), report = effacer(c.report))
+            }
+    )
+}
+
+/** Civilités et formes de société laissées dans les textes (pas des noms). */
+private val CIVILITES = setOf("mme", "mlle", "mr", "mrs", "dr", "madame", "monsieur", "mademoiselle", "docteur", "earl", "gaec", "scea")
+
+/**
+ * [texte] sans les [noms] donnés ni leurs mots de trois lettres ou plus (« Dupont » pour « Jean
+ * Dupont »), en mots entiers, sans tenir compte de la casse : remplacés par « […] ».
+ */
+fun effacerNoms(texte: String, noms: List<String>): String {
+    val mots = noms.flatMap { n -> listOf(n.trim()) + n.split(Regex("[\\s,;/'’-]+")) }
+            .map { it.trim() }.filter { it.length >= 3 && it.lowercase().trimEnd('.') !in CIVILITES }.distinct().sortedByDescending { it.length }
+    if (texte.isEmpty() || mots.isEmpty()) return texte
+    val motif = Regex("(?<![\\p{L}\\p{N}])(" + mots.joinToString("|") { Regex.escape(it) } + ")(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
+    return motif.replace(texte, "[…]")
 }

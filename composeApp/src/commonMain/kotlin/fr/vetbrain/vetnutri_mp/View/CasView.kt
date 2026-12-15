@@ -198,6 +198,7 @@ private fun BoiteDeReception(
                 colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
         ) { Text(translate("cas.lien.ouvrir")) }
     }
+    var aRendre by remember { mutableStateOf<CasEnvoye?>(null) }
     if (ecran.recus.isEmpty()) {
         Text(translate("cas.recus.aucun"), style = MaterialTheme.typography.body2, color = Color.Gray)
         return
@@ -218,6 +219,15 @@ private fun BoiteDeReception(
     if (ecran.recus.size > 5) ChampRechercheCas(ecran, viewModel)
     val montres = ecran.recus.filtres(ecran.filtre, ecran.recherche)
     if (montres.isEmpty()) Text(translate("cas.filtre.vide"), style = MaterialTheme.typography.body2, color = Color.Gray)
+    aRendre?.let { cas ->
+        ConfirmDialog(
+                title = translate("cas.etat.rendre"),
+                message = translate("cas.etat.rendre.confirmer", cas.title, cas.sender?.displayName ?: translate("consultation.auteur.inconnu")),
+                confirmText = translate("cas.etat.rendre.oui"),
+                onConfirm = { viewModel.changerEtat(cas, EtatCas.AVIS_RENDU); aRendre = null },
+                onDismiss = { aRendre = null }
+        )
+    }
     montres.forEach { cas ->
         CarteCas(cas, onOuvrir = { viewModel.ouvrir(cas, onOuvrir) }) {
             TextButton(onClick = { viewModel.ouvrir(cas, onOuvrir) }, enabled = !ecran.chargement) { Text(translate("cas.ouvrirFiche")) }
@@ -232,7 +242,7 @@ private fun BoiteDeReception(
                             Text(translate("cas.etat.commencer"))
                         }
                     }
-                    TextButton(onClick = { viewModel.changerEtat(cas, EtatCas.AVIS_RENDU) }, enabled = !ecran.chargement) {
+                    TextButton(onClick = { aRendre = cas }, enabled = !ecran.chargement) {
                         Text(translate("cas.etat.rendre"))
                     }
                 }
@@ -253,13 +263,23 @@ private fun SuiviDesEnvois(ecran: EcranCas, viewModel: CasViewModel, onOuvrir: (
         Text(translate("cas.envoyes.aucun"), style = MaterialTheme.typography.body2, color = Color.Gray)
         return
     }
+    var aClore by remember { mutableStateOf<CasEnvoye?>(null) }
+    aClore?.let { cas ->
+        ConfirmDialog(
+                title = translate("cas.retirerLien"),
+                message = translate("cas.retirerLien.confirmer", cas.title),
+                confirmText = translate("cas.retirerLien"),
+                onConfirm = { viewModel.retirerLien(cas); aClore = null },
+                onDismiss = { aClore = null }
+        )
+    }
     if (ecran.envoyes.size > 5) ChampRechercheCas(ecran, viewModel)
     val montres = ecran.envoyes.recherches(ecran.recherche)
     if (montres.isEmpty()) Text(translate("cas.filtre.vide"), style = MaterialTheme.typography.body2, color = Color.Gray)
     montres.forEach { cas ->
         CarteCas(cas, onOuvrir = { viewModel.ouvrir(cas, onOuvrir) }) {
             TextButton(onClick = { viewModel.ouvrir(cas, onOuvrir) }, enabled = !ecran.chargement) { Text(translate("cas.ouvrirFiche")) }
-            if (cas.open) TextButton(onClick = { viewModel.retirerLien(cas) }) { Text(translate("cas.retirerLien")) }
+            if (cas.open) TextButton(onClick = { aClore = cas }) { Text(translate("cas.retirerLien")) }
             TextButton(onClick = { onSupprimer(cas) }) { Text(translate("cas.supprimer"), color = VetNutriColors.Error) }
         }
     }
@@ -641,9 +661,11 @@ fun DialogueEnvoyerCas(
 ) {
     val ecran by viewModel.ecran.collectAsState()
     val pressePapiers = LocalClipboardManager.current
-    var titre by remember { mutableStateOf(animal.nom) }
+    // Titre proposé : le nom de l'animal seulement sans anonymisation (repris tant qu'on n'y touche pas)
+    var titreSaisi by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf("") }
     var anonymiser by remember { mutableStateOf(true) }
+    val titre = titreSaisi ?: if (anonymiser) translate("cas.envoi.titre.anonyme") else animal.nom
     var vivant by remember { mutableStateOf(false) }
     var limite by remember { mutableStateOf(false) }
     // Jamais prérempli : un cas adressé partirait aussi dans la boîte (repris d'un clic)
@@ -764,7 +786,7 @@ fun DialogueEnvoyerCas(
                             }
                         }
                         OutlinedTextField(
-                                value = titre, onValueChange = { titre = it.take(200) }, singleLine = true,
+                                value = titre, onValueChange = { titreSaisi = it.take(200) }, singleLine = true,
                                 label = { Text(translate("cas.envoi.titre")) }, modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
@@ -784,6 +806,10 @@ fun DialogueEnvoyerCas(
                             Checkbox(checked = anonymiser, onCheckedChange = { anonymiser = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
                             Text(translate("cas.envoi.anonymiser"), style = MaterialTheme.typography.body2)
                         }
+                        Text(
+                                translate(if (anonymiser) "cas.envoi.anonymiser.aide" else "cas.envoi.anonymiser.non"),
+                                style = MaterialTheme.typography.caption, color = if (anonymiser) Color.Gray else VetNutriColors.Error
+                        )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = limite, onCheckedChange = { limite = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
                             Text(translate("cas.envoi.limite"), style = MaterialTheme.typography.body2)
