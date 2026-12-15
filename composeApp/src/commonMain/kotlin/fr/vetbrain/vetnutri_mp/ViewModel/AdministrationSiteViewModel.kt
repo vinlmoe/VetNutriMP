@@ -15,6 +15,7 @@ import fr.vetbrain.vetnutri_mp.Administration.CompteAdmin
 import fr.vetbrain.vetnutri_mp.Administration.EntreeJournal
 import fr.vetbrain.vetnutri_mp.Administration.InvitationAdmin
 import fr.vetbrain.vetnutri_mp.Administration.DomaineValide
+import fr.vetbrain.vetnutri_mp.Administration.OrganisationDomaine
 import fr.vetbrain.vetnutri_mp.Administration.DemandeExtraction
 import fr.vetbrain.vetnutri_mp.Administration.ExtractionRecherche
 import fr.vetbrain.vetnutri_mp.Administration.FormulaireExtraction
@@ -82,6 +83,8 @@ data class EcranAdministration(
         val invitations: List<InvitationAdmin> = emptyList(),
         /** Domaines validés automatiquement ; null avant la lecture ou si le serveur n'a pas la liste (404). */
         val domainesValides: List<DomaineValide>? = null,
+        /** Cabinets et écoles auxquels un domaine peut rattacher. */
+        val organisationsDomaines: List<OrganisationDomaine> = emptyList(),
         // Pilotage
         /** Relevé du serveur ; null avant la première lecture ou si le serveur ne le fournit pas. */
         val statistiques: StatistiquesSite? = null,
@@ -493,17 +496,18 @@ class AdministrationSiteViewModel(
             if (e.status != 404) throw e
             null
         }
-        _ecran.update { it.copy(domainesValides = liste) }
+        _ecran.update { it.copy(domainesValides = liste?.domains, organisationsDomaines = liste?.organisations.orEmpty()) }
     }
 
-    fun ajouterDomaineValide(domaine: String, note: String?): Job = action { s ->
-        val liste = s.ajouterDomaineValide(domaine, note)
-        _ecran.update { it.copy(domainesValides = liste) }
+    /** [espaceId] : organisation où entrent les comptes validés ; [role] : leur rôle (voir [ServiceAdministration.ajouterDomaineValide]). */
+    fun ajouterDomaineValide(domaine: String, note: String?, espaceId: String? = null, role: String? = null): Job = action { s ->
+        val liste = s.ajouterDomaineValide(domaine, note, espaceId, role)
+        _ecran.update { it.copy(domainesValides = liste.domains, organisationsDomaines = liste.organisations) }
     }
 
     fun retirerDomaineValide(domaine: String): Job = action { s ->
         val liste = s.retirerDomaineValide(domaine)
-        _ecran.update { it.copy(domainesValides = liste) }
+        _ecran.update { it.copy(domainesValides = liste.domains, organisationsDomaines = liste.organisations) }
     }
 
     fun chargerInvitations(): Job = action { s ->

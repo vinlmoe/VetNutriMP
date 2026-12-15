@@ -19,8 +19,9 @@ declare(strict_types=1);
  *   GET  /admin/workspace-requests?status=pending   demandes de création d'une organisation
  *   POST /admin/workspace-requests/{id}/accept      accepte : crée le cabinet ou l'école
  *   POST /admin/workspace-requests/{id}/refuse {reason}  refuse avec un motif
- *   GET    /admin/auto-domains                  domaines d'adresse validés automatiquement
- *   POST   /admin/auto-domains {domain, note?}  ajoute un domaine (ou change sa note)
+ *   GET    /admin/auto-domains                  domaines validés automatiquement {domains, organisations}
+ *   POST   /admin/auto-domains {domain, note?, workspaceId?, memberRole?}
+ *                                               ajoute un domaine (ou change sa note et son organisation)
  *   DELETE /admin/auto-domains/{domain}         retire un domaine
  *
  * Chaque modification est inscrite dans admin_log, dans la même transaction
@@ -276,7 +277,7 @@ return static function (Router $r): void {
     // Domaines validés automatiquement : une inscription dont l'adresse confirmée en est
     // devient active sans attendre (User\AutoValidatedDomains).
     $r->get('/admin/auto-domains', static function (Request $req, App $app): array {
-        return ['domains' => $app->autoValidatedDomains()->list()];
+        return ['domains' => $app->autoValidatedDomains()->list(), 'organisations' => $app->autoValidatedDomains()->organisations()];
     }, $admin);
 
     $r->post('/admin/auto-domains', static function (Request $req, App $app): array {
@@ -284,12 +285,17 @@ return static function (Router $r): void {
         $corps = $req->json();
         $saisie = $corps['domain'] ?? null;
         $note = $corps['note'] ?? null;
+        $espace = $corps['workspaceId'] ?? null;
+        $role = $corps['memberRole'] ?? null;
         if (!is_string($saisie) || ($note !== null && !is_string($note))) {
             throw ApiException::validation('Domaine attendu.', 'domain');
         }
-        $app->db()->transaction(static function () use ($app, $adminId, $saisie, $note): void {
-            $domaine = $app->autoValidatedDomains()->add($saisie, $note, $adminId);
-            $app->adminLog()->record($adminId, 'auto_domain_add', 'domain', null, ['domain' => $domaine]);
+        if (($espace !== null && (!is_string($espace) || !Uuid::isValid($espace))) || ($role !== null && !is_string($role))) {
+            throw ApiException::validation('Organisation ou rôle invalide.', 'workspaceId');
+        }
+        $app->db()->transaction(static function () use ($app, $adminId, $saisie, $note, $espace, $role): void {
+            $domaine = $app->autoValidatedDomains()->add($saisie, $note, $adminId, $espace, $role);
+            $app->adminLog()->record($adminId, 'auto_domain_add', 'domain', null, ['domain' => $domaine, 'workspaceId' => $espace, 'memberRole' => $espace === null ? null : $role]);
         });
         return ['domains' => $app->autoValidatedDomains()->list()];
     }, $admin);

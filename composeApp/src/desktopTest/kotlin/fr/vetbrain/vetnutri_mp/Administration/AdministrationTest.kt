@@ -589,6 +589,7 @@ class AdministrationTest {
     @Test
     fun domainesValidesAutomatiquement() = runBlocking {
         val domaines = sortedMapOf<String, String?>()
+        val rattachements = mutableMapOf<String, String>()
         val appels = mutableListOf<String>()
         val serveur = object : AppelApi {
             override suspend fun appelJson(methode: String, chemin: String, corps: String?): String {
@@ -596,23 +597,28 @@ class AdministrationTest {
                 when {
                     methode == "POST" -> {
                         val o = Json.parseToJsonElement(corps!!).jsonObject
-                        domaines[o["domain"]!!.jsonPrimitive.content.lowercase()] = o["note"]?.jsonPrimitive?.content
+                        val d = o["domain"]!!.jsonPrimitive.content.lowercase()
+                        domaines[d] = o["note"]?.jsonPrimitive?.content
+                        o["workspaceId"]?.jsonPrimitive?.content?.let { rattachements[d] = it + "/" + o["memberRole"]?.jsonPrimitive?.content }
                     }
                     methode == "DELETE" -> domaines.remove(chemin.substringAfterLast('/'))
                 }
-                return """{"domains": [${domaines.entries.joinToString { (d, n) -> """{"domain": "$d", "note": ${n?.let { "\"$it\"" } ?: "null"}}""" }}]}"""
+                return """{"domains": [${domaines.entries.joinToString { (d, n) -> """{"domain": "$d", "note": ${n?.let { "\"$it\"" } ?: "null"}}""" }}],
+                    "organisations": [{"id": "w-1", "type": "ecole", "name": "VetAgro Sup"}]}"""
             }
         }
         val vm = AdministrationSiteViewModel({ ClientAdministration(serveur) }, Dispatchers.Unconfined)
         vm.chargerDomainesValides().join()
         assertEquals(emptyList(), vm.ecran.value.domainesValides)
         vm.ajouterDomaineValide(" vetagro-sup.fr ", "  ").join()
-        vm.ajouterDomaineValide("vet-alfort.fr", "École d'Alfort").join()
+        vm.ajouterDomaineValide("vet-alfort.fr", "École d'Alfort", "w-1", "veterinaire").join()
+        assertEquals("w-1/veterinaire", rattachements["vet-alfort.fr"])
+        assertEquals(listOf("VetAgro Sup"), vm.ecran.value.organisationsDomaines.map { it.name })
         assertEquals(listOf("vet-alfort.fr", "vetagro-sup.fr"), vm.ecran.value.domainesValides?.map { it.domain })
         assertNull(vm.ecran.value.domainesValides?.last()?.note, "note vide non envoyée")
         vm.retirerDomaineValide("vetagro-sup.fr").join()
         assertEquals(listOf("vet-alfort.fr"), vm.ecran.value.domainesValides?.map { it.domain })
-        assertEquals("DELETE /admin/auto-domains/vetagro-sup.fr", appels.last())
+        assertEquals(listOf("DELETE /admin/auto-domains/vetagro-sup.fr", "GET /admin/auto-domains"), appels.takeLast(2), "liste relue après le retrait")
 
         // Serveur sans la liste : carte masquée (null), pas d'erreur
         val ancien = AdministrationSiteViewModel({ ClientAdministration(object : AppelApi {

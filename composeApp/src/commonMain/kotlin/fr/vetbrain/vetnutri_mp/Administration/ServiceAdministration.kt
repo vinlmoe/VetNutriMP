@@ -124,18 +124,37 @@ interface ServiceAdministration {
      * Domaines d'adresse validés automatiquement : une inscription dont l'adresse confirmée en est
      * (sous-domaines compris) devient active sans attendre. 404 : serveur sans cette liste.
      */
-    suspend fun domainesValides(): List<DomaineValide>
+    suspend fun domainesValides(): ListeDomaines
 
-    /** Ajoute un domaine (ou change sa note) ; rend la liste. 422 : domaine invalide ou messagerie ouverte à tous. */
-    suspend fun ajouterDomaineValide(domaine: String, note: String?): List<DomaineValide>
+    /**
+     * Ajoute un domaine, ou change sa note et son rattachement ; rend la liste. [espaceId] :
+     * cabinet ou école où le compte entre ([role] : `veterinaire`, `assistant`, `lecture` ; dans
+     * une école, un étudiant est inscrit comme étudiant quel que soit le rôle). 422 : domaine
+     * invalide, messagerie ouverte à tous, clinique sans rôle.
+     */
+    suspend fun ajouterDomaineValide(domaine: String, note: String?, espaceId: String? = null, role: String? = null): ListeDomaines
 
     /** Retire un domaine ; rend la liste. */
-    suspend fun retirerDomaineValide(domaine: String): List<DomaineValide>
+    suspend fun retirerDomaineValide(domaine: String): ListeDomaines
 }
 
-/** Domaine d'adresse validé automatiquement à l'inscription. */
+/** Organisation (cabinet ou école) à laquelle un domaine rattache. */
 @Serializable
-data class DomaineValide(val domain: String = "", val note: String? = null, val createdAt: String? = null)
+data class OrganisationDomaine(val id: String = "", val type: String = "", val name: String = "")
+
+/** Domaine d'adresse validé automatiquement à l'inscription, et organisation où il fait entrer. */
+@Serializable
+data class DomaineValide(
+        val domain: String = "",
+        val note: String? = null,
+        val workspace: OrganisationDomaine? = null,
+        val memberRole: String? = null,
+        val createdAt: String? = null
+)
+
+/** Domaines et organisations proposées au rattachement. */
+@Serializable
+data class ListeDomaines(val domains: List<DomaineValide> = emptyList(), val organisations: List<OrganisationDomaine> = emptyList())
 
 object StatutCompte {
     const val EN_ATTENTE = "pending_admin"
@@ -395,15 +414,21 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
     override suspend fun journal(avant: Long?): List<EntreeJournal> =
             lire("GET", "/admin/log?limit=100" + (avant?.let { "&before=$it" } ?: ""), ReponseJournal.serializer()).entries
 
-    override suspend fun domainesValides(): List<DomaineValide> =
-            lire("GET", "/admin/auto-domains", ReponseDomaines.serializer()).domains
+    override suspend fun domainesValides(): ListeDomaines =
+            lire("GET", "/admin/auto-domains", ListeDomaines.serializer())
 
-    override suspend fun ajouterDomaineValide(domaine: String, note: String?): List<DomaineValide> =
-            lire("POST", "/admin/auto-domains", ReponseDomaines.serializer(),
-                    corps(CorpsDomaine.serializer(), CorpsDomaine(domaine.trim(), note?.trim()?.takeIf { it.isNotEmpty() }))).domains
+    // Les réponses d'ajout et de retrait ne portent pas les organisations : relues ensuite
+    override suspend fun ajouterDomaineValide(domaine: String, note: String?, espaceId: String?, role: String?): ListeDomaines {
+        lire("POST", "/admin/auto-domains", ListeDomaines.serializer(), corps(CorpsDomaine.serializer(), CorpsDomaine(
+                domaine.trim(), note?.trim()?.takeIf { it.isNotEmpty() }, espaceId, role.takeIf { espaceId != null }
+        )))
+        return domainesValides()
+    }
 
-    override suspend fun retirerDomaineValide(domaine: String): List<DomaineValide> =
-            lire("DELETE", "/admin/auto-domains/${id(domaine)}", ReponseDomaines.serializer()).domains
+    override suspend fun retirerDomaineValide(domaine: String): ListeDomaines {
+        lire("DELETE", "/admin/auto-domains/${id(domaine)}", ListeDomaines.serializer())
+        return domainesValides()
+    }
 
     override suspend fun invitations(): List<InvitationAdmin> =
             lire("GET", "/admin/invitations?limit=500", ReponseInvitations.serializer()).invitations
@@ -509,10 +534,7 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
     private data class ReponseInvitations(val invitations: List<InvitationAdmin> = emptyList())
 
     @Serializable
-    private data class ReponseDomaines(val domains: List<DomaineValide> = emptyList())
-
-    @Serializable
-    private data class CorpsDomaine(val domain: String, val note: String? = null)
+    private data class CorpsDomaine(val domain: String, val note: String? = null, val workspaceId: String? = null, val memberRole: String? = null)
 
     @Serializable
     private data class ReponseChangements(val changes: List<ChangementEnAttente> = emptyList())

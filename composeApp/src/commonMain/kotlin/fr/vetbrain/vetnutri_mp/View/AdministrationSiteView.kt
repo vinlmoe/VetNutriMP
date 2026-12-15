@@ -14,6 +14,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.AlertDialog
 import androidx.compose.material.Button
+import fr.vetbrain.vetnutri_mp.Compte.TypeOrganisation
+import fr.vetbrain.vetnutri_mp.Compte.RoleEspace
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.DropdownMenuItem
+import androidx.compose.material.DropdownMenu
 import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Card
 import androidx.compose.material.CircularProgressIndicator
@@ -277,6 +282,15 @@ private fun CarteDomainesValides(viewModel: AdministrationSiteViewModel, ecran: 
     var domaine by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var aRetirer by remember { mutableStateOf<String?>(null) }
+    var espaceId by remember { mutableStateOf<String?>(null) }
+    var role by remember { mutableStateOf<String?>(RoleEspace.VETERINAIRE) }
+    var menuEspace by remember { mutableStateOf(false) }
+    var menuRole by remember { mutableStateOf(false) }
+    val espace = ecran.organisationsDomaines.firstOrNull { it.id == espaceId }
+    val ecole = espace?.type == TypeOrganisation.ENSEIGNEMENT
+    val libelleRole = { r: String?, type: String ->
+        if (r == null) translate("admin.domaines.role.aucun") else translate(RoleEspace.cleLibelle(r, type))
+    }
     CarteAdmin(translate("admin.domaines.titre", domaines.size.toString()), translate("admin.domaines.aide")) {
         TextButton(onClick = { ouvert = !ouvert }) {
             Text(translate(if (ouvert) "admin.domaines.masquer" else "admin.domaines.gerer"))
@@ -287,7 +301,15 @@ private fun CarteDomainesValides(viewModel: AdministrationSiteViewModel, ecran: 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(d.domain, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium)
-                    val details = listOfNotNull(d.note, d.createdAt?.let { translate("admin.domaines.depuis", dateHeureIsoLisible(it)) })
+                    val details = listOfNotNull(
+                            d.workspace?.let { w ->
+                                translate(
+                                        if (w.type == TypeOrganisation.ENSEIGNEMENT) "admin.domaines.vers.ecole" else "admin.domaines.vers",
+                                        w.name, libelleRole(d.memberRole, w.type)
+                                )
+                            },
+                            d.note, d.createdAt?.let { translate("admin.domaines.depuis", dateHeureIsoLisible(it)) }
+                    )
                     if (details.isNotEmpty()) Text(details.joinToString(" · "), style = MaterialTheme.typography.caption, color = discretAdmin())
                 }
                 TextButton(onClick = { aRetirer = d.domain }, enabled = !ecran.chargement) {
@@ -305,8 +327,45 @@ private fun CarteDomainesValides(viewModel: AdministrationSiteViewModel, ecran: 
                     label = { Text(translate("admin.domaines.note")) }, modifier = Modifier.weight(1f)
             )
         }
+        // Organisation où entrent les comptes validés, et leur rôle
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+            Box {
+                OutlinedButton(onClick = { menuEspace = true }) {
+                    Text(espace?.let { translate("admin.domaines.organisation.valeur", it.name, translate("organisation.type.${it.type}")) }
+                            ?: translate("admin.domaines.organisation.aucune"))
+                }
+                DropdownMenu(expanded = menuEspace, onDismissRequest = { menuEspace = false }) {
+                    DropdownMenuItem(onClick = { espaceId = null; menuEspace = false }) { Text(translate("admin.domaines.organisation.aucune")) }
+                    ecran.organisationsDomaines.forEach { o ->
+                        DropdownMenuItem(onClick = {
+                            espaceId = o.id
+                            if (o.type != TypeOrganisation.ENSEIGNEMENT && role == null) role = RoleEspace.VETERINAIRE
+                            menuEspace = false
+                        }) { Text(translate("admin.domaines.organisation.valeur", o.name, translate("organisation.type.${o.type}"))) }
+                    }
+                }
+            }
+            if (espace != null) {
+                Box {
+                    OutlinedButton(onClick = { menuRole = true }) { Text(translate("admin.domaines.role", libelleRole(role, espace.type))) }
+                    DropdownMenu(expanded = menuRole, onDismissRequest = { menuRole = false }) {
+                        // Dans une école, « aucun » : seuls les étudiants y entrent
+                        val roles: List<String?> = listOf(RoleEspace.VETERINAIRE, RoleEspace.ASSISTANT, RoleEspace.LECTURE)
+                        (if (ecole) roles + null else roles).forEach { r ->
+                            DropdownMenuItem(onClick = { role = r; menuRole = false }) { Text(libelleRole(r, espace.type)) }
+                        }
+                    }
+                }
+            }
+        }
+        if (espace != null) {
+            Text(
+                    translate(if (ecole) "admin.domaines.organisation.aide.ecole" else "admin.domaines.organisation.aide"),
+                    style = MaterialTheme.typography.caption, color = discretAdmin()
+            )
+        }
         Button(
-                onClick = { viewModel.ajouterDomaineValide(domaine, note); domaine = ""; note = "" },
+                onClick = { viewModel.ajouterDomaineValide(domaine, note, espaceId, role.takeIf { espaceId != null }); domaine = ""; note = "" },
                 enabled = domaine.isNotBlank() && !ecran.chargement,
                 colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
         ) { Text(translate("admin.domaines.ajouter")) }

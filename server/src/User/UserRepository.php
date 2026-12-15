@@ -229,7 +229,8 @@ final class UserRepository
             } elseif (($domaine = $this->domainesAuto?->matching($user->email)) !== null) {
                 // Adresse confirmée d'un domaine validé automatiquement (école, organisme)
                 $this->activate($userId, null);
-                $this->journal?->record(null, 'user_auto_validate', 'user', $userId, ['domain' => $domaine]);
+                $rattachement = $this->domainesAuto->rattacher($domaine, $userId, $user->profession);
+                $this->journal?->record(null, 'user_auto_validate', 'user', $userId, ['domain' => $domaine] + ($rattachement ?? []));
             } else {
                 $this->changerStatut($user, User::STATUS_PENDING_ADMIN);
             }

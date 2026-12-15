@@ -57,4 +57,53 @@ final class DomainesValidesTest extends IntegrationTestCase
         $apres = $this->createUser('z@vetagro-sup.fr', User::STATUS_PENDING_EMAIL);
         self::assertSame(User::STATUS_PENDING_ADMIN, $users->confirmEmail($apres->id)->status);
     }
+
+    public function testRattachementAUneEcoleOuUneClinique(): void
+    {
+        [$admin] = $this->createAdmin();
+        $client = $this->client()->actingAs($admin, totpVerified: true);
+        $responsable = $this->createUser('resp@vetagro-sup.fr', User::STATUS_ACTIVE, 'Pr Responsable', 'enseignant');
+        $ecole = $this->app->workspaces()->create($responsable->id, 'ecole', 'VetAgro Sup')['id'];
+        $clinique = $this->app->workspaces()->create($responsable->id, 'cabinet', 'Clinique des Lilas')['id'];
+
+        // Organisations proposées ; rôle responsable refusé ; clinique sans rôle refusée
+        $r = $client->get('/admin/auto-domains');
+        self::assertSame(['Clinique des Lilas', 'VetAgro Sup'], array_column($r->json()['organisations'], 'name'));
+        self::assertSame(422, $client->post('/admin/auto-domains', ['domain' => 'vetagro-sup.fr', 'workspaceId' => $ecole, 'memberRole' => 'responsable'])->status());
+        self::assertSame(422, $client->post('/admin/auto-domains', ['domain' => 'lilas.vet', 'workspaceId' => $clinique])->status());
+
+        $r = $client->post('/admin/auto-domains', ['domain' => 'vetagro-sup.fr', 'workspaceId' => $ecole, 'memberRole' => 'veterinaire']);
+        self::assertSame(200, $r->status());
+        self::assertSame(['id' => $ecole, 'type' => 'ecole', 'name' => 'VetAgro Sup'], $r->json()['domains'][0]['workspace']);
+        self::assertSame('veterinaire', $r->json()['domains'][0]['memberRole']);
+        self::assertSame(200, $client->post('/admin/auto-domains', ['domain' => 'lilas.vet', 'workspaceId' => $clinique, 'memberRole' => 'assistant'])->status());
+
+        $users = $this->app->users();
+        $etudiant = $this->createUser('e1@etu.vetagro-sup.fr', User::STATUS_PENDING_EMAIL, 'Étudiant Un', 'etudiant');
+        $enseignant = $this->createUser('prof@vetagro-sup.fr', User::STATUS_PENDING_EMAIL, 'Pr Deux', 'enseignant');
+        $asv = $this->createUser('asv@lilas.vet', User::STATUS_PENDING_EMAIL, 'ASV Trois', 'autre');
+        foreach ([$etudiant, $enseignant, $asv] as $u) {
+            self::assertSame(User::STATUS_ACTIVE, $users->confirmEmail($u->id)->status);
+        }
+
+        // L'étudiant est inscrit dans l'école, jamais membre de l'espace
+        self::assertTrue($this->app->schoolStudents()->isEnrolled($ecole, $etudiant->id));
+        self::assertNull($this->app->workspaces()->membership($ecole, $etudiant->id));
+        self::assertSame('veterinaire', $this->app->workspaces()->membership($ecole, $enseignant->id)?->role);
+        self::assertSame('assistant', $this->app->workspaces()->membership($clinique, $asv->id)?->role);
+        $journal = $this->app->adminLog()->list();
+        self::assertSame(['domain' => 'lilas.vet', 'workspaceId' => $clinique, 'role' => 'assistant'], $journal[0]['details']);
+
+        // Organisation supprimée : rattachement oublié, la validation continue
+        $this->app->db()->execute('UPDATE auto_validated_domains SET workspace_id = NULL WHERE domain = ?', ['lilas.vet']);
+        $suivant = $this->createUser('b@lilas.vet', User::STATUS_PENDING_EMAIL);
+        self::assertSame(User::STATUS_ACTIVE, $users->confirmEmail($suivant->id)->status);
+        self::assertNull($this->app->workspaces()->membership($clinique, $suivant->id));
+
+        // Une école sans rôle n'inscrit que ses étudiants
+        self::assertSame(200, $client->post('/admin/auto-domains', ['domain' => 'vetagro-sup.fr', 'workspaceId' => $ecole])->status());
+        $autreProf = $this->createUser('p3@vetagro-sup.fr', User::STATUS_PENDING_EMAIL, 'Pr Trois', 'enseignant');
+        self::assertSame(User::STATUS_ACTIVE, $users->confirmEmail($autreProf->id)->status);
+        self::assertNull($this->app->workspaces()->membership($ecole, $autreProf->id));
+    }
 }

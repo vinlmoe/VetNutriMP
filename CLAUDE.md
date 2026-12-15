@@ -448,7 +448,11 @@ puis oublié. Textes `admin.extraction.…` (`admin.recherche.…` = champ de re
 **Domaines validés automatiquement** (migration 0022, `User/AutoValidatedDomains`) : une adresse confirmée d'un
 domaine de la liste ou d'un sous-domaine (`etu.vetagro-sup.fr` pour `vetagro-sup.fr`) active le compte dans
 `UserRepository::confirmEmail` (journal `user_auto_validate`, sans administrateur). Messageries ouvertes à tous
-refusées (`OUVERTS`). Routes `/admin/auto-domains` (GET, POST {domain, note}, DELETE `/{domain}`) ; client
+refusées (`OUVERTS`). Rattachement (migration 0023, `rattacher`) : un domaine peut faire entrer le compte dans un
+cabinet ou une école ; dans une école, un compte « étudiant » est **inscrit** (`SchoolStudents`, jamais membre), les
+autres deviennent membres avec `member_role` (vétérinaire, assistant, lecture ; jamais responsable ; null dans une
+école : étudiants seulement) ; un refus n'empêche pas la validation. Routes `/admin/auto-domains` (GET {domains,
+organisations}, POST {domain, note, workspaceId, memberRole}, DELETE `/{domain}`) ; client
 `ServiceAdministration.domainesValides` / `ajouterDomaineValide` / `retirerDomaineValide`, carte repliable en tête
 de l'onglet Comptes (`CarteDomainesValides`, masquée sur un serveur sans la route). Tests :
 `AdministrationTest.domainesValidesAutomatiquement`, `server/tests/Integration/DomainesValidesTest.php`.

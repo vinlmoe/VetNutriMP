@@ -245,7 +245,12 @@ final class App
     /** Domaines d'adresse validés automatiquement à l'inscription (administration). */
     public function autoValidatedDomains(): \VetNutri\User\AutoValidatedDomains
     {
-        return $this->service('autoValidatedDomains', fn (): \VetNutri\User\AutoValidatedDomains => new \VetNutri\User\AutoValidatedDomains($this->db(), $this->clock()));
+        return $this->service('autoValidatedDomains', fn (): \VetNutri\User\AutoValidatedDomains => new \VetNutri\User\AutoValidatedDomains(
+            $this->db(),
+            $this->clock(),
+            $this->workspaces(),
+            $this->schoolStudents(),
+        ));
     }
 
     public function revisions(): Revisions
