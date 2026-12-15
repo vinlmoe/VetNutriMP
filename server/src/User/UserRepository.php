@@ -254,6 +254,30 @@ final class UserRepository
     }
 
     /**
+     * Un administrateur valide un compte dont l'adresse n'a jamais été confirmée
+     * (pending_email) : le compte devient actif, avec son espace personnel, et
+     * rejoint l'espace de sa clé d'invitation si elle vaut encore. L'adresse
+     * reste non confirmée (email_verified_at nul) ; le lien du courriel, s'il
+     * arrive plus tard, est sans effet.
+     */
+    public function activateUnconfirmed(string $userId, string $validePar): User
+    {
+        return $this->db->transaction(function () use ($userId, $validePar): User {
+            $user = $this->verrouiller($userId);
+            if ($user->status !== User::STATUS_PENDING_EMAIL) {
+                throw ApiException::conflict('invalid_status_transition', 'Ce compte n\'attend plus la confirmation de son adresse.');
+            }
+            $this->activate($userId, $validePar);
+            $invitation = $user->pendingInvitationId;
+            if ($invitation !== null && $this->invitations->isValidId($invitation, true)) {
+                $this->invitations->redeemById($invitation, $userId);
+            }
+            $this->db->execute('UPDATE users SET pending_invitation_id = NULL WHERE id = ?', [$userId]);
+            return $this->requireById($userId);
+        });
+    }
+
+    /**
      * Un administrateur valide un compte actif entré par une clé d'invitation :
      * la restriction « pas de création d'espace » est levée.
      */

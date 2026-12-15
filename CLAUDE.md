@@ -430,6 +430,10 @@ puis oublié. Textes `admin.extraction.…` (`admin.recherche.…` = champ de re
 `pending_admin` après la confirmation de son adresse (onglet Comptes) ; à faux, il est actif aussitôt
 (`UserRepository::confirmEmail`), sans restriction `invitedOnly` pour une entrée par clé. Test :
 `server/tests/Integration/InscriptionSansValidationTest.php`.
+Compte resté en `pending_email` (courriel jamais reçu) : bouton « Valider sans confirmation du courriel » du
+statut « Adresse à confirmer » (confirmation obligatoire), `ServiceAdministration.valider(id, sansCourriel = true)`
+→ `{withoutEmail: true}`, `UserRepository::activateUnconfirmed` ; l'adresse reste non confirmée
+(`emailVerifiedAt` nul, journal `emailConfirmed: false`). Sans ce champ, le serveur répond 409 comme avant.
 **Pré-tri** : `Auth/SignupScreening` (serveur, calcul pur, migration 0019) relève à l'inscription des signaux
 d'inscription étrange ou automatique (requête hors navigateur, agent d'un outil, saisie en moins de 12 s,
 courriel jetable ou aléatoire, nom avec lien ou incohérent, réseau ou site très actif…) ; seuls les codes sont

@@ -93,7 +93,8 @@ return static function (Router $r): void {
     $r->post('/admin/accounts/{id}/validate', static function (Request $req, App $app) use ($statutVerrouille, $envoyer): array {
         $adminId = $req->requireUser()->id;
         $cibleId = $req->param('id');
-        $compte = $app->db()->transaction(static function () use ($app, $adminId, $cibleId, $statutVerrouille): User {
+        $sansCourriel = $req->body() !== '' && ($req->json()['withoutEmail'] ?? null) === true;
+        $compte = $app->db()->transaction(static function () use ($app, $adminId, $cibleId, $statutVerrouille, $sansCourriel): User {
             $avant = $statutVerrouille($app, $cibleId);
             // Compte actif entré par une clé d'invitation : la validation lève
             // la restriction (création d'espace), sans changer le statut.
@@ -106,8 +107,19 @@ return static function (Router $r): void {
                 ]);
                 return $compte;
             }
-            // Un compte qui n'a pas confirmé son adresse n'est pas validable :
-            // l'adresse servirait sans preuve qu'elle appartient au demandeur.
+            // Compte qui n'a pas confirmé son adresse (courriel jamais reçu…) : validable
+            // seulement à la demande expresse de l'administrateur (withoutEmail), car
+            // rien ne prouve alors que l'adresse appartient au demandeur. L'adresse
+            // reste notée « non confirmée ».
+            if ($avant === User::STATUS_PENDING_EMAIL && $sansCourriel) {
+                $compte = $app->users()->activateUnconfirmed($cibleId, $adminId);
+                $app->adminLog()->record($adminId, 'account_validate', 'user', $cibleId, [
+                    'from' => $avant,
+                    'to' => User::STATUS_ACTIVE,
+                    'emailConfirmed' => false,
+                ]);
+                return $compte;
+            }
             if ($avant !== User::STATUS_PENDING_ADMIN && $avant !== User::STATUS_DISABLED) {
                 throw ApiException::conflict(
                     'invalid_status_transition',
@@ -121,7 +133,9 @@ return static function (Router $r): void {
             ]);
             return $compte;
         });
-        $envoyer($app, $app->mailTemplates()->accountValidated($compte->email, $compte->displayName), 'compte validé');
+        // Adresse jamais confirmée : le courriel n'appelle pas la personne par le nom saisi.
+        $nom = $compte->emailVerifiedAt === null ? null : $compte->displayName;
+        $envoyer($app, $app->mailTemplates()->accountValidated($compte->email, $nom), 'compte validé');
         return ['account' => $compte->toArray()];
     }, $admin);
 

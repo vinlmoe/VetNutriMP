@@ -3272,6 +3272,8 @@
         "admin.comptes.derniereConnexion": "Dernière connexion : %1$s",
         "admin.comptes.jamais": "jamais",
         "admin.comptes.valider": "Valider",
+        "admin.comptes.validerSansCourriel": "Valider sans confirmation du courriel",
+        "admin.comptes.confirmer.validerSansCourriel": "Valider le compte de %1$s sans que son adresse ait été confirmée ? Rien ne prouve que cette adresse lui appartient : ne le faites que pour une personne que vous avez identifiée autrement.",
         "admin.comptes.refuser": "Refuser",
         "admin.comptes.reactiver": "Réactiver",
         "admin.comptes.leverRestriction": "Autoriser la création d'espaces",

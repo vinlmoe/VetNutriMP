@@ -263,7 +263,7 @@ internal fun FiltreStatut(statuts: List<String>, courant: String, prefixe: Strin
 // --- Comptes --------------------------------------------------------------------------------
 
 /** Action sur un compte qui demande une confirmation. */
-private enum class ActionCompte { NOMMER, RETIRER, DESACTIVER, REINITIALISER_TOTP }
+private enum class ActionCompte { NOMMER, RETIRER, DESACTIVER, REINITIALISER_TOTP, VALIDER_SANS_COURRIEL }
 
 @Composable
 private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAdministration, recherche: String) {
@@ -337,7 +337,7 @@ private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAd
                     style = MaterialTheme.typography.caption, color = discretAdmin()
             )
             // Pré-tri de l'inscription : montré tant que le compte attend une décision.
-            compte.screening?.takeIf { compte.status == StatutCompte.EN_ATTENTE }?.let { preTri ->
+            compte.screening?.takeIf { compte.status == StatutCompte.EN_ATTENTE || compte.status == StatutCompte.ADRESSE_A_CONFIRMER }?.let { preTri ->
                 Text(
                         translate("admin.pretri.niveau.${preTri.level}") + preTri.flags.takeIf { it.isNotEmpty() }
                                 ?.joinToString(" · ", prefix = " — ") { libelle("admin.pretri.signal", it) }.orEmpty(),
@@ -365,6 +365,11 @@ private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAd
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = VetNutriColors.Error)
                         ) { Text(translate("admin.comptes.refuser")) }
                     }
+                    // Courriel de confirmation jamais reçu : validation à la demande, après confirmation.
+                    StatutCompte.ADRESSE_A_CONFIRMER ->
+                        OutlinedButton(onClick = { aConfirmer = compte to ActionCompte.VALIDER_SANS_COURRIEL }, enabled = libre) {
+                            Text(translate("admin.comptes.validerSansCourriel"))
+                        }
                     StatutCompte.DESACTIVE ->
                         OutlinedButton(onClick = { viewModel.valider(compte) }, enabled = libre) { Text(translate("admin.comptes.reactiver")) }
                     StatutCompte.ACTIF -> {
@@ -432,6 +437,7 @@ private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAd
             ActionCompte.RETIRER -> "retirer"
             ActionCompte.DESACTIVER -> "desactiver"
             ActionCompte.REINITIALISER_TOTP -> "reinitialiserTotp"
+            ActionCompte.VALIDER_SANS_COURRIEL -> "validerSansCourriel"
         }
         ConfirmDialog(
                 title = translate("admin.comptes.$cle"),
@@ -442,6 +448,7 @@ private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAd
                         ActionCompte.RETIRER -> viewModel.changerRole(compte, false)
                         ActionCompte.DESACTIVER -> viewModel.desactiver(compte)
                         ActionCompte.REINITIALISER_TOTP -> viewModel.reinitialiserTotp(compte)
+                        ActionCompte.VALIDER_SANS_COURRIEL -> viewModel.valider(compte, sansCourriel = true)
                     }
                     aConfirmer = null
                 },

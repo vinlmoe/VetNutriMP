@@ -35,8 +35,12 @@ interface ServiceAdministration {
     /** Accepte ou refuse le changement de type demandé par le compte ; un courriel le lui annonce. */
     suspend fun deciderTypeCompte(compteId: String, accepter: Boolean): CompteAdmin
 
-    /** Valide une inscription en attente, réactive un compte désactivé ou lève la restriction d'un compte invité. */
-    suspend fun valider(compteId: String): CompteAdmin
+    /**
+     * Valide une inscription en attente, réactive un compte désactivé ou lève la restriction d'un
+     * compte invité. [sansCourriel] : valide aussi un compte dont l'adresse n'a pas été confirmée
+     * (courriel jamais reçu) ; le serveur la garde notée « non confirmée ».
+     */
+    suspend fun valider(compteId: String, sansCourriel: Boolean = false): CompteAdmin
 
     /** Refuse une inscription ; [motif] est envoyé au demandeur (jamais journalisé). */
     suspend fun refuser(compteId: String, motif: String): CompteAdmin
@@ -354,8 +358,9 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
     override suspend fun deciderTypeCompte(compteId: String, accepter: Boolean): CompteAdmin =
             lire("POST", "/admin/accounts/${id(compteId)}/profession", ReponseCompte.serializer(), "{\"accept\": $accepter}").compte()
 
-    override suspend fun valider(compteId: String): CompteAdmin =
-            lire("POST", "/admin/accounts/${id(compteId)}/validate", ReponseCompte.serializer(), "{}").compte()
+    override suspend fun valider(compteId: String, sansCourriel: Boolean): CompteAdmin =
+            lire("POST", "/admin/accounts/${id(compteId)}/validate", ReponseCompte.serializer(),
+                    if (sansCourriel) "{\"withoutEmail\": true}" else "{}").compte()
 
     override suspend fun refuser(compteId: String, motif: String): CompteAdmin =
             lire("POST", "/admin/accounts/${id(compteId)}/refuse", ReponseCompte.serializer(),

@@ -96,6 +96,25 @@ final class AdminRoutesTest extends IntegrationTestCase
         self::assertSame(409, $r->status());
         self::assertSame(User::STATUS_PENDING_EMAIL, $this->app->users()->requireById($nonConfirme->id)->status);
 
+        // À la demande expresse de l'administrateur (courriel jamais reçu) : compte actif, avec
+        // son espace personnel ; l'adresse reste notée non confirmée et le courriel ne nomme personne.
+        $r = $client->post("/admin/accounts/{$nonConfirme->id}/validate", ['withoutEmail' => true]);
+        self::assertSame(200, $r->status());
+        self::assertSame(User::STATUS_ACTIVE, $r->json()['account']['status']);
+        self::assertNull($r->json()['account']['emailVerifiedAt']);
+        $valide = $this->app->users()->requireById($nonConfirme->id);
+        self::assertTrue($valide->isActive());
+        self::assertFalse($valide->invitedOnly);
+        $courriel = $this->mailer->last();
+        self::assertNotNull($courriel);
+        self::assertSame('nc@example.org', $courriel->to);
+        self::assertStringNotContainsString($valide->displayName, $courriel->body);
+        $journal = $this->app->adminLog()->list()[0];
+        self::assertSame('account_validate', $journal['action']);
+        self::assertSame(['from' => 'pending_email', 'to' => 'active', 'emailConfirmed' => false], $journal['details']);
+        // Une seconde fois : rien à valider.
+        self::assertSame(409, $client->post("/admin/accounts/{$nonConfirme->id}/validate", ['withoutEmail' => true])->status());
+
         $r = $client->post('/admin/accounts/00000000-0000-4000-8000-000000000000/validate');
         self::assertSame(404, $r->status());
         self::assertSame('user_not_found', $r->error());

@@ -299,8 +299,9 @@ class AdministrationSiteViewModel(
         return action { lireComptes(it) }
     }
 
-    fun valider(compte: CompteAdmin): Job = action { s ->
-        s.valider(compte.id)
+    /** [sansCourriel] : compte dont l'adresse n'est pas confirmée, validé à la demande expresse de l'administrateur. */
+    fun valider(compte: CompteAdmin, sansCourriel: Boolean = false): Job = action { s ->
+        s.valider(compte.id, sansCourriel)
         lireComptes(s)
         _ecran.update { it.copy(message = translate("admin.comptes.valide", nom(compte))) }
     }

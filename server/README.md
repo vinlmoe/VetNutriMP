@@ -98,6 +98,11 @@ server/
   sans clé d'invitation passe en `pending_admin` après la confirmation de son adresse et attend un
   administrateur (onglet Comptes) ; un compte entré par une clé est restreint comme décrit
   ci-dessous. À faux, un compte est actif dès que son adresse est confirmée.
+- **Validation sans confirmation de l'adresse** : `POST /admin/accounts/{id}/validate`
+  `{withoutEmail: true}` active un compte resté en `pending_email` (courriel jamais reçu). Sans ce
+  champ, 409 comme avant. L'adresse reste notée non confirmée (`emailVerifiedAt` nul), le journal
+  porte `emailConfirmed: false`, et le courriel de validation n'emploie pas le nom saisi. À réserver
+  aux personnes identifiées par un autre moyen : rien ne prouve que l'adresse leur appartient.
 - **Pré-tri des inscriptions** (`Auth/SignupScreening`, migration 0019) : à l'inscription, le
   serveur relève des signaux d'inscription étrange ou automatique — requête hors navigateur, agent
   d'un outil, aucune langue annoncée, formulaire envoyé en moins de 12 s, courriel jetable ou

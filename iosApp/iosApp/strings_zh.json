@@ -2534,6 +2534,8 @@
         "admin.comptes.derniereConnexion": "最近登录：%1$s",
         "admin.comptes.jamais": "从未",
         "admin.comptes.valider": "通过",
+        "admin.comptes.validerSansCourriel": "不经邮件确认直接通过",
+        "admin.comptes.confirmer.validerSansCourriel": "%1$s 的邮箱地址尚未确认，仍要通过该账户吗？无法证明该地址属于此人：请仅对已通过其他方式核实身份的人这样做。",
         "admin.comptes.refuser": "拒绝",
         "admin.comptes.reactiver": "重新启用",
         "admin.comptes.leverRestriction": "允许创建空间",

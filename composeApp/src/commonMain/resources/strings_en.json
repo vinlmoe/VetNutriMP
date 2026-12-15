@@ -3272,6 +3272,8 @@
         "admin.comptes.derniereConnexion": "Last sign-in: %1$s",
         "admin.comptes.jamais": "never",
         "admin.comptes.valider": "Validate",
+        "admin.comptes.validerSansCourriel": "Validate without e-mail confirmation",
+        "admin.comptes.confirmer.validerSansCourriel": "Validate the account of %1$s although its address has not been confirmed? Nothing proves the address belongs to this person: only do so for someone you have identified by other means.",
         "admin.comptes.refuser": "Refuse",
         "admin.comptes.reactiver": "Reactivate",
         "admin.comptes.leverRestriction": "Allow workspace creation",

@@ -172,6 +172,10 @@ class AdministrationTest {
                 }
                 route.endsWith("/validate") -> {
                     val id = route.split('/')[3]
+                    // Adresse non confirmée : seulement à la demande expresse (withoutEmail).
+                    if (statuts[id] == "pending_email" && o?.get("withoutEmail")?.jsonPrimitive?.content != "true") {
+                        throw ApiException(409, "invalid_status_transition", "Adresse non confirmée.")
+                    }
                     statuts[id] = "active"
                     """{"account": ${compte(id)}}"""
                 }
@@ -323,6 +327,26 @@ class AdministrationTest {
             for (code in codes) assertTrue("\"admin.pretri.signal.$code\"" in textes, "$langue : $code")
             for (niveau in listOf("ok", "check", "suspect")) assertTrue("\"admin.pretri.niveau.$niveau\"" in textes, "$langue : $niveau")
         }
+    }
+
+    @Test
+    fun unCompteSansAdresseConfirmeeSeValideALaDemande() = runBlocking {
+        api.statuts["u-9"] = "pending_email"
+        val vm = viewModel()
+        vm.charger().join()
+        vm.choisirStatutComptes(StatutCompte.ADRESSE_A_CONFIRMER).join()
+        val compte = vm.ecran.value.comptes.single()
+        assertEquals("u-9", compte.id)
+
+        // La validation ordinaire ne passe pas : le serveur exige la demande expresse.
+        vm.valider(compte).join()
+        assertEquals("pending_email", api.statuts["u-9"])
+        assertNotNull(vm.ecran.value.erreur)
+
+        vm.valider(compte, sansCourriel = true).join()
+        assertEquals("active", api.statuts["u-9"])
+        assertTrue(api.appels.last { it.second.endsWith("/validate") }.third!!.contains("\"withoutEmail\": true"))
+        assertTrue(vm.ecran.value.comptes.isEmpty(), "la liste est relue")
     }
 
     @Test
