@@ -426,12 +426,17 @@ puis oublié. Textes `admin.extraction.…` (`admin.recherche.…` = champ de re
   `RegulateurDebitTest`, `server/tests/Integration/LimiteRequetesTest.php`.
 
 ### Validation des inscriptions
-`accounts.require_validation` (serveur, faux par défaut ; vrai dans la configuration des tests) : à faux, un
-compte est actif dès la confirmation de son adresse (`UserRepository::confirmEmail`), sans restriction
-`invitedOnly` pour une entrée par clé ; à vrai, un compte sans clé passe en `pending_admin` (onglet Comptes).
-Les demandes d'organisation et de type de compte restent décidées par un administrateur. Les pages
-`cgu.html` / `terms.html` disent encore que l'inscription est validée : à revoir avec la version des conditions.
-Test : `server/tests/Integration/InscriptionSansValidationTest.php`.
+`accounts.require_validation` (serveur, vrai par défaut) : un compte sans clé d'invitation passe en
+`pending_admin` après la confirmation de son adresse (onglet Comptes) ; à faux, il est actif aussitôt
+(`UserRepository::confirmEmail`), sans restriction `invitedOnly` pour une entrée par clé. Test :
+`server/tests/Integration/InscriptionSansValidationTest.php`.
+**Pré-tri** : `Auth/SignupScreening` (serveur, calcul pur, migration 0019) relève à l'inscription des signaux
+d'inscription étrange ou automatique (requête hors navigateur, agent d'un outil, saisie en moins de 12 s,
+courriel jetable ou aléatoire, nom avec lien ou incohérent, réseau ou site très actif…) ; seuls les codes sont
+gardés (`users.signup_flags`). Il ne refuse rien et ne change aucune réponse : `GET /admin/accounts` rend
+`screening {level, score, flags}`, lu par `CompteAdmin.screening` (`PreTriInscription`) et montré sur la carte
+d'un compte en attente (`admin.pretri.niveau.<level>`, `admin.pretri.signal.<code>`). Un signal ajouté : poids
+dans `SignupScreening::POIDS`, cas dans `SignupScreeningTest`, libellé dans les trois langues.
 
 ### Profil, type de compte et auteur des consultations
 - **Profil** (`/account/profile`, migration 0014) : nom, numéro d'ordre et école (`users.school_enc`) se modifient

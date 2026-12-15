@@ -95,11 +95,12 @@ final class RegistrationChallenge
     }
 
     /**
-     * Vérifie le défi et sa solution, puis le consomme (usage unique).
+     * Vérifie le défi et sa solution, puis le consomme (usage unique). Rend
+     * l'âge du défi en secondes (temps passé sur le formulaire, pour le pré-tri).
      * Toute anomalie donne la même erreur 422 challenge_invalid : la page
      * demande un nouveau défi et recommence.
      */
-    public function verify(?string $defi, ?string $solution, string $ip): void
+    public function verify(?string $defi, ?string $solution, string $ip): int
     {
         if ($defi === null || $solution === null || $defi === '' || $solution === '') {
             throw new ApiException(422, 'challenge_required', 'Vérification anti-robot manquante : rechargez la page puis réessayez.');
@@ -131,6 +132,14 @@ final class RegistrationChallenge
         if (!$this->limiteur->reserve(self::BUCKET_USED, $parties[3], 1, self::TTL + 60)) {
             throw self::invalide();
         }
+        return $age;
+    }
+
+    /** Le site reçoit-il plus d'inscriptions que d'ordinaire (seuil de la dernière heure) ? */
+    public function isSiteBusy(): bool
+    {
+        return $this->seuilSite > 0
+            && $this->limiteur->count(self::BUCKET_REGISTER_ALL, self::SUJET_SITE, self::HEURE) >= $this->seuilSite;
     }
 
     /** Note une inscription aboutie (pression sur tout le site). */

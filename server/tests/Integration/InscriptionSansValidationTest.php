@@ -9,8 +9,9 @@ use VetNutri\Tests\Support\IntegrationTestCase;
 use VetNutri\User\User;
 
 /**
- * accounts.require_validation à faux (réglage par défaut du serveur) : un
- * compte est actif dès la confirmation de son adresse, sans administrateur.
+ * accounts.require_validation à faux : un compte est actif dès la
+ * confirmation de son adresse, sans administrateur. Par défaut (vrai), il
+ * attend la validation.
  */
 final class InscriptionSansValidationTest extends IntegrationTestCase
 {
@@ -51,7 +52,7 @@ final class InscriptionSansValidationTest extends IntegrationTestCase
 
     public function testValidationGardeeQuandElleEstDemandee(): void
     {
-        // Configuration des tests : accounts.require_validation à vrai.
+        // Réglage par défaut : accounts.require_validation à vrai.
         $users = $this->app->users();
         $user = $this->createUser('attente@example.org', User::STATUS_PENDING_EMAIL);
         self::assertSame(User::STATUS_PENDING_ADMIN, $users->confirmEmail($user->id)->status);

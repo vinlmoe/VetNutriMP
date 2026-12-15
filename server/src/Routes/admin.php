@@ -82,7 +82,11 @@ return static function (Router $r): void {
         );
         return [
             'status' => $statut,
-            'accounts' => array_map(static fn (User $u): array => $u->toArray(), $comptes),
+            // screening : pré-tri de l'inscription, pour l'administrateur seulement.
+            'accounts' => array_map(
+                static fn (User $u): array => $u->toArray() + ['screening' => \VetNutri\Auth\SignupScreening::describe($u->signupFlags)],
+                $comptes
+            ),
         ];
     }, $admin);
 

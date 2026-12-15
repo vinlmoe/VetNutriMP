@@ -159,6 +159,53 @@ final class DefiInscriptionTest extends IntegrationTestCase
         self::assertSame(201, $sans->post('/auth/register', self::inscription('c@example.org'))->status());
     }
 
+    public function testPreTriMontreALAdministrateur(): void
+    {
+        $app = $this->appAvecDefi();
+        $navigateur = [
+            'Origin' => 'https://vetnutri.test',
+            'Sec-Fetch-Site' => 'same-origin',
+            'Accept-Language' => 'fr-FR,fr;q=0.9',
+            'User-Agent' => 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0',
+        ];
+        // Une personne : navigateur, formulaire rempli en une minute.
+        $client = $this->client($app);
+        $d = $client->post('/auth/register/challenge', [], $navigateur)->json();
+        $solution = self::resoudre($d['challenge'], $d['difficulty']);
+        $this->clock->advance(60);
+        $r = $client->post('/auth/register', self::inscription('alice@example.org', ['ordinalNumber' => '12345', 'challenge' => $d['challenge'], 'solution' => $solution]), $navigateur);
+        self::assertSame(201, $r->status());
+
+        // Un script : pas d'en-tête de navigateur, envoi dès le délai minimal, courriel jetable, lien dans le nom.
+        $script = $this->client($app);
+        $script->ip = '198.51.100.77';
+        $d = $script->post('/auth/register/challenge', [])->json();
+        $solution = self::resoudre($d['challenge'], $d['difficulty']);
+        $this->clock->advance(5);
+        $r = $script->post('/auth/register', self::inscription('promo@yopmail.com', ['displayName' => 'Visitez www.exemple.test', 'challenge' => $d['challenge'], 'solution' => $solution]));
+        self::assertSame(201, $r->status(), 'même réponse : le pré-tri ne refuse rien');
+
+        $users = $app->users();
+        self::assertSame('', $users->findByEmail('alice@example.org')->signupFlags);
+        $drapeaux = explode(',', (string) $users->findByEmail('promo@yopmail.com')->signupFlags);
+        foreach (['hors_navigateur', 'sans_langue', 'saisie_rapide', 'courriel_jetable', 'nom_lien', 'veterinaire_sans_numero'] as $code) {
+            self::assertContains($code, $drapeaux);
+        }
+
+        // File de l'administrateur : chaque compte porte son pré-tri.
+        foreach (['alice@example.org', 'promo@yopmail.com'] as $adresse) {
+            $users->confirmEmail($users->findByEmail($adresse)->id);
+        }
+        [$admin] = $this->createAdmin();
+        $comptes = $this->client($app)->actingAs($admin, true)->get('/admin/accounts?status=pending_admin')->json()['accounts'];
+        $parAdresse = array_column($comptes, 'screening', 'email');
+        self::assertSame(['level' => 'ok', 'score' => 0, 'flags' => []], $parAdresse['alice@example.org']);
+        self::assertSame('suspect', $parAdresse['promo@yopmail.com']['level']);
+        self::assertSame(100, $parAdresse['promo@yopmail.com']['score']);
+        // Le compte lui-même ne voit pas son pré-tri.
+        self::assertArrayNotHasKey('screening', $users->findByEmail('promo@yopmail.com')->toArray());
+    }
+
     public function testBitsAZero(): void
     {
         self::assertTrue(RegistrationChallenge::aAssezDeZeros("\x00\x0f\xff", 12));

@@ -45,6 +45,8 @@ class AdministrationTest {
         var administrateur = true
         var totpActif = false
         var sessionValidee = false
+        /** Pré-tri de l'inscription rendu par le serveur (JSON), par compte ; absent : serveur plus ancien. */
+        val preTris = mutableMapOf<String, String>()
         val statuts = mutableMapOf("u-1" to "pending_admin", "u-2" to "pending_admin", "u-3" to "active")
         val roles = mutableMapOf("u-3" to "user")
         var versionProposition = 3
@@ -98,7 +100,7 @@ class AdministrationTest {
 
         private fun compte(id: String) =
                 """{"id": "$id", "email": "$id@test.invalid", "displayName": "Dr $id", "status": "${statuts[id]}",
-                    "role": "${roles[id] ?: "user"}", "totpEnabled": false, "createdAt": "2026-12-01T10:00:00Z", "invitedOnly": false}"""
+                    "role": "${roles[id] ?: "user"}", "totpEnabled": false, "createdAt": "2026-12-01T10:00:00Z", "invitedOnly": false${preTris[id]?.let { """, "screening": $it""" }.orEmpty()}}"""
 
         private fun proposition() =
                 """{"id": "p-1", "kind": "revision", "status": "$statutProposition", "targetTable": "FOOD", "targetId": "f-1",
@@ -295,6 +297,33 @@ class AdministrationTest {
 
     @BeforeTest
     fun francais() = LocalizationManager.initialize("fr")
+
+    private fun racineDepot(): java.io.File = java.io.File(System.getProperty("user.dir")).let { d ->
+        if (java.io.File(d, "server").isDirectory) d else d.parentFile
+    }
+
+    @Test
+    fun lePreTriDesInscriptionsEstLuAvecLaFile() = runBlocking {
+        api.preTris["u-1"] = """{"level": "suspect", "score": 80, "flags": ["hors_navigateur", "courriel_jetable", "signal_futur"]}"""
+        val vm = viewModel()
+        vm.charger().join()
+        val (suspect, ancien) = vm.ecran.value.comptes
+        val preTri = assertNotNull(suspect.screening)
+        assertTrue(preTri.suspect)
+        assertEquals(80, preTri.score)
+        assertEquals(listOf("hors_navigateur", "courriel_jetable", "signal_futur"), preTri.flags, "un signal inconnu de cette version est gardé")
+        assertNull(ancien.screening, "compte antérieur au pré-tri, ou serveur plus ancien")
+        // Chaque signal du serveur a son libellé dans les trois langues.
+        val codes = Regex("'([a-z_]+)' => \\d+,").findAll(
+                java.io.File(racineDepot(), "server/src/Auth/SignupScreening.php").readText().substringAfter("POIDS = [").substringBefore("];")
+        ).map { it.groupValues[1] }.toList()
+        assertTrue(codes.size >= 10, codes.toString())
+        for (langue in listOf("fr", "en", "zh")) {
+            val textes = java.io.File(racineDepot(), "composeApp/src/commonMain/resources/strings_$langue.json").readText()
+            for (code in codes) assertTrue("\"admin.pretri.signal.$code\"" in textes, "$langue : $code")
+            for (niveau in listOf("ok", "check", "suspect")) assertTrue("\"admin.pretri.niveau.$niveau\"" in textes, "$langue : $niveau")
+        }
+    }
 
     @Test
     fun lesInscriptionsEnAttenteSeValidentEtSeRefusent() = runBlocking {

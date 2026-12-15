@@ -130,10 +130,11 @@ return [
     ],
 
     'accounts' => [
-        // true : une inscription sans clé d'invitation attend la validation
-        // d'un administrateur (onglet Comptes de l'administration).
+        // true (défaut) : une inscription sans clé d'invitation attend la
+        // validation d'un administrateur (onglet Comptes de l'administration,
+        // où le pré-tri signale les inscriptions étranges ou automatiques).
         // false : le compte est actif dès la confirmation de son adresse.
-        'require_validation' => false,
+        'require_validation' => true,
     ],
 
     'registration' => [

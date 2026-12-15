@@ -185,6 +185,12 @@ final class UserRepository
         return $ligne === null ? null : $this->versUser($ligne);
     }
 
+    /** Signaux du pré-tri de l'inscription (codes de SignupScreening, chaîne vide : rien à signaler). */
+    public function recordSignupFlags(string $userId, string $codes): void
+    {
+        $this->db->execute('UPDATE users SET signup_flags = ? WHERE id = ?', [substr($codes, 0, 255), $userId]);
+    }
+
     /**
      * Adresse confirmée : avec une clé d'invitation encore valide, le compte
      * est activé et rejoint l'espace émetteur avec le rôle de la clé (décomptée).
@@ -617,6 +623,7 @@ final class UserRepository
             $date($l['profession_request'] ?? null),
             $this->cipher->decryptNullable(null, 'users', 'profession_request_school_enc', $id, $date($l['profession_request_school_enc'] ?? null)),
             $date($l['profession_request_at'] ?? null),
+            $date($l['signup_flags'] ?? null),
         );
     }
 

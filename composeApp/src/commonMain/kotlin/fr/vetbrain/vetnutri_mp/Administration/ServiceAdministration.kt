@@ -157,9 +157,33 @@ data class CompteAdmin(
         /** Établissement déclaré (enseignant). */
         val school: String? = null,
         /** Changement de type de compte demandé par le titulaire. */
-        val professionRequest: fr.vetbrain.vetnutri_mp.Compte.DemandeTypeCompte? = null
+        val professionRequest: fr.vetbrain.vetnutri_mp.Compte.DemandeTypeCompte? = null,
+        /** Pré-tri de l'inscription par le serveur ; null : compte antérieur, ou serveur sans pré-tri. */
+        val screening: PreTriInscription? = null
 ) {
     val administrateur: Boolean get() = role == "admin"
+}
+
+/**
+ * Pré-tri d'une inscription (serveur : `Auth/SignupScreening`) : signaux d'une inscription étrange
+ * ou faite par un programme, pour aider l'administrateur à décider. Il ne refuse rien.
+ */
+@Serializable
+data class PreTriInscription(
+        /** `ok`, `check` (à vérifier) ou `suspect`. */
+        val level: String = OK,
+        val score: Int = 0,
+        /** Codes des signaux (`hors_navigateur`, `courriel_jetable`…), libellés par `admin.pretri.signal.<code>`. */
+        val flags: List<String> = emptyList()
+) {
+    val suspect: Boolean get() = level == SUSPECT
+    val aVerifier: Boolean get() = level == A_VERIFIER
+
+    companion object {
+        const val OK = "ok"
+        const val A_VERIFIER = "check"
+        const val SUSPECT = "suspect"
+    }
 }
 
 @Serializable

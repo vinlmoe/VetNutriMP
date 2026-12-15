@@ -336,6 +336,19 @@ private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAd
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.caption, color = discretAdmin()
             )
+            // Pré-tri de l'inscription : montré tant que le compte attend une décision.
+            compte.screening?.takeIf { compte.status == StatutCompte.EN_ATTENTE }?.let { preTri ->
+                Text(
+                        translate("admin.pretri.niveau.${preTri.level}") + preTri.flags.takeIf { it.isNotEmpty() }
+                                ?.joinToString(" · ", prefix = " — ") { libelle("admin.pretri.signal", it) }.orEmpty(),
+                        style = MaterialTheme.typography.caption,
+                        color = when {
+                            preTri.suspect -> VetNutriColors.Error
+                            preTri.aVerifier -> MaterialTheme.colors.onSurface
+                            else -> discretAdmin()
+                        }
+                )
+            }
             Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)

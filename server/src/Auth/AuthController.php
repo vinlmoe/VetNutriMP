@@ -105,8 +105,9 @@ final class AuthController
         self::exigerAcceptationConditions($req);
         // Défi anti-robot, avant la clé d'invitation : essayer des clés coûte un défi par essai.
         $defiExige = $app->config()->bool('registration.challenge', true);
+        $dureeSaisie = null;
         if ($defiExige) {
-            $app->registrationChallenge()->verify(
+            $dureeSaisie = $app->registrationChallenge()->verify(
                 $req->string('challenge', false, 200),
                 $req->string('solution', false, 20),
                 $req->ip()
@@ -119,6 +120,21 @@ final class AuthController
                 ?? throw new ApiException(422, 'invalid_invitation', 'Clé d\'invitation invalide ou expirée.', ['field' => 'invitationKey']);
             $invitationId = $invitation['id'];
         }
+        // Pré-tri (SignupScreening) : signaux relevés AVANT de compter cette inscription, gardés
+        // sur le compte pour l'administrateur ; la réponse n'en dépend pas.
+        $signaux = SignupScreening::encode(SignupScreening::evaluate([
+            'email' => $email,
+            'displayName' => $nom,
+            'profession' => $profession,
+            'ordinalNumber' => $numeroOrdre,
+            'userAgent' => $req->header('User-Agent'),
+            'acceptLanguage' => $req->header('Accept-Language'),
+            'origin' => $req->header('Origin'),
+            'secFetchSite' => $req->header('Sec-Fetch-Site'),
+            'secondsToSubmit' => $dureeSaisie,
+            'registrationsFromNetwork' => $limiteur->count('register_ip', $req->ip(), self::HEURE),
+            'siteBusy' => $app->registrationChallenge()->isSiteBusy(),
+        ]));
         $limiteur->hit('register_ip', $req->ip());
         $app->registrationChallenge()->recordRegistration();
 
@@ -140,6 +156,7 @@ final class AuthController
             try {
                 $user = $app->users()->create($email, $motDePasse, $nom, $profession, $numeroOrdre, $invitationId, $ecole);
                 $app->users()->recordTermsAcceptance($user->id, Terms::VERSION);
+                $app->users()->recordSignupFlags($user->id, $signaux);
                 $jeton = $app->tokens()->create(OneTimeTokens::EMAIL_VERIFICATION, $user->id);
                 self::envoyer($app, $app->mailTemplates()->emailVerification($user->email, $jeton));
             } catch (ApiException $e) {
@@ -156,6 +173,7 @@ final class AuthController
             // (pré-détournement de compte).
             if ($app->users()->replacePendingRegistration($existant->id, $motDePasse, $nom, $profession, $numeroOrdre, $invitationId, $ecole)) {
                 $app->users()->recordTermsAcceptance($existant->id, Terms::VERSION);
+                $app->users()->recordSignupFlags($existant->id, $signaux);
                 $jeton = $app->tokens()->create(OneTimeTokens::EMAIL_VERIFICATION, $existant->id);
                 self::envoyer($app, $app->mailTemplates()->emailVerification($existant->email, $jeton));
             }

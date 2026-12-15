@@ -52,6 +52,8 @@ final class User
         public readonly ?string $professionRequest = null,
         public readonly ?string $professionRequestSchool = null,
         public readonly ?string $professionRequestAt = null,
+        /** Signaux du pré-tri de l'inscription (codes, voir SignupScreening) ; null : compte antérieur. */
+        public readonly ?string $signupFlags = null,
     ) {
     }
 

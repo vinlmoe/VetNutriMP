@@ -94,12 +94,19 @@ server/
   confirmation n'affiche pas le nom saisi (« Bonjour, »), et aucun courriel n'en affiche
   tant que l'adresse n'est pas confirmée. Au plus 3 inscriptions par adresse et par heure :
   au-delà, même réponse mais plus aucun courriel.
-- **Validation des inscriptions** : par défaut (`accounts.require_validation` à faux), un compte
-  est actif dès que son adresse est confirmée, avec son espace personnel. À vrai, un compte sans
-  clé d'invitation passe en `pending_admin` et attend un administrateur (onglet Comptes), et un
-  compte entré par une clé est restreint comme décrit ci-dessous. Les comptes déjà en
-  `pending_admin` le restent jusqu'à leur validation. Créer un cabinet ou une école, et changer de
-  type de compte, restent des demandes décidées par un administrateur.
+- **Validation des inscriptions** : par défaut (`accounts.require_validation` à vrai), un compte
+  sans clé d'invitation passe en `pending_admin` après la confirmation de son adresse et attend un
+  administrateur (onglet Comptes) ; un compte entré par une clé est restreint comme décrit
+  ci-dessous. À faux, un compte est actif dès que son adresse est confirmée.
+- **Pré-tri des inscriptions** (`Auth/SignupScreening`, migration 0019) : à l'inscription, le
+  serveur relève des signaux d'inscription étrange ou automatique — requête hors navigateur, agent
+  d'un outil, aucune langue annoncée, formulaire envoyé en moins de 12 s, courriel jetable ou
+  aléatoire, nom contenant un lien ou incohérent, nom recopié de l'adresse, 3 inscriptions ou plus
+  du même réseau dans l'heure, site très sollicité, vétérinaire sans numéro d'ordre. Seuls les codes
+  sont gardés (`users.signup_flags`). `GET /admin/accounts` rend pour chaque compte
+  `screening: {level, score, flags}` (`ok`, `check` à partir de 20 points, `suspect` à partir de 50 ;
+  null pour un compte antérieur). Le pré-tri ne refuse rien et ne change aucune réponse faite à la
+  personne : il aide l'administrateur à décider.
 - **Compte entré par une clé d'invitation** (`invitedOnly`, migration 0012) : actif sans
   validation par un administrateur, il ne peut pas créer de cabinet ni d'école
   (`POST /workspaces` : 403 `account_not_validated`), donc pas non plus émettre ses propres
