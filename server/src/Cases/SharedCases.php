@@ -423,7 +423,8 @@ final class SharedCases
              WHERE a.user_id = ? AND c.sender_id <> ? ORDER BY a.opened_at DESC, c.id LIMIT 200',
             [$userId, $userId]
         );
-        $recus = array_values(array_filter($recus, fn (array $l): bool => $this->ouvert($l)));
+        // Un cas clos (retiré ou échu) reste dans la liste du destinataire, marqué fermé : il ne
+        // disparaît pas sans explication. Son contenu ne se lit plus.
         // Dernière activité d'abord (envoi, mise à jour d'un cas vivant, commentaire).
         $parActivite = static function (array $cas): array {
             usort($cas, static fn (array $a, array $b): int => strcmp((string) $b['lastActivityAt'], (string) $a['lastActivityAt']));
@@ -827,7 +828,8 @@ final class SharedCases
             'comments' => (int) $this->db->fetchValue('SELECT COUNT(*) FROM shared_case_comments WHERE case_id = ?', [$id]),
             'openComments' => (int) $this->db->fetchValue('SELECT COUNT(*) FROM shared_case_comments WHERE case_id = ? AND resolved = 0 AND parent_id IS NULL', [$id]),
             'readers' => $auteur === $userId
-                ? (int) $this->db->fetchValue('SELECT COUNT(*) FROM shared_case_access WHERE case_id = ?', [$id])
+                // Comptes qui ont réellement lu le cas (un cas adressé non ouvert ne compte pas)
+                ? (int) $this->db->fetchValue('SELECT COUNT(*) FROM shared_case_access WHERE case_id = ? AND seen_at IS NOT NULL', [$id])
                 : null,
         ] + $this->suivi($l, $userId);
     }
@@ -843,7 +845,7 @@ final class SharedCases
     {
         $id = (string) $l['id'];
         $auteur = (string) $l['sender_id'] === $userId;
-        $acces = $auteur ? null : $this->db->fetchOne('SELECT seen_at, status, addressed FROM shared_case_access WHERE case_id = ? AND user_id = ?', [$id, $userId]);
+        $acces = $auteur ? null : $this->db->fetchOne('SELECT seen_at, status, addressed, via_email FROM shared_case_access WHERE case_id = ? AND user_id = ?', [$id, $userId]);
         // Dernière lecture : l'auteur a vu son cas en l'envoyant ; un destinataire, peut-être jamais.
         $vu = $auteur ? (string) ($l['sender_seen_at'] ?? $l['created_at']) : ($acces['seen_at'] ?? null);
         $nouveaux = (int) $this->db->fetchValue(
@@ -860,6 +862,8 @@ final class SharedCases
             'status' => $auteur ? null : (string) ($acces['status'] ?? 'new'),
             // Adressé au compte par son auteur (annuaire), sans lien
             'addressed' => !$auteur && (int) ($acces['addressed'] ?? 0) === 1,
+            // Adressé à l'adresse électronique du compte (et non choisi dans l'annuaire)
+            'viaEmail' => !$auteur && (int) ($acces['via_email'] ?? 0) === 1,
         ];
         if ($auteur) {
             $suivi['recipients'] = array_map(function (array $a): array {

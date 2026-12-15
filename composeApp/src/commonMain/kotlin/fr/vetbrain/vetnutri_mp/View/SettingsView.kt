@@ -136,7 +136,9 @@ fun SettingsView(
         onBackupClick: () -> Unit = {},
         onLegacyMigrationClick: () -> Unit = {},
         onBulkBiblioClick: () -> Unit = {},
-        isExamMode: Boolean = false
+        isExamMode: Boolean = false,
+        /** Onglet ouvert d'abord (6 : compte et synchronisation, depuis le bouton de compte). */
+        ongletInitial: Int = 0
 ) {
 
         // État pour le dialogue d'alerte d'importation des références nutritionnelles
@@ -147,7 +149,7 @@ fun SettingsView(
         val uiScale by viewModel.uiScale.collectAsState()
 
         // État pour l'onglet actuel
-        var selectedTab by remember { mutableStateOf(0) }
+        var selectedTab by remember { mutableStateOf(ongletInitial) }
 
         // État pour le nombre de conseils
         var conseilsCount by remember { mutableStateOf(0) }

@@ -47,7 +47,10 @@ fun ConsultationsView(
     val auteurs by auteursViewModel.auteurs.collectAsState()
     val versionsConsultations = animal?.consultations?.map { it.uuid to it.versionEnLigne }
     androidx.compose.runtime.LaunchedEffect(auteursViewModel, versionsConsultations) {
-        if (!animal?.uuid.isNullOrEmpty()) auteursViewModel.charger()
+        // Fiche importée (copie d'examen, cas reçu, duplicata) : les auteurs du serveur seraient ceux
+        // de l'import, pas ceux des consultations d'origine. Rien n'est montré.
+        val importee = animal?.uuid?.startsWith(fr.vetbrain.vetnutri_mp.Data.PREFIXE_COPIE_EN_LIGNE) == true
+        if (!animal?.uuid.isNullOrEmpty() && !importee) auteursViewModel.charger()
     }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     var consultationToDelete by remember { mutableStateOf<ConsultationEv?>(null) }
@@ -215,7 +218,7 @@ private fun ConsultationsMainView(
                         ) {
                             items(sortedConsultations) { consultation ->
                                 ConsultationCard(
-                                        auteurs = auteurs[consultation.uuid]?.let { libelleAuteurs(it) },
+                                        auteurs = auteurs[consultation.uuid]?.takeIf { !consultation.uuid.startsWith(fr.vetbrain.vetnutri_mp.Data.PREFIXE_COPIE_EN_LIGNE) }?.let { libelleAuteurs(it) },
                                         consultation = consultation,
                                         isSelected =
                                                 selectedConsultation?.uuid == consultation.uuid,

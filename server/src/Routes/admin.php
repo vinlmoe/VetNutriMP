@@ -87,8 +87,25 @@ return static function (Router $r): void {
         return [
             'status' => $statut,
             // screening : pré-tri de l'inscription, pour l'administrateur seulement.
+            // caseInvite : un cas adressé à cette adresse attend le compte (invitation d'un confrère) ;
+            // autoDomain : domaine qui a validé le compte sans administrateur.
             'accounts' => array_map(
-                static fn (User $u): array => $u->toArray() + ['screening' => \VetNutri\Auth\SignupScreening::describe($u->signupFlags)],
+                static function (User $u) use ($app): array {
+                    $invite = $app->db()->fetchValue(
+                        'SELECT 1 FROM shared_case_invites i JOIN users u ON u.email_bidx = i.email_bidx WHERE u.id = ? LIMIT 1',
+                        [$u->id]
+                    );
+                    $journal = $app->db()->fetchValue(
+                        "SELECT details FROM admin_log WHERE action = 'user_auto_validate' AND target_id = ? ORDER BY id DESC LIMIT 1",
+                        [$u->id]
+                    );
+                    $details = is_string($journal) ? json_decode($journal, true) : null;
+                    return $u->toArray() + [
+                        'screening' => \VetNutri\Auth\SignupScreening::describe($u->signupFlags),
+                        'caseInvite' => $invite !== null && $invite !== false,
+                        'autoDomain' => is_array($details) && is_string($details['domain'] ?? null) ? $details['domain'] : null,
+                    ];
+                },
                 $comptes
             ),
         ];

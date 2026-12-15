@@ -101,6 +101,7 @@ internal fun ColumnScope.GrilleRations(
         hauteur: androidx.compose.ui.unit.Dp,
         viewModel: AnimalDetailViewModel
 ) {
+        val lectureSeuleFiche by viewModel.lectureSeule.collectAsState()
         var etapeAEditer by dialogues.etapeAEditer
         var newRecipeName by dialogues.newRecipeName
         var parentNouvelleEtape by dialogues.parentNouvelleEtape
@@ -194,7 +195,7 @@ internal fun ColumnScope.GrilleRations(
                                                             verticalAlignment = Alignment.CenterVertically,
                                                             horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingXSmall)
                                                         ) {
-                                                            if (!isExamMode) {
+                                                            if (!isExamMode && !lectureSeuleFiche) {
                                                                 IconWithTooltip(
                                                                     imageVector = Icons.Filled.ContentCopy,
                                                                     contentDescription = translate("copieRation.reprendre"),
@@ -205,7 +206,7 @@ internal fun ColumnScope.GrilleRations(
                                                                     modifier = Modifier.size(AppSizes.iconSizeXSmall)
                                                                 )
                                                             }
-                                                            IconWithTooltip(
+                                                            if (!lectureSeuleFiche) IconWithTooltip(
                                                                 imageVector = Icons.Filled.Add,
                                                                 contentDescription = translate(AnalNut.ADD_RATION),
                                                                 tooltip = translate(AnalNut.ADD_RATION),
@@ -304,6 +305,7 @@ internal fun ColumnScope.GrilleRations(
                                                                                                 "${translate(RationKeys.DUPLICATED)} '${ration.name}'"
                                                                                         )
                                                                                 },
+                                                                                lectureSeule = lectureSeuleFiche,
                                                                                 onDelete = {
                                                                                         rationToDelete =
                                                                                                 ration
@@ -349,7 +351,7 @@ internal fun ColumnScope.GrilleRations(
                                                 },
                                                 isExamMode = isExamMode,
                                                 showSnackbar = showSnackbar,
-                                                isReadOnly = analyseGroupee,
+                                                isReadOnly = analyseGroupee || lectureSeuleFiche,
                                                 modifier =
                                                         Modifier.weight(0.6f).fillMaxWidth()
                                         )

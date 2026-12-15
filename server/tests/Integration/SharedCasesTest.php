@@ -83,7 +83,12 @@ final class SharedCasesTest extends IntegrationTestCase
         // Lien retiré : le confrère ne lit plus, l'auteur garde le cas.
         self::assertSame(204, $a->post('/cases/' . $id . '/revoke', [])->status());
         self::assertSame(404, $c->get('/cases/' . $id)->status());
-        self::assertSame([], $c->get('/cases')->json()['received']);
+        // Le cas clos reste dans sa liste, marqué fermé (il ne disparaît pas sans explication)
+        $clos = $c->get('/cases')->json()['received'];
+        self::assertSame([$id], array_column($clos, 'id'));
+        self::assertFalse($clos[0]['open']);
+        self::assertTrue($clos[0]['revoked']);
+        self::assertArrayNotHasKey('content', $clos[0]);
         self::assertSame(404, $t->post('/cases/open', ['token' => $jeton])->status());
         self::assertTrue($a->get('/cases/' . $id)->json()['case']['revoked']);
 

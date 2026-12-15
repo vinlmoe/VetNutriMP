@@ -70,7 +70,9 @@ data class EcranCas(
         /** Destinataires choisis dans l'annuaire pour le prochain envoi. */
         val destinatairesChoisis: List<FicheAnnuaire> = emptyList(),
         /** Noms des comptes à qui le cas qui vient d'être envoyé a été adressé. */
-        val adresseA: List<String> = emptyList()
+        val adresseA: List<String> = emptyList(),
+        /** Cas en cours d'ouverture (lecture et import de la fiche) : indicateur sur sa carte. */
+        val ouverture: String? = null
 ) {
     /** Cas reçus ou envoyés qui ont du nouveau à lire (pastille de l'icône des cas). */
     val nouveautes: Int get() = recus.nouveautes() + envoyes.nouveautes()
@@ -165,7 +167,7 @@ class CasViewModel(
 
     fun oublierLien() = _ecran.update { it.copy(lienCree = null, depotFait = null, adresseA = emptyList()) }
 
-    fun signaler(erreur: String) = _ecran.update { it.copy(erreur = erreur, message = null) }
+    fun signaler(erreur: String) = _ecran.update { it.copy(erreur = erreur, message = null, ouverture = null) }
 
     fun lienDeLaBoite(boite: BoiteDepot): String = lienDeDepot(site(), boite.token)
 
@@ -199,13 +201,36 @@ class CasViewModel(
     }
 
     /** Lit le cas et ses commentaires ; [onPret] l'affiche dans la fiche animal. */
-    fun ouvrir(cas: CasEnvoye, onPret: (CasEnvoye) -> Unit = {}): Job = action { onPret(lire(it, cas.id)) }
+    fun ouvrir(cas: CasEnvoye, onPret: (CasEnvoye) -> Unit = {}): Job {
+        _ecran.update { it.copy(ouverture = cas.id) }
+        return action { s ->
+            try {
+                onPret(lire(s, cas.id))
+            } catch (e: Exception) {
+                _ecran.update { it.copy(ouverture = null) }
+                throw e
+            }
+        }
+    }
 
     /** Lit le contenu d'un cas sans l'ouvrir (« Dupliquer dans ma base »). */
-    fun lireContenu(cas: CasEnvoye, onPret: (CasEnvoye) -> Unit): Job = action { onPret(it.lire(cas.id)) }
+    fun lireContenu(cas: CasEnvoye, onPret: (CasEnvoye) -> Unit): Job {
+        _ecran.update { it.copy(ouverture = cas.id) }
+        return action { s ->
+            try {
+                onPret(s.lire(cas.id))
+            } catch (e: Exception) {
+                _ecran.update { it.copy(ouverture = null) }
+                throw e
+            }
+        }
+    }
+
+    /** L'ouverture d'un cas est finie (fiche affichée, ou panne déjà signalée). */
+    fun finOuverture() = _ecran.update { it.copy(ouverture = null) }
 
     /** La fiche animal [animalId] montre le cas ouvert : elle affiche ses commentaires. */
-    fun rattacher(animalId: String) = _ecran.update { it.copy(animalOuvert = animalId) }
+    fun rattacher(animalId: String) = _ecran.update { it.copy(animalOuvert = animalId, ouverture = null) }
 
     fun fermer(): Job {
         _ecran.update { it.copy(ouvert = null, animalOuvert = null, commentaires = emptyList()) }
@@ -307,7 +332,7 @@ class CasViewModel(
 
     /** Résultat de « Dupliquer dans ma base » (fait par l'appelant, qui a les dépôts). */
     fun duplique(erreur: String?) = _ecran.update {
-        if (erreur == null) it.copy(message = translate("cas.duplique"), erreur = null) else it.copy(erreur = erreur, message = null)
+        if (erreur == null) it.copy(message = translate("cas.duplique"), erreur = null, ouverture = null) else it.copy(erreur = erreur, message = null, ouverture = null)
     }
 
     // --- Boîtes de dépôt ----------------------------------------------------------------------
@@ -353,7 +378,10 @@ class CasViewModel(
 
     private suspend fun lireAnnuaire(s: ServiceCas, recherche: String, type: String?, domaine: String?) {
         val fiches = s.annuaire(recherche, type, domaine)
-        _ecran.update { it.copy(annuaire = fiches.orEmpty(), annuaireDisponible = fiches != null) }
+        // Les inscrits de l'école ou de la structure du compte d'abord (un étudiant cherche ses enseignants)
+        val structure = _ecran.value.monAnnuaire?.let { it.school ?: it.entry?.structure }?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val triees = fiches.orEmpty().sortedBy { f -> if (structure != null && f.structure?.trim()?.lowercase() == structure) 0 else 1 }
+        _ecran.update { it.copy(annuaire = triees, annuaireDisponible = fiches != null) }
     }
 
     fun chercherAnnuaire(recherche: String, type: String?, domaine: String?): Job = action { lireAnnuaire(it, recherche, type, domaine) }

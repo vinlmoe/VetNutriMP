@@ -15,6 +15,7 @@ import fr.vetbrain.vetnutri_mp.Utils.langueDuNavigateur
 import fr.vetbrain.vetnutri_mp.Utils.masquerAttente
 import fr.vetbrain.vetnutri_mp.Utils.noterErreursDejaSignalees
 import fr.vetbrain.vetnutri_mp.Utils.origineDuSite
+import fr.vetbrain.vetnutri_mp.Utils.ancreDeLaPage
 import fr.vetbrain.vetnutri_mp.Utils.retirerCadreImpression
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.View.AppWeb
@@ -87,6 +88,7 @@ fun main() {
                 chargerInstantane = { InstantaneNavigateur.charger() }
         )
         conteneur.nettoyagePage = ::retirerCadreImpression
+        conteneur.inscriptionDemandee = ancreDeLaPage() == "#inscription"
         // Connexion en vrais champs de la page (gestionnaire de mots de passe du navigateur)
         if (!fr.vetbrain.vetnutri_mp.Essai.galerieDemandee()) {
             fr.vetbrain.vetnutri_mp.Components.ConnexionNavigateur.formulaire = fr.vetbrain.vetnutri_mp.Utils.formulaireConnexionDeLaPage()

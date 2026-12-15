@@ -122,6 +122,7 @@ final class AnnuaireTest extends IntegrationTestCase
         self::assertSame([$id], array_column($recus, 'id'));
         self::assertTrue($recus[0]['unread']);
         self::assertTrue($recus[0]['addressed']);
+        self::assertFalse($recus[0]['viaEmail'], 'choisi dans l\'annuaire');
 
         // Courriel au référent, sans rien du cas.
         $courriels = $this->mailer->sentTo('referent@example.org');
@@ -212,6 +213,7 @@ final class AnnuaireTest extends IntegrationTestCase
         self::assertCount(1, $invitation);
         self::assertStringContainsString('créez votre compte avec cette adresse', $invitation[0]->body);
         self::assertStringContainsString('48 heures', $invitation[0]->body);
+        self::assertStringContainsString('/#inscription', $invitation[0]->body, 'lien direct vers l\'inscription');
         foreach (['Rex', 'IRC'] as $secret) {
             self::assertStringNotContainsString($secret, $invitation[0]->subject . $invitation[0]->body);
         }
@@ -219,12 +221,20 @@ final class AnnuaireTest extends IntegrationTestCase
         self::assertNotNull($ligne);
         self::assertStringNotContainsString('nouveau', (string) $ligne['email_enc']);
 
-        // Inscription avec cette adresse : le cas l'attend
-        $nouveau = $this->createUser('nouveau@example.org', displayName: 'Dr Nouveau');
+        // Inscription avec cette adresse : l'administrateur voit qu'un cas l'attend, puis valide
+        $nouveau = $this->createUser('nouveau@example.org', User::STATUS_PENDING_ADMIN, 'Dr Nouveau');
+        [$admin] = $this->createAdmin();
+        $adm = $this->client()->actingAs($admin, totpVerified: true);
+        $attente = array_values(array_filter($adm->get('/admin/accounts')->json()['accounts'], static fn (array $c): bool => $c['id'] === $nouveau->id));
+        self::assertTrue($attente[0]['caseInvite'], 'invité par un cas');
+        self::assertNull($attente[0]['autoDomain']);
+        self::assertSame(200, $adm->post('/admin/accounts/' . $nouveau->id . '/validate', [])->status());
+        // Le cas l'attend
         $n = $this->client()->actingAs($nouveau);
         $recus = $n->get('/cases')->json()['received'];
         self::assertSame([$id], array_column($recus, 'id'));
         self::assertTrue($recus[0]['addressed']);
+        self::assertTrue($recus[0]['viaEmail'], 'reçu par son adresse');
         self::assertSame(self::CONTENU, $n->get('/cases/' . $id)->json()['case']['content']);
 
         // Un destinataire par adresse apparaît au suivi de l'auteur une fois le cas ouvert

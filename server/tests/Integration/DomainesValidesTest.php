@@ -86,6 +86,13 @@ final class DomainesValidesTest extends IntegrationTestCase
             self::assertSame(User::STATUS_ACTIVE, $users->confirmEmail($u->id)->status);
         }
 
+        // La liste des comptes dit par quel domaine chacun est entré
+        $actifs = $client->get('/admin/accounts?status=active')->json()['accounts'];
+        $parId = array_column($actifs, 'autoDomain', 'id');
+        self::assertSame('vetagro-sup.fr', $parId[$etudiant->id]);
+        self::assertSame('lilas.vet', $parId[$asv->id]);
+        self::assertNull($parId[$responsable->id]);
+
         // L'étudiant est inscrit dans l'école, jamais membre de l'espace
         self::assertTrue($this->app->schoolStudents()->isEnrolled($ecole, $etudiant->id));
         self::assertNull($this->app->workspaces()->membership($ecole, $etudiant->id));

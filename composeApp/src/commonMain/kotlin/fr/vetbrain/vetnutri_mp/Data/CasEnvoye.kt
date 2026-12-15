@@ -4,6 +4,10 @@ import fr.vetbrain.vetnutri_mp.Cas.AncreCas
 import fr.vetbrain.vetnutri_mp.Examens.CopieRemise
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 private val jsonCas = Json {
     ignoreUnknownKeys = true
@@ -98,7 +102,9 @@ fun preparerCasRecu(
         contenu: String,
         alimentsConnus: Set<String>,
         referencesConnues: Set<String>,
-        lecture: Boolean = false
+        lecture: Boolean = false,
+        /** Titre du cas : nom du duplicata d'un animal anonymisé (sinon tous s'appelleraient « Animal anonyme »). */
+        titreDuCas: String? = null
 ): CopieRemisePreparee {
     val prete = preparerCopieRemise(
             CopieRemise(id = casId, studentUserId = "", attempt = if (lecture) NUMERO_LECTURE else 1, copy = contenu),
@@ -107,7 +113,8 @@ fun preparerCasRecu(
     val texte = prete.json ?: return prete
     val envelope = jsonCas.decodeFromString(ApiEnvelope.serializer(), texte)
     val animaux = envelope.animals.map {
-        it.copy(exam = false, examStudentId = null, examStudentNumber = null, examExerciseId = null)
+        val nom = titreDuCas?.trim()?.takeIf { t -> !lecture && t.isNotEmpty() && it.name == NOM_ANIMAL_ANONYME } ?: it.name
+        it.copy(name = nom, exam = false, examStudentId = null, examStudentNumber = null, examExerciseId = null)
     }
     return prete.copy(json = jsonCas.encodeToString(ApiEnvelope.serializer(), envelope.copy(animals = animaux)))
 }
@@ -118,22 +125,33 @@ const val NOM_ANIMAL_ANONYME = "Animal anonyme"
 /**
  * Animal d'un cas anonymisé : nom de l'animal, propriétaire et identifiant externe retirés, jour de
  * naissance ramené au premier du mois (l'âge au mois près reste juste, utile en croissance), et ces
- * noms effacés des textes libres (résumé, objet, observation, compte rendu). Le reste de ces textes
- * part tel qu'il est écrit : le dialogue d'envoi le dit.
+ * noms effacés de **tous** les textes de la fiche (résumé, consultations, anamnèse, prescription,
+ * rations, pesées…), parcourus dans le JSON : un champ texte ajouté plus tard est couvert sans y
+ * penser. Seuls les identifiants, dates et codes ([cleNonTexte]) ne sont pas lus. Le reste des
+ * textes part tel qu'il est écrit : le dialogue d'envoi le dit.
  */
 fun anonymiserAnimal(animal: AnimalApi): AnimalApi {
     val noms = listOf(animal.name, animal.ownerName, animal.externalId.orEmpty())
-    val effacer = { texte: String -> effacerNoms(texte, noms) }
-    return animal.copy(
+    val base = animal.copy(
             name = NOM_ANIMAL_ANONYME,
             ownerName = "anonyme",
             externalId = "anonyme",
-            birthdate = animal.birthdate?.let { LocalDate(it.year, it.month, 1) },
-            summary = effacer(animal.summary),
-            consultations = animal.consultations.map { c ->
-                c.copy(objective = effacer(c.objective), observation = effacer(c.observation), report = effacer(c.report))
-            }
+            birthdate = animal.birthdate?.let { LocalDate(it.year, it.month, 1) }
     )
+    val arbre = jsonCas.encodeToJsonElement(AnimalApi.serializer(), base)
+    return jsonCas.decodeFromJsonElement(AnimalApi.serializer(), effacerNomsJson(arbre, noms, null))
+}
+
+/** Clé d'un champ qui n'est pas un texte libre : identifiant, date, code. */
+private fun cleNonTexte(cle: String): Boolean =
+        cle == "uuid" || cle == "name" || cle == "ownerName" || cle == "externalId" || cle.endsWith("Id") || cle.endsWith("Ids") ||
+                cle.endsWith("date", ignoreCase = true) || cle.endsWith("At")
+
+private fun effacerNomsJson(e: JsonElement, noms: List<String>, cle: String?): JsonElement = when (e) {
+    is JsonObject -> JsonObject(e.mapValues { (k, v) -> effacerNomsJson(v, noms, k) })
+    is JsonArray -> JsonArray(e.map { effacerNomsJson(it, noms, cle) })
+    is JsonPrimitive -> if (e.isString && (cle == null || !cleNonTexte(cle))) JsonPrimitive(effacerNoms(e.content, noms)) else e
+    else -> e
 }
 
 /** Civilités et formes de société laissées dans les textes (pas des noms). */

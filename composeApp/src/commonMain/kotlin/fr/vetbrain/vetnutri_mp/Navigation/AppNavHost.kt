@@ -2,6 +2,9 @@ package fr.vetbrain.vetnutri_mp.Navigation
 
 import androidx.compose.material.icons.filled.RateReview
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Business
@@ -39,6 +42,9 @@ internal fun AppNavHost(
         Screen.List -> {
             val examBorderModifier =
                 if (examSession != null) Modifier.border(1.dp, Color.Red) else Modifier
+            // Écran étroit : les outils secondaires de la barre passent dans un menu « ⋮ »
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            val barreCompacte = maxWidth < fr.vetbrain.vetnutri_mp.Theme.AppSizes.breakpointCompact
             Column(
                 modifier = Modifier.fillMaxSize()
                     .then(examBorderModifier)
@@ -99,8 +105,29 @@ internal fun AppNavHost(
                             fr.vetbrain.vetnutri_mp.Components.BoutonCompte(
                                 synchronisation = synchronisation,
                                 enLigne = fr.vetbrain.vetnutri_mp.LocalActionsCompteEnLigne.current,
-                                onOuvrirParametres = { nav.navigate(Screen.Settings) }
+                                // « Compte et synchronisation… » : Paramètres ouvert sur cet onglet
+                                onOuvrirParametres = { nav.ongletParametres = 6; nav.navigate(Screen.Settings) }
                             )
+                            if (barreCompacte) {
+                                var menuOutils by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                                androidx.compose.foundation.layout.Box {
+                                    IconButtonWithTooltip(
+                                        imageVector = androidx.compose.material.icons.Icons.Default.MoreVert,
+                                        contentDescription = translate("animalList.autresOutils"),
+                                        tooltip = translate("animalList.autresOutils"),
+                                        onClick = { menuOutils = true },
+                                        tint = VetNutriColors.Primary
+                                    )
+                                    androidx.compose.material.DropdownMenu(expanded = menuOutils, onDismissRequest = { menuOutils = false }) {
+                                        androidx.compose.material.DropdownMenuItem(onClick = { menuOutils = false; nav.navigate(Screen.MultiRation) }) {
+                                            androidx.compose.material.Text(translate("multiration.titre"))
+                                        }
+                                        androidx.compose.material.DropdownMenuItem(onClick = { menuOutils = false; nav.navigate(Screen.CrossAnalysis) }) {
+                                            androidx.compose.material.Text(translate("animalList.crossAnalysis"))
+                                        }
+                                    }
+                                }
+                            } else {
                             IconButtonWithTooltip(
                                 imageVector = AppIcons.GridOn,
                                 contentDescription = translate("multiration.titre"),
@@ -115,6 +142,7 @@ internal fun AppNavHost(
                                 onClick = { nav.navigate(Screen.CrossAnalysis) },
                                 tint = VetNutriColors.Primary
                             )
+                            }
                         }
                     }
                 )
@@ -146,6 +174,7 @@ internal fun AppNavHost(
                     importRapide = !fr.vetbrain.vetnutri_mp.LocalModeEnLigne.current,
                     modifier = Modifier.fillMaxWidth().weight(1f)
                 )
+            }
             }
         }
 
@@ -447,8 +476,10 @@ internal fun AppNavHost(
                     onBackupClick = { nav.navigate(Screen.BackupRestore) },
                     onLegacyMigrationClick = { nav.navigate(Screen.LegacyMigration) },
                     onBulkBiblioClick = { nav.navigate(Screen.BulkAddBiblioToFoods) },
-                    isExamMode = examSession != null
+                    isExamMode = examSession != null,
+                    ongletInitial = nav.ongletParametres
                 )
+                androidx.compose.runtime.LaunchedEffect(Unit) { nav.ongletParametres = 0 }
                 }
             }
         }
@@ -526,8 +557,20 @@ internal fun AppNavHost(
                     }
                 }
             }
+            // Duplicatas des cas reçus déjà dans la base : « Ouvrir mon duplicata »
+            val animauxDeLaBase by models.animalListViewModel.animals.collectAsState()
+            val duplicatas = remember(animauxDeLaBase) { fr.vetbrain.vetnutri_mp.Cas.duplicatasDesCas(animauxDeLaBase.map { it.uuid }) }
+            val ouvrirDuplicata: (String) -> Unit = { animalId ->
+                models.animalDetailViewModel.openAnimalIfPresent(animalId, onAbsent = { casViewModel.finOuverture() }) {
+                    casViewModel.finOuverture()
+                    nav.detailReturnScreen = Screen.CasEnvoyes
+                    nav.navigate(Screen.Detail)
+                }
+            }
             fr.vetbrain.vetnutri_mp.View.CasView(
                 viewModel = casViewModel,
+                duplicatas = duplicatas,
+                onOuvrirDuplicata = ouvrirDuplicata,
                 onNavigateBack = { nav.navigate(Screen.List) },
                 onSettings = { nav.navigate(Screen.Settings) },
                 // Le cas s'ouvre dans la fiche animal habituelle, entière. L'auteur retrouve sa
@@ -549,9 +592,11 @@ internal fun AppNavHost(
                     if (contenu == null) {
                         casViewModel.duplique(fr.vetbrain.vetnutri_mp.Localization.translate("cas.illisible"))
                     } else {
-                        models.examGradingViewModel.importerCasRecu(cas.id, contenu) { _, erreur ->
+                        // Duplicata nommé d'après le titre du cas (un animal anonymisé n'a pas de nom), puis ouvert
+                        models.examGradingViewModel.importerCasRecu(cas.id, contenu, titre = cas.title) { animalId, erreur ->
                             if (erreur == null) models.animalListViewModel.loadAnimals()
                             casViewModel.duplique(erreur)
+                            if (erreur == null && animalId != null) ouvrirDuplicata(animalId)
                         }
                     }
                 }

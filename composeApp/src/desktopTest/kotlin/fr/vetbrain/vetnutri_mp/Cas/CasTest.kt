@@ -93,6 +93,45 @@ class CasTest {
     }
 
     @Test
+    fun lAnonymisationEffaceLesNomsDeTousLesTextesDeLaFiche() {
+        // Anamnèse, examen clinique, texte additionnel, nom de ration : tout champ texte est parcouru
+        val animal = AnimalApi(
+                uuid = "a-Durand", name = "Rex", isDead = false, externalId = "", sexId = 1, specieId = "1",
+                ownerName = "M. Paul Durand", birthdate = null, breed = "Beagle", summary = "",
+                consultations = listOf(ConsultationApi(
+                        uuid = "c-Durand-1",
+                        prescriptionAnamnese = "Rex vit chez M. Durand depuis 2022.",
+                        prescriptionExamenClinique = "Paul signale une polyurie.",
+                        prescriptionAdditionalText = "Rappeler Durand.",
+                        methodAnalysis = "pesée"
+                ))
+        )
+        val c = anonymiserAnimal(animal).consultations.single()
+        assertEquals("[…] vit chez M. […] depuis 2022.", c.prescriptionAnamnese)
+        assertEquals("[…] signale une polyurie.", c.prescriptionExamenClinique)
+        assertEquals("Rappeler […].", c.prescriptionAdditionalText)
+        assertEquals("pesée", c.methodAnalysis)
+        // Les identifiants ne sont pas touchés (les accroches des commentaires en dépendent)
+        assertEquals("c-Durand-1", c.uuid)
+        assertEquals("a-Durand", anonymiserAnimal(animal).uuid)
+    }
+
+    @Test
+    fun leDuplicataDUnCasAnonymiseEstNommeDApresLeTitre() {
+        val casId = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        val contenu = preparerCasAEnvoyer(export(), true)
+        val duplicata = preparerCasRecu(casId, contenu, emptySet(), emptySet(), titreDuCas = "Chien · Surpoids")
+        val importe = json.decodeFromString(ApiEnvelope.serializer(), assertNotNull(duplicata.json))
+        assertEquals("Chien · Surpoids", importe.animals.single().name)
+        // La fiche de lecture garde le nom neutre
+        val lecture = preparerCasRecu(casId, contenu, emptySet(), emptySet(), lecture = true, titreDuCas = "Chien · Surpoids")
+        assertEquals(NOM_ANIMAL_ANONYME, json.decodeFromString(ApiEnvelope.serializer(), assertNotNull(lecture.json)).animals.single().name)
+        // Duplicatas reconnus dans la base ; une fiche de lecture n'en est pas un
+        val ids = listOf(duplicata.animalId!!, lecture.animalId!!, "autre")
+        assertEquals(mapOf(casId to duplicata.animalId), fr.vetbrain.vetnutri_mp.Cas.duplicatasDesCas(ids))
+    }
+
+    @Test
     fun deuxPreparationsDeLaMemeFicheDonnentLeMemeTexte() {
         // La date de l'export ne compte pas : un cas vivant ne repart que si la fiche a changé
         val plusTard = export().replace("\"generatedAtEpochMs\":0", "\"generatedAtEpochMs\":123456")

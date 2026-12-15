@@ -289,7 +289,8 @@ private fun CarteDomainesValides(viewModel: AdministrationSiteViewModel, ecran: 
     val espace = ecran.organisationsDomaines.firstOrNull { it.id == espaceId }
     val ecole = espace?.type == TypeOrganisation.ENSEIGNEMENT
     val libelleRole = { r: String?, type: String ->
-        if (r == null) translate("admin.domaines.role.aucun") else translate(RoleEspace.cleLibelle(r, type))
+        // Libellé en tête de phrase (« Vétérinaire », « Lecture seule »)
+        if (r == null) translate("admin.domaines.role.aucun") else translate(RoleEspace.cleLibelle(r, type)).replaceFirstChar { it.titlecase() }
     }
     CarteAdmin(translate("admin.domaines.titre", domaines.size.toString()), translate("admin.domaines.aide")) {
         TextButton(onClick = { ouvert = !ouvert }) {
@@ -365,7 +366,10 @@ private fun CarteDomainesValides(viewModel: AdministrationSiteViewModel, ecran: 
             )
         }
         Button(
-                onClick = { viewModel.ajouterDomaineValide(domaine, note, espaceId, role.takeIf { espaceId != null }); domaine = ""; note = "" },
+                onClick = { viewModel.ajouterDomaineValide(domaine, note, espaceId, role.takeIf { espaceId != null })
+                    // Formulaire remis à zéro : le domaine suivant ne reprend pas l'organisation du précédent
+                    domaine = ""; note = ""; espaceId = null; role = RoleEspace.VETERINAIRE
+                },
                 enabled = domaine.isNotBlank() && !ecran.chargement,
                 colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
         ) { Text(translate("admin.domaines.ajouter")) }
@@ -453,6 +457,9 @@ private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAd
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.caption, color = discretAdmin()
             )
+            // Origine du compte : invité par un cas, ou entré par un domaine validé
+            if (compte.caseInvite) Text(translate("admin.comptes.inviteParUnCas"), style = MaterialTheme.typography.caption, color = VetNutriColors.Primary)
+            compte.autoDomain?.let { Text(translate("admin.comptes.parDomaine", it), style = MaterialTheme.typography.caption, color = discretAdmin()) }
             // Pré-tri de l'inscription : montré tant que le compte attend une décision.
             compte.screening?.takeIf { compte.status == StatutCompte.EN_ATTENTE || compte.status == StatutCompte.ADRESSE_A_CONFIRMER }?.let { preTri ->
                 Text(

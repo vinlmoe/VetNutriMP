@@ -205,7 +205,8 @@ fun AnimalDetailView(
                         // Cas ouvert dans cette fiche : bandeau et commentaires, à côté sur un écran large
                         val ecranCas = casViewModel?.ecran?.collectAsState()?.value
                         val casAffiche = ecranCas?.ouvert?.takeIf { ecranCas.animalOuvert == animalDetails.uuid }
-                        var panneauCas by remember(casAffiche?.id) { mutableStateOf(casAffiche != null) }
+                        // Commentaires ouverts d'office seulement s'ils tiennent à côté de la fiche
+                        var panneauCas by remember(casAffiche?.id) { mutableStateOf(casAffiche != null && maxWidth >= 960.dp) }
                         val largeurPanneauCas = 360.dp
                         val panneauACote = casAffiche != null && panneauCas &&
                                 maxWidth >= AppSizes.breakpointCompact + largeurPanneauCas
@@ -386,6 +387,19 @@ private fun AnimalDetailLayout(
         val synchronisationExamens = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
         val sessionExamens = synchronisationExamens?.etat?.collectAsState()?.value?.sessionOuverte == true
         val lectureSeuleExamens by viewModel.lectureSeule.collectAsState()
+        // « Rendre ma copie » : seulement pour un compte inscrit comme étudiant dans une école
+        var etudiantInscrit by remember { mutableStateOf(false) }
+        LaunchedEffect(synchronisationExamens, sessionExamens) {
+                etudiantInscrit = sessionExamens && try {
+                        synchronisationExamens?.examens()?.ecolesEtudiant()?.isNotEmpty() == true
+                } catch (e: Exception) {
+                        e.rethrowIfCancellation()
+                        fr.vetbrain.vetnutri_mp.Utils.AppLog.d("AnimalDetailView", "Écoles de l'étudiant non lues : ${e.message}")
+                        false
+                }
+        }
+        // Cas reçu en lecture seule (choix de l'auteur) : ni export ni partage de la fiche
+        val casSansExport = casRecuOuvert && casViewModel?.ecran?.collectAsState()?.value?.ouvert?.readOnly == true
         val consultationExamens by viewModel.selectedConsultation.collectAsState()
         val shareLauncher = fr.vetbrain.vetnutri_mp.Utils.rememberShareLauncher()
         
@@ -606,7 +620,7 @@ private fun AnimalDetailLayout(
                         Spacer(modifier = Modifier.weight(1.0f))
 
                         // Bouton exporter animal
-                        Button(
+                        if (!casSansExport) Button(
                                 onClick = {
                                         scope.launch {
                                                 exporterAnimalComplet(
@@ -636,7 +650,7 @@ private fun AnimalDetailLayout(
                         }
                         
                         // Bouton partager en ligne (jsonbin : indisponible dans la version web)
-                        if (!fr.vetbrain.vetnutri_mp.LocalModeEnLigne.current) {
+                        if (!fr.vetbrain.vetnutri_mp.LocalModeEnLigne.current && !casSansExport) {
                         Spacer(modifier = Modifier.height(AppSizes.paddingSmall))
                         Button(
                                 onClick = {
@@ -659,14 +673,10 @@ private fun AnimalDetailLayout(
                         }
 
                         // Rendre la copie d'un examen en ligne (étudiant inscrit dans une école)
-                        if (sessionExamens && !lectureSeuleExamens && !animalDetails.uuid.startsWith(fr.vetbrain.vetnutri_mp.Data.PREFIXE_COPIE_EN_LIGNE)) {
+                        if (sessionExamens && etudiantInscrit && !lectureSeuleExamens && !animalDetails.uuid.startsWith(fr.vetbrain.vetnutri_mp.Data.PREFIXE_COPIE_EN_LIGNE)) {
                                 Spacer(modifier = Modifier.height(AppSizes.paddingSmall))
-                                Button(
+                                OutlinedButton(
                                         onClick = { showRendreCopie = true },
-                                        colors = ButtonDefaults.buttonColors(
-                                                backgroundColor = VetNutriColors.Primary,
-                                                contentColor = VetNutriColors.OnPrimary
-                                        ),
                                         modifier = Modifier.fillMaxWidth()
                                 ) {
                                         Icon(imageVector = Icons.Default.School, contentDescription = translate("examens.rendreCopie"))
@@ -678,7 +688,11 @@ private fun AnimalDetailLayout(
                         // Envoyer la fiche pour avis ou correction (hors examen aussi)
                         if (sessionExamens && !lectureSeuleExamens && casViewModel != null) {
                                 Spacer(modifier = Modifier.height(AppSizes.paddingSmall))
-                                OutlinedButton(onClick = { showEnvoyerCas = true }, modifier = Modifier.fillMaxWidth()) {
+                                Button(
+                                        onClick = { showEnvoyerCas = true },
+                                        colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = VetNutriColors.OnPrimary),
+                                        modifier = Modifier.fillMaxWidth()
+                                ) {
                                         Icon(imageVector = Icons.Default.RateReview, contentDescription = null)
                                         Spacer(modifier = Modifier.width(AppSizes.paddingSmall))
                                         Text(text = translate("cas.envoyer"))

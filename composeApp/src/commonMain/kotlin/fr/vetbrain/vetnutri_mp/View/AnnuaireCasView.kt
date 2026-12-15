@@ -6,11 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.AlertDialog
 import androidx.compose.material.Button
 import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Card
@@ -18,7 +14,6 @@ import androidx.compose.material.Checkbox
 import androidx.compose.material.CheckboxDefaults
 import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
-import androidx.compose.material.LinearProgressIndicator
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.OutlinedButton
 import androidx.compose.material.OutlinedTextField
@@ -28,7 +23,6 @@ import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +32,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import kotlinx.coroutines.delay
 import fr.vetbrain.vetnutri_mp.Cas.CourrielsCas
 import fr.vetbrain.vetnutri_mp.Cas.DomainesAnnuaire
 import fr.vetbrain.vetnutri_mp.Cas.FicheAnnuaire
@@ -106,10 +104,20 @@ fun RechercheAnnuaire(
     var type by remember(typeInitial) { mutableStateOf(typeInitial) }
     var domaine by remember { mutableStateOf<String?>(null) }
     var menuDomaine by remember { mutableStateOf(false) }
+    // Recherche pendant la saisie (après une courte pause) et à la touche Entrée
+    var cherchee by remember { mutableStateOf("") }
+    LaunchedEffect(requete) {
+        if (requete.trim() == cherchee) return@LaunchedEffect
+        delay(400)
+        cherchee = requete.trim()
+        viewModel.chercherAnnuaire(requete, type, domaine)
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
         OutlinedTextField(
                 value = requete, onValueChange = { requete = it.take(200) }, singleLine = true,
-                label = { Text(translate("annuaire.rechercher")) }, modifier = Modifier.weight(1f)
+                label = { Text(translate("annuaire.rechercher")) }, modifier = Modifier.weight(1f),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { cherchee = requete.trim(); viewModel.chercherAnnuaire(requete, type, domaine) })
         )
         Button(
                 onClick = { viewModel.chercherAnnuaire(requete, type, domaine) }, enabled = !ecran.chargement,
@@ -250,41 +258,4 @@ private fun FormulaireAnnuaire(mon: MonAnnuaire, occupe: Boolean, viewModel: Cas
                 dismissText = translate("general.cancel")
         )
     }
-}
-
-/**
- * Choix des destinataires d'un cas dans l'annuaire (dialogue d'envoi). Un étudiant voit d'abord
- * les enseignants.
- */
-@Composable
-fun DialogueChoixDestinataires(viewModel: CasViewModel, onFermer: () -> Unit) {
-    val ecran by viewModel.ecran.collectAsState()
-    LaunchedEffect(viewModel) { viewModel.chargerAnnuaire() }
-    AlertDialog(
-            onDismissRequest = onFermer,
-            title = { Text(translate("annuaire.choix.titre")) },
-            text = {
-                Column(
-                        modifier = Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
-                ) {
-                    if (ecran.chargement) LinearProgressIndicator(Modifier.fillMaxWidth(), color = VetNutriColors.Primary)
-                    ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
-                    if (!ecran.annuaireDisponible) {
-                        Text(translate("annuaire.indisponible"), style = MaterialTheme.typography.body2, color = Color.Gray)
-                    } else {
-                        Text(translate("annuaire.choix.aide", CasViewModel.DESTINATAIRES_MAX.toString()), style = MaterialTheme.typography.body2)
-                        // Inscription lue : le type proposé d'abord en dépend
-                        if (ecran.monAnnuaire != null) {
-                            RechercheAnnuaire(
-                                    ecran, viewModel, ecran.monAnnuaire.typeProposeParDefaut(),
-                                    choisis = ecran.destinatairesChoisis.map { it.userId }.toSet(),
-                                    onChoisir = { viewModel.ajouterDestinataire(it) }
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = onFermer) { Text(translate("annuaire.choix.fini", ecran.destinatairesChoisis.size.toString())) } }
-    )
 }

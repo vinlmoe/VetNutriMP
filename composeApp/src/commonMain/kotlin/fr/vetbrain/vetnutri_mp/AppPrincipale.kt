@@ -74,7 +74,9 @@ data class OptionsApplication(
     val compteEnLigne: (@Composable () -> Unit)? = null,
     val changements: kotlinx.coroutines.flow.StateFlow<Long>? = null,
     /** Version web : compte, espace et déconnexion du bouton de compte de la page principale. */
-    val actionsCompte: fr.vetbrain.vetnutri_mp.Components.ActionsCompteEnLigne? = null
+    val actionsCompte: fr.vetbrain.vetnutri_mp.Components.ActionsCompteEnLigne? = null,
+    /** Version web : adresse de la page (liens des cas et des boîtes de dépôt), plutôt que le site par défaut. */
+    val site: String? = null
 )
 
 /** Version web : les écrans masquent ce qui n'a pas de sens en ligne (fichiers locaux, base embarquée). */
@@ -324,7 +326,11 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
     val casViewModel = rememberViewModel(appContainer.synchronisation) {
         fr.vetbrain.vetnutri_mp.ViewModel.CasViewModel(
             { appContainer.synchronisation.cas() },
-            { fr.vetbrain.vetnutri_mp.Compte.PagesLegales.site(appContainer.synchronisation.etat.value.adresseServeur) }
+            {
+                fr.vetbrain.vetnutri_mp.Compte.PagesLegales.site(
+                    options.site?.takeIf { it.isNotBlank() } ?: appContainer.synchronisation.etat.value.adresseServeur
+                )
+            }
         )
     }
     val models = AppNavModels(

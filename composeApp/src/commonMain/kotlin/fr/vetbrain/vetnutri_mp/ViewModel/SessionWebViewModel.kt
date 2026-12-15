@@ -228,8 +228,14 @@ class SessionWebViewModel(
         }
     }
 
-    fun ouvrirInscription() {
+    /** Inscription ouverte par le lien d'un courriel d'invitation (un cas attend le compte). */
+    private var inscriptionInvitee = false
+
+    fun ouvrirInscription() = ouvrirInscription(depuisInvitation = false)
+
+    fun ouvrirInscription(depuisInvitation: Boolean) {
         if (_etat.value is EtatSessionWeb.Connexion) {
+            inscriptionInvitee = depuisInvitation
             _etat.value = EtatSessionWeb.Inscription()
             preparerPreuve()
         }
@@ -334,7 +340,8 @@ class SessionWebViewModel(
                     if (e.code != "challenge_invalid" && e.code != "challenge_required") throw e
                     envoyer(preuvePourEnvoi(nouvelle = true))
                 }
-                EtatSessionWeb.Connexion(info = message)
+                // Invitation : le cas attend la validation du compte, rien d'autre à faire
+                EtatSessionWeb.Connexion(info = if (inscriptionInvitee) message + "\n\n" + translate("web.inscription.casEnAttente") else message)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 preparerPreuve()

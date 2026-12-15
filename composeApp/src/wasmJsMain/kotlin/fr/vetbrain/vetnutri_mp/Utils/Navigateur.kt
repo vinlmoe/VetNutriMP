@@ -5,6 +5,9 @@ package fr.vetbrain.vetnutri_mp.Utils
 /** Origine de la page (`https://app.exemple.fr`) : l'API est sur la même origine. */
 fun origineDuSite(): String = js("window.location.origin")
 
+/** Ancre de l'adresse de la page (`#inscription` : lien d'un courriel d'invitation). */
+fun ancreDeLaPage(): String = js("(window.location.hash || '')")
+
 /** Langue préférée du navigateur (`fr-FR`, `en-US`…). */
 fun langueDuNavigateur(): String = js("(navigator.language || 'fr')")
 

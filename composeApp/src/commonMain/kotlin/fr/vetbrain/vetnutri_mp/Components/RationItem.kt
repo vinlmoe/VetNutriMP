@@ -52,7 +52,9 @@ fun RationItem(
         // Plan évolutif : étape rangée sous une ration (sous-titre fixe, pas de coefficient)
         estEtape: Boolean = false,
         onAjouterEtape: (() -> Unit)? = null,
-        onSynthesePlan: (() -> Unit)? = null
+        onSynthesePlan: (() -> Unit)? = null,
+        /** Fiche en lecture seule (cas reçu, copie notée) : ni ajout d'étape, ni copie, ni modification, ni suppression. */
+        lectureSeule: Boolean = false
 ) {
         Card(
                 modifier =
@@ -127,7 +129,7 @@ fun RationItem(
                                                 )
                                         }
                                 }
-                                if (onAjouterEtape != null) {
+                                if (onAjouterEtape != null && !lectureSeule) {
                                         IconButton(
                                                 onClick = onAjouterEtape,
                                                 modifier = Modifier.size(AppSizes.iconSizeSmall)
@@ -139,7 +141,7 @@ fun RationItem(
                                                 )
                                         }
                                 }
-                                if (onDuplicate != null) {
+                                if (onDuplicate != null && !lectureSeule) {
                                         IconButton(
                                                 onClick = onDuplicate,
                                                 modifier = Modifier.size(AppSizes.iconSizeSmall)
@@ -151,7 +153,7 @@ fun RationItem(
                                                 )
                                         }
                                 }
-                                IconButton(
+                                if (!lectureSeule) IconButton(
                                         onClick = onEdit,
                                         modifier = Modifier.size(AppSizes.iconSizeSmall)
                                 ) {
@@ -161,7 +163,7 @@ fun RationItem(
                                                 tint = VetNutriColors.Secondary
                                         )
                                 }
-                                IconButton(
+                                if (!lectureSeule) IconButton(
                                         onClick = onDelete,
                                         modifier = Modifier.size(AppSizes.iconSizeSmall)
                                 ) {

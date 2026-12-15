@@ -102,6 +102,7 @@ class AnimalDetailViewModel(
 
     /** Enregistre les aliments de [ration] comme nouvelle recette nommée [nom]. */
     suspend fun saveRationAsRecipe(ration: Ration, nom: String) {
+        if (!ecritureAutorisee()) return
         val depot = recipeRepository ?: error("dépôt des recettes non fourni")
         val recette = depot.createRecipe(name = nom, espece = ration.espece, description = null)
         depot.replaceAliments(recette.uuid, ration.alimentMutableList)
@@ -368,6 +369,7 @@ class AnimalDetailViewModel(
     /** Ajoute un aliment à une ration */
     @OptIn(ExperimentalUuidApi::class)
     fun addAlimentToRation(ration: Ration, aliment: AlimentEv, quantite: Double) {
+        if (!ecritureAutorisee()) return
         // Refus sur la ration virtuelle du mode groupé : elle n'existe pas en base
         if (RationAggregator.estRationGroupee(ration.uuid)) return
 
@@ -980,6 +982,7 @@ class AnimalDetailViewModel(
     }
 
     fun addRationToConsultation(ration: Ration) {
+        if (!ecritureAutorisee()) return
         val consultation = _selectedConsultation.value?.copy() ?: return
         val updatedRations = consultation.rations.toMutableList()
         updatedRations.add(ration)
@@ -992,6 +995,7 @@ class AnimalDetailViewModel(
     }
 
     fun updateRationInConsultation(ration: Ration) {
+        if (!ecritureAutorisee()) return
         // Une ration virtuelle (agrégat du mode groupé, ration par animal d'un troupeau) ne doit
         // jamais être persistée
         if (RationAggregator.estRationGroupee(ration.uuid) ||
@@ -1024,6 +1028,7 @@ class AnimalDetailViewModel(
     }
 
     fun removeRationFromConsultation(ration: Ration) {
+        if (!ecritureAutorisee()) return
         val consultation = _selectedConsultation.value?.copy() ?: return
         val updatedRations = consultation.rations.toMutableList()
         // Supprimer une ration supprime aussi le plan évolutif rangé dessous
@@ -1077,6 +1082,7 @@ class AnimalDetailViewModel(
     }
 
     fun duplicateConsultation(consultation: ConsultationEv) {
+        if (!ecritureAutorisee()) return
         viewModelScope.launch {
             try {
                 // Date d'aujourd'hui
@@ -1202,6 +1208,7 @@ class AnimalDetailViewModel(
      * @param newQuantity Nouvelle quantité de l'aliment
      */
     fun updateAlimentQuantity(alimentUuid: String, newQuantity: Double) {
+        if (!ecritureAutorisee()) return
         // La ration virtuelle du mode groupé n'existe pas en base : aucune modification possible
         if (estAnalyseGroupee()) return
         val currentRation = _selectedRation.value?.copy() ?: return
@@ -1239,6 +1246,7 @@ class AnimalDetailViewModel(
      * @param alimentUuid UUID de l'aliment à supprimer
      */
     fun removeAlimentFromRation(alimentUuid: String) {
+        if (!ecritureAutorisee()) return
         if (estAnalyseGroupee()) return
         val currentRation = _selectedRation.value?.copy() ?: return
 
@@ -1308,6 +1316,7 @@ class AnimalDetailViewModel(
      * @param ration Ration à mettre à jour
      */
     fun updateRation(ration: Ration) {
+        if (!ecritureAutorisee()) return
         if (RationAggregator.estRationGroupee(ration.uuid) || _typeTroupeauAnalyse.value != null) return
 
         // Mettre à jour la ration sélectionnée
@@ -1392,6 +1401,7 @@ class AnimalDetailViewModel(
      * @param aliments Nouvelle liste d'aliments
      */
     fun updateRationAliments(ration: Ration, aliments: List<AlimentRation>) {
+        if (!ecritureAutorisee()) return
         if (RationAggregator.estRationGroupee(ration.uuid) || estAnalyseGroupee()) return
         // Créer une nouvelle liste avec de nouveaux objets pour forcer la recomposition
         val newAliments = aliments.map { it.copy() }.toMutableList()
@@ -1425,6 +1435,7 @@ class AnimalDetailViewModel(
      * @param referenceId L'ID de la référence de maladie à ajouter
      */
     fun ajouterReferenceMaladie(consultationId: String, referenceId: String) {
+        if (!ecritureAutorisee()) return
         viewModelScope.launch {
             try {
                 val animalActuel = _animal.value
@@ -1446,6 +1457,7 @@ class AnimalDetailViewModel(
      * @param referenceId L'ID de la référence de maladie à supprimer
      */
     fun supprimerReferenceMaladie(consultationId: String, referenceId: String) {
+        if (!ecritureAutorisee()) return
         viewModelScope.launch {
             try {
                 val animalActuel = _animal.value
@@ -1542,6 +1554,7 @@ class AnimalDetailViewModel(
             suppVarp: List<SupplementalvariableP>,
             libelle: String? = null
     ) {
+        if (!ecritureAutorisee()) return
         val consultation = _selectedConsultation.value ?: return
         val racine = PlanEvolutif.parentDe(consultation, parent)
         val etape = PlanEvolutif.nouvelleEtape(racine, poids, suppVarp, libelle)
@@ -1602,6 +1615,7 @@ class AnimalDetailViewModel(
      * @return le nombre d'aliments ajoutés
      */
     fun propagerAlimentsEtape(source: Ration): Int {
+        if (!ecritureAutorisee()) return 0
         val consultation = _selectedConsultation.value ?: return 0
         val courante = consultation.rations.firstOrNull { it.uuid == source.uuid } ?: source
         val (rations, ajouts) = PlanEvolutif.propagerAliments(consultation, courante)
@@ -1658,6 +1672,7 @@ class AnimalDetailViewModel(
             ration: Ration,
             referenceEv: ReferenceEv? = null
     ) {
+        if (!ecritureAutorisee()) return
         viewModelScope.launch(AppDispatchers.IO) {
             val bee = _valeursMetaboliques.value.besoinEnergetiqueStandard ?: return@launch
             val mw = _valeursMetaboliques.value.poidsMetabolique ?: return@launch
@@ -1797,6 +1812,7 @@ class AnimalDetailViewModel(
 
     /** Met à jour le coefficient d'ajustement et recalcule les valeurs métaboliques */
     fun updateCoefficientAjustement(consultationId: String, nouveauCoefficient: Double) {
+        if (!ecritureAutorisee()) return
         // Troupeau : le K affiché est celui du type analysé
         parametresTypeAnalyse()?.let { p ->
             updateParametresTroupeau(p.copy(k = nouveauCoefficient))
@@ -1826,6 +1842,7 @@ class AnimalDetailViewModel(
             currentWeight: Double,
             idealWeight: Double
     ) {
+        if (!ecritureAutorisee()) return
         // Troupeau : le poids affiché est le poids moyen du type analysé
         parametresTypeAnalyse()?.let { p ->
             updateParametresTroupeau(p.copy(poids = currentWeight))
@@ -1857,6 +1874,7 @@ class AnimalDetailViewModel(
             nouveauCoefficient: Double,
             description: String?
     ) {
+        if (!ecritureAutorisee()) return
         viewModelScope.launch {
             try {
                 val animalActuel = _animal.value
@@ -1936,6 +1954,7 @@ class AnimalDetailViewModel(
      * @param weight Le poids en kg
      */
     fun addWeight(date: LocalDate, weight: Double) {
+        if (!ecritureAutorisee()) return
         modifierHistoriquePoids(quitterModeAjout = true) { animal, historique ->
             historique + WeightDate(refAnimal = animal.uuid, date = date, value = weight)
         }
@@ -2127,6 +2146,7 @@ class AnimalDetailViewModel(
 
     /** Modifie l'effectif, le poids, le référentiel, K ou les variables d'un type pour la consultation. */
     fun updateParametresTroupeau(parametres: ParametresTypeTroupeau) {
+        if (!ecritureAutorisee()) return
         val consultation = _selectedConsultation.value ?: return
         val miseAJour = consultation.avecParametresType(parametres)
         _selectedConsultation.value = miseAJour

@@ -279,12 +279,12 @@ final class MailTemplates
         // Le nom (saisi par l'expéditeur) ne doit pas casser l'en-tête du sujet
         $sujet = trim((string) preg_replace('/[\r\n]+/', ' ', $auteur));
         return new Message($to, $sujet . ' vous adresse un cas pour avis — VetNutri', sprintf(
-            "Bonjour,\n\n%s souhaite vous adresser un cas pour avis par VetNutri, logiciel de nutrition vétérinaire.%s\n\nPour le recevoir, créez votre compte avec cette adresse (%s) dans les %d jours :\n\n%s\n\nLe cas apparaîtra dans votre boîte de réception dès votre compte validé.\n\nSi vous ne connaissez pas %s, ignorez ce message : votre adresse sera effacée à l'échéance.",
+            "Bonjour,\n\n%s souhaite vous adresser un cas pour avis par VetNutri, logiciel de nutrition vétérinaire.%s\n\nPour le recevoir, créez votre compte avec cette adresse (%s) dans les %d jours, depuis ce lien qui ouvre directement l'inscription :\n\n%s\n\nSelon votre adresse, le compte est actif dès la confirmation de l'adresse, ou après la validation d'un administrateur (souvent dans la journée). Le cas apparaîtra alors dans votre boîte de réception, sans autre démarche.\n\nSi vous ne connaissez pas %s, ignorez ce message : votre adresse sera effacée à l'échéance.",
             $auteur,
             $delai,
             $to,
             $jours,
-            $this->baseUrl . '/',
+            $this->baseUrl . '/#inscription',
             $auteur
         ) . self::SIGNATURE);
     }

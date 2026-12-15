@@ -1,6 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Cas
 
 import fr.vetbrain.vetnutri_mp.Data.remiseDeLAnimal
+import fr.vetbrain.vetnutri_mp.Data.tentativeDeLAnimal
 import fr.vetbrain.vetnutri_mp.Utils.Recherche
 import kotlinx.serialization.Serializable
 
@@ -86,9 +87,18 @@ fun FicheAnnuaire.correspond(requete: String, libelleDomaine: (String) -> String
  * cette fiche propose un retour de référé à son auteur. Null pour une autre fiche.
  */
 fun casRecuDOrigine(animalId: String?, recus: List<CasEnvoye>): CasEnvoye? {
+    if (tentativeDeLAnimal(animalId) == 0) return null  // fiche de lecture : pas un duplicata
+
     val casId = remiseDeLAnimal(animalId) ?: return null
     return recus.firstOrNull { it.id == casId && !it.mine }
 }
 
 /** Adresse électronique plausible (le serveur la vérifie). */
 fun adresseValide(texte: String): Boolean = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(texte.trim()) && texte.trim().length <= 254
+
+/**
+ * Duplicatas des cas reçus présents dans la base (« copie-<cas>-1- ») : identifiant du cas →
+ * identifiant de la fiche, pour proposer « Ouvrir mon duplicata » plutôt qu'un nouveau duplicata.
+ */
+fun duplicatasDesCas(animalIds: Collection<String>): Map<String, String> =
+        animalIds.mapNotNull { id -> remiseDeLAnimal(id)?.takeIf { tentativeDeLAnimal(id) == 1 }?.let { it to id } }.toMap()

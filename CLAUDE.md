@@ -539,7 +539,8 @@ Serveur : `Cases/Directory`, `Routes/directory.php` (`/directory`, `/directory/m
 Client : `ServiceCas.annuaire` / `monAnnuaire` / `inscrireAnnuaire` / `courriels` (404 : `annuaireDisponible` faux),
 `CasViewModel.chargerAnnuaire` (enseignants proposés d'abord à un compte qui ne peut pas s'inscrire :
 `typeProposeParDefaut`), `ajouterDestinataire` ; vues `View/AnnuaireCasView.kt` (onglet « Annuaire » de l'écran des
-cas, `DialogueChoixDestinataires` du dialogue d'envoi). Tests : `CasTest.unEtudiantAdresseSonCasAUnEnseignantDeLAnnuaire`,
+cas ; recherche à la saisie, inscrits de l'école ou de la structure du compte d'abord) ; le dialogue d'envoi
+choisit ses destinataires sans second dialogue (`ChoixDestinatairesIntegre`). Tests : `CasTest.unEtudiantAdresseSonCasAUnEnseignantDeLAnnuaire`,
 `server/tests/Integration/AnnuaireTest.php`.
 **Par adresse électronique** (`emails`, 5 destinataires en tout, 30 adresses par jour) : compte actif de l'adresse →
 reçu aussitôt (`via_email`) et courriel ; sans compte → invitation à s'inscrire (`shared_case_invites`, adresse
@@ -551,6 +552,18 @@ auteur, sans passer par l'annuaire ; `replyTo` {id, titre} si le cas d'origine s
 référé ». **Lecture seule** (`readOnly`) : pas de « Dupliquer » chez le destinataire (protection de l'application,
 pas technique : le contenu reste lisible). Tests : `CasTest.retourDeRefereEtEnvoiParAdresse`,
 `AnnuaireTest::testCasAdresseParCourrielEtRetourDeRefere`.
+**Envoi et réception (essai d'ergonomie, `docs/ETUDE_ERGONOMIE_ESSAI.md`)** : `DialogueEnvoyerCas` est un
+`DialogueAdaptatif` (zone qui défile, boutons fixes, plein écran sous 600 dp) ; titre proposé (`titreProposeDuCas` :
+espèce et motif de la dernière consultation, « Retour : … » pour un retour) ; retour de référé choisi d'office depuis
+un duplicata, sinon replié ; anonymisation décochée d'office pour un retour. `anonymiserAnimal` efface les noms de
+**tous** les textes de la fiche (parcours du JSON, sauf identifiants et dates : `cleNonTexte`). Duplicata nommé
+d'après le titre du cas (`preparerCasRecu(titreDuCas)`) puis ouvert ; `duplicatasDesCas` → « Ouvrir mon duplicata ».
+Cas clos : gardé dans la liste du destinataire (pastille « Clos par l'auteur », rien à ouvrir) ; `readers` ne compte
+que les lectures ; `viaEmail` distingue un cas reçu par adresse. Lecture seule : toutes les écritures de rations
+passent par `ecritureAutorisee()`, boutons d'édition masqués (`RationItem.lectureSeule`), ni export ni partage
+pour un cas `readOnly`. Liens des cas en web : origine de la page (`OptionsApplication.site`). « Rendre ma copie »
+seulement pour un étudiant inscrit (`ecolesEtudiant()`). Invitation par courriel : lien `…/#inscription`
+(`ConteneurWeb.inscriptionDemandee`) ; l'administration voit `caseInvite` et `autoDomain` sur chaque compte.
 **Ouverture** : la fiche de lecture s'importe et se retire en un seul envoi en version web
 (`ExportImportRepository.groupe`, `GroupeEcritures` : `base.ecrire` en ligne, direct ailleurs).
 Tests : `Cas/CasTest`, `DepotsEnLigneTest.ficheDeLectureDUnCasEnUnSeulEnvoi`, `ExamensEnLigneTest.ficheDeLectureDUnCasImporteePuisRetiree`,

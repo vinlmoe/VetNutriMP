@@ -40,6 +40,9 @@ class ConteneurWeb(
         chargerInstantane: (suspend (ClientApiEnLigne) -> SourceInstantane)? = null
 ) {
     val api = ClientApiEnLigne(http, adresseServeur)
+
+    /** Page ouverte par le lien d'un courriel d'invitation (`…/#inscription`) : formulaire d'inscription d'abord. */
+    var inscriptionDemandee: Boolean = false
     val magasin = MagasinEnLigne(api)
 
     private val lecture = chargerInstantane ?: { client -> InstantaneTexte(client.instantaneTexte(allege = true)) }

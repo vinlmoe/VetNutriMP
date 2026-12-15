@@ -84,6 +84,19 @@ import fr.vetbrain.vetnutri_mp.Utils.dateHeureIsoLisible
 import fr.vetbrain.vetnutri_mp.Utils.enTexte
 import fr.vetbrain.vetnutri_mp.ViewModel.CasViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.EcranCas
+import fr.vetbrain.vetnutri_mp.Components.FlowRow
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.IconButton
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.Surface
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import fr.vetbrain.vetnutri_mp.Localization.translateEnum
+import fr.vetbrain.vetnutri_mp.Data.especesTroupeau
+import fr.vetbrain.vetnutri_mp.Data.effacerNoms
+import fr.vetbrain.vetnutri_mp.Cas.typeProposeParDefaut
 
 /** Point d'accroche du commentaire en cours de saisie. */
 private data class SaisieCommentaire(val ancre: String, val ancreId: String?, val libelle: String, val parentId: String? = null)
@@ -100,7 +113,10 @@ fun CasView(
         onNavigateBack: () -> Unit,
         onSettings: () -> Unit,
         onOuvrir: (CasEnvoye) -> Unit,
-        onDupliquer: (CasEnvoye) -> Unit
+        onDupliquer: (CasEnvoye) -> Unit,
+        /** Duplicatas déjà dans la base : identifiant du cas → fiche ([fr.vetbrain.vetnutri_mp.Cas.duplicatasDesCas]). */
+        duplicatas: Map<String, String> = emptyMap(),
+        onOuvrirDuplicata: (animalId: String) -> Unit = {}
 ) {
     val ecran by viewModel.ecran.collectAsState()
     LaunchedEffect(viewModel) { viewModel.charger() }
@@ -114,14 +130,17 @@ fun CasView(
             Column(Modifier.widthIn(max = 900.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AppSizes.paddingMedium)) {
                 ecran.erreur?.let { Text(it, color = VetNutriColors.Error) }
                 ecran.message?.let { Text(it, color = VetNutriColors.Primary) }
-                if (!ecran.disponible) Text(translate("cas.sansCompte")) else ListesDeCas(ecran, viewModel, onOuvrir, onDupliquer)
+                if (!ecran.disponible) Text(translate("cas.sansCompte")) else ListesDeCas(ecran, viewModel, onOuvrir, onDupliquer, duplicatas, onOuvrirDuplicata)
             }
         }
     }
 }
 
 @Composable
-private fun ListesDeCas(ecran: EcranCas, viewModel: CasViewModel, onOuvrir: (CasEnvoye) -> Unit, onDupliquer: (CasEnvoye) -> Unit) {
+private fun ListesDeCas(
+        ecran: EcranCas, viewModel: CasViewModel, onOuvrir: (CasEnvoye) -> Unit, onDupliquer: (CasEnvoye) -> Unit,
+        duplicatas: Map<String, String>, onOuvrirDuplicata: (String) -> Unit
+) {
     var aSupprimer by remember { mutableStateOf<CasEnvoye?>(null) }
     val nouveauxRecus = ecran.recus.nouveautes()
     val nouveauxEnvoyes = ecran.envoyes.nouveautes()
@@ -141,7 +160,7 @@ private fun ListesDeCas(ecran: EcranCas, viewModel: CasViewModel, onOuvrir: (Cas
         }
     }
     when (ecran.onglet) {
-        0 -> BoiteDeReception(ecran, viewModel, onOuvrir, onDupliquer) { aSupprimer = it }
+        0 -> BoiteDeReception(ecran, viewModel, onOuvrir, onDupliquer, duplicatas, onOuvrirDuplicata) { aSupprimer = it }
         1 -> SuiviDesEnvois(ecran, viewModel, onOuvrir) { aSupprimer = it }
         2 -> BoitesDeDepot(ecran, viewModel)
         else -> OngletAnnuaire(ecran, viewModel)
@@ -184,6 +203,7 @@ private fun ChampRechercheCas(ecran: EcranCas, viewModel: CasViewModel) {
 @Composable
 private fun BoiteDeReception(
         ecran: EcranCas, viewModel: CasViewModel, onOuvrir: (CasEnvoye) -> Unit, onDupliquer: (CasEnvoye) -> Unit,
+        duplicatas: Map<String, String>, onOuvrirDuplicata: (String) -> Unit,
         onRetirer: (CasEnvoye) -> Unit
 ) {
     var lien by remember { mutableStateOf("") }
@@ -229,10 +249,17 @@ private fun BoiteDeReception(
         )
     }
     montres.forEach { cas ->
-        CarteCas(cas, onOuvrir = { viewModel.ouvrir(cas, onOuvrir) }) {
+        // Cas clos par son auteur : il reste dans la liste, sans rien à ouvrir
+        if (!cas.open) {
+            CarteCas(cas, ecran, onOuvrir = null) {
+                TextButton(onClick = { onRetirer(cas) }) { Text(translate("cas.retirerDeMaListe")) }
+            }
+            return@forEach
+        }
+        CarteCas(cas, ecran, onOuvrir = { viewModel.ouvrir(cas, onOuvrir) }) {
             TextButton(onClick = { viewModel.ouvrir(cas, onOuvrir) }, enabled = !ecran.chargement) { Text(translate("cas.ouvrirFiche")) }
-            // Étape suivante du suivi, lue par l'auteur
-            when (cas.status) {
+            // Étape suivante du suivi, lue par l'auteur ; un retour de référé n'attend pas d'avis
+            if (cas.replyTo == null) when (cas.status) {
                 EtatCas.AVIS_RENDU -> TextButton(onClick = { viewModel.changerEtat(cas, EtatCas.EN_COURS) }, enabled = !ecran.chargement) {
                     Text(translate("cas.etat.reprendre"))
                 }
@@ -247,8 +274,11 @@ private fun BoiteDeReception(
                     }
                 }
             }
-            // Lecture seule (choix de l'auteur) : pas de duplicata
-            if (!cas.readOnly) {
+            // Lecture seule (choix de l'auteur) : pas de duplicata ; un duplicata existant s'ouvre
+            val duplicata = duplicatas[cas.id]
+            if (duplicata != null) {
+                TextButton(onClick = { onOuvrirDuplicata(duplicata) }) { Text(translate("cas.ouvrirDuplicata")) }
+            } else if (!cas.readOnly) {
                 TextButton(onClick = { viewModel.lireContenu(cas, onDupliquer) }, enabled = !ecran.chargement) { Text(translate("cas.dupliquer")) }
             }
             TextButton(onClick = { onRetirer(cas) }) { Text(translate("cas.retirerDeMaListe")) }
@@ -277,8 +307,14 @@ private fun SuiviDesEnvois(ecran: EcranCas, viewModel: CasViewModel, onOuvrir: (
     val montres = ecran.envoyes.recherches(ecran.recherche)
     if (montres.isEmpty()) Text(translate("cas.filtre.vide"), style = MaterialTheme.typography.body2, color = Color.Gray)
     montres.forEach { cas ->
-        CarteCas(cas, onOuvrir = { viewModel.ouvrir(cas, onOuvrir) }) {
+        CarteCas(cas, ecran, onOuvrir = { viewModel.ouvrir(cas, onOuvrir) }) {
             TextButton(onClick = { viewModel.ouvrir(cas, onOuvrir) }, enabled = !ecran.chargement) { Text(translate("cas.ouvrirFiche")) }
+            // Retour de référé reçu en réponse à ce cas
+            ecran.recus.filter { it.replyTo?.id == cas.id && it.open }.forEach { retour ->
+                TextButton(onClick = { viewModel.ouvrir(retour, onOuvrir) }, enabled = !ecran.chargement) {
+                    Text(translate("cas.retourRecu", retour.sender?.displayName ?: translate("consultation.auteur.inconnu")), color = VetNutriColors.Primary)
+                }
+            }
             if (cas.open) TextButton(onClick = { aClore = cas }) { Text(translate("cas.retirerLien")) }
             TextButton(onClick = { onSupprimer(cas) }) { Text(translate("cas.supprimer"), color = VetNutriColors.Error) }
         }
@@ -363,19 +399,21 @@ private fun BoitesDeDepot(ecran: EcranCas, viewModel: CasViewModel) {
 
 /** Ce qui décrit un cas en une ligne : auteur ou lecteurs, date, nature, commentaires, état du lien. */
 private fun resumeDuCas(cas: CasEnvoye): String = listOfNotNull(
-        if (cas.mine) cas.readers?.let { translate("cas.lecteurs", it.toString()) }
+        // Le suivi par destinataire dit déjà qui a lu : le compte global ne sert qu'aux envois par lien
+        if (cas.mine) cas.readers?.takeIf { cas.recipients.isNullOrEmpty() && cas.invitations.isNullOrEmpty() }?.let { translate("cas.lecteurs", it.toString()) }
         else translate("cas.de", cas.sender?.displayName ?: translate("consultation.auteur.inconnu")),
         dateHeureIsoLisible(cas.createdAt),
         cas.dropbox?.let { translate("cas.depot.dans", it) },
         cas.replyTo?.let { translate("cas.retour.sur", it.title) },
-        translate("cas.adresse").takeIf { cas.addressed && cas.replyTo == null },
+        translate(if (cas.viaEmail) "cas.adresse.courriel" else "cas.adresse").takeIf { cas.addressed && cas.replyTo == null },
         when {
             !cas.live -> translate("cas.fige.court")
             cas.updatedAt != null -> translate("cas.vivant.majLe", dateHeureIsoLisible(cas.updatedAt))
             else -> translate("cas.vivant.court")
         },
-        translate("cas.commentaires", cas.comments.toString(), cas.openComments.toString()),
+        translate("cas.commentaires", cas.comments.toString(), cas.openComments.toString()).takeIf { cas.open || cas.mine },
         when {
+            cas.revoked && !cas.mine -> translate("cas.etat.closParAuteur")
             cas.revoked -> translate("cas.etat.retire")
             !cas.open -> translate("cas.etat.expire")
             else -> cas.expiresAt?.let { translate("cas.etat.jusquau", dateHeureIsoLisible(it)) }
@@ -383,23 +421,25 @@ private fun resumeDuCas(cas: CasEnvoye): String = listOfNotNull(
 ).joinToString(" · ")
 
 @Composable
-private fun CarteCas(cas: CasEnvoye, onOuvrir: () -> Unit, actions: @Composable () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onOuvrir), elevation = 1.dp) {
+private fun CarteCas(cas: CasEnvoye, ecran: EcranCas, onOuvrir: (() -> Unit)?, actions: @Composable () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth().clickable(enabled = onOuvrir != null && ecran.ouverture == null) { onOuvrir?.invoke() }, elevation = 1.dp) {
         Column(Modifier.padding(AppSizes.paddingMedium), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                         cas.title, style = MaterialTheme.typography.subtitle1, modifier = Modifier.weight(1f, fill = false),
                         fontWeight = if (cas.aDuNouveau) FontWeight.Bold else FontWeight.Medium
                 )
-                when (cas.urgency) {
+                if (!cas.open && !cas.mine) Pastille(translate("cas.pastille.clos"), Color.Gray)
+                // Cas clos : ni urgence ni compteurs, plus rien n'attend
+                if (cas.open) when (cas.urgency) {
                     UrgenceCas.URGENT -> Pastille(translate(UrgenceCas.cle(UrgenceCas.URGENT)), VetNutriColors.Error)
                     UrgenceCas.SOUS_48H -> Pastille(translate(UrgenceCas.cle(UrgenceCas.SOUS_48H)), VetNutriColors.Primary)
                 }
                 if (cas.replyTo != null) Pastille(translate("cas.retourDeRefere"), VetNutriColors.Primary)
                 if (cas.readOnly) Pastille(translate("cas.pastille.lectureSeule"), Color.Gray)
-                if (cas.unread) Pastille(translate("cas.nouveau"), VetNutriColors.Primary)
-                if (cas.newComments > 0) Pastille(translate("cas.nouveauxCommentaires", cas.newComments.toString()), VetNutriColors.Primary)
-                if (cas.contentChanged) Pastille(translate("cas.misAJour"), VetNutriColors.Primary)
+                if (cas.open && cas.unread) Pastille(translate("cas.nouveau"), VetNutriColors.Primary)
+                if (cas.open && cas.newComments > 0) Pastille(translate("cas.nouveauxCommentaires", cas.newComments.toString()), VetNutriColors.Primary)
+                if (cas.open && cas.contentChanged) Pastille(translate("cas.misAJour"), VetNutriColors.Primary)
                 when (cas.status) {
                     EtatCas.EN_COURS -> Pastille(translate("cas.filtre.enCours"), Color.Gray)
                     EtatCas.AVIS_RENDU -> Pastille(translate("cas.etat.rendu"), Color.Gray)
@@ -408,7 +448,12 @@ private fun CarteCas(cas: CasEnvoye, onOuvrir: () -> Unit, actions: @Composable 
             Text(resumeDuCas(cas), style = MaterialTheme.typography.caption, color = Color.Gray)
             cas.message?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.body2, maxLines = 2) }
             if (cas.mine) SuiviDestinataires(cas)
-            Row(Modifier.horizontalScroll(rememberScrollState())) { actions() }
+            if (ecran.ouverture == cas.id) {
+                Text(translate("cas.ouverture"), style = MaterialTheme.typography.caption, color = VetNutriColors.Primary)
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = VetNutriColors.Primary)
+            }
+            // Actions à la ligne sur un écran étroit
+            FlowRow(mainAxisSpacing = 0.dp, crossAxisSpacing = 0.dp) { actions() }
         }
     }
 }
@@ -426,7 +471,7 @@ fun BandeauCas(ecran: EcranCas, cas: CasEnvoye, panneauOuvert: Boolean, onPannea
         Icon(Icons.Default.RateReview, contentDescription = null, tint = VetNutriColors.Primary, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text(cas.title, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium, maxLines = 1)
+            Text(cas.title, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                     listOfNotNull(
                             if (cas.mine) translate("cas.envoyeParMoi") else translate("cas.de", cas.sender?.displayName ?: translate("consultation.auteur.inconnu")),
@@ -437,7 +482,7 @@ fun BandeauCas(ecran: EcranCas, cas: CasEnvoye, panneauOuvert: Boolean, onPannea
                             },
                             translate("cas.anonymise").takeIf { cas.anonymized && !cas.mine }
                     ).joinToString(" · "),
-                    style = MaterialTheme.typography.caption, color = Color.Gray, maxLines = 1
+                    style = MaterialTheme.typography.caption, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
         onActualiser?.let { TextButton(onClick = it, enabled = !ecran.chargement) { Text(translate("cas.vivant.actualiser")) } }
@@ -596,7 +641,7 @@ private fun LigneCommentaire(commentaire: CommentaireCas, viewModel: CasViewMode
             style = MaterialTheme.typography.caption, color = couleur, fontWeight = FontWeight.Medium
     )
     SelectionContainer { Text(commentaire.body, style = MaterialTheme.typography.body2) }
-    Row {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         onRepondre?.let { TextButton(onClick = it, enabled = !occupe) { Text(translate("cas.repondre"), style = MaterialTheme.typography.caption) } }
         if (commentaire.parentId == null) {
             TextButton(onClick = { viewModel.traiter(commentaire, !commentaire.resolved) }, enabled = !occupe) {
@@ -604,8 +649,8 @@ private fun LigneCommentaire(commentaire: CommentaireCas, viewModel: CasViewMode
             }
         }
         if (commentaire.mine) {
-            TextButton(onClick = { viewModel.supprimerCommentaire(commentaire) }, enabled = !occupe) {
-                Text(translate("cas.commentaire.supprimer"), style = MaterialTheme.typography.caption, color = VetNutriColors.Error)
+            IconButton(onClick = { viewModel.supprimerCommentaire(commentaire) }, enabled = !occupe, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Default.Delete, contentDescription = translate("cas.commentaire.supprimer"), tint = VetNutriColors.Error, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -650,7 +695,8 @@ private fun DialogueCommentaire(cible: SaisieCommentaire, onEnvoyer: (String, St
 /**
  * « Envoyer pour avis ou correction » (fiche animal) : envoie la fiche entière de l'animal, figée
  * ou vivante, puis montre le lien à transmettre ; avec le lien de dépôt d'un enseignant, le cas
- * lui parvient directement.
+ * lui parvient directement. Zone centrale qui défile et boutons toujours visibles ; plein écran
+ * sous 600 dp. Le choix dans l'annuaire se fait dans le dialogue même (pas de second dialogue).
  */
 @Composable
 fun DialogueEnvoyerCas(
@@ -661,11 +707,9 @@ fun DialogueEnvoyerCas(
 ) {
     val ecran by viewModel.ecran.collectAsState()
     val pressePapiers = LocalClipboardManager.current
-    // Titre proposé : le nom de l'animal seulement sans anonymisation (repris tant qu'on n'y touche pas)
     var titreSaisi by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf("") }
-    var anonymiser by remember { mutableStateOf(true) }
-    val titre = titreSaisi ?: if (anonymiser) translate("cas.envoi.titre.anonyme") else animal.nom
+    var anonymiserSaisi by remember { mutableStateOf<Boolean?>(null) }
     var vivant by remember { mutableStateOf(false) }
     var limite by remember { mutableStateOf(false) }
     // Jamais prérempli : un cas adressé partirait aussi dans la boîte (repris d'un clic)
@@ -676,189 +720,43 @@ fun DialogueEnvoyerCas(
     var courriel by remember { mutableStateOf("") }
     var courriels by remember { mutableStateOf(listOf<String>()) }
     val destinataires = ecran.destinatairesChoisis
-    // Fiche dupliquée d'un cas reçu : retour de référé proposé à son auteur
     LaunchedEffect(viewModel) { if (ecran.recus.isEmpty()) viewModel.chargerEnSilence() }
+    // Fiche dupliquée d'un cas reçu : retour de référé proposé à son auteur, déjà choisi
     val duplicataDe = casRecuDOrigine(animal.uuid, ecran.recus)
-    // Retour de référé : à l'auteur d'un cas reçu (lecture seule comprise, sans duplicata)
     var retourChoisi by remember(duplicataDe?.id) { mutableStateOf(duplicataDe?.id) }
+    // Ailleurs, le choix d'un retour reste replié derrière « C'est un retour de référé »
+    var montrerRetour by remember { mutableStateOf(false) }
     var menuRetour by remember { mutableStateOf(false) }
     val origine = ecran.recus.firstOrNull { it.id == retourChoisi && !it.mine }
     val reponseA = origine?.id
+    // Un retour revient à l'auteur, qui connaît l'animal : pas d'anonymisation proposée d'office
+    val anonymiser = anonymiserSaisi ?: (reponseA == null)
+    val titre = titreSaisi ?: titreProposeDuCas(animal, anonymiser, origine?.title)
     val nombre = destinataires.size + courriels.size + (if (reponseA != null) 1 else 0)
     val adresse = destinataires.isNotEmpty() || courriels.isNotEmpty() || reponseA != null
     val fermer = { viewModel.oublierLien(); viewModel.effacerMessage(); onDismiss() }
     val lien = ecran.lienCree
-    AlertDialog(
-            onDismissRequest = fermer,
-            title = { Text(translate("cas.envoyer")) },
-            text = {
-                Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
-                ) {
-                    if (ecran.chargement) LinearProgressIndicator(Modifier.fillMaxWidth(), color = VetNutriColors.Primary)
-                    if (!ecran.disponible) Text(translate("cas.sansCompte"))
-                    if (lien != null) {
-                        ecran.depotFait?.let { boite ->
-                            Text(
-                                    translate("cas.depot.fait", boite.title, boite.owner?.displayName ?: translate("consultation.auteur.inconnu")),
-                                    style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium
-                            )
-                        }
-                        if (ecran.adresseA.isNotEmpty()) {
-                            Text(translate("cas.adresse.fait", ecran.adresseA.joinToString(", ")), style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium)
-                        }
-                        Text(translate(if (ecran.depotFait == null && ecran.adresseA.isEmpty()) "cas.envoi.fait" else "cas.envoi.fait.depot"), style = MaterialTheme.typography.body2)
-                        SelectionContainer { Text(lien, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium) }
-                        OutlinedButton(onClick = { pressePapiers.setText(AnnotatedString(lien)) }) { Text(translate("cas.lien.copier")) }
-                        Text(translate("cas.envoi.unique"), style = MaterialTheme.typography.caption)
-                    } else {
-                        Text(translate("cas.envoi.aide"), style = MaterialTheme.typography.body2)
-                        val recusPossibles = ecran.recus.filter { !it.mine && it.open }
-                        if (recusPossibles.isNotEmpty()) {
-                            Box {
-                                OutlinedButton(onClick = { menuRetour = true }) {
-                                    Text(
-                                            origine?.let { o -> translate("cas.envoi.retour", o.sender?.displayName ?: translate("consultation.auteur.inconnu"), o.title) }
-                                                    ?: translate("cas.envoi.retour.choisir"),
-                                            fontWeight = if (origine != null) FontWeight.Medium else FontWeight.Normal
-                                    )
-                                }
-                                DropdownMenu(expanded = menuRetour, onDismissRequest = { menuRetour = false }) {
-                                    DropdownMenuItem(onClick = { retourChoisi = null; menuRetour = false }) { Text(translate("cas.envoi.retour.aucun")) }
-                                    recusPossibles.forEach { c ->
-                                        DropdownMenuItem(onClick = { retourChoisi = c.id; menuRetour = false }) {
-                                            Text(translate("cas.envoi.retour", c.sender?.displayName ?: translate("consultation.auteur.inconnu"), c.title))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        // Destinataires choisis dans l'annuaire : ils reçoivent le cas sans lien
-                        Text(translate("cas.envoi.adresser"), style = MaterialTheme.typography.subtitle2)
-                        destinataires.forEach { d ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                        listOfNotNull(d.displayName, d.structure).joinToString(" · "),
-                                        style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)
-                                )
-                                TextButton(onClick = { viewModel.retirerDestinataire(d.userId) }) { Text(translate("cas.envoi.adresser.retirer")) }
-                            }
-                        }
-                        OutlinedButton(onClick = { choixDestinataires = true }, enabled = ecran.disponible && nombre < CasViewModel.DESTINATAIRES_MAX) {
-                            Text(translate(if (destinataires.isEmpty()) "cas.envoi.adresser.choisir" else "cas.envoi.adresser.autre"))
-                        }
-                        // Par adresse électronique : compte existant → reçu dans l'application ; sinon invitation à s'inscrire
-                        courriels.forEach { c ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(c, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                                TextButton(onClick = { courriels = courriels - c }) { Text(translate("cas.envoi.adresser.retirer")) }
-                            }
-                        }
-                        val ajouterCourriel = {
-                            val c = courriel.trim()
-                            if (adresseValide(c) && courriels.none { it.equals(c, ignoreCase = true) } && nombre < CasViewModel.DESTINATAIRES_MAX) {
-                                courriels = courriels + c
-                                courriel = ""
-                            }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
-                            OutlinedTextField(
-                                    value = courriel, onValueChange = { courriel = it.take(254) }, singleLine = true,
-                                    label = { Text(translate("cas.envoi.courriel")) }, modifier = Modifier.weight(1f),
-                                    isError = courriel.isNotBlank() && !adresseValide(courriel)
-                            )
-                            TextButton(onClick = ajouterCourriel, enabled = adresseValide(courriel) && nombre < CasViewModel.DESTINATAIRES_MAX) {
-                                Text(translate("cas.envoi.courriel.ajouter"))
-                            }
-                        }
-                        Text(translate("cas.envoi.courriel.aide"), style = MaterialTheme.typography.caption, color = Color.Gray)
-                        if (adresse) {
-                            Text(translate("cas.envoi.urgence"), style = MaterialTheme.typography.subtitle2)
-                            UrgenceCas.TOUTES.forEach { valeur ->
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { urgence = valeur }) {
-                                    RadioButton(
-                                            selected = urgence == valeur, onClick = { urgence = valeur },
-                                            colors = RadioButtonDefaults.colors(selectedColor = VetNutriColors.Primary)
-                                    )
-                                    Text(translate(UrgenceCas.cle(valeur)), style = MaterialTheme.typography.body2)
-                                }
-                            }
-                        }
-                        OutlinedTextField(
-                                value = titre, onValueChange = { titreSaisi = it.take(200) }, singleLine = true,
-                                label = { Text(translate("cas.envoi.titre")) }, modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                                value = message, onValueChange = { message = it.take(2000) }, minLines = 2,
-                                label = { Text(translate("cas.envoi.message")) }, modifier = Modifier.fillMaxWidth()
-                        )
-                        listOf(false to "cas.envoi.fige", true to "cas.envoi.vivant").forEach { (valeur, cle) ->
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { vivant = valeur }) {
-                                RadioButton(
-                                        selected = vivant == valeur, onClick = { vivant = valeur },
-                                        colors = RadioButtonDefaults.colors(selectedColor = VetNutriColors.Primary)
-                                )
-                                Text(translate(cle), style = MaterialTheme.typography.body2)
-                            }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = anonymiser, onCheckedChange = { anonymiser = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
-                            Text(translate("cas.envoi.anonymiser"), style = MaterialTheme.typography.body2)
-                        }
-                        Text(
-                                translate(if (anonymiser) "cas.envoi.anonymiser.aide" else "cas.envoi.anonymiser.non"),
-                                style = MaterialTheme.typography.caption, color = if (anonymiser) Color.Gray else VetNutriColors.Error
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = limite, onCheckedChange = { limite = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
-                            Text(translate("cas.envoi.limite"), style = MaterialTheme.typography.body2)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = lectureSeule, onCheckedChange = { lectureSeule = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
-                            Text(translate("cas.envoi.lectureSeule"), style = MaterialTheme.typography.body2)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
-                            OutlinedTextField(
-                                    value = depot, onValueChange = { depot = it.take(500); if (ecran.boiteVerifiee != null) viewModel.oublierBoiteVerifiee() },
-                                    singleLine = true, label = { Text(translate("cas.envoi.depot")) }, modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = { viewModel.verifierDepot(depot) }, enabled = depot.isNotBlank() && !ecran.chargement) {
-                                Text(translate("cas.envoi.depot.verifier"))
-                            }
-                        }
-                        if (depot.isBlank() && ecran.dernierDepot.isNotBlank()) {
-                            TextButton(onClick = { depot = ecran.dernierDepot; viewModel.verifierDepot(ecran.dernierDepot) }) {
-                                Text(translate("cas.envoi.depot.reprendre"), style = MaterialTheme.typography.caption)
-                            }
-                        }
-                        val boite = ecran.boiteVerifiee
-                        Text(
-                                if (boite != null && depot.isNotBlank()) {
-                                    translate("cas.depot.reconnu", boite.title, boite.owner?.displayName ?: translate("consultation.auteur.inconnu"))
-                                } else translate("cas.envoi.depot.aide"),
-                                style = MaterialTheme.typography.caption,
-                                color = if (boite != null && depot.isNotBlank()) VetNutriColors.Primary else Color.Gray
-                        )
-                    }
-                    ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
-                }
-            },
-            confirmButton = {
+    val envoyer: () -> Unit = {
+        viewModel.envoyer(
+                titre, message, animal.uuid, anonymiser,
+                OptionsEnvoiCas(
+                        joursValidite = if (limite) 30 else null, vivant = vivant, depot = depot,
+                        destinataires = destinataires.map { it.userId }, urgence = urgence,
+                        courriels = courriels + listOf(courriel.trim()).filter { adresseValide(it) && courriels.none { c -> c.equals(it, true) } },
+                        reponseA = reponseA, lectureSeule = lectureSeule
+                ),
+                exporterAnimal
+        )
+        Unit
+    }
+    DialogueAdaptatif(
+            titre = translate("cas.envoyer"),
+            onDismiss = fermer,
+            boutons = {
+                TextButton(onClick = fermer) { Text(translate(if (lien == null) "general.cancel" else "examens.fermer")) }
                 if (lien == null) {
                     Button(
-                            onClick = {
-                                viewModel.envoyer(
-                                        titre, message, animal.uuid, anonymiser,
-                                        OptionsEnvoiCas(
-                                                joursValidite = if (limite) 30 else null, vivant = vivant, depot = depot,
-                                                destinataires = destinataires.map { it.userId }, urgence = urgence,
-                                                courriels = courriels + listOf(courriel.trim()).filter { adresseValide(it) && courriels.none { c -> c.equals(it, true) } },
-                                                reponseA = reponseA, lectureSeule = lectureSeule
-                                        ),
-                                        exporterAnimal
-                                )
-                            },
+                            onClick = envoyer,
                             enabled = titre.isNotBlank() && !ecran.chargement && ecran.disponible,
                             colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
                     ) {
@@ -870,8 +768,245 @@ fun DialogueEnvoyerCas(
                         }))
                     }
                 }
-            },
-            dismissButton = { TextButton(onClick = fermer) { Text(translate(if (lien == null) "general.cancel" else "examens.fermer")) } }
-    )
-    if (choixDestinataires) DialogueChoixDestinataires(viewModel) { choixDestinataires = false }
+            }
+    ) {
+        if (ecran.chargement) LinearProgressIndicator(Modifier.fillMaxWidth(), color = VetNutriColors.Primary)
+        if (!ecran.disponible) Text(translate("cas.sansCompte"))
+        if (lien != null) {
+            ecran.depotFait?.let { boite ->
+                Text(
+                        translate("cas.depot.fait", boite.title, boite.owner?.displayName ?: translate("consultation.auteur.inconnu")),
+                        style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium
+                )
+            }
+            if (ecran.adresseA.isNotEmpty()) {
+                Text(translate("cas.adresse.fait", ecran.adresseA.joinToString(", ")), style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium)
+            }
+            Text(translate(if (ecran.depotFait == null && ecran.adresseA.isEmpty()) "cas.envoi.fait" else "cas.envoi.fait.depot"), style = MaterialTheme.typography.body2)
+            SelectionContainer { Text(lien, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium) }
+            OutlinedButton(onClick = { pressePapiers.setText(AnnotatedString(lien)) }) { Text(translate("cas.lien.copier")) }
+            Text(translate("cas.envoi.unique"), style = MaterialTheme.typography.caption)
+        } else {
+            Text(translate("cas.envoi.aide"), style = MaterialTheme.typography.body2)
+            // Dernière boîte de dépôt utilisée : proposée d'abord (un étudiant renvoie souvent au même enseignant)
+            if (depot.isBlank() && ecran.dernierDepot.isNotBlank() && !adresse) {
+                OutlinedButton(onClick = { depot = ecran.dernierDepot; viewModel.verifierDepot(ecran.dernierDepot) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(translate("cas.envoi.depot.reprendre"))
+                }
+            }
+            // Retour de référé : à l'auteur d'un cas reçu
+            val recusPossibles = ecran.recus.filter { !it.mine && it.open }
+            if (recusPossibles.isNotEmpty() && (duplicataDe != null || montrerRetour || origine != null)) {
+                Box {
+                    OutlinedButton(onClick = { menuRetour = true }) {
+                        Text(
+                                origine?.let { o -> translate("cas.envoi.retour", o.sender?.displayName ?: translate("consultation.auteur.inconnu"), o.title) }
+                                        ?: translate("cas.envoi.retour.choisir"),
+                                fontWeight = if (origine != null) FontWeight.Medium else FontWeight.Normal
+                        )
+                    }
+                    DropdownMenu(expanded = menuRetour, onDismissRequest = { menuRetour = false }) {
+                        DropdownMenuItem(onClick = { retourChoisi = null; montrerRetour = false; menuRetour = false }) { Text(translate("cas.envoi.retour.aucun")) }
+                        recusPossibles.forEach { c ->
+                            DropdownMenuItem(onClick = { retourChoisi = c.id; menuRetour = false }) {
+                                Text(translate("cas.envoi.retour", c.sender?.displayName ?: translate("consultation.auteur.inconnu"), c.title))
+                            }
+                        }
+                    }
+                }
+            } else if (recusPossibles.isNotEmpty()) {
+                TextButton(onClick = { montrerRetour = true }) { Text(translate("cas.envoi.retour.montrer"), style = MaterialTheme.typography.caption) }
+            }
+            // Destinataires choisis dans l'annuaire : ils reçoivent le cas sans lien
+            Text(translate("cas.envoi.adresser"), style = MaterialTheme.typography.subtitle2)
+            destinataires.forEach { d ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                            listOfNotNull(d.displayName, d.structure).joinToString(" · "),
+                            style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { viewModel.retirerDestinataire(d.userId) }) { Text(translate("cas.envoi.adresser.retirer")) }
+                }
+            }
+            if (choixDestinataires) {
+                ChoixDestinatairesIntegre(ecran, viewModel) { choixDestinataires = false }
+            } else {
+                OutlinedButton(onClick = { choixDestinataires = true }, enabled = ecran.disponible && nombre < CasViewModel.DESTINATAIRES_MAX) {
+                    Text(translate(if (destinataires.isEmpty()) "cas.envoi.adresser.choisir" else "cas.envoi.adresser.autre"))
+                }
+            }
+            // Par adresse électronique : compte existant → reçu dans l'application ; sinon invitation à s'inscrire
+            courriels.forEach { c ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(c, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { courriels = courriels - c }) { Text(translate("cas.envoi.adresser.retirer")) }
+                }
+            }
+            val ajouterCourriel = {
+                val c = courriel.trim()
+                if (adresseValide(c) && courriels.none { it.equals(c, ignoreCase = true) } && nombre < CasViewModel.DESTINATAIRES_MAX) {
+                    courriels = courriels + c
+                    courriel = ""
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+                OutlinedTextField(
+                        value = courriel, onValueChange = { courriel = it.take(254) }, singleLine = true,
+                        label = { Text(translate("cas.envoi.courriel")) }, modifier = Modifier.weight(1f),
+                        isError = courriel.isNotBlank() && !adresseValide(courriel)
+                )
+                TextButton(onClick = ajouterCourriel, enabled = adresseValide(courriel) && nombre < CasViewModel.DESTINATAIRES_MAX) {
+                    Text(translate("cas.envoi.courriel.ajouter"))
+                }
+            }
+            Text(translate("cas.envoi.courriel.aide"), style = MaterialTheme.typography.caption, color = Color.Gray)
+            // Urgence toujours visible ; elle ne compte que pour un cas adressé (le dit si ce n'est pas le cas)
+            Text(translate("cas.envoi.urgence"), style = MaterialTheme.typography.subtitle2)
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                UrgenceCas.TOUTES.forEach { valeur ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { urgence = valeur }.padding(end = AppSizes.paddingSmall)) {
+                        RadioButton(
+                                selected = urgence == valeur, onClick = { urgence = valeur },
+                                colors = RadioButtonDefaults.colors(selectedColor = VetNutriColors.Primary)
+                        )
+                        Text(translate(UrgenceCas.cle(valeur)), style = MaterialTheme.typography.body2)
+                    }
+                }
+            }
+            if (!adresse && urgence != UrgenceCas.ROUTINE) {
+                Text(translate("cas.envoi.urgence.sansDestinataire"), style = MaterialTheme.typography.caption, color = Color.Gray)
+            }
+            OutlinedTextField(
+                    value = titre, onValueChange = { titreSaisi = it.take(200) }, singleLine = true,
+                    label = { Text(translate("cas.envoi.titre")) }, modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                    value = message, onValueChange = { message = it.take(2000) }, minLines = 2,
+                    label = { Text(translate("cas.envoi.message")) }, modifier = Modifier.fillMaxWidth()
+            )
+            listOf(false to "cas.envoi.fige", true to "cas.envoi.vivant").forEach { (valeur, cle) ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { vivant = valeur }) {
+                    RadioButton(
+                            selected = vivant == valeur, onClick = { vivant = valeur },
+                            colors = RadioButtonDefaults.colors(selectedColor = VetNutriColors.Primary)
+                    )
+                    Text(translate(cle), style = MaterialTheme.typography.body2)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { anonymiserSaisi = !anonymiser }) {
+                Checkbox(checked = anonymiser, onCheckedChange = { anonymiserSaisi = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
+                Text(translate("cas.envoi.anonymiser"), style = MaterialTheme.typography.body2)
+            }
+            Text(
+                    translate(if (anonymiser) "cas.envoi.anonymiser.aide" else if (reponseA != null) "cas.envoi.anonymiser.retour" else "cas.envoi.anonymiser.non"),
+                    style = MaterialTheme.typography.caption, color = if (anonymiser || reponseA != null) Color.Gray else VetNutriColors.Error
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { limite = !limite }) {
+                Checkbox(checked = limite, onCheckedChange = { limite = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
+                Text(translate("cas.envoi.limite"), style = MaterialTheme.typography.body2)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { lectureSeule = !lectureSeule }) {
+                Checkbox(checked = lectureSeule, onCheckedChange = { lectureSeule = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
+                Text(translate("cas.envoi.lectureSeule"), style = MaterialTheme.typography.body2)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+                OutlinedTextField(
+                        value = depot, onValueChange = { depot = it.take(500); if (ecran.boiteVerifiee != null) viewModel.oublierBoiteVerifiee() },
+                        singleLine = true, label = { Text(translate("cas.envoi.depot")) }, modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { viewModel.verifierDepot(depot) }, enabled = depot.isNotBlank() && !ecran.chargement) {
+                    Text(translate("cas.envoi.depot.verifier"))
+                }
+            }
+            val boite = ecran.boiteVerifiee
+            Text(
+                    if (boite != null && depot.isNotBlank()) {
+                        translate("cas.depot.reconnu", boite.title, boite.owner?.displayName ?: translate("consultation.auteur.inconnu"))
+                    } else translate("cas.envoi.depot.aide"),
+                    style = MaterialTheme.typography.caption,
+                    color = if (boite != null && depot.isNotBlank()) VetNutriColors.Primary else Color.Gray
+            )
+        }
+        ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
+    }
+}
+
+/**
+ * Titre proposé d'un cas : « Retour : <titre d'origine> » pour un retour de référé, sinon l'espèce
+ * et le motif de la dernière consultation, précédés du nom de l'animal (ou de « Cas pour avis »
+ * s'il est anonymisé ; le motif perd alors les noms de l'animal et du propriétaire).
+ */
+private fun titreProposeDuCas(animal: AnimalEv, anonymiser: Boolean, retourDe: String?): String {
+    if (retourDe != null) return translate("cas.envoi.titre.retour", retourDe).take(200)
+    val espece = (if (animal.estTroupeau) animal.especesTroupeau() else listOf(animal.getEspece()))
+            .joinToString(", ") { it.translateEnum() }
+    val motif = animal.consultations.filter { it.objectConsult.isNotBlank() }.maxByOrNull { it.date?.toEpochDays() ?: Long.MIN_VALUE }
+            ?.objectConsult?.trim()?.lineSequence()?.firstOrNull()
+            ?.let { if (anonymiser) effacerNoms(it, listOf(animal.nom, animal.ownerName)) else it }
+            ?.let { if (it.length > 60) it.take(59).trimEnd() + "…" else it }
+    return listOfNotNull(
+            if (anonymiser) translate("cas.envoi.titre.anonyme") else animal.nom.ifBlank { translate("cas.envoi.titre.anonyme") },
+            espece.takeIf { it.isNotBlank() },
+            motif?.takeIf { it.isNotBlank() }
+    ).joinToString(" · ").take(200)
+}
+
+/** Choix des destinataires dans l'annuaire, dans le dialogue d'envoi même. */
+@Composable
+private fun ChoixDestinatairesIntegre(ecran: EcranCas, viewModel: CasViewModel, onFini: () -> Unit) {
+    LaunchedEffect(viewModel) { viewModel.chargerAnnuaire() }
+    Card(modifier = Modifier.fillMaxWidth(), elevation = 0.dp, backgroundColor = VetNutriColors.Primary.copy(alpha = 0.05f)) {
+        Column(Modifier.padding(AppSizes.paddingSmall), verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+            if (!ecran.annuaireDisponible) {
+                Text(translate("annuaire.indisponible"), style = MaterialTheme.typography.body2, color = Color.Gray)
+            } else {
+                Text(translate("annuaire.choix.aide", CasViewModel.DESTINATAIRES_MAX.toString()), style = MaterialTheme.typography.body2)
+                // Inscription lue : le type proposé d'abord en dépend
+                if (ecran.monAnnuaire != null) {
+                    RechercheAnnuaire(
+                            ecran, viewModel, ecran.monAnnuaire.typeProposeParDefaut(),
+                            choisis = ecran.destinatairesChoisis.map { it.userId }.toSet(),
+                            onChoisir = { viewModel.ajouterDestinataire(it) }
+                    )
+                }
+            }
+            TextButton(onClick = onFini) { Text(translate("annuaire.choix.fini", ecran.destinatairesChoisis.size.toString())) }
+        }
+    }
+}
+
+/**
+ * Dialogue dont le contenu défile entre un titre et des boutons toujours visibles ; plein écran
+ * sous [AppSizes.breakpointCompact].
+ */
+@Composable
+fun DialogueAdaptatif(
+        titre: String,
+        onDismiss: () -> Unit,
+        boutons: @Composable () -> Unit,
+        contenu: @Composable () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val compact = maxWidth < AppSizes.breakpointCompact
+            Surface(
+                    shape = if (compact) RoundedCornerShape(0.dp) else MaterialTheme.shapes.medium,
+                    elevation = 8.dp,
+                    modifier = if (compact) Modifier.fillMaxSize()
+                    else Modifier.widthIn(max = 640.dp).fillMaxWidth(0.9f).heightIn(max = maxHeight * 0.9f)
+            ) {
+                Column(Modifier.padding(AppSizes.paddingMedium)) {
+                    Text(titre, style = MaterialTheme.typography.h6, modifier = Modifier.padding(bottom = AppSizes.paddingSmall))
+                    Column(
+                            modifier = Modifier.weight(1f, fill = compact).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
+                    ) { contenu() }
+                    Divider(Modifier.padding(vertical = AppSizes.paddingSmall))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                        boutons()
+                    }
+                }
+            }
+        }
+    }
 }

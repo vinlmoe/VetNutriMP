@@ -214,6 +214,12 @@ class PlanEvolutifInteractionTest {
         vm.saveFromFullScreen(consultation().copy(weight = 43.0)); idle()
         vm.duplicateRation(ration("actuelle")); idle()
         vm.deleteConsultation(consultation()); idle()
+        // Rations : ni retrait de ration, ni modification (le contournement relevé par l'essai)
+        vm.removeRationFromConsultation(ration("actuelle")); idle()
+        vm.updateRation(ration("actuelle").copy(name = "modifiée")); idle()
+        vm.addRationToConsultation(ration("actuelle").copy(uuid = "nouvelle")); idle()
+        vm.selectRation(ration("actuelle")); idle()
+        ration("actuelle").alimentMutableList.firstOrNull()?.let { vm.removeAlimentFromRation(it.uuid); idle() }
         assertFalse(vm.deleteAnimal())
         assertEquals(enregistrementsAvant, dao.saves, "aucun enregistrement en lecture seule")
         assertEquals(5.0, repo.getConsultationById("c")?.weight, "poids inchangé en base")

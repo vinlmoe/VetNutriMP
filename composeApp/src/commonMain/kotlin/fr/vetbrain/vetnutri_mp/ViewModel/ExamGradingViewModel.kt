@@ -782,7 +782,14 @@ class ExamGradingViewModel(
      * ouverture précédente (un cas vivant a pu changer) et se retire par [retirerFichesDeLecture].
      * [onFini] reçoit l'identifiant de l'animal créé (ou déjà présent), ou l'erreur.
      */
-    fun importerCasRecu(casId: String, contenu: String, lecture: Boolean = false, onFini: (animalId: String?, erreur: String?) -> Unit) {
+    fun importerCasRecu(
+            casId: String,
+            contenu: String,
+            lecture: Boolean = false,
+            /** Titre du cas : nom du duplicata d'un animal anonymisé. */
+            titre: String? = null,
+            onFini: (animalId: String?, erreur: String?) -> Unit
+    ) {
         viewModelScope.launch {
             try {
                 val animalId = verrouCas.withLock {
@@ -792,7 +799,8 @@ class ExamGradingViewModel(
                             // Une seule lecture pour tous les aliments cités (en ligne : un appel, pas un par aliment)
                             alimentsConnus = foodRepository?.getFoodsByUuids(aliments.toList())?.keys.orEmpty(),
                             referencesConnues = references.filter { id -> referenceRepository?.getReferenceEvById(id) != null }.toSet(),
-                            lecture = lecture
+                            lecture = lecture,
+                            titreDuCas = titre
                     )
                     if (prete.erreur != null) return@launch onFini(null, prete.erreur)
                     if (lecture) {

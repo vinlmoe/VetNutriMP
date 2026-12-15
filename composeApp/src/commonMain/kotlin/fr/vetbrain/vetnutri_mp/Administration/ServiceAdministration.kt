@@ -198,7 +198,11 @@ data class CompteAdmin(
         /** Changement de type de compte demandé par le titulaire. */
         val professionRequest: fr.vetbrain.vetnutri_mp.Compte.DemandeTypeCompte? = null,
         /** Pré-tri de l'inscription par le serveur ; null : compte antérieur, ou serveur sans pré-tri. */
-        val screening: PreTriInscription? = null
+        val screening: PreTriInscription? = null,
+        /** Un cas adressé à cette adresse attend le compte (invité par un confrère). */
+        val caseInvite: Boolean = false,
+        /** Domaine qui a validé le compte automatiquement (null : validé autrement). */
+        val autoDomain: String? = null
 ) {
     val administrateur: Boolean get() = role == "admin"
 }

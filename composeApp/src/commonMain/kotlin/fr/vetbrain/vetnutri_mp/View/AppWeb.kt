@@ -79,13 +79,21 @@ fun AppWeb(conteneur: ConteneurWeb) {
         }
         LaunchedEffect(session) { session.demarrer() }
         val etat by session.etat.collectAsState()
+        // Lien d'invitation (cas adressé à une adresse sans compte) : inscription ouverte d'emblée
+        val connexion = etat is EtatSessionWeb.Connexion
+        LaunchedEffect(connexion) {
+            if (connexion && conteneur.inscriptionDemandee) {
+                conteneur.inscriptionDemandee = false
+                session.ouvrirInscription(depuisInvitation = true)
+            }
+        }
         // Connexion acceptée : le navigateur peut proposer de retenir l'identifiant.
         val connecte = etat is EtatSessionWeb.ChoixEspace || etat is EtatSessionWeb.EspaceOuvert
         LaunchedEffect(connecte) { if (connecte) ConnexionNavigateur.formulaire?.connexionReussie() }
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colors.background) {
             when (val e = etat) {
                 EtatSessionWeb.Demarrage -> AttenteWeb(translate("web.chargement"))
-                is EtatSessionWeb.Connexion -> ConnexionWebView(e, conteneur.api.origine, session::connecter, session::ouvrirInscription)
+                is EtatSessionWeb.Connexion -> ConnexionWebView(e, conteneur.api.origine, session::connecter, { session.ouvrirInscription() })
                 is EtatSessionWeb.Inscription -> InscriptionWebView(e, conteneur.api.origine, session::inscrire, session::retourConnexion)
                 is EtatSessionWeb.ChoixEspace -> ChoixEspaceWebView(e, session::choisirEspace, session::deconnecter)
                 is EtatSessionWeb.EspaceOuvert -> EspaceWebView(conteneur, e, session)
@@ -375,7 +383,8 @@ private fun EspaceWebView(conteneur: ConteneurWeb, etat: EtatSessionWeb.EspaceOu
                 onDeconnecter = session::deconnecter
         )
         val options = remember(actions.compte, actions.espace, etat.profil.workspaces.size) {
-            OptionsApplication(enLigne = true, compteEnLigne = compte, changements = conteneur.magasin.version, actionsCompte = actions)
+            OptionsApplication(enLigne = true, compteEnLigne = compte, changements = conteneur.magasin.version, actionsCompte = actions,
+                    site = conteneur.api.origine)
         }
         Box(Modifier.fillMaxSize()) { AppPrincipale(application, options) }
         // Conditions d'utilisation pas encore acceptées dans leur version publiée.

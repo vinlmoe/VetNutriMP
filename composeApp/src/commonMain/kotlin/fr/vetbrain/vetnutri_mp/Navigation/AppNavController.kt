@@ -20,6 +20,8 @@ internal class AppNavController {
     var selectedSpecies by mutableStateOf<Espece?>(null)
     /** Écran de retour de la fiche animal (liste, ou exploration multiration). */
     var detailReturnScreen by mutableStateOf<Screen>(Screen.List)
+    /** Onglet où s'ouvre Paramètres la prochaine fois (6 : compte et synchronisation), puis 0. */
+    var ongletParametres by mutableStateOf(0)
 
     fun navigate(target: Screen) { screen = target }
 }

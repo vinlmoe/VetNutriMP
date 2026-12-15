@@ -66,6 +66,8 @@ data class CasEnvoye(
         val urgency: String? = null,
         /** Adressé au compte par l'annuaire ou par son adresse, sans lien (destinataire). */
         val addressed: Boolean = false,
+        /** Adressé à l'adresse électronique du compte, et non choisi dans l'annuaire (destinataire). */
+        val viaEmail: Boolean = false,
         /** Lecture seule : le destinataire ne le duplique pas dans sa base. */
         val readOnly: Boolean = false,
         /** Retour de référé : le cas d'origine, s'il se lit encore. */
