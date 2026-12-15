@@ -391,7 +391,12 @@ puis oublié. Textes `admin.extraction.…` (`admin.recherche.…` = champ de re
   `…/invitations`), fourni par `SynchronisationService.membres()` (null sans session). Le **rôle dans l'espace**
   décide des droits, jamais le type de compte (un enseignant entré comme assistant dans une clinique y devient
   vétérinaire par ce changement de rôle) ; `RoleEspace.cleLibelle` : le rôle `veterinaire` se lit « enseignant »
-  dans une école. On ne change pas son propre rôle ici. Le responsable renomme l'espace (`PATCH /workspaces/{id}`) ;
+  dans une école. On ne change pas son propre rôle ici.
+- **Section Organisation** (`View/OrganisationView.kt`, icône de la liste des animaux, même `Screen.ExamensEnLigne`) :
+  un compte membre d'une clinique (`TypesOrganisation.aUneClinique`) a l'icône « Organisation » et la gestion
+  de ses cliniques en pleine page (`OrganisationsEnPage`, `GestionEspace` partagé avec la fenêtre de « Mon compte »,
+  choix en tête s'il y en a plusieurs) ; onglet « Examens » en plus pour une école ou un étudiant inscrit
+  (`avecExamens`). Sans clinique : l'écran des examens, comme avant. Le responsable renomme l'espace (`PATCH /workspaces/{id}`) ;
   tout membre peut le quitter, sauf l'espace utilisé (ouvert dans la page ou associé à l'appareil : refus sur le
   poste) ; le serveur refuse le départ du dernier responsable. Après l'un ou l'autre : `rechargerEspaces()`. Tests : `Compte/MembresEspaceTest`.
 - **Recherche** : `ChampRechercheAdmin` filtre la liste chargée de chaque onglet de l'administration par

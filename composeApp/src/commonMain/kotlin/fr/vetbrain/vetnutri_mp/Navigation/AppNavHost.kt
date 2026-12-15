@@ -4,6 +4,7 @@ import androidx.compose.material.icons.filled.RateReview
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Business
 import androidx.compose.runtime.rememberCoroutineScope
 import fr.vetbrain.vetnutri_mp.ViewModel.ConseilsViewModel
 import androidx.compose.foundation.background
@@ -57,10 +58,15 @@ internal fun AppNavHost(
                             val synchronisation = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
                             val sessionOuverte = synchronisation?.etat?.collectAsState()?.value?.sessionOuverte == true
                             if (sessionOuverte) {
+                                // Section Organisation pour une clinique, Examens pour l'enseignement
+                                val espacesDuCompte = synchronisation?.etat?.collectAsState()?.value?.espacesDisponibles.orEmpty()
+                                val clinique = fr.vetbrain.vetnutri_mp.View.TypesOrganisation.aUneClinique(espacesDuCompte)
+                                val libelleSection = translate(if (clinique) "organisation.section.titre" else "examens.titre")
                                 IconButtonWithTooltip(
-                                    imageVector = androidx.compose.material.icons.Icons.Default.School,
-                                    contentDescription = translate("examens.titre"),
-                                    tooltip = translate("examens.titre"),
+                                    imageVector = if (clinique) androidx.compose.material.icons.Icons.Default.Business
+                                        else androidx.compose.material.icons.Icons.Default.School,
+                                    contentDescription = libelleSection,
+                                    tooltip = libelleSection,
                                     onClick = { nav.navigate(Screen.ExamensEnLigne) },
                                     tint = VetNutriColors.Primary
                                 )
@@ -557,15 +563,25 @@ internal fun AppNavHost(
             val examensViewModel = fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel(synchronisation) {
                 fr.vetbrain.vetnutri_mp.ViewModel.ExamensEnLigneViewModel({ synchronisation?.examens() })
             }
-            ExamensEnLigneView(
-                viewModel = examensViewModel,
-                onNavigateBack = { nav.navigate(Screen.List) },
-                onOuvrirNotation = { examCode, exerciseCode ->
-                    models.examGradingViewModel.choisirExamen(examCode, exerciseCode)
-                    models.examGradingViewModel.choisirEtape(0)
-                    nav.navigate(Screen.CrossAnalysisGrading)
-                }
-            )
+            val ouvrirNotation: (String, String) -> Unit = { examCode, exerciseCode ->
+                models.examGradingViewModel.choisirExamen(examCode, exerciseCode)
+                models.examGradingViewModel.choisirEtape(0)
+                nav.navigate(Screen.CrossAnalysisGrading)
+            }
+            if (synchronisation != null) {
+                fr.vetbrain.vetnutri_mp.View.OrganisationView(
+                    synchronisation = synchronisation,
+                    examensViewModel = examensViewModel,
+                    onNavigateBack = { nav.navigate(Screen.List) },
+                    onOuvrirNotation = ouvrirNotation
+                )
+            } else {
+                ExamensEnLigneView(
+                    viewModel = examensViewModel,
+                    onNavigateBack = { nav.navigate(Screen.List) },
+                    onOuvrirNotation = ouvrirNotation
+                )
+            }
         }
 
         Screen.CrossAnalysis -> {

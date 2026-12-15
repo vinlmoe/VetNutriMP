@@ -251,4 +251,21 @@ class MembresEspaceTest {
         assertFalse(CleInvitation(id = "c", maxUses = 3, uses = 1).epuisee)
         assertTrue(CleInvitation(id = "c", maxUses = 3, uses = 3).epuisee)
     }
+
+    @Test
+    fun organisationPourLesCliniquesEtExamensPourLEnseignement() {
+        val T = fr.vetbrain.vetnutri_mp.View.TypesOrganisation
+        val perso = fr.vetbrain.vetnutri_mp.Sync.EspaceApi("p", "personal", "Espace personnel", "responsable")
+        val clinique = fr.vetbrain.vetnutri_mp.Sync.EspaceApi("c", "cabinet", "Clinique des Alpes", "responsable")
+        val ecole = fr.vetbrain.vetnutri_mp.Sync.EspaceApi("e", "ecole", "École vétérinaire", "veterinaire")
+        // Sans clinique : la section reste celle des examens (étudiant compris)
+        assertFalse(T.aUneClinique(listOf(perso)))
+        assertTrue(T.avecExamens(listOf(perso), etudiant = false))
+        // Clinique seule : section Organisation, sans onglet Examens
+        assertTrue(T.aUneClinique(listOf(perso, clinique)))
+        assertFalse(T.avecExamens(listOf(perso, clinique), etudiant = false))
+        // Clinique et école, ou clinique et étudiant inscrit : les deux onglets
+        assertTrue(T.avecExamens(listOf(clinique, ecole), etudiant = false))
+        assertTrue(T.avecExamens(listOf(clinique), etudiant = true))
+    }
 }

@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -96,6 +97,61 @@ fun SectionMembresEspaces(synchronisation: SynchronisationService) {
     ecran.espace?.let { DialogueMembres(it, ecran, viewModel, etatSync.compte?.id, etatSync.espace?.id) }
 }
 
+/**
+ * Section Organisation, en pleine page : les cliniques du compte ([types]), une à la fois
+ * (choix en tête quand il y en a plusieurs), avec leur gestion ([GestionEspace]).
+ */
+@Composable
+fun OrganisationsEnPage(synchronisation: SynchronisationService, types: Set<String>, modifier: Modifier = Modifier) {
+    val etatSync by synchronisation.etat.collectAsState()
+    val viewModel = rememberViewModel(synchronisation, etatSync.sessionOuverte, etatSync.compte?.id, "page") {
+        MembresEspaceViewModel({ synchronisation.membres() }, { synchronisation.rechargerEspaces() })
+    }
+    val ecran by viewModel.ecran.collectAsState()
+    LaunchedEffect(viewModel) { viewModel.charger() }
+    val espaces = ecran.espaces?.filter { it.type in types }
+    // La première organisation s'ouvre d'elle-même ; après un départ, la suivante
+    LaunchedEffect(espaces?.map { it.id }, ecran.espace?.id) {
+        if (ecran.espace == null) espaces?.firstOrNull()?.let { viewModel.ouvrir(it) }
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+        when {
+            espaces == null -> if (ecran.chargement) LinearProgressIndicator(Modifier.fillMaxWidth(), color = VetNutriColors.Primary)
+            espaces.isEmpty() -> {
+                ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
+                Text(translate("organisation.section.aucune"), style = MaterialTheme.typography.body2)
+            }
+            else -> {
+                if (espaces.size > 1) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+                        espaces.forEach { espace ->
+                            val choisi = ecran.espace?.id == espace.id
+                            OutlinedButton(
+                                    onClick = { if (!choisi) viewModel.ouvrir(espace) },
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                            backgroundColor = if (choisi) VetNutriColors.Primary.copy(alpha = 0.12f) else Color.Transparent,
+                                            contentColor = if (choisi) VetNutriColors.Primary else MaterialTheme.colors.onSurface
+                                    )
+                            ) { Text(espace.name, fontWeight = if (choisi) FontWeight.Bold else FontWeight.Normal) }
+                        }
+                    }
+                }
+                ecran.espace?.let { espace ->
+                    Text(espace.name, style = MaterialTheme.typography.h6)
+                    Text(
+                            listOfNotNull(
+                                    translate("organisation.type.${espace.type}"),
+                                    espace.role?.let { translate("membres.monRole", libelleRole(it, espace.type)) }
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.caption
+                    )
+                    GestionEspace(espace, ecran, viewModel, etatSync.compte?.id, etatSync.espace?.id)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DialogueMembres(
         espace: EspaceApi,
@@ -104,92 +160,110 @@ private fun DialogueMembres(
         monId: String?,
         espaceUtiliseId: String?
 ) {
-    var aQuitter by remember { mutableStateOf(false) }
-    var aRetirer by remember { mutableStateOf<MembreEspace?>(null) }
-    var aRevoquer by remember { mutableStateOf<CleInvitation?>(null) }
-
     AlertDialog(
             onDismissRequest = viewModel::fermer,
             title = { Text(translate("membres.dialogue.titre", espace.name)) },
             text = {
-                Column(
-                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
-                ) {
-                    if (ecran.chargement) LinearProgressIndicator(Modifier.fillMaxWidth(), color = VetNutriColors.Primary)
-                    ecran.message?.let { Text(it, color = VetNutriColors.Primary, style = MaterialTheme.typography.body2) }
-                    ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
-                    Text(
-                            translate(if (ecran.gestion) "membres.dialogue.aideResponsable" else "membres.dialogue.aideMembre"),
-                            style = MaterialTheme.typography.caption
-                    )
-
-                    if (ecran.gestion) {
-                        var nom by remember(espace.id, espace.name) { mutableStateOf(espace.name) }
-                        Row(
-                                Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
-                        ) {
-                            OutlinedTextField(
-                                    value = nom, onValueChange = { nom = it.take(200) }, singleLine = true,
-                                    label = { Text(translate("membres.renommer.nom")) }, modifier = Modifier.weight(1f)
-                            )
-                            OutlinedButton(
-                                    onClick = { viewModel.renommer(nom) },
-                                    enabled = !ecran.chargement && nom.isNotBlank() && nom.trim() != espace.name
-                            ) { Text(translate("membres.renommer")) }
-                        }
-                    }
-
-                    ecran.membres.forEach { membre ->
-                        LigneMembre(membre, espace, ecran, monId, onRole = { viewModel.changerRole(membre, it) }, onRetirer = { aRetirer = membre })
-                        Divider()
-                    }
-
-                    if (ecran.gestion) {
-                        Text(translate("membres.cle.titre"), style = MaterialTheme.typography.subtitle2, fontWeight = FontWeight.Bold)
-                        Text(translate("membres.cle.aide"), style = MaterialTheme.typography.caption)
-                        ecran.cleCreee?.key?.let { brute ->
-                            Card(backgroundColor = VetNutriColors.Primary.copy(alpha = 0.08f), elevation = 0.dp, modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(AppSizes.paddingSmall)) {
-                                    Text(translate("membres.cle.creee"), style = MaterialTheme.typography.caption)
-                                    SelectionContainer { Text(brute, fontWeight = FontWeight.Bold) }
-                                    TextButton(onClick = viewModel::oublierCleCreee) { Text(translate("membres.cle.notee")) }
-                                }
-                            }
-                        }
-                        FormulaireCle(espace, ecran, viewModel)
-                        ecran.cles.forEach { cle ->
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                        listOfNotNull(
-                                                libelleRole(cle.role, espace.type),
-                                                translate("membres.cle.utilisations", cle.uses.toString(), cle.maxUses.toString()),
-                                                when {
-                                                    cle.revoquee -> translate("membres.cle.etat.revoquee")
-                                                    cle.epuisee -> translate("membres.cle.etat.epuisee")
-                                                    else -> translate("membres.cle.expire", dateHeureIsoLisible(cle.expiresAt))
-                                                }
-                                        ).joinToString(" · "),
-                                        style = MaterialTheme.typography.caption, modifier = Modifier.weight(1f)
-                                )
-                                if (!cle.revoquee && !cle.epuisee) {
-                                    TextButton(onClick = { aRevoquer = cle }, enabled = !ecran.chargement) {
-                                        Text(translate("membres.cle.revoquer"), color = VetNutriColors.Error)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                GestionEspace(espace, ecran, viewModel, monId, espaceUtiliseId,
+                        Modifier.verticalScroll(rememberScrollState()))
             },
-            confirmButton = { TextButton(onClick = viewModel::fermer) { Text(translate("general.close")) } },
-            dismissButton = {
-                TextButton(onClick = { aQuitter = true }, enabled = !ecran.chargement && monId != null) {
-                    Text(translate("membres.quitter"), color = VetNutriColors.Error)
+            confirmButton = { TextButton(onClick = viewModel::fermer) { Text(translate("general.close")) } }
+    )
+}
+
+/**
+ * Gestion d'un espace partagé : nom, membres et rôles, clés d'invitation (responsable), départ.
+ * Dans la fenêtre de « Mon compte » et dans la section Organisation, en pleine page.
+ */
+@Composable
+fun GestionEspace(
+        espace: EspaceApi,
+        ecran: EcranMembresEspace,
+        viewModel: MembresEspaceViewModel,
+        monId: String?,
+        espaceUtiliseId: String?,
+        modifier: Modifier = Modifier,
+        avecQuitter: Boolean = true
+) {
+    var aQuitter by remember { mutableStateOf(false) }
+    var aRetirer by remember { mutableStateOf<MembreEspace?>(null) }
+    var aRevoquer by remember { mutableStateOf<CleInvitation?>(null) }
+
+    Column(
+            modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
+    ) {
+        if (ecran.chargement) LinearProgressIndicator(Modifier.fillMaxWidth(), color = VetNutriColors.Primary)
+        ecran.message?.let { Text(it, color = VetNutriColors.Primary, style = MaterialTheme.typography.body2) }
+        ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
+        Text(
+                translate(if (ecran.gestion) "membres.dialogue.aideResponsable" else "membres.dialogue.aideMembre"),
+                style = MaterialTheme.typography.caption
+        )
+
+        if (ecran.gestion) {
+            var nom by remember(espace.id, espace.name) { mutableStateOf(espace.name) }
+            Row(
+                    Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
+            ) {
+                OutlinedTextField(
+                        value = nom, onValueChange = { nom = it.take(200) }, singleLine = true,
+                        label = { Text(translate("membres.renommer.nom")) }, modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(
+                        onClick = { viewModel.renommer(nom) },
+                        enabled = !ecran.chargement && nom.isNotBlank() && nom.trim() != espace.name
+                ) { Text(translate("membres.renommer")) }
+            }
+        }
+
+        ecran.membres.forEach { membre ->
+            LigneMembre(membre, espace, ecran, monId, onRole = { viewModel.changerRole(membre, it) }, onRetirer = { aRetirer = membre })
+            Divider()
+        }
+
+        if (ecran.gestion) {
+            Text(translate("membres.cle.titre"), style = MaterialTheme.typography.subtitle2, fontWeight = FontWeight.Bold)
+            Text(translate("membres.cle.aide"), style = MaterialTheme.typography.caption)
+            ecran.cleCreee?.key?.let { brute ->
+                Card(backgroundColor = VetNutriColors.Primary.copy(alpha = 0.08f), elevation = 0.dp, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(AppSizes.paddingSmall)) {
+                        Text(translate("membres.cle.creee"), style = MaterialTheme.typography.caption)
+                        SelectionContainer { Text(brute, fontWeight = FontWeight.Bold) }
+                        TextButton(onClick = viewModel::oublierCleCreee) { Text(translate("membres.cle.notee")) }
+                    }
                 }
             }
-    )
+            FormulaireCle(espace, ecran, viewModel)
+            ecran.cles.forEach { cle ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                            listOfNotNull(
+                                    libelleRole(cle.role, espace.type),
+                                    translate("membres.cle.utilisations", cle.uses.toString(), cle.maxUses.toString()),
+                                    when {
+                                        cle.revoquee -> translate("membres.cle.etat.revoquee")
+                                        cle.epuisee -> translate("membres.cle.etat.epuisee")
+                                        else -> translate("membres.cle.expire", dateHeureIsoLisible(cle.expiresAt))
+                                    }
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.caption, modifier = Modifier.weight(1f)
+                    )
+                    if (!cle.revoquee && !cle.epuisee) {
+                        TextButton(onClick = { aRevoquer = cle }, enabled = !ecran.chargement) {
+                            Text(translate("membres.cle.revoquer"), color = VetNutriColors.Error)
+                        }
+                    }
+                }
+            }
+        }
+        if (avecQuitter) {
+            TextButton(onClick = { aQuitter = true }, enabled = !ecran.chargement && monId != null) {
+                Text(translate("membres.quitter"), color = VetNutriColors.Error)
+            }
+        }
+    }
 
     if (aQuitter) {
         ConfirmDialog(

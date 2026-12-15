@@ -59,6 +59,25 @@ fun ExamensEnLigneView(
         /** Ouvre la notation sur l'examen (identifiants d'examen et d'exercice). */
         onOuvrirNotation: (String, String) -> Unit
 ) {
+    Column(Modifier.fillMaxSize()) {
+        TopBarSimple(title = translate("examens.titre"), onNavigateBack = onNavigateBack) { ActionsExamens(viewModel) }
+        ContenuExamens(viewModel, onOuvrirNotation)
+    }
+}
+
+/** Indicateur de chargement et « Actualiser » des examens, pour une barre du haut. */
+@Composable
+fun ActionsExamens(viewModel: ExamensEnLigneViewModel) {
+    val ecran by viewModel.ecran.collectAsState()
+    if (ecran.chargement) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = VetNutriColors.Primary)
+    IconButton(onClick = { viewModel.charger() }) {
+        Icon(Icons.Default.Refresh, contentDescription = translate("examens.actualiser"), tint = VetNutriColors.Primary)
+    }
+}
+
+/** Examens en ligne sans barre du haut : onglets Étudiant / Enseignant (section Organisation). */
+@Composable
+fun ContenuExamens(viewModel: ExamensEnLigneViewModel, onOuvrirNotation: (String, String) -> Unit) {
     val ecran by viewModel.ecran.collectAsState()
     var onglet by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) { viewModel.charger() }
@@ -68,12 +87,6 @@ fun ExamensEnLigneView(
     }
 
     Column(Modifier.fillMaxSize()) {
-        TopBarSimple(title = translate("examens.titre"), onNavigateBack = onNavigateBack) {
-            if (ecran.chargement) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = VetNutriColors.Primary)
-            IconButton(onClick = { viewModel.charger() }) {
-                Icon(Icons.Default.Refresh, contentDescription = translate("examens.actualiser"), tint = VetNutriColors.Primary)
-            }
-        }
         if (ecran.disponible == false) {
             Text(translate("examens.indisponible"), modifier = Modifier.padding(AppSizes.paddingMedium), color = discretExamen())
             return@Column
