@@ -2324,7 +2324,7 @@
         "legal.serviceEnLigne": "在线服务（账户、同步、网页版）：",
         "web.inscription.lien": "创建账户",
         "web.inscription.titre": "创建账户",
-        "web.inscription.intro": "注册由管理员审核，或使用诊所或学校的邀请码立即生效。确认邮件将发送到所填地址。",
+        "web.inscription.intro": "打开发送到所填地址的确认邮件中的链接后，账户即可使用。使用诊所或学校的邀请码可直接加入该机构。",
         "web.inscription.nom": "显示名称",
         "web.inscription.profession": "职业",
         "web.inscription.profession.veterinaire": "兽医",

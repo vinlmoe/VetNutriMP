@@ -129,6 +129,13 @@ return [
         'rate_ip_max' => 300,
     ],
 
+    'accounts' => [
+        // true : une inscription sans clé d'invitation attend la validation
+        // d'un administrateur (onglet Comptes de l'administration).
+        // false : le compte est actif dès la confirmation de son adresse.
+        'require_validation' => false,
+    ],
+
     'registration' => [
         // Défi anti-robot de l'inscription (preuve de calcul, usage unique,
         // délai minimal). false : inscription sans défi.

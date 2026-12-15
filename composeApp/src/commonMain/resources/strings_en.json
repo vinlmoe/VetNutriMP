@@ -3062,7 +3062,7 @@
         "legal.serviceEnLigne": "Online service (account, synchronisation, web version):",
         "web.inscription.lien": "Create an account",
         "web.inscription.titre": "Create an account",
-        "web.inscription.intro": "Sign-ups are validated by an administrator, or immediately with an invitation key from a practice or school. A confirmation e-mail is sent to the address given.",
+        "web.inscription.intro": "Your account is active as soon as you open the link in the confirmation e-mail sent to the address given. An invitation key from a practice or school lets you join it directly.",
         "web.inscription.nom": "Display name",
         "web.inscription.profession": "Profession",
         "web.inscription.profession.veterinaire": "Veterinarian",

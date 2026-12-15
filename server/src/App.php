@@ -236,6 +236,7 @@ final class App
             $this->workspaces(),
             $this->invitations(),
             $this->clock(),
+            $this->config->bool('accounts.require_validation', false),
         ));
     }
 

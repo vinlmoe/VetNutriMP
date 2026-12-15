@@ -3062,7 +3062,7 @@
         "legal.serviceEnLigne": "Service en ligne (compte, synchronisation, version web) :",
         "web.inscription.lien": "Créer un compte",
         "web.inscription.titre": "Créer un compte",
-        "web.inscription.intro": "L'inscription est validée par un administrateur, ou aussitôt avec une clé d'invitation d'un cabinet ou d'une école. Un courriel de confirmation est envoyé à l'adresse indiquée.",
+        "web.inscription.intro": "Le compte est actif dès que vous ouvrez le lien du courriel de confirmation envoyé à l'adresse indiquée. Une clé d'invitation d'un cabinet ou d'une école vous y fait entrer directement.",
         "web.inscription.nom": "Nom affiché",
         "web.inscription.profession": "Profession",
         "web.inscription.profession.veterinaire": "Vétérinaire",

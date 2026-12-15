@@ -94,6 +94,12 @@ server/
   confirmation n'affiche pas le nom saisi (« Bonjour, »), et aucun courriel n'en affiche
   tant que l'adresse n'est pas confirmée. Au plus 3 inscriptions par adresse et par heure :
   au-delà, même réponse mais plus aucun courriel.
+- **Validation des inscriptions** : par défaut (`accounts.require_validation` à faux), un compte
+  est actif dès que son adresse est confirmée, avec son espace personnel. À vrai, un compte sans
+  clé d'invitation passe en `pending_admin` et attend un administrateur (onglet Comptes), et un
+  compte entré par une clé est restreint comme décrit ci-dessous. Les comptes déjà en
+  `pending_admin` le restent jusqu'à leur validation. Créer un cabinet ou une école, et changer de
+  type de compte, restent des demandes décidées par un administrateur.
 - **Compte entré par une clé d'invitation** (`invitedOnly`, migration 0012) : actif sans
   validation par un administrateur, il ne peut pas créer de cabinet ni d'école
   (`POST /workspaces` : 403 `account_not_validated`), donc pas non plus émettre ses propres
@@ -195,7 +201,8 @@ La difficulté part de `registration.challenge_bits` (20 : environ un million d'
 `registration.busy_threshold` inscriptions par heure, de 2 encore au triple, sans dépasser
 `registration.challenge_max_bits`. Ce défi renchérit et ralentit les inscriptions en masse ; il
 n'identifie pas un robot isolé. Les autres défenses restent : 10 inscriptions par adresse réseau et
-par heure, confirmation du courriel, validation par un administrateur.
+par heure, confirmation du courriel et, si `accounts.require_validation` est vrai, validation
+par un administrateur.
 
 ### Plafond du nombre de requêtes
 

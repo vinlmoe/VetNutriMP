@@ -29,7 +29,8 @@ use VetNutri\Support\Clock;
  * Le défi est signé (HMAC), le serveur ne garde rien avant son usage ; seul
  * le défi consommé est noté (login_attempts, purgé comme les autres essais).
  * Le reste de la défense est ailleurs : plafond d'inscriptions par adresse
- * réseau, confirmation du courriel, validation par un administrateur.
+ * réseau, confirmation du courriel et, si elle est activée, validation par un
+ * administrateur.
  */
 final class RegistrationChallenge
 {

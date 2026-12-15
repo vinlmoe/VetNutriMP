@@ -169,9 +169,10 @@ final class AuthController
     }
 
     /**
-     * POST /auth/verify-email {token} : confirme l'adresse. Avec une clé
-     * d'invitation valide, le compte devient actif et rejoint l'espace ; sinon
-     * il attend la validation d'un administrateur.
+     * POST /auth/verify-email {token} : confirme l'adresse. Le compte devient
+     * actif (avec une clé d'invitation valide, il rejoint aussi l'espace) ;
+     * si accounts.require_validation est vrai, un compte sans clé attend la
+     * validation d'un administrateur.
      */
     public static function verifyEmail(Request $req, App $app): array
     {

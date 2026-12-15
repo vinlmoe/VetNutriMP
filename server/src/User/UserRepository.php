@@ -50,6 +50,8 @@ final class UserRepository
         private readonly WorkspaceService $workspaces,
         private readonly InvitationService $invitations,
         private readonly Clock $clock,
+        /** Une inscription sans clé d'invitation attend-elle un administrateur (accounts.require_validation) ? */
+        private readonly bool $validationRequise = true,
     ) {
     }
 
@@ -185,9 +187,10 @@ final class UserRepository
 
     /**
      * Adresse confirmée : avec une clé d'invitation encore valide, le compte
-     * est activé et rejoint l'espace émetteur avec le rôle de la clé (décomptée) ;
-     * sinon il passe en attente de validation (pending_admin). Sans effet si le
-     * compte n'est plus en pending_email.
+     * est activé et rejoint l'espace émetteur avec le rôle de la clé (décomptée).
+     * Sans clé, il est activé aussitôt, ou, si les inscriptions sont validées
+     * par un administrateur (accounts.require_validation), passe en attente
+     * (pending_admin). Sans effet si le compte n'est plus en pending_email.
      */
     public function confirmEmail(string $userId): User
     {
@@ -204,10 +207,15 @@ final class UserRepository
             $invitation = $user->pendingInvitationId;
             if ($invitation !== null && $this->invitations->isValidId($invitation, true)) {
                 $this->activate($userId, null);
-                // Activé par la clé seule : pas de création d'espace tant qu'un
-                // administrateur n'a pas validé le compte.
-                $this->db->execute('UPDATE users SET invited_only = 1 WHERE id = ?', [$userId]);
+                if ($this->validationRequise) {
+                    // Activé par la clé seule : pas de création d'espace tant qu'un
+                    // administrateur n'a pas validé le compte.
+                    $this->db->execute('UPDATE users SET invited_only = 1 WHERE id = ?', [$userId]);
+                }
                 $this->invitations->redeemById($invitation, $userId);
+            } elseif (!$this->validationRequise) {
+                // Pas de validation des inscriptions : l'adresse confirmée suffit.
+                $this->activate($userId, null);
             } else {
                 $this->changerStatut($user, User::STATUS_PENDING_ADMIN);
             }

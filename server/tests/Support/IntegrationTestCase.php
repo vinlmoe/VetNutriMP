@@ -168,6 +168,9 @@ abstract class IntegrationTestCase extends TestCase
             // Inscription sans défi anti-robot et requêtes sans plafond : DefiInscriptionTest et
             // LimiteRequetesTest créent une application qui les exige.
             'registration' => ['challenge' => false],
+            // Inscriptions validées par un administrateur : la file des comptes en attente reste
+            // testée ; InscriptionSansValidationTest crée une application sans validation.
+            'accounts' => ['require_validation' => true],
             'http' => ['rate_account_max' => 0, 'rate_ip_max' => 0],
             'security' => [
                 // Argon2id au coût minimal : les tests hachent beaucoup.

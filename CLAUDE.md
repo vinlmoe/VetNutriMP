@@ -425,6 +425,14 @@ puis oublié. Textes `admin.extraction.…` (`admin.recherche.…` = champ de re
   (`too_many_requests` : essais de connexion, d'inscription) ne se réessaient pas seuls. Tests :
   `RegulateurDebitTest`, `server/tests/Integration/LimiteRequetesTest.php`.
 
+### Validation des inscriptions
+`accounts.require_validation` (serveur, faux par défaut ; vrai dans la configuration des tests) : à faux, un
+compte est actif dès la confirmation de son adresse (`UserRepository::confirmEmail`), sans restriction
+`invitedOnly` pour une entrée par clé ; à vrai, un compte sans clé passe en `pending_admin` (onglet Comptes).
+Les demandes d'organisation et de type de compte restent décidées par un administrateur. Les pages
+`cgu.html` / `terms.html` disent encore que l'inscription est validée : à revoir avec la version des conditions.
+Test : `server/tests/Integration/InscriptionSansValidationTest.php`.
+
 ### Profil, type de compte et auteur des consultations
 - **Profil** (`/account/profile`, migration 0014) : nom, numéro d'ordre et école (`users.school_enc`) se modifient
   librement ; un autre type de compte (profession) devient une demande (`profession_request…`) qu'un
