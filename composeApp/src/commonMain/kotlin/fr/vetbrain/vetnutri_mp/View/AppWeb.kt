@@ -309,7 +309,11 @@ private fun ChoixEspaceWebView(
     CarteCentreeWeb {
         Text(translate("web.espace.choisir"), style = MaterialTheme.typography.h6)
         Text(etat.profil.user.displayName ?: etat.profil.user.email, style = MaterialTheme.typography.caption)
-        if (etat.profil.workspaces.isEmpty()) Text(translate("web.espace.aucun"))
+        if (etat.profil.workspaces.isEmpty()) {
+            // Compte qui attend encore (adresse à confirmer, validation) : le dire, plutôt que « aucun espace ».
+            val statut = etat.profil.status ?: etat.profil.user.status
+            Text(translate(fr.vetbrain.vetnutri_mp.Sync.cleCompteEnAttente(statut) ?: "web.espace.aucun"))
+        }
         etat.profil.workspaces.forEach { espace ->
             Card(
                     modifier = Modifier.fillMaxWidth().clickable(enabled = !etat.enCours) { onChoisir(espace) },

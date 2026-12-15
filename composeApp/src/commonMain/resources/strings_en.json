@@ -2871,6 +2871,8 @@
         "web.deconnexion.impossible": "Unable to sign out: the session is still open in this browser. Check the connection and try again.",
         "web.enregistrement.conflit": "This record was changed elsewhere: nothing was saved, the server's version is shown; make the change again.",
         "web.espace.aucun": "No workspace for this account.",
+        "compte.attente.adresse": "Awaiting confirmation: open the link in the e-mail sent to your address to confirm it.",
+        "compte.attente.validation": "Awaiting confirmation: your sign-up must be validated by an administrator. You will receive an e-mail as soon as it is done.",
         "web.espace.cabinet": "Practice",
         "web.espace.changer": "Change workspace",
         "web.espace.choisir": "Choose a workspace",

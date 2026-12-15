@@ -2871,6 +2871,8 @@
         "web.deconnexion.impossible": "Déconnexion impossible : la session reste ouverte sur ce navigateur. Vérifiez la connexion puis réessayez.",
         "web.enregistrement.conflit": "Cette fiche a été modifiée ailleurs : rien n'a été enregistré, la version du serveur est affichée ; refaites la modification.",
         "web.espace.aucun": "Aucun espace pour ce compte.",
+        "compte.attente.adresse": "En attente de confirmation : ouvrez le lien du courriel envoyé à votre adresse pour la confirmer.",
+        "compte.attente.validation": "En attente de confirmation : votre inscription doit être validée par un administrateur. Vous recevrez un courriel dès que ce sera fait.",
         "web.espace.cabinet": "Cabinet",
         "web.espace.changer": "Changer d'espace",
         "web.espace.choisir": "Choisissez un espace",

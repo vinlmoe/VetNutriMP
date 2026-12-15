@@ -2133,6 +2133,8 @@
         "web.deconnexion.impossible": "无法退出登录：此浏览器中的会话仍然有效。请检查网络连接后重试。",
         "web.enregistrement.conflit": "此记录已在别处被修改：未保存任何内容，现显示服务器上的版本；请重新进行修改。",
         "web.espace.aucun": "此帐户没有工作区。",
+        "compte.attente.adresse": "等待确认：请打开发送到您邮箱的邮件中的链接以确认地址。",
+        "compte.attente.validation": "等待确认：您的注册需由管理员审核，审核通过后您将收到邮件。",
         "web.espace.cabinet": "诊所",
         "web.espace.changer": "切换工作区",
         "web.espace.choisir": "选择工作区",

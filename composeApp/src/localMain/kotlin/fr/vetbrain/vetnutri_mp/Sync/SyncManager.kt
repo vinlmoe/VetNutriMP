@@ -128,7 +128,7 @@ class SyncManager(
             store.modifierEtat {
                 it.copy(accountId = profil.user.id, accountEmail = profil.user.email, accountName = profil.user.displayName)
             }
-            _etat.update { it.copy(espacesDisponibles = profil.workspaces, sessionOuverte = true, reconnexionRequise = false, derniereErreur = null) }
+            _etat.update { it.copy(espacesDisponibles = profil.workspaces, statutCompte = profil.status ?: profil.user.status, sessionOuverte = true, reconnexionRequise = false, derniereErreur = null) }
             noterRole(profil.workspaces)
             rafraichir()
             if (local.workspaceId != null && local.initialUploadDone) synchroniserMaintenant()
@@ -225,7 +225,7 @@ class SyncManager(
         arreterPassages()
         api?.deconnecter()
         verrou.withLock { store.reinitialiser(garderServeur = true) }
-        _etat.update { it.copy(sessionOuverte = false, reconnexionRequise = false, espacesDisponibles = emptyList()) }
+        _etat.update { it.copy(sessionOuverte = false, reconnexionRequise = false, espacesDisponibles = emptyList(), statutCompte = null) }
         rafraichir()
     }
 

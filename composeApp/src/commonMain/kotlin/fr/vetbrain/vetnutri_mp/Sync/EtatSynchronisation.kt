@@ -17,6 +17,16 @@ data class BilanSync(
 /** Compte connecté. */
 data class CompteSync(val id: String, val email: String, val nom: String?)
 
+/**
+ * Texte (clé de traduction) à montrer à la place de « Aucun espace » quand le compte attend encore :
+ * confirmation de son adresse ou validation par un administrateur. Null : compte actif ou statut inconnu.
+ */
+fun cleCompteEnAttente(statut: String?): String? = when (statut) {
+    "pending_email" -> "compte.attente.adresse"
+    "pending_admin" -> "compte.attente.validation"
+    else -> null
+}
+
 /** État observable de la synchronisation, pour l'interface. */
 data class EtatSynchronisation(
         /** Adresse du serveur (Paramètres) ; null : jamais configurée. */
@@ -31,6 +41,8 @@ data class EtatSynchronisation(
         val espace: EspaceApi? = null,
         /** Espaces du compte (après la connexion). */
         val espacesDisponibles: List<EspaceApi> = emptyList(),
+        /** Statut du compte lu à la connexion (`pending_email`, `pending_admin`, `active`) ; null : inconnu. */
+        val statutCompte: String? = null,
         /** L'envoi initial des données de l'appareil a été fait : la synchronisation tourne. */
         val envoiInitialFait: Boolean = false,
         val enCours: Boolean = false,

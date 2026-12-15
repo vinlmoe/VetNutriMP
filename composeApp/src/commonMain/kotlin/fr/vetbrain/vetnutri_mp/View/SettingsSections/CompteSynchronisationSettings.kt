@@ -236,7 +236,10 @@ private fun Reglages(etat: EtatSynchronisation, ecran: EcranSync, viewModel: Syn
             !etat.sessionOuverte && etat.espace == null ->
                 Text(translate("sync.espace.connexionRequise"), style = MaterialTheme.typography.body2)
             !etat.sessionOuverte -> Text(translate("sync.espace.associeA", etat.espace?.name.orEmpty()), style = MaterialTheme.typography.body2)
-            espaces.isEmpty() -> Text(translate("sync.espace.aucun"), style = MaterialTheme.typography.body2)
+            espaces.isEmpty() -> Text(
+                    translate(fr.vetbrain.vetnutri_mp.Sync.cleCompteEnAttente(etat.statutCompte) ?: "sync.espace.aucun"),
+                    style = MaterialTheme.typography.body2
+            )
         }
         if (etat.sessionOuverte) {
             espaces.forEach { espace ->
