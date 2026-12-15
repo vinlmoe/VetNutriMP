@@ -876,11 +876,14 @@ final class SharedCases
                 ];
             }, $this->db->fetchAll('SELECT * FROM shared_case_access WHERE case_id = ? AND (via_email = 0 OR seen_at IS NOT NULL) ORDER BY opened_at, user_id LIMIT 50', [$id]));
             // Adresses saisies : même présentation qu'il y ait eu un compte ou non
-            $suivi['invitations'] = array_map(fn (array $i): array => [
+            $invitations = array_map(fn (array $i): array => [
                 'email' => $this->cipher->decrypt(null, 'shared_case_invites', 'email_enc', (string) $i['id'], (string) $i['email_enc']),
                 'sentAt' => Dates::dbToIso((string) $i['created_at']),
                 'expiresAt' => Dates::dbToIso((string) $i['expires_at']),
             ], $this->db->fetchAll('SELECT id, email_enc, created_at, expires_at FROM shared_case_invites WHERE case_id = ? ORDER BY created_at, id LIMIT 20', [$id]));
+            // Adresses envoyées ensemble : par ordre alphabétique (stable d'une base à l'autre)
+            usort($invitations, static fn (array $a, array $b): int => strcmp((string) $a['sentAt'], (string) $b['sentAt']) ?: strcmp(mb_strtolower($a['email']), mb_strtolower($b['email'])));
+            $suivi['invitations'] = $invitations;
         }
         return $suivi;
     }

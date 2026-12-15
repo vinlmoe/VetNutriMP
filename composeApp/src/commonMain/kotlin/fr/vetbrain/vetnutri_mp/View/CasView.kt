@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +25,8 @@ import androidx.compose.material.Card
 import androidx.compose.material.Checkbox
 import androidx.compose.material.CheckboxDefaults
 import androidx.compose.material.Divider
+import androidx.compose.material.DropdownMenu
+import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.RateReview
@@ -147,7 +150,12 @@ private fun ListesDeCas(ecran: EcranCas, viewModel: CasViewModel, onOuvrir: (Cas
     aSupprimer?.let { cas ->
         ConfirmDialog(
                 title = translate(if (cas.mine) "cas.supprimer" else "cas.retirerDeMaListe"),
-                message = translate(if (cas.mine) "cas.supprimer.confirmer" else "cas.retirerDeMaListe.confirmer", cas.title),
+                message = translate(when {
+                    cas.mine -> "cas.supprimer.confirmer"
+                    // Adressé ou déposé : le destinataire n'a pas de lien pour le rouvrir
+                    cas.addressed || cas.dropbox != null -> "cas.retirerDeMaListe.confirmer.sansLien"
+                    else -> "cas.retirerDeMaListe.confirmer"
+                }, cas.title),
                 onConfirm = { viewModel.supprimer(cas); aSupprimer = null },
                 onDismiss = { aSupprimer = null },
                 confirmText = translate(if (cas.mine) "cas.supprimer" else "cas.retirerDeMaListe"),
@@ -638,7 +646,8 @@ fun DialogueEnvoyerCas(
     var anonymiser by remember { mutableStateOf(true) }
     var vivant by remember { mutableStateOf(false) }
     var limite by remember { mutableStateOf(false) }
-    var depot by remember { mutableStateOf(ecran.dernierDepot) }
+    // Jamais prérempli : un cas adressé partirait aussi dans la boîte (repris d'un clic)
+    var depot by remember { mutableStateOf("") }
     var urgence by remember { mutableStateOf(UrgenceCas.ROUTINE) }
     var choixDestinataires by remember { mutableStateOf(false) }
     var lectureSeule by remember { mutableStateOf(false) }
@@ -647,9 +656,12 @@ fun DialogueEnvoyerCas(
     val destinataires = ecran.destinatairesChoisis
     // Fiche dupliquée d'un cas reçu : retour de référé proposé à son auteur
     LaunchedEffect(viewModel) { if (ecran.recus.isEmpty()) viewModel.chargerEnSilence() }
-    val origine = casRecuDOrigine(animal.uuid, ecran.recus)
-    var retour by remember(origine?.id) { mutableStateOf(origine != null) }
-    val reponseA = origine?.id?.takeIf { retour }
+    val duplicataDe = casRecuDOrigine(animal.uuid, ecran.recus)
+    // Retour de référé : à l'auteur d'un cas reçu (lecture seule comprise, sans duplicata)
+    var retourChoisi by remember(duplicataDe?.id) { mutableStateOf(duplicataDe?.id) }
+    var menuRetour by remember { mutableStateOf(false) }
+    val origine = ecran.recus.firstOrNull { it.id == retourChoisi && !it.mine }
+    val reponseA = origine?.id
     val nombre = destinataires.size + courriels.size + (if (reponseA != null) 1 else 0)
     val adresse = destinataires.isNotEmpty() || courriels.isNotEmpty() || reponseA != null
     val fermer = { viewModel.oublierLien(); viewModel.effacerMessage(); onDismiss() }
@@ -680,13 +692,24 @@ fun DialogueEnvoyerCas(
                         Text(translate("cas.envoi.unique"), style = MaterialTheme.typography.caption)
                     } else {
                         Text(translate("cas.envoi.aide"), style = MaterialTheme.typography.body2)
-                        origine?.let { o ->
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { retour = !retour }) {
-                                Checkbox(checked = retour, onCheckedChange = { retour = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
-                                Text(
-                                        translate("cas.envoi.retour", o.sender?.displayName ?: translate("consultation.auteur.inconnu"), o.title),
-                                        style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium
-                                )
+                        val recusPossibles = ecran.recus.filter { !it.mine && it.open }
+                        if (recusPossibles.isNotEmpty()) {
+                            Box {
+                                OutlinedButton(onClick = { menuRetour = true }) {
+                                    Text(
+                                            origine?.let { o -> translate("cas.envoi.retour", o.sender?.displayName ?: translate("consultation.auteur.inconnu"), o.title) }
+                                                    ?: translate("cas.envoi.retour.choisir"),
+                                            fontWeight = if (origine != null) FontWeight.Medium else FontWeight.Normal
+                                    )
+                                }
+                                DropdownMenu(expanded = menuRetour, onDismissRequest = { menuRetour = false }) {
+                                    DropdownMenuItem(onClick = { retourChoisi = null; menuRetour = false }) { Text(translate("cas.envoi.retour.aucun")) }
+                                    recusPossibles.forEach { c ->
+                                        DropdownMenuItem(onClick = { retourChoisi = c.id; menuRetour = false }) {
+                                            Text(translate("cas.envoi.retour", c.sender?.displayName ?: translate("consultation.auteur.inconnu"), c.title))
+                                        }
+                                    }
+                                }
                             }
                         }
                         // Destinataires choisis dans l'annuaire : ils reçoivent le cas sans lien
@@ -776,6 +799,11 @@ fun DialogueEnvoyerCas(
                             )
                             TextButton(onClick = { viewModel.verifierDepot(depot) }, enabled = depot.isNotBlank() && !ecran.chargement) {
                                 Text(translate("cas.envoi.depot.verifier"))
+                            }
+                        }
+                        if (depot.isBlank() && ecran.dernierDepot.isNotBlank()) {
+                            TextButton(onClick = { depot = ecran.dernierDepot; viewModel.verifierDepot(ecran.dernierDepot) }) {
+                                Text(translate("cas.envoi.depot.reprendre"), style = MaterialTheme.typography.caption)
                             }
                         }
                         val boite = ecran.boiteVerifiee
