@@ -132,6 +132,42 @@ class CasTest {
     }
 
     @Test
+    fun lesAuteursDesConsultationsVoyagentAvecLeCas() {
+        val a = fr.vetbrain.vetnutri_mp.Compte.AuteursConsultation(
+                consultationId = "c-1", createdBy = fr.vetbrain.vetnutri_mp.Compte.AuteurLigne("u-petit", "Dr Petit"), createdAt = "2026-12-01T10:00:00Z",
+                updatedBy = fr.vetbrain.vetnutri_mp.Compte.AuteurLigne("u-durand", "Dr Durand"), updatedAt = "2026-12-02T10:00:00Z"
+        )
+        // Une consultation hors du cas n'est pas jointe ; les identifiants de compte ne partent pas
+        val contenu = preparerCasAEnvoyer(export(), true, mapOf("c-1" to a, "c-autre" to a.copy(consultationId = "c-autre")))
+        val lus = fr.vetbrain.vetnutri_mp.Data.auteursDuCas(contenu)
+        assertEquals(setOf("c-1"), lus.keys)
+        assertEquals("Dr Petit", lus["c-1"]?.createdBy?.displayName)
+        assertEquals("", lus["c-1"]?.createdBy?.userId)
+        assertFalse(contenu.contains("u-petit"))
+        // Le contenu reste un export lisible ; l'import l'ignore ; le texte reste stable
+        assertEquals(1, json.decodeFromString(ApiEnvelope.serializer(), contenu).animals.size)
+        assertNotNull(preparerCasRecu("7c9e6679-7425-40de-944b-e07fc1f90ae7", contenu, emptySet(), emptySet(), lecture = true).json)
+        assertEquals(contenu, preparerCasAEnvoyer(export(), true, mapOf("c-1" to a)))
+        // Cas sans auteurs (ancien envoi, application sans compte)
+        assertEquals(emptyMap(), fr.vetbrain.vetnutri_mp.Data.auteursDuCas(preparerCasAEnvoyer(export(), true)))
+    }
+
+    @Test
+    fun lesContactsSontProposesSansDoublon() {
+        val petit = fr.vetbrain.vetnutri_mp.Cas.ContactCas("u-petit", "Dr Petit", workspace = "Clinique des Tilleuls")
+        val contacts = fr.vetbrain.vetnutri_mp.Cas.ContactsCas(
+                recent = listOf(fr.vetbrain.vetnutri_mp.Cas.ContactCas("u-martin", "Dr Martin", lastAt = "2026-12-10T10:00:00Z"), petit.copy(workspace = null)),
+                colleagues = listOf(petit, fr.vetbrain.vetnutri_mp.Cas.ContactCas("u-roux", "Dr Roux", workspace = "Clinique des Tilleuls"))
+        )
+        assertEquals(listOf("u-martin", "u-petit", "u-roux"), contacts.suggestions().map { it.userId })
+        val vm = CasViewModel({ null }, { "https://vetnutri.fr" }, Dispatchers.Unconfined)
+        vm.ajouterContact(petit)
+        vm.ajouterContact(petit)
+        assertEquals(listOf("u-petit"), vm.ecran.value.destinatairesChoisis.map { it.userId })
+        assertEquals("Clinique des Tilleuls", vm.ecran.value.destinatairesChoisis.single().structure)
+    }
+
+    @Test
     fun deuxPreparationsDeLaMemeFicheDonnentLeMemeTexte() {
         // La date de l'export ne compte pas : un cas vivant ne repart que si la fiche a changé
         val plusTard = export().replace("\"generatedAtEpochMs\":0", "\"generatedAtEpochMs\":123456")

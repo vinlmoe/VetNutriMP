@@ -3225,6 +3225,7 @@
         "cas.envoi.adresser": "Send to a referral vet or a teacher",
         "cas.envoi.adresser.retirer": "Remove",
         "cas.envoi.adresser.choisir": "Choose from the directory",
+        "cas.envoi.contacts": "Recent contacts and colleagues:",
         "cas.envoi.adresser.autre": "Add a recipient",
         "cas.envoi.urgence": "Expected response time",
         "cas.envoi.adresser.bouton": "Send the case",

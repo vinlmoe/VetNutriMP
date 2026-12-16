@@ -3225,6 +3225,7 @@
         "cas.envoi.adresser": "Adresser à un référent ou à un enseignant",
         "cas.envoi.adresser.retirer": "Retirer",
         "cas.envoi.adresser.choisir": "Choisir dans l'annuaire",
+        "cas.envoi.contacts": "Correspondants récents et collègues :",
         "cas.envoi.adresser.autre": "Ajouter un destinataire",
         "cas.envoi.urgence": "Délai souhaité",
         "cas.envoi.adresser.bouton": "Adresser le cas",

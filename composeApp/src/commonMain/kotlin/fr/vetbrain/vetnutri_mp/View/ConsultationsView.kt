@@ -28,6 +28,12 @@ import kotlinx.datetime.LocalDate
  * consultation
  * @param modifier Modificateur optionnel pour personnaliser l'apparence
  */
+/**
+ * Auteurs des consultations joints au cas ouvert dans la fiche ([fr.vetbrain.vetnutri_mp.Data.auteursDuCas]),
+ * par identifiant de la fiche de l'auteur : la fiche de lecture d'un cas les montre.
+ */
+val LocalAuteursDuCas = androidx.compose.runtime.compositionLocalOf<Map<String, fr.vetbrain.vetnutri_mp.Compte.AuteursConsultation>> { emptyMap() }
+
 @Composable
 fun ConsultationsView(
         viewModel: AnimalDetailViewModel,
@@ -44,7 +50,16 @@ fun ConsultationsView(
     val auteursViewModel = fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel(synchronisation, animal?.uuid) {
         fr.vetbrain.vetnutri_mp.ViewModel.AuteursConsultationsViewModel({ synchronisation?.auteurs() }, animal?.uuid.orEmpty())
     }
-    val auteurs by auteursViewModel.auteurs.collectAsState()
+    val auteursServeur by auteursViewModel.auteurs.collectAsState()
+    val auteursCas = LocalAuteursDuCas.current
+    // Une consultation importée (copie, cas) n'a pour auteurs du serveur que ceux de l'import : seuls
+    // ceux que l'auteur du cas a joints sont montrés (identifiants d'origine)
+    val auteurs = remember(auteursServeur, auteursCas, animal?.consultations) {
+        auteursServeur.filterKeys { !it.startsWith(fr.vetbrain.vetnutri_mp.Data.PREFIXE_COPIE_EN_LIGNE) } +
+                animal?.consultations.orEmpty().mapNotNull { c ->
+                    auteursCas[fr.vetbrain.vetnutri_mp.Data.identifiantDansLeCas(c.uuid)]?.let { c.uuid to it }
+                }
+    }
     val versionsConsultations = animal?.consultations?.map { it.uuid to it.versionEnLigne }
     androidx.compose.runtime.LaunchedEffect(auteursViewModel, versionsConsultations) {
         // Fiche importée (copie d'examen, cas reçu, duplicata) : les auteurs du serveur seraient ceux
@@ -218,7 +233,7 @@ private fun ConsultationsMainView(
                         ) {
                             items(sortedConsultations) { consultation ->
                                 ConsultationCard(
-                                        auteurs = auteurs[consultation.uuid]?.takeIf { !consultation.uuid.startsWith(fr.vetbrain.vetnutri_mp.Data.PREFIXE_COPIE_EN_LIGNE) }?.let { libelleAuteurs(it) },
+                                        auteurs = auteurs[consultation.uuid]?.let { libelleAuteurs(it) },
                                         consultation = consultation,
                                         isSelected =
                                                 selectedConsultation?.uuid == consultation.uuid,

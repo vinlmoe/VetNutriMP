@@ -45,6 +45,9 @@ return static function (Router $r): void {
 
     $r->get('/cases', static fn (Request $req, App $app): array => $app->sharedCases()->listForUser($req->requireUser()->id));
 
+    // Contacts à qui adresser un cas sans passer par l'annuaire (avant /cases/{id} : premier motif reconnu)
+    $r->get('/cases/contacts', static fn (Request $req, App $app): array => $app->caseContacts()->forUser($req->requireUser()->id));
+
     $r->post('/cases', static function (Request $req, App $app) use ($texte): Response {
         $corps = $req->json();
         $jours = $corps['expiresInDays'] ?? null;

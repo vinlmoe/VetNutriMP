@@ -264,4 +264,46 @@ final class AnnuaireTest extends IntegrationTestCase
         self::assertSame(2, $this->app->purger()->run()['caseInvites']);
         self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM shared_case_invites'));
     }
+
+    public function testContactsCollegueEtCorrespondantSansAnnuaire(): void
+    {
+        $durand = $this->createUser('durand@example.org', displayName: 'Dr Durand');
+        $petit = $this->createUser('petit@example.org', displayName: 'Dr Petit');
+        $asv = $this->createUser('asv@example.org', displayName: 'ASV Léa', profession: 'autre');
+        $inconnu = $this->createUser('inconnu@example.org', displayName: 'Dr Inconnu');
+        $prof = $this->createUser('prof@example.org', displayName: 'Pr Bernard', profession: 'enseignant');
+        $etudiant = $this->createUser('etu@example.org', displayName: 'Lucas', profession: 'etudiant');
+        $clinique = $this->app->workspaces()->create($durand->id, 'cabinet', 'Clinique des Tilleuls')['id'];
+        $this->app->workspaces()->addMember($clinique, $petit->id, 'veterinaire');
+        $this->app->workspaces()->addMember($clinique, $asv->id, 'assistant');
+        $ecole = $this->app->workspaces()->create($prof->id, 'ecole', 'École d\'essai')['id'];
+        $this->app->schoolStudents()->enroll($ecole, $etudiant->id, null);
+        $d = $this->client()->actingAs($durand);
+        $p = $this->client()->actingAs($petit);
+
+        // Collègue vétérinaire de la clinique proposé (pas l'assistante), sans inscription à l'annuaire
+        $contacts = $d->get('/cases/contacts')->json();
+        self::assertSame([], $contacts['recent']);
+        self::assertSame([$petit->id], array_column($contacts['colleagues'], 'userId'));
+        self::assertSame('Clinique des Tilleuls', $contacts['colleagues'][0]['workspace']);
+        self::assertSame(422, $d->post('/cases', ['title' => 'Rex', 'content' => self::CONTENU, 'recipients' => [$inconnu->id]])->status(), 'ni annuaire ni contact');
+        self::assertSame(422, $d->post('/cases', ['title' => 'Rex', 'content' => self::CONTENU, 'recipients' => [$asv->id]])->status(), 'assistante : pas un contact');
+        $r = $d->post('/cases', ['title' => 'Rex', 'content' => self::CONTENU, 'recipients' => [$petit->id]]);
+        self::assertSame(201, $r->status());
+        self::assertSame([(string) $r->json()['case']['id']], array_column($p->get('/cases')->json()['received'], 'id'));
+
+        // Correspondant récent : chacun retrouve l'autre en tête
+        self::assertSame([$durand->id], array_column($p->get('/cases/contacts')->json()['recent'], 'userId'));
+        self::assertSame([], $d->get('/cases/contacts')->json()['recent'], 'Petit n\'accepte pas de cas d\'inconnus : collègue seulement');
+        // Petit répond à Durand (correspondant qui lui a écrit), puis Durand le retrouve en récent une fois Petit dans l'annuaire
+        self::assertSame(201, $p->post('/cases', ['title' => 'Retour', 'content' => self::CONTENU, 'recipients' => [$durand->id]])->status());
+        $p->put('/directory/me', ['specialties' => ['nutrition']]);
+        self::assertSame([$petit->id], array_column($d->get('/cases/contacts')->json()['recent'], 'userId'));
+
+        // Un étudiant voit les enseignants de son école, l'enseignant ne voit pas ses étudiants comme collègues
+        $e = $this->client()->actingAs($etudiant);
+        self::assertSame([$prof->id], array_column($e->get('/cases/contacts')->json()['colleagues'], 'userId'));
+        self::assertSame(201, $e->post('/cases', ['title' => 'Copie', 'content' => self::CONTENU, 'recipients' => [$prof->id]])->status());
+        self::assertSame([], $this->client()->actingAs($prof)->get('/cases/contacts')->json()['colleagues']);
+    }
 }

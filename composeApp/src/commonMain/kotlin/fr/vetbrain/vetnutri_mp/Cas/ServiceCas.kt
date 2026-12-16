@@ -212,6 +212,9 @@ interface ServiceCas {
     /** Inscription du compte ; null si le serveur ne connaît pas l'annuaire. */
     suspend fun monAnnuaire(): MonAnnuaire?
 
+    /** Correspondants récents et collègues ([ContactsCas]) ; null si le serveur ne les connaît pas. */
+    suspend fun contacts(): ContactsCas? = null
+
     suspend fun inscrireAnnuaire(domaines: List<String>, structure: String?, localite: String?, presentation: String?, accepteCas: Boolean): FicheAnnuaire
 
     suspend fun retirerAnnuaire()
@@ -389,6 +392,8 @@ class ClientCas(private val api: AppelApi) : ServiceCas {
     }
 
     override suspend fun monAnnuaire(): MonAnnuaire? = siConnu { lire("GET", "/directory/me", MonAnnuaire.serializer()) }
+
+    override suspend fun contacts(): ContactsCas? = siConnu { lire("GET", "/cases/contacts", ContactsCas.serializer()) }
 
     override suspend fun inscrireAnnuaire(domaines: List<String>, structure: String?, localite: String?, presentation: String?, accepteCas: Boolean): FicheAnnuaire {
         val corps = CorpsInscription(

@@ -2,9 +2,12 @@ package fr.vetbrain.vetnutri_mp.ViewModel
 
 import androidx.lifecycle.ViewModel
 import fr.vetbrain.vetnutri_mp.Cas.BoiteDepot
+import fr.vetbrain.vetnutri_mp.Compte.AuteursConsultation
 import fr.vetbrain.vetnutri_mp.Cas.BoiteVerifiee
 import fr.vetbrain.vetnutri_mp.Cas.CasEnvoye
 import fr.vetbrain.vetnutri_mp.Cas.CommentaireCas
+import fr.vetbrain.vetnutri_mp.Cas.ContactCas
+import fr.vetbrain.vetnutri_mp.Cas.ContactsCas
 import fr.vetbrain.vetnutri_mp.Cas.DomainesAnnuaire
 import fr.vetbrain.vetnutri_mp.Cas.FicheAnnuaire
 import fr.vetbrain.vetnutri_mp.Cas.MonAnnuaire
@@ -67,6 +70,8 @@ data class EcranCas(
         val monAnnuaire: MonAnnuaire? = null,
         /** Courriels de suivi ([fr.vetbrain.vetnutri_mp.Cas.CourrielsCas]) ; null : pas encore lus, ou inconnus du serveur. */
         val courriels: String? = null,
+        /** Correspondants récents et collègues proposés à l'envoi (vide : serveur sans contacts). */
+        val contacts: ContactsCas = ContactsCas(),
         /** Destinataires choisis dans l'annuaire pour le prochain envoi. */
         val destinatairesChoisis: List<FicheAnnuaire> = emptyList(),
         /** Noms des comptes à qui le cas qui vient d'être envoyé a été adressé. */
@@ -90,7 +95,9 @@ data class EcranCas(
 class CasViewModel(
         private val fournisseur: suspend () -> ServiceCas?,
         private val site: () -> String,
-        dispatcher: CoroutineDispatcher = AppDispatchers.Main
+        dispatcher: CoroutineDispatcher = AppDispatchers.Main,
+        /** Auteurs des consultations d'un animal (serveur), joints au cas pour le destinataire. */
+        private val auteurs: suspend (animalId: String) -> Map<String, AuteursConsultation> = { emptyMap() }
 ) : ViewModel() {
     private val scope = CoroutineScope(dispatcher + SupervisorJob())
 
@@ -279,7 +286,7 @@ class CasViewModel(
         // Boîte vérifiée avant l'envoi : un lien faux n'envoie rien
         val boite = depot?.let { s.verifierBoite(it) }
         val contenu = try {
-            preparerCasAEnvoyer(exporter(), anonymiser)
+            preparerCasAEnvoyer(exporter(), anonymiser, auteursDe(animalId))
         } catch (e: IllegalArgumentException) {
             _ecran.update { it.copy(erreur = e.message ?: translate("cas.erreur")) }
             return@action
@@ -305,8 +312,9 @@ class CasViewModel(
         val vivants = _ecran.value.casVivants(animalId)
         if (vivants.isEmpty()) return@action
         val export = exporter()
+        val auteursFiche = auteursDe(animalId)
         vivants.forEach { cas ->
-            val contenu = preparerCasAEnvoyer(export, cas.anonymized)
+            val contenu = preparerCasAEnvoyer(export, cas.anonymized, auteursFiche)
             if (contenusEnvoyes[cas.id] == contenu) return@forEach
             val modifie = s.mettreAJour(cas.id, contenu)
             contenusEnvoyes[cas.id] = contenu
@@ -315,6 +323,15 @@ class CasViewModel(
                         ouvert = e.ouvert?.let { if (it.id == modifie.id) modifie.copy(content = contenu) else it })
             }
         }
+    }
+
+    /** Auteurs des consultations ; vide s'ils ne se lisent pas (le cas part sans eux). */
+    private suspend fun auteursDe(animalId: String): Map<String, AuteursConsultation> = try {
+        auteurs(animalId)
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
+        fr.vetbrain.vetnutri_mp.Utils.AppLog.d("CasViewModel", "auteurs non joints : ${e.message}")
+        emptyMap()
     }
 
     fun retirerLien(cas: CasEnvoye): Job = action { s ->
@@ -409,6 +426,21 @@ class CasViewModel(
         val retenu = s.choisirCourriels(choix)
         _ecran.update { it.copy(courriels = retenu) }
     }
+
+    /** Lit les contacts proposés à l'envoi (correspondants récents, collègues), sans message d'erreur. */
+    fun chargerContacts(): Job = scope.launch {
+        val lus = try {
+            fournisseur()?.contacts()
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            fr.vetbrain.vetnutri_mp.Utils.AppLog.d("CasViewModel", "contacts illisibles : ${e.message}")
+            null
+        }
+        _ecran.update { it.copy(contacts = lus ?: ContactsCas()) }
+    }
+
+    /** Ajoute un contact (correspondant ou collègue) aux destinataires du prochain envoi. */
+    fun ajouterContact(contact: ContactCas) = ajouterDestinataire(contact.commeFiche())
 
     /** Ajoute un destinataire au prochain envoi (5 au plus ; pas soi-même, ni un compte qui refuse les cas). */
     fun ajouterDestinataire(fiche: FicheAnnuaire) = _ecran.update { e ->

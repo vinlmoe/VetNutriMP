@@ -2487,6 +2487,7 @@
         "cas.envoi.adresser": "发送给转诊兽医或教师",
         "cas.envoi.adresser.retirer": "移除",
         "cas.envoi.adresser.choisir": "从名录中选择",
+        "cas.envoi.contacts": "最近联系人和同事：",
         "cas.envoi.adresser.autre": "添加收件人",
         "cas.envoi.urgence": "期望回复时间",
         "cas.envoi.adresser.bouton": "发送病例",

@@ -29,6 +29,32 @@ data class FicheAnnuaire(
 
 /** Ce que le compte connecté peut faire dans l'annuaire. */
 @Serializable
+data class ContactCas(
+        val userId: String = "",
+        val displayName: String = "",
+        /** Dernier cas échangé (correspondant récent). */
+        val lastAt: String? = null,
+        /** Espace commun (collègue) : nom, type (`cabinet`, `ecole`) et rôle du collègue. */
+        val workspace: String? = null,
+        val workspaceType: String? = null,
+        val role: String? = null
+) {
+    /** Destinataire choisi : un contact reçoit le cas sans être inscrit à l'annuaire. */
+    fun commeFiche(): FicheAnnuaire = FicheAnnuaire(userId = userId, displayName = displayName, structure = workspace, acceptsCases = true)
+}
+
+/**
+ * Contacts à qui adresser un cas sans passer par l'annuaire : correspondants récents (cas reçus de
+ * lui ou adressés à lui) et collègues (vétérinaires et responsables d'une clinique ou d'une école
+ * commune, enseignants de son école pour un étudiant).
+ */
+@Serializable
+data class ContactsCas(val recent: List<ContactCas> = emptyList(), val colleagues: List<ContactCas> = emptyList()) {
+    /** Récents d'abord, puis les collègues qui n'y sont pas. */
+    fun suggestions(): List<ContactCas> = recent + colleagues.filter { c -> recent.none { it.userId == c.userId } }
+}
+
+@Serializable
 data class MonAnnuaire(
         /** Son inscription (null : pas inscrit). */
         val entry: FicheAnnuaire? = null,

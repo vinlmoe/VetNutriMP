@@ -61,6 +61,7 @@ final class SharedCases
         private readonly ?Directory $directory = null,
         private readonly ?CaseNotifications $notifications = null,
         private readonly ?BlindIndex $blindIndex = null,
+        private readonly ?CaseContacts $contacts = null,
     ) {
     }
 
@@ -126,9 +127,10 @@ final class SharedCases
         }
         $retourA = $origine === null ? null : (string) $origine['sender_id'];
         foreach ($adresses as $d) {
-            // Seul l'annuaire (inscription volontaire) dit qui accepte de recevoir des cas ; un
-            // retour de référé va à l'auteur du cas reçu
-            if ($d !== $retourA && ($this->directory === null || !$this->directory->acceptsCases($d))) {
+            // L'annuaire (inscription volontaire) dit qui accepte des cas d'inconnus ; un retour de
+            // référé va à l'auteur du cas reçu ; un contact (correspondant, collègue) se choisit aussi
+            if ($d !== $retourA && ($this->directory === null || !$this->directory->acceptsCases($d))
+                && ($this->contacts === null || !$this->contacts->isContact($userId, $d))) {
                 throw ApiException::validation('Ce destinataire n\'est plus dans l\'annuaire ou n\'accepte pas de cas.', 'recipients');
             }
         }

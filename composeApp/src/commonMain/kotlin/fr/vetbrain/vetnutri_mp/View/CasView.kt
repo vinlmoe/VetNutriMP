@@ -716,6 +716,7 @@ fun DialogueEnvoyerCas(
     var depot by remember { mutableStateOf("") }
     var urgence by remember { mutableStateOf(UrgenceCas.ROUTINE) }
     var choixDestinataires by remember { mutableStateOf(false) }
+    LaunchedEffect(viewModel) { viewModel.chargerContacts() }
     var lectureSeule by remember { mutableStateOf(false) }
     var courriel by remember { mutableStateOf("") }
     var courriels by remember { mutableStateOf(listOf<String>()) }
@@ -826,6 +827,21 @@ fun DialogueEnvoyerCas(
                             style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)
                     )
                     TextButton(onClick = { viewModel.retirerDestinataire(d.userId) }) { Text(translate("cas.envoi.adresser.retirer")) }
+                }
+            }
+            // Correspondants récents et collègues : un clic, sans passer par l'annuaire
+            val suggestions = ecran.contacts.suggestions().filter { c -> destinataires.none { it.userId == c.userId } }
+            if (suggestions.isNotEmpty() && nombre < CasViewModel.DESTINATAIRES_MAX) {
+                Text(translate("cas.envoi.contacts"), style = MaterialTheme.typography.caption, color = Color.Gray)
+                FlowRow(mainAxisSpacing = AppSizes.paddingSmall) {
+                    suggestions.take(8).forEach { c ->
+                        OutlinedButton(onClick = { viewModel.ajouterContact(c) }, enabled = ecran.disponible) {
+                            Text(
+                                    listOfNotNull(c.displayName, c.workspace).joinToString(" · "),
+                                    style = MaterialTheme.typography.body2, maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
             if (choixDestinataires) {

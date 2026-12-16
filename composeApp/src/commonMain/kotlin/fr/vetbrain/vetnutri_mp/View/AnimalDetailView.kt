@@ -235,6 +235,9 @@ fun AnimalDetailView(
                         }
                         Row(Modifier.weight(1f)) {
                         Box(Modifier.weight(1f).fillMaxHeight()) {
+                        // Fiche d'un cas : qui a fait chaque consultation, joint au cas par son auteur
+                        val auteursCas = remember(casAffiche?.content) { fr.vetbrain.vetnutri_mp.Data.auteursDuCas(casAffiche?.content) }
+                        androidx.compose.runtime.CompositionLocalProvider(LocalAuteursDuCas provides auteursCas) {
                         AnimalDetailLayout(
                                 isWideScreen = isWideScreen,
                                 drawerState = drawerState,
@@ -259,6 +262,7 @@ fun AnimalDetailView(
                                 casViewModel = casViewModel,
                                 casRecuOuvert = casAffiche != null && lectureSeule
                         )
+                        }
                         }
                         if (panneauACote) {
                                 androidx.compose.material.Surface(elevation = 2.dp, modifier = Modifier.width(largeurPanneauCas).fillMaxHeight()) {

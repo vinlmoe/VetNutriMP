@@ -330,7 +330,8 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
                 fr.vetbrain.vetnutri_mp.Compte.PagesLegales.site(
                     options.site?.takeIf { it.isNotBlank() } ?: appContainer.synchronisation.etat.value.adresseServeur
                 )
-            }
+            },
+            auteurs = { animalId -> appContainer.synchronisation.auteurs()?.auteursConsultations(animalId).orEmpty() }
         )
     }
     val models = AppNavModels(

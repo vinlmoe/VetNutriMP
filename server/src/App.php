@@ -520,7 +520,14 @@ final class App
             $this->directory(),
             $this->caseNotifications(),
             $this->blindIndex(),
+            $this->caseContacts(),
         ));
+    }
+
+    /** Contacts proposés pour adresser un cas : correspondants récents, collègues. */
+    public function caseContacts(): \VetNutri\Cases\CaseContacts
+    {
+        return $this->service('caseContacts', fn (): \VetNutri\Cases\CaseContacts => new \VetNutri\Cases\CaseContacts($this->db(), $this->cipher()));
     }
 
     /** Annuaire des référents et des enseignants (inscription volontaire). */

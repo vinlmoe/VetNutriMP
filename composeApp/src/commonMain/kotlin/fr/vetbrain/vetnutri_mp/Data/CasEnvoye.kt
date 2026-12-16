@@ -8,6 +8,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import fr.vetbrain.vetnutri_mp.Utils.AppLog
+import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 
 private val jsonCas = Json {
     ignoreUnknownKeys = true
@@ -23,7 +26,12 @@ private val jsonCas = Json {
  * deux préparations de la même fiche donnent le même texte (un cas vivant n'est renvoyé que s'il a
  * changé). Lève [IllegalArgumentException] sans animal unique.
  */
-fun preparerCasAEnvoyer(exportJson: String, anonymiser: Boolean): String {
+fun preparerCasAEnvoyer(
+        exportJson: String,
+        anonymiser: Boolean,
+        /** Qui a créé et modifié chaque consultation (fiche de l'auteur), lu par le destinataire ([auteursDuCas]). */
+        auteurs: Map<String, fr.vetbrain.vetnutri_mp.Compte.AuteursConsultation> = emptyMap()
+): String {
     val envelope = jsonCas.decodeFromString(ApiEnvelope.serializer(), exportJson)
     val animal = envelope.animals.singleOrNull() ?: throw IllegalArgumentException("Le cas doit contenir un seul animal.")
     // Un cas n'est pas une copie d'examen : les rattachements à un examen ne partent pas.
@@ -31,7 +39,38 @@ fun preparerCasAEnvoyer(exportJson: String, anonymiser: Boolean): String {
     // Anonymisation faite ici, sur l'objet : `anonymizeExportJson` rend le texte inchangé quand
     // elle ne sait pas le relire, ce qui enverrait le nom du propriétaire sans le dire.
     val envoye = if (anonymiser) anonymiserAnimal(entier) else entier
-    return jsonCas.encodeToString(ApiEnvelope.serializer(), envelope.copy(generatedAtEpochMs = 0, animals = listOf(envoye)))
+    val texte = jsonCas.encodeToString(ApiEnvelope.serializer(), envelope.copy(generatedAtEpochMs = 0, animals = listOf(envoye)))
+    // Auteurs des consultations du cas seulement, rangés (un contenu inchangé reste identique) ;
+    // clé hors de l'export : l'import l'ignore, un client plus ancien aussi
+    val consultations = envoye.consultations.map { it.uuid }.toSet()
+    val retenus = auteurs.filterKeys { it in consultations }.entries.sortedBy { it.key }.map { it.value }
+            .map { it.copy(createdBy = it.createdBy?.copy(userId = ""), updatedBy = it.updatedBy?.copy(userId = "")) }
+    if (retenus.isEmpty()) return texte
+    val objet = jsonCas.parseToJsonElement(texte).jsonObject
+    return JsonObject(objet + (CLE_AUTEURS_CAS to jsonCas.encodeToJsonElement(
+            kotlinx.serialization.builtins.ListSerializer(fr.vetbrain.vetnutri_mp.Compte.AuteursConsultation.serializer()), retenus
+    ))).toString()
+}
+
+/** Clé du contenu d'un cas qui porte les auteurs des consultations. */
+private const val CLE_AUTEURS_CAS = "caseAuthors"
+
+/**
+ * Auteurs des consultations d'un cas (identifiants de la fiche de l'auteur, voir [identifiantDansLeCas]) :
+ * le destinataire voit qui a fait chaque consultation. Vide pour un cas envoyé sans eux.
+ */
+fun auteursDuCas(contenu: String?): Map<String, fr.vetbrain.vetnutri_mp.Compte.AuteursConsultation> {
+    if (contenu.isNullOrBlank()) return emptyMap()
+    return try {
+        val liste = jsonCas.parseToJsonElement(contenu).jsonObject[CLE_AUTEURS_CAS] ?: return emptyMap()
+        jsonCas.decodeFromJsonElement(
+                kotlinx.serialization.builtins.ListSerializer(fr.vetbrain.vetnutri_mp.Compte.AuteursConsultation.serializer()), liste
+        ).associateBy { it.consultationId }
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
+        AppLog.d("Cas", "auteurs du cas illisibles : ${e.message}")
+        emptyMap()
+    }
 }
 
 /** Numéro des identifiants d'une fiche de lecture d'un cas (le duplicata garde le n° 1). */

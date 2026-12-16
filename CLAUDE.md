@@ -552,6 +552,18 @@ auteur, sans passer par l'annuaire ; `replyTo` {id, titre} si le cas d'origine s
 référé ». **Lecture seule** (`readOnly`) : pas de « Dupliquer » chez le destinataire (protection de l'application,
 pas technique : le contenu reste lisible). Tests : `CasTest.retourDeRefereEtEnvoiParAdresse`,
 `AnnuaireTest::testCasAdresseParCourrielEtRetourDeRefere`.
+**Contacts et auteurs des consultations** : `GET /cases/contacts` (`Cases/CaseContacts`) rend les correspondants
+récents (comptes qui m'ont envoyé un cas ; ceux à qui j'en ai adressé un seulement s'ils acceptent encore des cas
+dans l'annuaire) et les collègues (responsables et vétérinaires d'une clinique ou école commune ; enseignants de
+son école pour un étudiant ; jamais les étudiants ni les assistants) ; `POST /cases` accepte un contact sans
+annuaire (`CaseContacts::isContact`). Client : `ContactsCas` / `ServiceCas.contacts` (404 : rien),
+`CasViewModel.chargerContacts` / `ajouterContact`, boutons « Correspondants récents et collègues » du dialogue
+d'envoi. Auteurs : `preparerCasAEnvoyer(…, auteurs)` joint au contenu, sous la clé `caseAuthors` (hors export,
+ignorée à l'import), qui a créé et modifié chaque consultation (noms seulement, sans identifiant de compte) ;
+`auteursDuCas` les relit, `LocalAuteursDuCas` (fourni par `AnimalDetailView` pour le cas ouvert) les montre dans
+la fiche de lecture (`identifiantDansLeCas`). Les auteurs du serveur d'une consultation importée (`copie-…`) ne
+sont jamais montrés. Tests : `CasTest.lesAuteursDesConsultationsVoyagentAvecLeCas`,
+`AnnuaireTest::testContactsCollegueEtCorrespondantSansAnnuaire`.
 **Envoi et réception (essai d'ergonomie, `docs/ETUDE_ERGONOMIE_ESSAI.md`)** : `DialogueEnvoyerCas` est un
 `DialogueAdaptatif` (zone qui défile, boutons fixes, plein écran sous 600 dp) ; titre proposé (`titreProposeDuCas` :
 espèce et motif de la dernière consultation, « Retour : … » pour un retour) ; retour de référé choisi d'office depuis
