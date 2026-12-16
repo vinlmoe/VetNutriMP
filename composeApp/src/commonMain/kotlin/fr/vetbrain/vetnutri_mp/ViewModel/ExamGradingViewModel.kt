@@ -790,6 +790,8 @@ class ExamGradingViewModel(
             titre: String? = null,
             /** Compte et espace qui importent ([fr.vetbrain.vetnutri_mp.Data.numeroDansLeCas]). */
             lecteur: String? = null,
+            /** Duplicata déplacé d'un autre espace : un duplicata déjà là n'est pas une réussite (rien à retirer au départ). */
+            deplacement: Boolean = false,
             onFini: (animalId: String?, erreur: String?) -> Unit
     ) {
         viewModelScope.launch {
@@ -818,6 +820,8 @@ class ExamGradingViewModel(
                         )
                     } else if (prete.animalId?.let { animalRepository?.getAnimalById(it) } == null) {
                         exportImportRepository.groupe.grouper { importerCopieComplete(prete) }
+                    } else if (deplacement) {
+                        return@launch onFini(null, translate("cas.deplacer.dejaLa"))
                     }
                     prete.animalId
                 }
@@ -825,6 +829,27 @@ class ExamGradingViewModel(
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 onFini(null, e.message ?: translate("cas.erreur"))
+            }
+        }
+    }
+
+    /**
+     * Exporte la fiche [animalId] telle qu'elle est dans la base, avec la version lue (version web) :
+     * départ du déplacement d'un duplicata vers un autre espace. [onFini] : fiche lue et export, ou erreur.
+     */
+    fun exporterFiche(
+            animalId: String,
+            exporter: suspend (fr.vetbrain.vetnutri_mp.Data.AnimalEv) -> String,
+            onFini: (animal: fr.vetbrain.vetnutri_mp.Data.AnimalEv?, export: String?, erreur: String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                val animal = animalRepository?.getAnimalById(animalId)
+                if (animal == null) onFini(null, null, translate("cas.illisible"))
+                else onFini(animal, exporter(animal), null)
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                onFini(null, null, e.message ?: translate("cas.erreur"))
             }
         }
     }

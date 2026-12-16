@@ -579,6 +579,16 @@ s'ouvre sur la fiche d'origine (`animalId` rendu au co-auteur) quand elle est da
 « Mettre à jour le cas » du bandeau (`CasViewModel.mettreAJourCas`) envoie la fiche du moment dans le même fil
 (le serveur n'accepte plus seulement les cas vivants ; un cas clos : 409 `shared_case_closed`). Tests :
 `CasTest.coAuteursEtMiseAJourDUnCasFigeDansLeMemeFil`, `SharedCasesTest::testCoAuteursEtEspaceDesCasRecus`.
+**Déplacer un duplicata vers un autre espace** (version web seulement ; `LocalDeplacerDuplicata`, bouton de la
+carte d'un cas reçu qui a un duplicata, fourni par `AppNavHost` quand le compte peut écrire dans un autre espace) :
+export de la fiche telle qu'elle est (`ExamGradingViewModel.exporterFiche`), préfixe `copie-<cas>-<n>-` retiré
+(`Cas/DeplacementFiche.kt`, `contenuADeplacer`), passage à l'espace d'arrivée avec le déplacement gardé par
+`SessionWebViewModel` (`ArriveeCas`), import sous le numéro de cet espace (`importerCasRecu(deplacement = true)` :
+un duplicata déjà là est un échec), puis seulement retrait de la fiche de départ
+(`SessionWebViewModel.retirerFicheDeDepart` : suppression de la ligne ANIMALS sur la version lue au départ, le
+serveur supprime le reste en cascade ; modifiée entre-temps : gardée, message). Le serveur ne laisse pas un
+identifiant changer d'espace (même supprimé) : la fiche d'arrivée a d'autres identifiants, les commentaires la
+suivent par `identifiantDansLeCas`. Test : `CasTest.unDuplicataSeDeplaceSousLeNumeroDuNouvelEspace`.
 **Contacts et auteurs des consultations** : `GET /cases/contacts` (`Cases/CaseContacts`) rend les correspondants
 récents (comptes qui m'ont envoyé un cas ; ceux à qui j'en ai adressé un seulement s'ils acceptent encore des cas
 dans l'annuaire) et les collègues (responsables et vétérinaires d'une clinique ou école commune ; enseignants de

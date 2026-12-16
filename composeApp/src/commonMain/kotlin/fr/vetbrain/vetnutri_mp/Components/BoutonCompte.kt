@@ -50,11 +50,16 @@ data class ActionsCompteEnLigne(
         /** null : le compte n'a qu'un espace. */
         val onChangerEspace: (() -> Unit)?,
         val onDeconnecter: () -> Unit,
-        /** Ouvre un autre espace puis le cas [casId] (espace des cas reçus choisi par le compte). */
-        val onOuvrirCasDansEspace: ((espaceId: String, casId: String) -> Unit)? = null,
-        /** Cas à ouvrir dès l'arrivée dans l'espace ; [onCasAOuvrirPris] l'oublie. */
-        val casAOuvrir: String? = null,
-        val onCasAOuvrirPris: () -> Unit = {}
+        /**
+         * Ouvre un autre espace puis le cas [casId] (espace des cas reçus choisi par le compte), ou y
+         * déplace son duplicata ([deplacement]).
+         */
+        val onOuvrirCasDansEspace: ((espaceId: String, casId: String, deplacement: fr.vetbrain.vetnutri_mp.Cas.DeplacementFiche?) -> Unit)? = null,
+        /** Cas à ouvrir (ou duplicata à importer) dès l'arrivée dans l'espace ; [onArriveePrise] l'oublie. */
+        val arriveeCas: fr.vetbrain.vetnutri_mp.Cas.ArriveeCas? = null,
+        val onArriveePrise: () -> Unit = {},
+        /** Retire la fiche de départ d'un déplacement ; null si c'est fait, sinon la raison. */
+        val retirerFicheDeDepart: (suspend (fr.vetbrain.vetnutri_mp.Cas.DeplacementFiche) -> String?)? = null
 )
 
 /**

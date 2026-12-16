@@ -80,7 +80,7 @@ data class EcranCas(
         val espaceDesCas: String? = null,
         val reglageDisponible: Boolean = false,
         /** Cas à ouvrir dès qu'il paraît dans la liste (changement d'espace demandé pour l'ouvrir). */
-        val aOuvrir: String? = null,
+        val aOuvrir: fr.vetbrain.vetnutri_mp.Cas.ArriveeCas? = null,
         /** Le dernier envoi comprenait des adresses électroniques (invitation possible). */
         val adresseParCourriel: Boolean = false,
         /** Cas en cours d'ouverture (lecture et import de la fiche) : indicateur sur sa carte. */
@@ -379,7 +379,10 @@ class CasViewModel(
     }
 
     /** Cas à ouvrir dès qu'il est dans la liste (après un changement d'espace). */
-    fun demanderOuverture(casId: String?) = _ecran.update { it.copy(aOuvrir = casId) }
+    fun demanderOuverture(arrivee: fr.vetbrain.vetnutri_mp.Cas.ArriveeCas?) = _ecran.update { it.copy(aOuvrir = arrivee) }
+
+    /** Message de l'écran des cas (déplacement d'un duplicata…). */
+    fun informer(texte: String) = _ecran.update { it.copy(message = texte) }
 
     /** Auteurs des consultations ; vide s'ils ne se lisent pas (le cas part sans eux). */
     private suspend fun auteursDe(animalId: String): Map<String, AuteursConsultation> = try {

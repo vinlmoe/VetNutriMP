@@ -253,7 +253,10 @@ private fun BoiteDeReception(
         if (!cas.open) {
             CarteCas(cas, ecran, onOuvrir = null) {
                 // Le duplicata reste à soi : il s'ouvre encore
-                duplicatas[cas.id]?.let { d -> TextButton(onClick = { onOuvrirDuplicata(d) }) { Text(translate("cas.ouvrirDuplicata")) } }
+                duplicatas[cas.id]?.let { d ->
+                    TextButton(onClick = { onOuvrirDuplicata(d) }) { Text(translate("cas.ouvrirDuplicata")) }
+                    BoutonDeplacerDuplicata(cas, d)
+                }
                 TextButton(onClick = { onRetirer(cas) }) { Text(translate("cas.retirerDeMaListe")) }
             }
             return@forEach
@@ -289,6 +292,7 @@ private fun BoiteDeReception(
             val duplicata = duplicatas[cas.id]
             if (duplicata != null) {
                 TextButton(onClick = { onOuvrirDuplicata(duplicata) }) { Text(translate("cas.ouvrirDuplicata")) }
+                BoutonDeplacerDuplicata(cas, duplicata)
             } else if (!cas.readOnly && !cas.coauthor) {
                 TextButton(onClick = { viewModel.lireContenu(cas, onDupliquer) }, enabled = !ecran.chargement) { Text(translate("cas.dupliquer")) }
             }
@@ -1059,4 +1063,16 @@ fun DialogueAdaptatif(
             }
         }
     }
+}
+
+/**
+ * Déplacement du duplicata d'un cas reçu vers un autre espace du compte (version web : fourni par
+ * `AppNavHost` quand le compte a un autre espace où écrire ; null ailleurs, bouton masqué).
+ */
+val LocalDeplacerDuplicata = androidx.compose.runtime.staticCompositionLocalOf<((cas: CasEnvoye, animalId: String) -> Unit)?> { null }
+
+@Composable
+private fun BoutonDeplacerDuplicata(cas: CasEnvoye, animalId: String) {
+    val deplacer = LocalDeplacerDuplicata.current ?: return
+    TextButton(onClick = { deplacer(cas, animalId) }) { Text(translate("cas.deplacer")) }
 }

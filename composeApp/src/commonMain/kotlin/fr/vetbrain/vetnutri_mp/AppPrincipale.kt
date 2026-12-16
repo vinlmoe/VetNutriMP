@@ -335,11 +335,11 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
         )
     }
     // Version web : arrivée dans l'espace des cas reçus pour y ouvrir un cas (passage demandé à l'ouverture)
-    val casAOuvrir = options.actionsCompte?.casAOuvrir
-    LaunchedEffect(casAOuvrir) {
-        if (casAOuvrir != null) {
-            casViewModel.demanderOuverture(casAOuvrir)
-            options.actionsCompte.onCasAOuvrirPris()
+    val arriveeCas = options.actionsCompte?.arriveeCas
+    LaunchedEffect(arriveeCas) {
+        if (arriveeCas != null) {
+            casViewModel.demanderOuverture(arriveeCas)
+            options.actionsCompte.onArriveePrise()
             nav.navigate(Screen.CasEnvoyes)
         }
     }

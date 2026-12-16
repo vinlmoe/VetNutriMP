@@ -670,4 +670,25 @@ class CasTest {
         vm.choisirEspaceDesCas("w-clinique").join()
         assertEquals("w-clinique", vm.ecran.value.espaceDesCas)
     }
+
+    @Test
+    fun unDuplicataSeDeplaceSousLeNumeroDuNouvelEspace() {
+        val cas = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        // Duplicata importé dans l'espace de départ
+        val depart = preparerCasRecu(cas, export(), emptySet(), emptySet(), lecteur = "u-1/w-perso")
+        val animalDepart = assertNotNull(depart.animalId)
+        assertTrue(fr.vetbrain.vetnutri_mp.Data.estDuplicataDeCas(animalDepart))
+        // Préfixe retiré partout : la fiche redevient celle du cas, et se réimporte sous un autre numéro
+        val contenu = assertNotNull(fr.vetbrain.vetnutri_mp.Cas.contenuADeplacer(assertNotNull(depart.json), animalDepart))
+        assertFalse(contenu.contains(animalDepart.removeSuffix("a-1")))
+        val arrivee = preparerCasRecu(cas, contenu, emptySet(), emptySet(), lecteur = "u-1/w-clinique")
+        val animalArrivee = assertNotNull(arrivee.animalId)
+        assertTrue(animalArrivee != animalDepart && fr.vetbrain.vetnutri_mp.Data.estDuplicataDeCas(animalArrivee))
+        assertEquals("a-1", fr.vetbrain.vetnutri_mp.Data.identifiantDansLeCas(animalArrivee), "les commentaires suivent")
+        assertTrue(assertNotNull(arrivee.json).contains(fr.vetbrain.vetnutri_mp.Data.identifiantDansLeCas(animalArrivee)))
+        // Une fiche ordinaire ou une fiche de lecture ne se déplace pas
+        assertNull(fr.vetbrain.vetnutri_mp.Cas.contenuADeplacer(export(), "a-1"))
+        val lecture = assertNotNull(preparerCasRecu(cas, export(), emptySet(), emptySet(), lecture = true, lecteur = "u-1/w-perso").animalId)
+        assertNull(fr.vetbrain.vetnutri_mp.Cas.contenuADeplacer(export(), lecture))
+    }
 }

@@ -165,24 +165,44 @@ class SessionWebViewModel(
         scope.launch { _etat.value = ouvrir(courant.profil, espace) }
     }
 
-    private val _casAOuvrir = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
-    /** Cas reçu à ouvrir après le passage à l'espace des cas reçus ([ouvrirCasDansEspace]). */
-    val casAOuvrir: kotlinx.coroutines.flow.StateFlow<String?> = _casAOuvrir
+    private val _arriveeCas = kotlinx.coroutines.flow.MutableStateFlow<fr.vetbrain.vetnutri_mp.Cas.ArriveeCas?>(null)
+    /** Cas reçu à ouvrir (ou duplicata à importer) après le passage à un autre espace ([ouvrirCasDansEspace]). */
+    val arriveeCas: kotlinx.coroutines.flow.StateFlow<fr.vetbrain.vetnutri_mp.Cas.ArriveeCas?> = _arriveeCas
 
-    /** Passe à l'espace [espaceId] (espace des cas reçus du compte), puis y ouvre le cas [casId]. */
-    fun ouvrirCasDansEspace(espaceId: String, casId: String) {
+    /**
+     * Passe à l'espace [espaceId] (espace des cas reçus du compte), puis y ouvre le cas [casId] ou y
+     * importe le duplicata [deplacement] (gardé ici : les écrans de l'espace quitté sont recréés).
+     */
+    fun ouvrirCasDansEspace(espaceId: String, casId: String, deplacement: fr.vetbrain.vetnutri_mp.Cas.DeplacementFiche? = null) {
         val courant = _etat.value as? EtatSessionWeb.EspaceOuvert ?: return
         scope.launch {
             val profil = profilAJour(courant.profil) ?: return@launch
             val espace = profil.workspaces.firstOrNull { it.id == espaceId } ?: return@launch
             if (_etat.value !== courant) return@launch
-            _casAOuvrir.value = casId
+            _arriveeCas.value = fr.vetbrain.vetnutri_mp.Cas.ArriveeCas(casId, deplacement)
             _etat.value = ouvrir(profil, espace)
         }
     }
 
-    fun casAOuvrirPris() {
-        _casAOuvrir.value = null
+    fun arriveePrise() {
+        _arriveeCas.value = null
+    }
+
+    /**
+     * Retire de son espace la fiche de départ d'un déplacement, sans y retourner : suppression de la
+     * fiche animale (le serveur supprime ses consultations, rations et pesées avec elle), sur la
+     * version lue au départ. null si c'est fait (ou déjà fait), sinon la raison montrée.
+     */
+    suspend fun retirerFicheDeDepart(d: fr.vetbrain.vetnutri_mp.Cas.DeplacementFiche): String? = try {
+        val cle = kotlinx.serialization.json.buildJsonObject { put("uuid", kotlinx.serialization.json.JsonPrimitive(d.animalId)) }
+        val reponse = api.envoyer(d.depuisEspace, listOf(fr.vetbrain.vetnutri_mp.Sync.ChangementEnvoye("ANIMALS", cle, d.version, deleted = true)))
+        val resultat = reponse.results.firstOrNull()
+        if (resultat == null || resultat.status == "applied") null
+        else translate("cas.deplacer.departGarde", d.depuisNom)
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
+        AppLog.w("SessionWebViewModel", "Fiche de départ non retirée : ${e.message}")
+        translate("cas.deplacer.departGarde", d.depuisNom)
     }
 
     /**

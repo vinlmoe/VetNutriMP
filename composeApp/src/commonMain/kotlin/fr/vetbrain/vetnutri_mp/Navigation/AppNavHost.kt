@@ -9,10 +9,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import fr.vetbrain.vetnutri_mp.ViewModel.ConseilsViewModel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.material.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -575,7 +577,7 @@ internal fun AppNavHost(
                     },
                     confirmButton = {
                         if (passer != null && espaceVoulu != null) {
-                            androidx.compose.material.TextButton(onClick = { demandeEspace = null; passer(espaceVoulu.id, cas.id) }) {
+                            androidx.compose.material.TextButton(onClick = { demandeEspace = null; passer(espaceVoulu.id, cas.id, null) }) {
                                 androidx.compose.material.Text(translate("cas.espace.passer", espaceVoulu.name))
                             }
                         } else {
@@ -587,6 +589,65 @@ internal fun AppNavHost(
                             androidx.compose.material.TextButton(onClick = { demandeEspace = null; action() }) { androidx.compose.material.Text(translate("cas.espace.ici")) }
                         } else {
                             androidx.compose.material.TextButton(onClick = { demandeEspace = null }) { androidx.compose.material.Text(translate("general.cancel")) }
+                        }
+                    }
+                )
+            }
+            // Déplacement d'un duplicata vers un autre espace du compte (version web seulement : une
+            // application est liée à un seul espace). Copié à l'arrivée, puis retiré du départ.
+            val espacesDArrivee = etatSync?.espacesDisponibles.orEmpty().filter { it.role != "lecture" && it.id != espaceCourant?.id }
+            var aDeplacer by remember { androidx.compose.runtime.mutableStateOf<Pair<fr.vetbrain.vetnutri_mp.Cas.CasEnvoye, String>?>(null) }
+            var versEspace by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+            var deplacementEnCours by remember { androidx.compose.runtime.mutableStateOf(false) }
+            val deplacerDuplicata: ((fr.vetbrain.vetnutri_mp.Cas.CasEnvoye, String) -> Unit)? =
+                    if (actionsWeb?.onOuvrirCasDansEspace == null || espacesDArrivee.isEmpty() || espaceCourant == null) null
+                    else { cas, animalId -> versEspace = espacesDArrivee.firstOrNull { it.id == ecranCasListe.espaceDesCas }?.id ?: espacesDArrivee.first().id; aDeplacer = cas to animalId }
+            aDeplacer?.let { (cas, animalId) ->
+                val passer = actionsWeb?.onOuvrirCasDansEspace
+                val depart = espaceCourant
+                val arrivee = espacesDArrivee.firstOrNull { it.id == versEspace }
+                val nomFiche = models.animalListViewModel.animals.value.firstOrNull { it.uuid == animalId }?.nom ?: cas.title
+                androidx.compose.material.AlertDialog(
+                    onDismissRequest = { if (!deplacementEnCours) aDeplacer = null },
+                    title = { androidx.compose.material.Text(translate("cas.deplacer")) },
+                    text = {
+                        androidx.compose.foundation.layout.Column {
+                            androidx.compose.material.Text(translate("cas.deplacer.aide", nomFiche, depart?.name.orEmpty()))
+                            espacesDArrivee.forEach { e ->
+                                androidx.compose.foundation.layout.Row(
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth().clickable(enabled = !deplacementEnCours) { versEspace = e.id }
+                                ) {
+                                    androidx.compose.material.RadioButton(selected = versEspace == e.id, onClick = { versEspace = e.id }, enabled = !deplacementEnCours)
+                                    androidx.compose.material.Text(e.name)
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        androidx.compose.material.TextButton(enabled = !deplacementEnCours && arrivee != null && passer != null && depart != null, onClick = {
+                            if (arrivee == null || passer == null || depart == null) return@TextButton
+                            deplacementEnCours = true
+                            models.examGradingViewModel.exporterFiche(animalId, { animal ->
+                                models.settingsViewModel.exportAnimalJson(animal, repos.equationRepository, repos.recipeRepository, repos.conseilRepository)
+                            }) { animal, export, erreur ->
+                                deplacementEnCours = false
+                                aDeplacer = null
+                                val contenu = export?.let { fr.vetbrain.vetnutri_mp.Cas.contenuADeplacer(it, animalId) }
+                                if (animal == null || contenu == null) {
+                                    casViewModel.signaler(erreur ?: translate("cas.illisible"))
+                                } else {
+                                    passer(arrivee.id, cas.id, fr.vetbrain.vetnutri_mp.Cas.DeplacementFiche(
+                                        casId = cas.id, contenu = contenu, nom = animal.nom, depuisEspace = depart.id, depuisNom = depart.name,
+                                        versEspace = arrivee.id, versNom = arrivee.name, animalId = animalId, version = animal.versionEnLigne
+                                    ))
+                                }
+                            }
+                        }) { androidx.compose.material.Text(translate("cas.deplacer.confirmer", arrivee?.name.orEmpty())) }
+                    },
+                    dismissButton = {
+                        androidx.compose.material.TextButton(enabled = !deplacementEnCours, onClick = { aDeplacer = null }) {
+                            androidx.compose.material.Text(translate("general.cancel"))
                         }
                     }
                 )
@@ -644,13 +705,28 @@ internal fun AppNavHost(
                     }
                 }
             }
-            // Arrivée dans l'espace des cas reçus pour ouvrir un cas : ouvert dès qu'il est dans la liste
+            // Arrivée dans un autre espace pour un cas : ouvert dès qu'il est dans la liste, ou son
+            // duplicata importé (déplacement) puis retiré de l'espace de départ
+            val scopeCas = rememberCoroutineScope()
             androidx.compose.runtime.LaunchedEffect(ecranCasListe.aOuvrir, ecranCasListe.recus) {
-                val id = ecranCasListe.aOuvrir ?: return@LaunchedEffect
-                val cas = ecranCasListe.recus.firstOrNull { it.id == id } ?: return@LaunchedEffect
+                val arrivee = ecranCasListe.aOuvrir ?: return@LaunchedEffect
+                val cas = ecranCasListe.recus.firstOrNull { it.id == arrivee.casId } ?: return@LaunchedEffect
                 casViewModel.demanderOuverture(null)
-                casViewModel.ouvrir(cas, ouvrirCas)
+                val d = arrivee.deplacement ?: return@LaunchedEffect run { casViewModel.ouvrir(cas, ouvrirCas) }
+                models.examGradingViewModel.importerCasRecu(cas.id, d.contenu, lecteur = lecteur, deplacement = true) { animalId, erreur ->
+                    if (animalId == null || erreur != null) {
+                        // Rien n'est retiré au départ : la fiche y reste
+                        casViewModel.signaler(translate("cas.deplacer.echec", erreur ?: translate("cas.illisible"), d.depuisNom))
+                    } else {
+                        models.animalListViewModel.loadAnimals()
+                        scopeCas.launch {
+                            val raison = actionsWeb?.retirerFicheDeDepart?.invoke(d)
+                            casViewModel.informer(raison ?: translate("cas.deplacer.fait", d.nom, d.versNom))
+                        }
+                    }
+                }
             }
+            androidx.compose.runtime.CompositionLocalProvider(fr.vetbrain.vetnutri_mp.View.LocalDeplacerDuplicata provides deplacerDuplicata) {
             fr.vetbrain.vetnutri_mp.View.CasView(
                 viewModel = casViewModel,
                 duplicatas = duplicatas,
@@ -673,6 +749,7 @@ internal fun AppNavHost(
                     }
                 } }
             )
+            }
         }
 
         Screen.ExamensEnLigne -> {
