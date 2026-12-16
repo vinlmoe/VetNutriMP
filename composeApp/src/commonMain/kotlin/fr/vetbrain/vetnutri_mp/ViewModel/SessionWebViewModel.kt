@@ -165,6 +165,26 @@ class SessionWebViewModel(
         scope.launch { _etat.value = ouvrir(courant.profil, espace) }
     }
 
+    private val _casAOuvrir = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    /** Cas reçu à ouvrir après le passage à l'espace des cas reçus ([ouvrirCasDansEspace]). */
+    val casAOuvrir: kotlinx.coroutines.flow.StateFlow<String?> = _casAOuvrir
+
+    /** Passe à l'espace [espaceId] (espace des cas reçus du compte), puis y ouvre le cas [casId]. */
+    fun ouvrirCasDansEspace(espaceId: String, casId: String) {
+        val courant = _etat.value as? EtatSessionWeb.EspaceOuvert ?: return
+        scope.launch {
+            val profil = profilAJour(courant.profil) ?: return@launch
+            val espace = profil.workspaces.firstOrNull { it.id == espaceId } ?: return@launch
+            if (_etat.value !== courant) return@launch
+            _casAOuvrir.value = casId
+            _etat.value = ouvrir(profil, espace)
+        }
+    }
+
+    fun casAOuvrirPris() {
+        _casAOuvrir.value = null
+    }
+
     /**
      * Retour au choix de l'espace (les données de l'espace quitté restent en mémoire jusqu'au
      * suivant). La liste des espaces est relue : une école créée ou rejointe depuis la connexion

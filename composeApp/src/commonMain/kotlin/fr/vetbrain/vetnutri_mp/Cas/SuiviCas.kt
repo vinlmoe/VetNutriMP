@@ -18,6 +18,8 @@ data class DestinataireCas(
         val displayName: String? = null,
         /** Adressé par l'annuaire (et non par un lien ou une boîte de dépôt). */
         val addressed: Boolean = false,
+        /** Co-auteur de la fiche (collègue), et non destinataire. */
+        val coauthor: Boolean = false,
         /** Lien ouvert, ou cas déposé dans sa boîte. */
         val receivedAt: String? = null,
         /** Dernière lecture du cas (null : reçu, jamais ouvert). */
@@ -42,9 +44,10 @@ val CasEnvoye.aDuNouveau: Boolean get() = unread || newComments > 0 || contentCh
 fun List<CasEnvoye>.filtres(filtre: FiltreReception, recherche: String = ""): List<CasEnvoye> = filter { cas ->
     val dansLeFiltre = when (filtre) {
         FiltreReception.TOUS -> true
-        FiltreReception.A_TRAITER -> cas.status != EtatCas.AVIS_RENDU || cas.aDuNouveau
-        FiltreReception.EN_COURS -> cas.status == EtatCas.EN_COURS
-        FiltreReception.AVIS_RENDUS -> cas.status == EtatCas.AVIS_RENDU && !cas.aDuNouveau
+        // Co-auteur : pas d'avis à rendre ; à traiter seulement quand il y a du nouveau
+        FiltreReception.A_TRAITER -> if (cas.coauthor) cas.aDuNouveau else cas.status != EtatCas.AVIS_RENDU || cas.aDuNouveau
+        FiltreReception.EN_COURS -> !cas.coauthor && cas.status == EtatCas.EN_COURS
+        FiltreReception.AVIS_RENDUS -> !cas.coauthor && cas.status == EtatCas.AVIS_RENDU && !cas.aDuNouveau
     }
     dansLeFiltre && Recherche.correspond(recherche, cas.title, cas.sender?.displayName.orEmpty(), cas.dropbox.orEmpty(), cas.message.orEmpty())
 }

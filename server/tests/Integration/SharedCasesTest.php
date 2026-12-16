@@ -139,11 +139,56 @@ final class SharedCasesTest extends IntegrationTestCase
         self::assertSame(422, $a->post('/cases/' . $id . '/content', ['content' => 'pas du json'])->status());
         self::assertSame($suite, $a->get('/cases/' . $id)->json()['case']['content']);
 
-        // Un cas figé ne change plus.
+        // Un cas figé se met à jour à la demande de son auteur, dans le même fil ; un cas clos, non.
         $fige = (string) $a->post('/cases', ['title' => 'Figé', 'content' => self::CONTENU])->json()['case']['id'];
         self::assertFalse($a->get('/cases/' . $fige)->json()['case']['live']);
-        self::assertSame(409, $a->post('/cases/' . $fige . '/content', ['content' => $suite])->status());
-        self::assertSame(self::CONTENU, $a->get('/cases/' . $fige)->json()['case']['content']);
+        self::assertSame(200, $a->post('/cases/' . $fige . '/content', ['content' => $suite])->status());
+        self::assertSame($suite, $a->get('/cases/' . $fige)->json()['case']['content']);
+        self::assertFalse($a->get('/cases/' . $fige)->json()['case']['live'], 'il reste figé');
+        self::assertSame(204, $a->post('/cases/' . $fige . '/revoke')->status());
+        self::assertSame(409, $a->post('/cases/' . $fige . '/content', ['content' => self::CONTENU])->status());
+    }
+
+    public function testCoAuteursEtEspaceDesCasRecus(): void
+    {
+        $durand = $this->createUser('durand@example.org', displayName: 'Dr Durand');
+        $petit = $this->createUser('petit@example.org', displayName: 'Dr Petit');
+        $etranger = $this->createUser('etranger@example.org', displayName: 'Dr Étranger');
+        $clinique = $this->app->workspaces()->create($durand->id, 'cabinet', 'Clinique des Tilleuls')['id'];
+        $this->app->workspaces()->addMember($clinique, $petit->id, 'veterinaire');
+        $d = $this->client()->actingAs($durand);
+        $p = $this->client()->actingAs($petit);
+        $x = $this->client()->actingAs($etranger);
+
+        // Co-auteurs : le collègue garde l'accès (et retrouve la fiche d'origine) ; un inconnu est ignoré
+        $r = $d->post('/cases', [
+            'title' => 'Rex', 'content' => self::CONTENU, 'animalId' => 'a-1',
+            'coAuthors' => [$petit->id, $etranger->id, $durand->id, 'pas-un-uuid'],
+        ]);
+        self::assertSame(201, $r->status());
+        $id = (string) $r->json()['case']['id'];
+        $recu = $p->get('/cases')->json()['received'];
+        self::assertSame([$id], array_column($recu, 'id'));
+        self::assertTrue($recu[0]['coauthor']);
+        self::assertSame('a-1', $recu[0]['animalId']);
+        self::assertSame([], $x->get('/cases')->json()['received']);
+        self::assertSame(404, $x->get('/cases/' . $id)->status());
+        self::assertSame(self::CONTENU, $p->get('/cases/' . $id)->json()['case']['content']);
+        self::assertSame(201, $p->post('/cases/' . $id . '/comments', ['body' => 'J\'ai vu le chien le 2/11.'])->status());
+        $suivi = $d->get('/cases/' . $id)->json()['case']['recipients'];
+        self::assertTrue($suivi[0]['coauthor']);
+        // Un co-auteur apparu après l'envoi s'ajoute à la mise à jour
+        $roux = $this->createUser('roux@example.org', displayName: 'Dr Roux');
+        $this->app->workspaces()->addMember($clinique, $roux->id, 'assistant');
+        $d->post('/cases/' . $id . '/content', ['content' => str_replace('Rex', 'Rex 2', self::CONTENU), 'coAuthors' => [$roux->id]]);
+        self::assertTrue($this->client()->actingAs($roux)->get('/cases')->json()['received'][0]['coauthor']);
+
+        // Espace des cas reçus : un espace du compte avec droit d'écriture, ou aucun
+        self::assertNull($p->get('/cases/settings')->json()['importWorkspaceId']);
+        self::assertSame($clinique, $p->put('/cases/settings', ['importWorkspaceId' => $clinique])->json()['importWorkspaceId']);
+        self::assertSame($clinique, $p->get('/cases/settings')->json()['importWorkspaceId']);
+        self::assertSame(422, $x->put('/cases/settings', ['importWorkspaceId' => $clinique])->status());
+        self::assertNull($p->put('/cases/settings', ['importWorkspaceId' => null])->json()['importWorkspaceId']);
     }
 
     public function testBoiteDeDepotRecoitLesCasSansEchangeDeLien(): void

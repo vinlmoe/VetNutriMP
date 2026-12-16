@@ -70,6 +70,11 @@ data class CasEnvoye(
         val addressed: Boolean = false,
         /** Adressé à l'adresse électronique du compte, et non choisi dans l'annuaire (destinataire). */
         val viaEmail: Boolean = false,
+        /**
+         * Co-auteur de la fiche envoyée (collègue de l'auteur qui a fait une de ses consultations) :
+         * accès gardé au cas et aux commentaires, pas d'avis à rendre ; [animalId] est la fiche d'origine.
+         */
+        val coauthor: Boolean = false,
         /** Lecture seule : le destinataire ne le duplique pas dans sa base. */
         val readOnly: Boolean = false,
         /** Retour de référé : le cas d'origine, s'il se lit encore. */
@@ -157,8 +162,14 @@ data class OptionsEnvoiCas(
         /** Retour de référé : identifiant du cas reçu auquel on répond (son auteur reçoit le retour). */
         val reponseA: String? = null,
         /** Le destinataire lit le cas sans pouvoir le dupliquer dans sa base. */
-        val lectureSeule: Boolean = false
+        val lectureSeule: Boolean = false,
+        /** Comptes qui ont créé ou modifié une consultation de la fiche : ils gardent l'accès au cas. */
+        val coAuteurs: List<String> = emptyList()
 )
+
+/** Réglage des cas reçus : espace où ils s'ouvrent et se dupliquent (null : l'espace ouvert). */
+@Serializable
+data class ReglageCas(val importWorkspaceId: String? = null)
 
 data class CasDuCompte(val envoyes: List<CasEnvoye> = emptyList(), val recus: List<CasEnvoye> = emptyList())
 
@@ -172,7 +183,13 @@ interface ServiceCas {
     suspend fun envoyer(titre: String, message: String?, contenu: String, anonymise: Boolean, options: OptionsEnvoiCas = OptionsEnvoiCas()): CasCree
 
     /** L'auteur d'un cas vivant renvoie sa fiche ; le cas tel que le serveur le garde. */
-    suspend fun mettreAJour(casId: String, contenu: String): CasEnvoye
+    /** Nouveau contenu (cas vivant, ou cas figé mis à jour à la demande), même fil de commentaires. */
+    suspend fun mettreAJour(casId: String, contenu: String, coAuteurs: List<String> = emptyList()): CasEnvoye
+
+    /** Espace des cas reçus ; null si le serveur ne connaît pas ce réglage. */
+    suspend fun reglage(): ReglageCas? = null
+
+    suspend fun choisirEspaceDesCas(espaceId: String?): ReglageCas = ReglageCas(espaceId)
 
     /** Boîtes de dépôt du compte ; liste vide si le serveur ne les connaît pas. */
     suspend fun boites(): List<BoiteDepot>
@@ -265,11 +282,12 @@ class ClientCas(private val api: AppelApi) : ServiceCas {
             val title: String, val message: String?, val content: String, val anonymized: Boolean, val expiresInDays: Int?,
             val live: Boolean, val animalId: String?, val dropbox: String?,
             val recipients: List<String>? = null, val urgency: String? = null,
-            val emails: List<String>? = null, val replyTo: String? = null, val readOnly: Boolean = false
+            val emails: List<String>? = null, val replyTo: String? = null, val readOnly: Boolean = false,
+            val coAuthors: List<String>? = null
     )
 
     @Serializable
-    private data class CorpsContenu(val content: String)
+    private data class CorpsContenu(val content: String, val coAuthors: List<String>? = null)
 
     @Serializable
     private data class CorpsTitre(val title: String)
@@ -301,14 +319,21 @@ class ClientCas(private val api: AppelApi) : ServiceCas {
                 options.destinataires.distinct().takeIf { it.isNotEmpty() },
                 options.urgence.takeIf { options.destinataires.isNotEmpty() || options.courriels.isNotEmpty() || options.reponseA != null },
                 options.courriels.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.takeIf { it.isNotEmpty() },
-                options.reponseA, options.lectureSeule
+                options.reponseA, options.lectureSeule, options.coAuteurs.filter { it.isNotBlank() }.distinct().takeIf { it.isNotEmpty() }
         )
         val reponse = lire("POST", "/cases", ReponseCas.serializer(), json.encodeToString(CorpsEnvoi.serializer(), corps))
         return CasCree(reponse.case, reponse.token)
     }
 
-    override suspend fun mettreAJour(casId: String, contenu: String): CasEnvoye =
-            lire("POST", "/cases/${id(casId)}/content", ReponseCas.serializer(), json.encodeToString(CorpsContenu.serializer(), CorpsContenu(contenu))).case
+    override suspend fun mettreAJour(casId: String, contenu: String, coAuteurs: List<String>): CasEnvoye = lire(
+            "POST", "/cases/${id(casId)}/content", ReponseCas.serializer(),
+            json.encodeToString(CorpsContenu.serializer(), CorpsContenu(contenu, coAuteurs.filter { it.isNotBlank() }.distinct().takeIf { it.isNotEmpty() }))
+    ).case
+
+    override suspend fun reglage(): ReglageCas? = siConnu { lire("GET", "/cases/settings", ReglageCas.serializer()) }
+
+    override suspend fun choisirEspaceDesCas(espaceId: String?): ReglageCas =
+            lire("PUT", "/cases/settings", ReglageCas.serializer(), json.encodeToString(ReglageCas.serializer(), ReglageCas(espaceId)))
 
     override suspend fun boites(): List<BoiteDepot> = try {
         lire("GET", "/case-dropboxes", ReponseBoites.serializer()).dropboxes

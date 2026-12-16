@@ -76,6 +76,11 @@ data class EcranCas(
         val destinatairesChoisis: List<FicheAnnuaire> = emptyList(),
         /** Noms des comptes à qui le cas qui vient d'être envoyé a été adressé. */
         val adresseA: List<String> = emptyList(),
+        /** Espace où s'ouvrent les cas reçus (null : l'espace ouvert) ; [reglageDisponible] faux : serveur sans ce réglage. */
+        val espaceDesCas: String? = null,
+        val reglageDisponible: Boolean = false,
+        /** Cas à ouvrir dès qu'il paraît dans la liste (changement d'espace demandé pour l'ouvrir). */
+        val aOuvrir: String? = null,
         /** Le dernier envoi comprenait des adresses électroniques (invitation possible). */
         val adresseParCourriel: Boolean = false,
         /** Cas en cours d'ouverture (lecture et import de la fiche) : indicateur sur sa carte. */
@@ -287,14 +292,15 @@ class CasViewModel(
         val depot = options.depot?.trim()?.takeIf { it.isNotEmpty() }
         // Boîte vérifiée avant l'envoi : un lien faux n'envoie rien
         val boite = depot?.let { s.verifierBoite(it) }
+        val auteursFiche = auteursDe(animalId)
         val contenu = try {
-            preparerCasAEnvoyer(exporter(), anonymiser, auteursDe(animalId))
+            preparerCasAEnvoyer(exporter(), anonymiser, auteursFiche)
         } catch (e: IllegalArgumentException) {
             _ecran.update { it.copy(erreur = e.message ?: translate("cas.erreur")) }
             return@action
         }
         val choisis = _ecran.value.destinatairesChoisis.filter { it.userId in options.destinataires }
-        val cree = s.envoyer(titre, message, contenu, anonymiser, options.copy(animalId = animalId, depot = depot))
+        val cree = s.envoyer(titre, message, contenu, anonymiser, options.copy(animalId = animalId, depot = depot, coAuteurs = coAuteurs(auteursFiche)))
         contenusEnvoyes[cree.cas.id] = contenu
         _ecran.update {
             it.copy(lienCree = lienDuCas(site(), cree.jeton), depotFait = boite, boiteVerifiee = boite ?: it.boiteVerifiee,
@@ -319,7 +325,7 @@ class CasViewModel(
         vivants.forEach { cas ->
             val contenu = preparerCasAEnvoyer(export, cas.anonymized, auteursFiche)
             if (contenusEnvoyes[cas.id] == contenu) return@forEach
-            val modifie = s.mettreAJour(cas.id, contenu)
+            val modifie = s.mettreAJour(cas.id, contenu, coAuteurs(auteursFiche))
             contenusEnvoyes[cas.id] = contenu
             _ecran.update { e ->
                 e.copy(envoyes = e.envoyes.map { if (it.id == modifie.id) modifie else it },
@@ -327,6 +333,53 @@ class CasViewModel(
             }
         }
     }
+
+    /**
+     * L'auteur envoie la fiche du moment dans un cas figé (« Mettre à jour le cas ») : même fil de
+     * commentaires, les destinataires voient « Mis à jour ». Rien ne part si la fiche n'a pas changé.
+     */
+    fun mettreAJourCas(cas: CasEnvoye, animalId: String, exporter: suspend () -> String): Job = action { s ->
+        val auteursFiche = auteursDe(animalId)
+        val contenu = preparerCasAEnvoyer(exporter(), cas.anonymized, auteursFiche)
+        val actuel = contenusEnvoyes[cas.id] ?: _ecran.value.ouvert?.takeIf { it.id == cas.id }?.content
+        if (actuel == contenu) {
+            _ecran.update { it.copy(message = translate("cas.miseAJour.inchangee")) }
+            return@action
+        }
+        val modifie = s.mettreAJour(cas.id, contenu, coAuteurs(auteursFiche))
+        contenusEnvoyes[cas.id] = contenu
+        _ecran.update { e ->
+            e.copy(envoyes = e.envoyes.map { if (it.id == modifie.id) modifie else it },
+                    ouvert = e.ouvert?.let { if (it.id == modifie.id) modifie.copy(content = contenu) else it },
+                    message = translate("cas.miseAJour.faite", cas.title))
+        }
+    }
+
+    /** Comptes qui ont créé ou modifié une consultation : co-auteurs du cas (le serveur ne garde que les collègues). */
+    private fun coAuteurs(auteurs: Map<String, AuteursConsultation>): List<String> =
+            auteurs.values.flatMap { listOfNotNull(it.createdBy?.userId, it.updatedBy?.userId) }.filter { it.isNotBlank() }.distinct()
+
+    // --- Espace des cas reçus ------------------------------------------------------------------
+
+    /** Lit l'espace où s'ouvrent les cas reçus (sans message : un serveur sans ce réglage n'en montre pas). */
+    fun chargerReglage(): Job = scope.launch {
+        val lu = try {
+            fournisseur()?.reglage()
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            fr.vetbrain.vetnutri_mp.Utils.AppLog.d("CasViewModel", "réglage des cas illisible : ${e.message}")
+            null
+        }
+        _ecran.update { it.copy(espaceDesCas = lu?.importWorkspaceId, reglageDisponible = lu != null) }
+    }
+
+    fun choisirEspaceDesCas(espaceId: String?): Job = action { s ->
+        val retenu = s.choisirEspaceDesCas(espaceId)
+        _ecran.update { it.copy(espaceDesCas = retenu.importWorkspaceId, message = translate("cas.espace.enregistre")) }
+    }
+
+    /** Cas à ouvrir dès qu'il est dans la liste (après un changement d'espace). */
+    fun demanderOuverture(casId: String?) = _ecran.update { it.copy(aOuvrir = casId) }
 
     /** Auteurs des consultations ; vide s'ils ne se lisent pas (le cas part sans eux). */
     private suspend fun auteursDe(animalId: String): Map<String, AuteursConsultation> = try {

@@ -23,6 +23,7 @@ import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +71,8 @@ fun OngletAnnuaire(ecran: EcranCas, viewModel: CasViewModel) {
         if (mon.allowed) FormulaireAnnuaire(mon, ecran.chargement, viewModel)
         else Text(translate("annuaire.inscription.reservee"), style = MaterialTheme.typography.body2, color = Color.Gray)
     }
+
+    EspaceDesCasRecus(ecran, viewModel)
 
     ecran.courriels?.let { choix ->
         Text(translate("annuaire.courriels.titre"), style = MaterialTheme.typography.h6, modifier = Modifier.padding(top = AppSizes.paddingMedium))
@@ -257,5 +260,31 @@ private fun FormulaireAnnuaire(mon: MonAnnuaire, occupe: Boolean, viewModel: Cas
                 confirmText = translate("annuaire.retirer"),
                 dismissText = translate("general.cancel")
         )
+    }
+}
+
+/**
+ * Espace où s'ouvrent et se dupliquent les cas reçus, choisi par le destinataire (sa clinique : ses
+ * collègues les voient). Les espaces en lecture seule n'y figurent pas. Masqué sur un serveur sans ce réglage.
+ */
+@Composable
+private fun EspaceDesCasRecus(ecran: EcranCas, viewModel: CasViewModel) {
+    LaunchedEffect(viewModel) { viewModel.chargerReglage() }
+    val etat = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current?.etat?.collectAsState()?.value
+    val espaces = etat?.espacesDisponibles.orEmpty().filter { it.role != "lecture" }
+    if (!ecran.reglageDisponible || espaces.size < 2) return
+    Text(translate("cas.espace.titre"), style = MaterialTheme.typography.h6, modifier = Modifier.padding(top = AppSizes.paddingMedium))
+    Text(translate("cas.espace.aide"), style = MaterialTheme.typography.body2)
+    (listOf<fr.vetbrain.vetnutri_mp.Sync.EspaceApi?>(null) + espaces).forEach { espace ->
+        val choisi = ecran.espaceDesCas == espace?.id
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable(enabled = !ecran.chargement) {
+            if (!choisi) viewModel.choisirEspaceDesCas(espace?.id)
+        }) {
+            RadioButton(
+                    selected = choisi, onClick = { if (!choisi) viewModel.choisirEspaceDesCas(espace?.id) }, enabled = !ecran.chargement,
+                    colors = RadioButtonDefaults.colors(selectedColor = VetNutriColors.Primary)
+            )
+            Text(espace?.name ?: translate("cas.espace.ouvert"), style = MaterialTheme.typography.body2)
+        }
     }
 }

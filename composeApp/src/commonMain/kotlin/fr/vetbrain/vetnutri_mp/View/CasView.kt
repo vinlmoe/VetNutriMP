@@ -260,8 +260,11 @@ private fun BoiteDeReception(
         }
         CarteCas(cas, ecran, onOuvrir = { viewModel.ouvrir(cas, onOuvrir) }) {
             TextButton(onClick = { viewModel.ouvrir(cas, onOuvrir) }, enabled = !ecran.chargement) { Text(translate("cas.ouvrirFiche")) }
-            // Étape suivante du suivi, lue par l'auteur ; un retour de référé n'attend pas d'avis : il se classe
-            if (cas.replyTo != null) {
+            // Étape suivante du suivi, lue par l'auteur ; un retour de référé n'attend pas d'avis : il se classe ;
+            // un co-auteur suit le cas sans avis à rendre
+            if (cas.coauthor) {
+                Unit
+            } else if (cas.replyTo != null) {
                 if (cas.status != EtatCas.AVIS_RENDU) {
                     TextButton(onClick = { viewModel.changerEtat(cas, EtatCas.AVIS_RENDU) }, enabled = !ecran.chargement) { Text(translate("cas.classer")) }
                 } else {
@@ -286,7 +289,7 @@ private fun BoiteDeReception(
             val duplicata = duplicatas[cas.id]
             if (duplicata != null) {
                 TextButton(onClick = { onOuvrirDuplicata(duplicata) }) { Text(translate("cas.ouvrirDuplicata")) }
-            } else if (!cas.readOnly) {
+            } else if (!cas.readOnly && !cas.coauthor) {
                 TextButton(onClick = { viewModel.lireContenu(cas, onDupliquer) }, enabled = !ecran.chargement) { Text(translate("cas.dupliquer")) }
             }
             TextButton(onClick = { onRetirer(cas) }) { Text(translate("cas.retirerDeMaListe")) }
@@ -354,6 +357,7 @@ private fun SuiviDestinataires(cas: CasEnvoye) {
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
             Text(d.displayName ?: translate("consultation.auteur.inconnu"), style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium)
+            if (d.coauthor) Text(translate("cas.suivi.coauteur"), style = MaterialTheme.typography.caption, color = Color.Gray)
             Text(texte, style = MaterialTheme.typography.body2, color = couleur)
         }
     }
@@ -445,12 +449,13 @@ private fun CarteCas(cas: CasEnvoye, ecran: EcranCas, onOuvrir: (() -> Unit)?, a
                     UrgenceCas.SOUS_48H -> Pastille(translate(UrgenceCas.cle(UrgenceCas.SOUS_48H)), VetNutriColors.Primary)
                 }
                 if (cas.replyTo != null) Pastille(translate("cas.retourDeRefere"), VetNutriColors.Primary)
+                if (cas.coauthor) Pastille(translate("cas.pastille.coauteur"), VetNutriColors.Primary)
                 if (cas.readOnly) Pastille(translate("cas.pastille.lectureSeule"), Color.Gray)
                 if (cas.open && cas.unread) Pastille(translate("cas.nouveau"), VetNutriColors.Primary)
                 if (cas.open && cas.newComments > 0) Pastille(translate("cas.nouveauxCommentaires", cas.newComments.toString()), VetNutriColors.Primary)
                 if (cas.open && cas.contentChanged) Pastille(translate("cas.misAJour"), VetNutriColors.Primary)
                 when (cas.status) {
-                    EtatCas.EN_COURS -> Pastille(translate("cas.filtre.enCours"), Color.Gray)
+                    EtatCas.EN_COURS -> if (!cas.coauthor) Pastille(translate("cas.filtre.enCours"), Color.Gray)
                     EtatCas.AVIS_RENDU -> Pastille(translate(if (cas.replyTo != null) "cas.classe" else "cas.etat.rendu"), Color.Gray)
                 }
             }
@@ -469,7 +474,8 @@ private fun CarteCas(cas: CasEnvoye, ecran: EcranCas, onOuvrir: (() -> Unit)?, a
 
 /**
  * Bandeau de la fiche animal qui montre un cas : titre, auteur, nature (figé ou vivant) et accès
- * aux commentaires. [onActualiser] (auteur d'un cas vivant) : renvoie la fiche maintenant.
+ * aux commentaires. [onActualiser] (auteur) : renvoie la fiche maintenant (cas vivant), ou envoie
+ * la fiche du moment dans le même fil (cas figé, « Mettre à jour le cas »).
  */
 @Composable
 fun BandeauCas(ecran: EcranCas, cas: CasEnvoye, panneauOuvert: Boolean, onPanneau: () -> Unit, onActualiser: (() -> Unit)?) {
@@ -494,7 +500,7 @@ fun BandeauCas(ecran: EcranCas, cas: CasEnvoye, panneauOuvert: Boolean, onPannea
                     style = MaterialTheme.typography.caption, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
-        onActualiser?.let { TextButton(onClick = it, enabled = !ecran.chargement) { Text(translate("cas.vivant.actualiser")) } }
+        onActualiser?.let { TextButton(onClick = it, enabled = !ecran.chargement) { Text(translate(if (cas.live) "cas.vivant.actualiser" else "cas.miseAJour")) } }
         TextButton(onClick = onPanneau) {
             val aTraiter = ecran.commentaires.count { it.parentId == null && !it.resolved }
             Text(translate(if (panneauOuvert) "cas.panneau.masquer" else "cas.panneau.montrer", ecran.commentaires.size.toString(), aTraiter.toString()))
@@ -531,6 +537,7 @@ fun PanneauCommentairesCas(
         cas.message?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.body2) }
         Text(translate(if (cas.live) "cas.vivant.aide" else "cas.fige"), style = MaterialTheme.typography.caption, color = Color.Gray)
         // Les destinataires d'un même cas lisent les commentaires les uns des autres
+        if (cas.coauthor) Text(translate("cas.coauteur.aide"), style = MaterialTheme.typography.caption, color = VetNutriColors.Primary)
         cas.otherRecipients?.takeIf { it > 0 && !cas.mine }?.let { n ->
             Text(translate("cas.panneau.autresLecteurs", n.toString()), style = MaterialTheme.typography.caption, color = VetNutriColors.Primary)
         }

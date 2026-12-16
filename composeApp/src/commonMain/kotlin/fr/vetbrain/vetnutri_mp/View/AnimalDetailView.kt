@@ -231,7 +231,17 @@ fun AnimalDetailView(
                                 BandeauCas(
                                         ecran = ecranCas, cas = casAffiche, panneauOuvert = panneauCas,
                                         onPanneau = { panneauCas = !panneauCas },
-                                        onActualiser = actualiserCasVivants.takeIf { casAffiche.mine && casAffiche.live && !lectureSeule }
+                                        // Cas vivant : renvoyé maintenant ; cas figé : nouvelle version dans le même fil
+                                        onActualiser = if (!casAffiche.mine || lectureSeule || casViewModel == null) null
+                                                else if (casAffiche.live) actualiserCasVivants
+                                                else ({
+                                                        viewModel.animal.value?.let { fiche ->
+                                                                casViewModel.mettreAJourCas(casAffiche, fiche.uuid) {
+                                                                        exporterFicheAJour(synchronisationCas, viewModel, settingsViewModel, equationRepository, recipeRepository, conseilRepository, false, fiche)
+                                                                }
+                                                        }
+                                                        Unit
+                                                })
                                 )
                         }
                         Row(Modifier.weight(1f)) {

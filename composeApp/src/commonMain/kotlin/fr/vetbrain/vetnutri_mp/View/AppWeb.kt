@@ -377,14 +377,18 @@ private fun EspaceWebView(conteneur: ConteneurWeb, etat: EtatSessionWeb.EspaceOu
         }
         // Espace, actualisation et déconnexion : bouton de compte de la page principale
         // (discret), et section « Compte » de Paramètres.
+        val casAOuvrir by session.casAOuvrir.collectAsState()
         val actions = fr.vetbrain.vetnutri_mp.Components.ActionsCompteEnLigne(
                 compte = etat.profil.user.displayName ?: etat.profil.user.email,
                 espace = "${etat.espace.name} · ${libelleEspace(etat.espace)}",
                 onActualiser = { session.actualiser() },
                 onChangerEspace = if (etat.profil.workspaces.size > 1) session::changerEspace else null,
-                onDeconnecter = session::deconnecter
+                onDeconnecter = session::deconnecter,
+                onOuvrirCasDansEspace = { espaceId, casId -> session.ouvrirCasDansEspace(espaceId, casId) },
+                casAOuvrir = casAOuvrir,
+                onCasAOuvrirPris = { session.casAOuvrirPris() }
         )
-        val options = remember(actions.compte, actions.espace, etat.profil.workspaces.size) {
+        val options = remember(actions.compte, actions.espace, etat.profil.workspaces.size, casAOuvrir) {
             OptionsApplication(enLigne = true, compteEnLigne = compte, changements = conteneur.magasin.version, actionsCompte = actions,
                     site = conteneur.api.origine)
         }

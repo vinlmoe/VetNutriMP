@@ -564,8 +564,21 @@ garde tout cas dont l'avis n'est pas rendu (`filtres`) ; un retour de référé 
 dès deux destinataires ; fiches de lecture restées retirées à l'ouverture de l'écran des cas
 (`fichesDeLectureRestees`, seulement celles du lecteur, `ExamGradingViewModel.retirerAnimaux`) ; lien replié après
 un envoi adressé ; pastilles sous le titre ; `TopBar(boutonParametres)` : Paramètres dans le menu ⋮ sous 600 dp.
-Non faits : fiche de lecture importée dans l'espace ouvert (clinique comprise), accès du collègue co-auteur,
-version à jour d'un cas figé dans le même fil.
+**Espace des cas reçus, co-auteurs, mise à jour d'un cas figé** (migration 0024) : le destinataire choisit
+l'espace où ses cas reçus s'ouvrent et se dupliquent (`users.case_workspace_id`, `GET/PUT /cases/settings`
+{importWorkspaceId}, espace du compte hors rôle lecture, null = l'espace ouvert ; `ServiceCas.reglage` /
+`choisirEspaceDesCas`, `CasViewModel.chargerReglage`, réglage dans l'onglet Annuaire). Ouvrir ou dupliquer
+depuis un autre espace : dialogue (`dansLEspaceDesCas`, `AppNavHost`) ; en web « Passer à … »
+(`SessionWebViewModel.ouvrirCasDansEspace`, `ActionsCompteEnLigne.casAOuvrir`, cas rouvert à l'arrivée par
+`EcranCas.aOuvrir`), dans une application « Ouvrir ici » seulement. Co-auteurs : comptes qui ont créé ou modifié
+une consultation de la fiche (`coAuthors` de `POST /cases` et de `…/content`, pris dans les auteurs avant qu'on
+en retire les identifiants), gardés par le serveur s'ils partagent un cabinet ou une école avec l'auteur
+(`shared_case_access.coauthor`, 10 au plus, hors des 5 destinataires) : le cas paraît dans leurs reçus
+(`CasEnvoye.coauthor`, pastille, ni état ni avis à rendre, « À traiter » seulement s'il y a du nouveau) et
+s'ouvre sur la fiche d'origine (`animalId` rendu au co-auteur) quand elle est dans la base. Cas figé :
+« Mettre à jour le cas » du bandeau (`CasViewModel.mettreAJourCas`) envoie la fiche du moment dans le même fil
+(le serveur n'accepte plus seulement les cas vivants ; un cas clos : 409 `shared_case_closed`). Tests :
+`CasTest.coAuteursEtMiseAJourDUnCasFigeDansLeMemeFil`, `SharedCasesTest::testCoAuteursEtEspaceDesCasRecus`.
 **Contacts et auteurs des consultations** : `GET /cases/contacts` (`Cases/CaseContacts`) rend les correspondants
 récents (comptes qui m'ont envoyé un cas ; ceux à qui j'en ai adressé un seulement s'ils acceptent encore des cas
 dans l'annuaire) et les collègues (responsables et vétérinaires d'une clinique ou école commune ; enseignants de

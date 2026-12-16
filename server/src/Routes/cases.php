@@ -46,6 +46,14 @@ return static function (Router $r): void {
     $r->get('/cases', static fn (Request $req, App $app): array => $app->sharedCases()->listForUser($req->requireUser()->id));
 
     // Contacts à qui adresser un cas sans passer par l'annuaire (avant /cases/{id} : premier motif reconnu)
+    // Espace où s'ouvrent et se dupliquent les cas reçus (null : l'espace ouvert), choisi par le destinataire
+    $r->get('/cases/settings', static fn (Request $req, App $app): array => [
+        'importWorkspaceId' => $app->sharedCases()->importWorkspace($req->requireUser()->id),
+    ]);
+    $r->put('/cases/settings', static function (Request $req, App $app) use ($texte): array {
+        $espace = $texte($req, 'importWorkspaceId');
+        return ['importWorkspaceId' => $app->sharedCases()->setImportWorkspace($req->requireUser()->id, $espace === '' ? null : $espace)];
+    });
     $r->get('/cases/contacts', static fn (Request $req, App $app): array => $app->caseContacts()->forUser($req->requireUser()->id));
 
     $r->post('/cases', static function (Request $req, App $app) use ($texte): Response {
@@ -86,6 +94,7 @@ return static function (Router $r): void {
             $courriels,
             $texte($req, 'replyTo'),
             ($corps['readOnly'] ?? false) === true,
+            is_array($corps['coAuthors'] ?? null) ? array_values($corps['coAuthors']) : [],
         );
         return Response::json($resultat, 201);
     });
@@ -97,7 +106,11 @@ return static function (Router $r): void {
             throw ApiException::tooManyRequests(3600, 'Trop de mises à jour de cas. Réessayez plus tard.');
         }
         $limiteur->hit('shared_case_update', $user->id);
-        return ['case' => $app->sharedCases()->updateContent($user->id, $req->param('id'), (string) $texte($req, 'content'))];
+        $corps = $req->json();
+        return ['case' => $app->sharedCases()->updateContent(
+            $user->id, $req->param('id'), (string) $texte($req, 'content'),
+            is_array($corps['coAuthors'] ?? null) ? array_values($corps['coAuthors']) : [],
+        )];
     });
 
     $r->get('/case-dropboxes', static fn (Request $req, App $app): array => [

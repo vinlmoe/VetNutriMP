@@ -49,7 +49,12 @@ data class ActionsCompteEnLigne(
         val onActualiser: () -> Unit,
         /** null : le compte n'a qu'un espace. */
         val onChangerEspace: (() -> Unit)?,
-        val onDeconnecter: () -> Unit
+        val onDeconnecter: () -> Unit,
+        /** Ouvre un autre espace puis le cas [casId] (espace des cas reçus choisi par le compte). */
+        val onOuvrirCasDansEspace: ((espaceId: String, casId: String) -> Unit)? = null,
+        /** Cas à ouvrir dès l'arrivée dans l'espace ; [onCasAOuvrirPris] l'oublie. */
+        val casAOuvrir: String? = null,
+        val onCasAOuvrirPris: () -> Unit = {}
 )
 
 /**

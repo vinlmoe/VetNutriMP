@@ -334,6 +334,15 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
             auteurs = { animalId -> appContainer.synchronisation.auteurs()?.auteursConsultations(animalId).orEmpty() }
         )
     }
+    // Version web : arrivée dans l'espace des cas reçus pour y ouvrir un cas (passage demandé à l'ouverture)
+    val casAOuvrir = options.actionsCompte?.casAOuvrir
+    LaunchedEffect(casAOuvrir) {
+        if (casAOuvrir != null) {
+            casViewModel.demanderOuverture(casAOuvrir)
+            options.actionsCompte.onCasAOuvrirPris()
+            nav.navigate(Screen.CasEnvoyes)
+        }
+    }
     val models = AppNavModels(
         animalListViewModel = animalListViewModel,
         animalDetailViewModel = animalDetailViewModel,

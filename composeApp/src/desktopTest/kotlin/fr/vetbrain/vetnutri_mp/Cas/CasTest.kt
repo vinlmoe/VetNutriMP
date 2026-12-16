@@ -624,4 +624,50 @@ class CasTest {
         assertFalse(adresseValide("a.b@exemple"))
         assertFalse(adresseValide("a b@exemple.fr"))
     }
+
+    @Test
+    fun coAuteursEtMiseAJourDUnCasFigeDansLeMemeFil() = runBlocking {
+        val requetes = mutableListOf<Pair<String, String?>>()
+        val api = object : AppelApi {
+            override suspend fun appelJson(methode: String, chemin: String, corps: String?): String = when {
+                chemin == "/cases" && methode == "GET" -> """{"sent": [], "received": [
+                    {"id": "k-9", "title": "Rex", "mine": false, "coauthor": true, "animalId": "a-1", "status": "new"}]}"""
+                chemin == "/case-dropboxes" -> """{"dropboxes": []}"""
+                chemin == "/cases/settings" && methode == "GET" -> """{"importWorkspaceId": null}"""
+                chemin == "/cases/settings" -> { requetes += chemin to corps; """{"importWorkspaceId": "w-clinique"}""" }
+                chemin == "/cases" -> { requetes += chemin to corps; """{"case": {"id": "k-1", "title": "Rex", "mine": true}, "token": "T"}""" }
+                chemin == "/cases/k-1/content" -> { requetes += chemin to corps; """{"case": {"id": "k-1", "title": "Rex", "mine": true, "updatedAt": "2026-12-16T10:00:00Z"}}""" }
+                else -> throw ApiException(404, "not_found", "$methode $chemin")
+            }
+        }
+        val auteur = { id: String, nom: String -> fr.vetbrain.vetnutri_mp.Compte.AuteurLigne(id, nom) }
+        val auteurs = mapOf("c-1" to fr.vetbrain.vetnutri_mp.Compte.AuteursConsultation(
+                consultationId = "c-1", createdBy = auteur("u-petit", "Dr Petit"), updatedBy = auteur("u-roux", "Dr Roux")))
+        val vm = CasViewModel({ ClientCas(api) }, { "https://vetnutri.fr" }, Dispatchers.Unconfined, auteurs = { auteurs })
+
+        // Co-auteur : suit le cas, ne le « traite » pas tant qu'il n'y a rien de nouveau
+        vm.charger().join()
+        val suivi = vm.ecran.value.recus.single()
+        assertTrue(suivi.coauthor)
+        assertEquals(emptyList(), listOf(suivi).filtres(fr.vetbrain.vetnutri_mp.Cas.FiltreReception.A_TRAITER))
+
+        // Les comptes des consultations partent comme co-auteurs (le serveur ne garde que les collègues)
+        vm.envoyer("Rex", "", "a-1", anonymiser = true, options = OptionsEnvoiCas()) { export() }.join()
+        val envoi = Json.parseToJsonElement(assertNotNull(requetes.last().second)).jsonObject
+        assertEquals(listOf("u-petit", "u-roux"), envoi["coAuthors"]!!.jsonArray.map { it.jsonPrimitive.content })
+
+        // Cas figé : « Mettre à jour le cas » renvoie la fiche du moment ; inchangée, rien ne part
+        val cas = vm.ecran.value.envoyes.first()
+        vm.mettreAJourCas(cas, "a-1") { export() }.join()
+        assertEquals("/cases", requetes.last().first, "fiche inchangée : pas d'envoi")
+        vm.mettreAJourCas(cas, "a-1") { export().replace("Surpoids", "Surpoids, contrôle à 1 mois") }.join()
+        assertEquals("/cases/k-1/content", requetes.last().first)
+        assertEquals("2026-12-16T10:00:00Z", vm.ecran.value.envoyes.first().updatedAt)
+
+        // Espace des cas reçus
+        vm.chargerReglage().join()
+        assertTrue(vm.ecran.value.reglageDisponible)
+        vm.choisirEspaceDesCas("w-clinique").join()
+        assertEquals("w-clinique", vm.ecran.value.espaceDesCas)
+    }
 }

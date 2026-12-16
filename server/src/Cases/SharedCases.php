@@ -48,6 +48,7 @@ final class SharedCases
     private const MESSAGE_MAX = 2000;
     private const COMMENTAIRE_MAX = 4000;
     private const DUREE_MAX_JOURS = 365;
+    private const COAUTEURS_MAX = 10;
     /** Destinataires choisis dans l'annuaire, au plus, par envoi. */
     public const DESTINATAIRES_MAX = 5;
     public const URGENCES = ['routine', 'soon', 'urgent'];
@@ -85,6 +86,7 @@ final class SharedCases
         array $courriels = [],
         ?string $reponseA = null,
         bool $lectureSeule = false,
+        array $coAuteurs = [],
     ): array {
         // Adresses électroniques : normalisées, sans doublon
         $adressesCourriel = [];
@@ -164,7 +166,7 @@ final class SharedCases
         }
 
         $invitations = [];
-        $resultat = $this->db->transaction(function () use ($userId, $titre, $message, $contenu, $taille, $anonymise, $joursValidite, $vivant, $animalId, $depot, &$adresses, $urgence, $adressesCourriel, $origine, $lectureSeule, &$invitations): array {
+        $resultat = $this->db->transaction(function () use ($userId, $titre, $message, $contenu, $taille, $anonymise, $joursValidite, $vivant, $animalId, $depot, &$adresses, $urgence, $adressesCourriel, $origine, $lectureSeule, &$invitations, $coAuteurs): array {
             $compte = $this->db->fetchOne('SELECT status FROM users WHERE id = ? FOR UPDATE', [$userId]);
             if ($compte === null || $compte['status'] !== 'active') {
                 throw ApiException::forbidden('account_not_validated', 'Compte non validé.');
@@ -244,6 +246,7 @@ final class SharedCases
                     $invitations[] = $courriel;
                 }
             }
+            $this->ajouterCoAuteurs($id, $userId, $coAuteurs);
             return ['case' => $this->resume($this->ligne($id), $userId), 'token' => $jeton];
         });
         // Après l'écriture : un courriel qui ne part pas n'annule rien
@@ -257,18 +260,23 @@ final class SharedCases
     }
 
     /**
-     * L'auteur d'un cas vivant renvoie le contenu de sa fiche. Sans effet si rien n'a changé.
+     * L'auteur renvoie le contenu de sa fiche : automatiquement pour un cas vivant, à la demande
+     * (« Mettre à jour le cas ») pour un cas figé ; le fil de commentaires reste le même et les
+     * destinataires voient « Mis à jour ». Sans effet si rien n'a changé. [$coAuteurs] : co-auteurs
+     * apparus depuis l'envoi (ajoutés seulement).
      *
+     * @param list<mixed> $coAuteurs
      * @return array<string, mixed>
      */
-    public function updateContent(string $userId, string $id, string $contenu): array
+    public function updateContent(string $userId, string $id, string $contenu, array $coAuteurs = []): array
     {
         $taille = $this->tailleContenu($contenu);
         $ligne = $this->duCompte($userId, $id);
         $casId = (string) $ligne['id'];
-        if ((int) $ligne['live'] !== 1) {
-            throw ApiException::conflict('shared_case_frozen', 'Ce cas est figé : son contenu ne change plus.');
+        if (!$this->ouvert($ligne)) {
+            throw ApiException::conflict('shared_case_closed', 'Ce cas est clos : il ne se met plus à jour.');
         }
+        $this->ajouterCoAuteurs($casId, $userId, $coAuteurs);
         $actuel = $this->cipher->decrypt(null, 'shared_cases', 'content_enc', $casId, (string) $ligne['content_enc']);
         if ($actuel !== $contenu) {
             $this->db->execute(
@@ -277,6 +285,59 @@ final class SharedCases
             );
         }
         return $this->resume($this->ligne($casId), $userId);
+    }
+
+    /**
+     * Co-auteurs de la fiche envoyée (comptes qui ont créé ou modifié une de ses consultations) :
+     * ils gardent l'accès au cas et à ses commentaires. Seuls les comptes actifs qui partagent un
+     * cabinet ou une école avec l'auteur sont retenus ; les autres sont ignorés sans le dire.
+     *
+     * @param list<mixed> $coAuteurs
+     */
+    private function ajouterCoAuteurs(string $casId, string $userId, array $coAuteurs): void
+    {
+        $ids = [];
+        foreach ($coAuteurs as $c) {
+            if (is_string($c) && Uuid::isValid($c) && $c !== $userId) {
+                $ids[$c] = true;
+            }
+        }
+        foreach (array_slice(array_keys($ids), 0, self::COAUTEURS_MAX) as $c) {
+            $commun = $this->db->fetchValue(
+                "SELECT 1 FROM workspace_members a JOIN workspace_members b ON b.workspace_id = a.workspace_id
+                 JOIN workspaces w ON w.id = a.workspace_id JOIN users u ON u.id = b.user_id
+                 WHERE a.user_id = ? AND b.user_id = ? AND w.type IN ('cabinet', 'ecole') AND u.status = 'active' LIMIT 1",
+                [$userId, $c]
+            );
+            if ($commun === null) {
+                continue;
+            }
+            $this->db->execute(
+                'INSERT INTO shared_case_access (case_id, user_id, opened_at, coauthor) VALUES (?, ?, ?, 1)
+                 ON DUPLICATE KEY UPDATE coauthor = 1',
+                [$casId, $c, Dates::toDb($this->clock->now())]
+            );
+        }
+    }
+
+    /** Espace où le compte ouvre et duplique ses cas reçus (null : l'espace ouvert). */
+    public function importWorkspace(string $userId): ?string
+    {
+        $v = $this->db->fetchValue('SELECT case_workspace_id FROM users WHERE id = ?', [$userId]);
+        return is_string($v) ? $v : null;
+    }
+
+    /** Choisit l'espace des cas reçus : un espace dont le compte est membre avec droit d'écriture, ou null. */
+    public function setImportWorkspace(string $userId, ?string $espace): ?string
+    {
+        if ($espace !== null) {
+            $role = $this->db->fetchValue('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [$espace, $userId]);
+            if (!is_string($role) || $role === 'lecture') {
+                throw ApiException::validation('Espace inconnu, ou en lecture seule.', 'importWorkspaceId');
+            }
+        }
+        $this->db->execute('UPDATE users SET case_workspace_id = ? WHERE id = ?', [$espace, $userId]);
+        return $espace;
     }
 
     // --- Boîtes de dépôt ------------------------------------------------------------------------
@@ -801,7 +862,8 @@ final class SharedCases
         $id = (string) $l['id'];
         $auteur = (string) $l['sender_id'];
         $nom = $this->db->fetchValue('SELECT display_name_enc FROM users WHERE id = ?', [$auteur]);
-        return [
+        // Le suivi complète et précise le résumé (animalId pour un co-auteur)
+        return array_replace([
             'id' => $id,
             'title' => $this->cipher->decrypt(null, 'shared_cases', 'title_enc', $id, (string) $l['title_enc']),
             'message' => $this->cipher->decryptNullable(null, 'shared_cases', 'message_enc', $id, $l['message_enc'] === null ? null : (string) $l['message_enc']),
@@ -837,7 +899,7 @@ final class SharedCases
             'otherRecipients' => $auteur === $userId
                 ? null
                 : (int) $this->db->fetchValue('SELECT COUNT(*) FROM shared_case_access WHERE case_id = ? AND user_id <> ?', [$id, $userId]),
-        ] + $this->suivi($l, $userId);
+        ], $this->suivi($l, $userId));
     }
 
     /**
@@ -851,7 +913,7 @@ final class SharedCases
     {
         $id = (string) $l['id'];
         $auteur = (string) $l['sender_id'] === $userId;
-        $acces = $auteur ? null : $this->db->fetchOne('SELECT seen_at, status, addressed, via_email FROM shared_case_access WHERE case_id = ? AND user_id = ?', [$id, $userId]);
+        $acces = $auteur ? null : $this->db->fetchOne('SELECT seen_at, status, addressed, via_email, coauthor FROM shared_case_access WHERE case_id = ? AND user_id = ?', [$id, $userId]);
         // Dernière lecture : l'auteur a vu son cas en l'envoyant ; un destinataire, peut-être jamais.
         $vu = $auteur ? (string) ($l['sender_seen_at'] ?? $l['created_at']) : ($acces['seen_at'] ?? null);
         $nouveaux = (int) $this->db->fetchValue(
@@ -870,7 +932,13 @@ final class SharedCases
             'addressed' => !$auteur && (int) ($acces['addressed'] ?? 0) === 1,
             // Adressé à l'adresse électronique du compte (et non choisi dans l'annuaire)
             'viaEmail' => !$auteur && (int) ($acces['via_email'] ?? 0) === 1,
+            // Co-auteur de la fiche (collègue de l'auteur) : accès gardé, pas d'avis à rendre
+            'coauthor' => !$auteur && (int) ($acces['coauthor'] ?? 0) === 1,
         ];
+        if ($suivi['coauthor'] && $l['source_animal_id'] !== null) {
+            // Le co-auteur retrouve la fiche d'origine dans l'espace commun
+            $suivi['animalId'] = (string) $l['source_animal_id'];
+        }
         if ($auteur) {
             $suivi['recipients'] = array_map(function (array $a): array {
                 $compte = (string) $a['user_id'];
@@ -879,6 +947,7 @@ final class SharedCases
                     'userId' => $compte,
                     'displayName' => is_string($nom) ? $this->cipher->decrypt(null, 'users', 'display_name_enc', $compte, $nom) : null,
                     'addressed' => (int) ($a['addressed'] ?? 0) === 1,
+                    'coauthor' => (int) ($a['coauthor'] ?? 0) === 1,
                     'receivedAt' => Dates::dbToIso((string) $a['opened_at']),
                     'seenAt' => Dates::dbToIso($a['seen_at'] === null ? null : (string) $a['seen_at']),
                     'status' => (string) $a['status'],

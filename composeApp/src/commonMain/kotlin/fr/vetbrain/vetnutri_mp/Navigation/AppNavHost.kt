@@ -545,14 +545,59 @@ internal fun AppNavHost(
             val etatSync = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current?.etat?.collectAsState()?.value
             val lecteur = etatSync?.compte?.id?.let { "$it/${etatSync.espace?.id.orEmpty()}" }
             // Fiche de lecture restée d'un cas quitté autrement que par « Retour » (Paramètres…)
-            androidx.compose.runtime.LaunchedEffect(Unit) { models.examGradingViewModel.retirerFichesDeLecture() }
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                models.examGradingViewModel.retirerFichesDeLecture()
+                casViewModel.chargerReglage()
+            }
+            val ecranCasListe by casViewModel.ecran.collectAsState()
+            // Espace des cas reçus (choisi par le destinataire) : s'il n'est pas l'espace ouvert,
+            // proposer d'y passer avant d'importer la fiche (lecture ou duplicata)
+            val espaceCourant = etatSync?.espace
+            val espaceVoulu = ecranCasListe.espaceDesCas?.let { id -> etatSync?.espacesDisponibles.orEmpty().firstOrNull { it.id == id } }
+            var demandeEspace by remember { androidx.compose.runtime.mutableStateOf<Pair<fr.vetbrain.vetnutri_mp.Cas.CasEnvoye, () -> Unit>?>(null) }
+            val dansLEspaceDesCas: (fr.vetbrain.vetnutri_mp.Cas.CasEnvoye, () -> Unit) -> Unit = { cas, action ->
+                if (espaceVoulu != null && espaceCourant != null && espaceVoulu.id != espaceCourant.id) {
+                    casViewModel.finOuverture()
+                    demandeEspace = cas to action
+                } else action()
+            }
+            val actionsWeb = fr.vetbrain.vetnutri_mp.LocalActionsCompteEnLigne.current
+            demandeEspace?.let { (cas, action) ->
+                val passer = actionsWeb?.onOuvrirCasDansEspace
+                androidx.compose.material.AlertDialog(
+                    onDismissRequest = { demandeEspace = null },
+                    title = { androidx.compose.material.Text(translate("cas.espace.titre")) },
+                    text = {
+                        androidx.compose.foundation.layout.Column {
+                            androidx.compose.material.Text(translate("cas.espace.demande", espaceVoulu?.name.orEmpty(), espaceCourant?.name.orEmpty()))
+                            if (passer == null) androidx.compose.material.Text(translate("cas.espace.application", espaceVoulu?.name.orEmpty()))
+                        }
+                    },
+                    confirmButton = {
+                        if (passer != null && espaceVoulu != null) {
+                            androidx.compose.material.TextButton(onClick = { demandeEspace = null; passer(espaceVoulu.id, cas.id) }) {
+                                androidx.compose.material.Text(translate("cas.espace.passer", espaceVoulu.name))
+                            }
+                        } else {
+                            androidx.compose.material.TextButton(onClick = { demandeEspace = null; action() }) { androidx.compose.material.Text(translate("cas.espace.ici")) }
+                        }
+                    },
+                    dismissButton = {
+                        if (passer != null) {
+                            androidx.compose.material.TextButton(onClick = { demandeEspace = null; action() }) { androidx.compose.material.Text(translate("cas.espace.ici")) }
+                        } else {
+                            androidx.compose.material.TextButton(onClick = { demandeEspace = null }) { androidx.compose.material.Text(translate("general.cancel")) }
+                        }
+                    }
+                )
+            }
             val montrerFiche: (String) -> Unit = { animalId ->
                 casViewModel.rattacher(animalId)
                 nav.detailReturnScreen = Screen.CasEnvoyes
                 nav.navigate(Screen.Detail)
             }
             // Cas reçu (ou fiche d'origine absente de cette base) : fiche de lecture, en lecture seule
-            val ouvrirFicheDeLecture: (fr.vetbrain.vetnutri_mp.Cas.CasEnvoye) -> Unit = { cas ->
+            val ouvrirFicheDeLecture: (fr.vetbrain.vetnutri_mp.Cas.CasEnvoye) -> Unit = { cas -> dansLEspaceDesCas(cas) {
                 val contenu = cas.content
                 if (contenu == null) {
                     casViewModel.signaler(fr.vetbrain.vetnutri_mp.Localization.translate("cas.illisible"))
@@ -565,13 +610,12 @@ internal fun AppNavHost(
                         }
                     }
                 }
-            }
+            } }
             // Duplicatas des cas reçus déjà dans la base : « Ouvrir mon duplicata »
             val animauxDeLaBase by models.animalListViewModel.animals.collectAsState()
             val duplicatas = remember(animauxDeLaBase) { fr.vetbrain.vetnutri_mp.Cas.duplicatasDesCas(animauxDeLaBase.map { it.uuid }) }
             // Fiches de lecture restées dans la base (page fermée pendant la lecture) : retirées
             // (elles apparaissaient comme « Animal anonyme » dans la liste)
-            val ecranCasListe by casViewModel.ecran.collectAsState()
             val restees = remember(animauxDeLaBase, ecranCasListe.recus, ecranCasListe.envoyes) {
                 fr.vetbrain.vetnutri_mp.Data.fichesDeLectureRestees(
                         animauxDeLaBase.map { it.uuid }, (ecranCasListe.recus + ecranCasListe.envoyes).map { it.id }.toSet(), lecteur
@@ -587,27 +631,35 @@ internal fun AppNavHost(
                     nav.navigate(Screen.Detail)
                 }
             }
+            // Le cas s'ouvre dans la fiche animal habituelle, entière. L'auteur et un co-auteur
+            // (collègue du même espace) retrouvent la fiche d'origine (modifiable) avec les
+            // commentaires ; un destinataire lit une fiche de lecture importée le temps de la lecture.
+            val ouvrirCas: (fr.vetbrain.vetnutri_mp.Cas.CasEnvoye) -> Unit = { cas ->
+                val origine = cas.animalId?.takeIf { cas.mine || cas.coauthor }
+                if (origine == null) {
+                    ouvrirFicheDeLecture(cas)
+                } else {
+                    models.animalDetailViewModel.openAnimalIfPresent(origine, onAbsent = { ouvrirFicheDeLecture(cas) }) {
+                        montrerFiche(origine)
+                    }
+                }
+            }
+            // Arrivée dans l'espace des cas reçus pour ouvrir un cas : ouvert dès qu'il est dans la liste
+            androidx.compose.runtime.LaunchedEffect(ecranCasListe.aOuvrir, ecranCasListe.recus) {
+                val id = ecranCasListe.aOuvrir ?: return@LaunchedEffect
+                val cas = ecranCasListe.recus.firstOrNull { it.id == id } ?: return@LaunchedEffect
+                casViewModel.demanderOuverture(null)
+                casViewModel.ouvrir(cas, ouvrirCas)
+            }
             fr.vetbrain.vetnutri_mp.View.CasView(
                 viewModel = casViewModel,
                 duplicatas = duplicatas,
                 onOuvrirDuplicata = ouvrirDuplicata,
                 onNavigateBack = { nav.navigate(Screen.List) },
                 onSettings = { nav.navigate(Screen.Settings) },
-                // Le cas s'ouvre dans la fiche animal habituelle, entière. L'auteur retrouve sa
-                // propre fiche (modifiable) avec les commentaires reçus ; un destinataire lit une
-                // fiche de lecture importée le temps de la consultation.
-                onOuvrir = { cas ->
-                    val origine = cas.animalId?.takeIf { cas.mine }
-                    if (origine == null) {
-                        ouvrirFicheDeLecture(cas)
-                    } else {
-                        models.animalDetailViewModel.openAnimalIfPresent(origine, onAbsent = { ouvrirFicheDeLecture(cas) }) {
-                            montrerFiche(origine)
-                        }
-                    }
-                },
+                onOuvrir = ouvrirCas,
                 // Duplicata : fiche ordinaire du compte, visible dans la liste des animaux
-                onDupliquer = { cas ->
+                onDupliquer = { cas -> dansLEspaceDesCas(cas) {
                     val contenu = cas.content
                     if (contenu == null) {
                         casViewModel.duplique(fr.vetbrain.vetnutri_mp.Localization.translate("cas.illisible"))
@@ -619,7 +671,7 @@ internal fun AppNavHost(
                             if (erreur == null && animalId != null) ouvrirDuplicata(animalId)
                         }
                     }
-                }
+                } }
             )
         }
 
