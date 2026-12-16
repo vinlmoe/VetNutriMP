@@ -138,6 +138,9 @@ interface SynchronisationService {
      * sans session ouverte.
      */
     suspend fun membres(): fr.vetbrain.vetnutri_mp.Compte.ServiceMembres? = null
+
+    /** Coordonnées et logo des espaces (en-tête des comptes rendus et ordonnances) ; null sans session. */
+    suspend fun identiteEspaces(): fr.vetbrain.vetnutri_mp.Compte.ServiceIdentiteEspace? = null
 }
 
 /** Lignes de l'appareil par table synchronisée (seulement les tables non vides). */

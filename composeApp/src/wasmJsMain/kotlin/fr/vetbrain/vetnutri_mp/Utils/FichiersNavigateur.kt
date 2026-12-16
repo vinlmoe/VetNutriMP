@@ -44,6 +44,40 @@ private fun texteFichierJs(i: Int): String = js("((globalThis.__vetnutriFichiers
 
 private fun oublierFichiersJs(): Unit = js("{ globalThis.__vetnutriFichiers = undefined; }")
 
+private fun choisirImageJs(): Promise<JsNumber> = js(
+        """new Promise((resolve) => {
+        const entree = document.createElement('input');
+        entree.type = 'file';
+        entree.accept = 'image/png,image/jpeg';
+        entree.style.display = 'none';
+        document.body.appendChild(entree);
+        let fini = false;
+        entree.addEventListener('change', async () => {
+            fini = true;
+            const f = (entree.files || [])[0];
+            entree.remove();
+            if (!f) { resolve(-1); return; }
+            try {
+                const octets = new Uint8Array(await f.arrayBuffer());
+                let binaire = '';
+                for (let i = 0; i < octets.length; i += 32768) { binaire += String.fromCharCode.apply(null, octets.subarray(i, i + 32768)); }
+                globalThis.__vetnutriImage = btoa(binaire);
+                resolve(1);
+            } catch (e) { resolve(-1); }
+        });
+        entree.addEventListener('cancel', () => { if (!fini) { entree.remove(); resolve(-1); } });
+        entree.click();
+    })"""
+)
+
+private fun imageChoisieJs(): String = js("(() => { const v = globalThis.__vetnutriImage || ''; globalThis.__vetnutriImage = undefined; return v; })()")
+
+/** Image PNG ou JPEG choisie par l'utilisateur, en base64 ; null s'il annule. */
+suspend fun choisirImageBase64(): String? {
+    if (choisirImageJs().await<JsNumber>().toInt() < 0) return null
+    return imageChoisieJs().takeIf { it.isNotEmpty() }
+}
+
 /** Fichiers choisis par l'utilisateur ([accepter] : extensions, `.json`), ou null s'il annule. */
 suspend fun choisirFichiers(accepter: String, plusieurs: Boolean): List<FichierJson>? {
     val nombre = choisirFichiersJs(accepter, plusieurs).await<JsNumber>().toInt()

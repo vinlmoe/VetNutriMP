@@ -57,14 +57,14 @@ internal object JsonFileOperationsBridge {
         }
     }
 
-    suspend fun pickImport(): Uri? = withContext(Dispatchers.Main) {
+    suspend fun pickImport(types: Array<String> = arrayOf("application/json", "text/plain", "application/octet-stream")): Uri? = withContext(Dispatchers.Main) {
         check(pendingImport == null) { "Une sélection de fichier est déjà ouverte" }
         val launcher = checkNotNull(importLauncher) { "Sélecteur de fichier indisponible" }
         val result = CompletableDeferred<Uri?>()
         pendingImport = result
         try {
             // Some providers label .json files as text/plain or application/octet-stream.
-            launcher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+            launcher.launch(types)
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             pendingImport = null

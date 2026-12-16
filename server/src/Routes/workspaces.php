@@ -10,6 +10,9 @@ declare(strict_types=1);
  *                                               réservé aux administrateurs du site quand
  *                                               workspaces.require_validation est vrai (défaut) :
  *                                               403 workspace_validation_required sinon
+ *   GET    /workspaces/{id}/logo                logo de l'espace {logo: {mime,data,updatedAt}|null} (tout membre)
+ *   PUT    /workspaces/{id}/logo {data}         pose le logo (PNG ou JPEG base64, 300 Ko ; responsable)
+ *   DELETE /workspaces/{id}/logo                retire le logo → 204 (responsable)
  *   GET    /workspace-requests                  mes demandes de création d'une organisation
  *   POST   /workspace-requests {type,name,message?}  dépose une demande → 201 (en attente)
  *   DELETE /workspace-requests/{id}             retire une demande en attente → 204
@@ -32,6 +35,7 @@ use VetNutri\Http\Request;
 use VetNutri\Http\Response;
 use VetNutri\Http\Router;
 use VetNutri\Workspace\Role;
+use VetNutri\Workspace\WorkspaceService;
 use VetNutri\Workspace\WorkspaceType;
 
 return static function (Router $r): void {
@@ -100,6 +104,26 @@ return static function (Router $r): void {
             throw ApiException::validation('Rien à modifier (name ou coordonnees attendu).');
         }
         return $app->workspaces()->update($membre->workspaceId, $nom, $coord) + ['role' => $membre->role];
+    });
+
+    // Logo de l'espace, en tête des comptes rendus et ordonnances : lu par tout membre, posé ou retiré
+    // par un responsable (comme les coordonnées).
+    $r->get('/workspaces/{id}/logo', static function (Request $req, App $app): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'));
+        return ['logo' => $app->workspaces()->logo($membre->workspaceId)];
+    });
+    $r->put('/workspaces/{id}/logo', static function (Request $req, App $app): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
+        $data = $req->json()['data'] ?? null;
+        if (!is_string($data) || strlen($data) > 2 * WorkspaceService::LOGO_MAX) {
+            throw ApiException::validation('Image attendue (base64, 300 Ko au plus).', 'data');
+        }
+        return ['logo' => $app->workspaces()->setLogo($membre->workspaceId, $data)];
+    });
+    $r->delete('/workspaces/{id}/logo', static function (Request $req, App $app): null {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
+        $app->workspaces()->deleteLogo($membre->workspaceId);
+        return null;
     });
 
     // Qui a créé et modifié en dernier chaque consultation d'un animal (tout membre).

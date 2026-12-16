@@ -400,6 +400,20 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
     }
     DisposableEffect(synchronisation) { onDispose { synchronisation.arreter() } }
 
+    // Logo et coordonnées de l'espace ouvert pour l'en-tête des documents, relus à chaque espace
+    val espaceOuvertId = synchronisation.etat.collectAsState().value.espace?.id
+    LaunchedEffect(synchronisation, espaceOuvertId) {
+        fr.vetbrain.vetnutri_mp.Export.IdentiteDocuments.courante = null
+        if (espaceOuvertId == null) return@LaunchedEffect
+        fr.vetbrain.vetnutri_mp.Export.IdentiteDocuments.courante = try {
+            synchronisation.identiteEspaces()?.identite(espaceOuvertId)?.pourDocuments()
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            AppLog.d("App", "Coordonnées de l'espace non lues : ${e.message}")
+            null
+        }
+    }
+
     CompositionLocalProvider(
         fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation provides synchronisation,
         LocalModeEnLigne provides options.enLigne,

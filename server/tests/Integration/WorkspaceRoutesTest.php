@@ -150,6 +150,36 @@ final class WorkspaceRoutesTest extends IntegrationTestCase
         self::assertSame(['personal'], array_column($client->get('/workspaces')->json()['workspaces'], 'type'));
     }
 
+    public function testLogoDeLEspace(): void
+    {
+        $responsable = $this->createUser('r@example.org');
+        $veto = $this->createUser('v@example.org');
+        $id = $this->creerCabinet($responsable);
+        $this->app->workspaces()->addMember($id, $veto->id, Role::VETERINAIRE);
+        $r = $this->client()->actingAs($responsable);
+        $v = $this->client()->actingAs($veto);
+        $png = base64_encode("\x89PNG\r\n\x1a\n" . str_repeat('x', 100));
+
+        self::assertNull($v->get("/workspaces/$id/logo")->json()['logo']);
+        // Seul un responsable pose le logo ; PNG ou JPEG reconnus à leurs octets, jamais SVG
+        self::assertSame(403, $v->put("/workspaces/$id/logo", ['data' => $png])->status());
+        self::assertSame(422, $r->put("/workspaces/$id/logo", ['data' => base64_encode('<svg onload="x()"/>')])->status());
+        self::assertSame(422, $r->put("/workspaces/$id/logo", ['data' => 'pas du base64 !'])->status());
+        self::assertSame(422, $r->put("/workspaces/$id/logo", ['data' => base64_encode("\xFF\xD8\xFF" . str_repeat('x', 300_001))])->status());
+        $pose = $r->put("/workspaces/$id/logo", ['data' => $png])->json()['logo'];
+        self::assertSame('image/png', $pose['mime']);
+        // Tout membre le lit ; il est chiffré en base
+        self::assertSame($png, $v->get("/workspaces/$id/logo")->json()['logo']['data']);
+        $ligne = (string) $this->db()->fetchValue('SELECT data_enc FROM workspace_logos WHERE workspace_id = ?', [$id]);
+        self::assertStringNotContainsString($png, $ligne);
+        self::assertSame(403, $v->delete("/workspaces/$id/logo")->status());
+        self::assertSame(204, $r->delete("/workspaces/$id/logo")->status());
+        self::assertNull($v->get("/workspaces/$id/logo")->json()['logo']);
+        // Un tiers : 404, comme pour un espace inconnu
+        $tiers = $this->client()->actingAs($this->createUser('t@example.org'));
+        self::assertSame(404, $tiers->get("/workspaces/$id/logo")->status());
+    }
+
     public function testRolesInsuffisants(): void
     {
         $responsable = $this->createUser('r@example.org');

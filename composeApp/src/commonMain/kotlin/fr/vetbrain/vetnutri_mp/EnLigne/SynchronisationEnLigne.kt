@@ -223,6 +223,9 @@ class SynchronisationEnLigne(
     override suspend fun membres(): fr.vetbrain.vetnutri_mp.Compte.ServiceMembres =
             fr.vetbrain.vetnutri_mp.Compte.ClientMembres(api)
 
+    override suspend fun identiteEspaces(): fr.vetbrain.vetnutri_mp.Compte.ServiceIdentiteEspace =
+            fr.vetbrain.vetnutri_mp.Compte.ClientIdentiteEspace(api)
+
     /** « Mon compte » : la session de la page. */
     override suspend fun compte(): fr.vetbrain.vetnutri_mp.Compte.ServiceCompte =
             fr.vetbrain.vetnutri_mp.Compte.ClientCompte(api)

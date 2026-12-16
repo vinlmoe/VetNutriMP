@@ -47,11 +47,13 @@ private class JsonPickerDelegate(val complete: (NSURL?) -> Unit) : NSObject(), U
 // UIKit's delegate is weak. Keep it alive until a result or coroutine cancellation.
 private var jsonPickerDelegate: JsonPickerDelegate? = null
 
-private suspend fun pickJsonUrl(): NSURL? = withContext(Dispatchers.Main) {
+private suspend fun pickJsonUrl(
+        types: List<Any?> = listOf(UTTypeJSON, UTTypePlainText)
+): NSURL? = withContext(Dispatchers.Main) {
     check(jsonPickerDelegate == null) { "Une sélection de fichier est déjà ouverte" }
     val presenter = checkNotNull(jsonPresenter()) { "Sélecteur de fichier indisponible" }
     suspendCancellableCoroutine { continuation ->
-        val picker = UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeJSON, UTTypePlainText))
+        val picker = UIDocumentPickerViewController(forOpeningContentTypes = types)
         val delegate = JsonPickerDelegate { url ->
             jsonPickerDelegate = null
             if (continuation.isActive) continuation.resume(url)
@@ -117,6 +119,19 @@ actual suspend fun openJsonFilesContent(): List<fr.vetbrain.vetnutri_mp.Data.Fic
             } finally {
                 if (access) url.stopAccessingSecurityScopedResource()
             }
+        }
+    }
+}
+
+actual suspend fun openImageFileBase64(): String? {
+    val url = pickJsonUrl(listOf(platform.UniformTypeIdentifiers.UTTypePNG, platform.UniformTypeIdentifiers.UTTypeJPEG)) ?: return null
+    return withContext(AppDispatchers.IO) {
+        val access = url.startAccessingSecurityScopedResource()
+        try {
+            val donnees = NSData.dataWithContentsOfURL(url) ?: error("Impossible de lire l'image choisie")
+            donnees.base64EncodedStringWithOptions(0u)
+        } finally {
+            if (access) url.stopAccessingSecurityScopedResource()
         }
     }
 }

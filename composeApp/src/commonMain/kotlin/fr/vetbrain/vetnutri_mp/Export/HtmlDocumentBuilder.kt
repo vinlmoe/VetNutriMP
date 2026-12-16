@@ -134,7 +134,9 @@ object HtmlDocumentBuilder {
         }
     }
 
-    suspend fun buildHtml(documentType: DocumentType, data: ExportData): String {
+    suspend fun buildHtml(documentType: DocumentType, donnees: ExportData): String {
+        // Logo et coordonnées de l'espace ouvert, sauf s'ils sont donnés
+        val data = if (donnees.clinique != null) donnees else donnees.copy(clinique = IdentiteDocuments.courante)
         return when (documentType) {
             DocumentType.RATION_ANALYSIS ->
                     buildRationAnalysisHtml(
@@ -156,7 +158,8 @@ object HtmlDocumentBuilder {
                             pourcentageCouverture = data.pourcentageCouverture,
                             equationRepository = data.equationRepository,
                             referencesMaladies = data.referencesMaladies,
-                            typeExpressionBesoin = data.typeExpressionBesoin
+                            typeExpressionBesoin = data.typeExpressionBesoin,
+                            clinique = data.clinique
                     )
             DocumentType.PRESCRIPTION ->
                     buildPrescriptionHtml(
@@ -174,7 +177,8 @@ object HtmlDocumentBuilder {
                             data.bulletGraphImages,
                             data.consultation,
                             data.equationRepository,
-                            data.isLandscape
+                            data.isLandscape,
+                            data.clinique
                     )
         }
     }
@@ -196,6 +200,8 @@ object HtmlDocumentBuilder {
                 .muted { color: #666; }
                 .small { font-size: 10pt; }
                 .header-card { border: 2px solid #222; padding: 10px; margin-bottom: 12px; }
+                .header-card .logo { margin-bottom: 6px; }
+                .header-card .logo img { max-height: 70px; max-width: 220px; }
                 .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
                 .right { text-align: right; }
 
@@ -228,14 +234,24 @@ object HtmlDocumentBuilder {
         <body>
             <h1>${escapeXml(title)}</h1>
     """.trimIndent()
-    private fun buildPractitionerHeader(info: PractitionerInfo?): String {
-        if (info == null) return ""
-        val adresse = listOf(info.adressePostale, "${info.codePostal} ${info.ville}".trim())
+    /**
+     * En-tête de l'ordonnance : praticien (nom, numéro d'ordre) et, si l'espace ouvert en a, logo et
+     * coordonnées de la clinique à la place de celles des préférences.
+     */
+    private fun buildPractitionerHeader(info: PractitionerInfo?, clinique: CliniqueInfo? = null): String {
+        if (info == null) return buildCliniqueHeader(clinique)
+        val adressePostale = clinique?.adressePostale?.takeIf { it.isNotBlank() } ?: info.adressePostale
+        val codePostal = if (clinique?.adressePostale.isNullOrBlank()) info.codePostal else clinique!!.codePostal
+        val ville = if (clinique?.adressePostale.isNullOrBlank()) info.ville else clinique!!.ville
+        val telephone = clinique?.telephone?.takeIf { it.isNotBlank() } ?: info.telephone
+        val email = clinique?.email?.takeIf { it.isNotBlank() } ?: info.email
+        val adresse = listOfNotNull(clinique?.nom?.takeIf { it.isNotBlank() }, adressePostale, "$codePostal $ville".trim())
                 .filter { it.isNotBlank() }
                 .map { escapeXml(it) }
                 .joinToString("<br/>")
         return """
             <div class='header-card'>
+                ${logoHtml(clinique)}
                 <div class='two-col'>
                     <div>
                         <div><b>${escapeXml(info.nom)}</b></div>
@@ -243,13 +259,41 @@ object HtmlDocumentBuilder {
                         <div>${adresse}</div>
                     </div>
                     <div class='right'>
-                        <div>Téléphone: ${escapeXml(info.telephone)}</div>
-                        <div>Email: ${escapeXml(info.email)}</div>
+                        <div>Téléphone: ${escapeXml(telephone)}</div>
+                        <div>Email: ${escapeXml(email)}</div>
                     </div>
                 </div>
             </div>
         """.trimIndent()
     }
+
+    /** En-tête du compte rendu : logo et coordonnées de l'espace ouvert, s'il en a. */
+    private fun buildCliniqueHeader(clinique: CliniqueInfo?): String {
+        if (clinique == null) return ""
+        val gauche = listOf(clinique.nom, clinique.adressePostale, "${clinique.codePostal} ${clinique.ville}".trim())
+                .filter { it.isNotBlank() }.joinToString("<br/>") { escapeXml(it) }
+        val droite = listOfNotNull(
+                clinique.telephone.takeIf { it.isNotBlank() }?.let { "Téléphone: ${escapeXml(it)}" },
+                clinique.email.takeIf { it.isNotBlank() }?.let { "Email: ${escapeXml(it)}" }
+        ).joinToString("<br/>")
+        return """
+            <div class='header-card'>
+                ${logoHtml(clinique)}
+                <div class='two-col'>
+                    <div>${gauche}</div>
+                    <div class='right'>${droite}</div>
+                </div>
+            </div>
+        """.trimIndent()
+    }
+
+    /** Logo : seulement une image PNG ou JPEG embarquée (jamais une adresse externe). */
+    private fun logoHtml(clinique: CliniqueInfo?): String {
+        val uri = clinique?.logoDataUri?.takeIf { logoSur.matches(it) } ?: return ""
+        return "<div class='logo'><img src='${uri}' alt='Logo'/></div>"
+    }
+
+    private val logoSur = Regex("^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$")
 
 
     private fun buildFooter(): String = """
@@ -365,12 +409,14 @@ object HtmlDocumentBuilder {
             pourcentageCouverture: Double? = null,
             equationRepository: EquationSource? = null,
             referencesMaladies: List<ReferenceEv> = emptyList(),
-            typeExpressionBesoin: TypeExpressionBesoin? = null
+            typeExpressionBesoin: TypeExpressionBesoin? = null,
+            clinique: CliniqueInfo? = null
     ): String {
         return buildHeader(
                         if (title.isNotBlank()) title else "Analyse de ration",
                         isLandscape
                 ) +
+                buildCliniqueHeader(clinique) +
                 buildAnimalBlock(animal) +
                 buildReferencesBlock(reference) +
                 buildBilanEnergetiqueBlock(
@@ -733,7 +779,8 @@ object HtmlDocumentBuilder {
             bulletGraphImages: Map<String, Map<String, String>> = emptyMap(),
             consultation: ConsultationEv? = null,
             equationRepository: EquationSource? = null,
-            isLandscape: Boolean = false
+            isLandscape: Boolean = false,
+            clinique: CliniqueInfo? = null
     ): String {
         // Seules les rations principales sélectionnées sont exportées ; celle qui porte un plan
         // évolutif l'est sous forme de tableau ingrédients × étapes (elle-même et ses étapes).
@@ -758,7 +805,7 @@ object HtmlDocumentBuilder {
                         if (title.isNotBlank()) title else "Ordonnance nutritionnelle",
                         isLandscape || colonnesMax > 5
                 ) +
-                buildPractitionerHeader(practitioner) +
+                buildPractitionerHeader(practitioner, clinique) +
                 buildAnimalBlock(animal) +
                 blocsRations +
                 buildConseilsBlock(conseils) +

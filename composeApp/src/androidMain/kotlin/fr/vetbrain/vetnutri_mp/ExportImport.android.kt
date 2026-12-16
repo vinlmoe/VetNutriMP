@@ -63,6 +63,15 @@ private suspend fun nomAffiche(uri: android.net.Uri): String = withContext(fr.ve
     } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "copie.json"
 }
 
+actual suspend fun openImageFileBase64(): String? {
+    val uri = JsonFileOperationsBridge.pickImport(arrayOf("image/png", "image/jpeg")) ?: return null
+    return kotlinx.coroutines.withContext(fr.vetbrain.vetnutri_mp.Utils.AppDispatchers.IO) {
+        val octets = fr.vetbrain.vetnutri_mp.Localization.AndroidContext.appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: error("Impossible de lire l'image choisie")
+        android.util.Base64.encodeToString(octets, android.util.Base64.NO_WRAP)
+    }
+}
+
 actual suspend fun openJsonFileContent(): String? {
     val uri = JsonFileOperationsBridge.pickImport() ?: return null
     return readFileContent(uri)

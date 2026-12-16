@@ -464,6 +464,14 @@ actual suspend fun openJsonFilesContent(): List<fr.vetbrain.vetnutri_mp.Data.Fic
     }
 }
 
+actual suspend fun openImageFileBase64(): String? = runSwingDialog {
+    val choix = javax.swing.JFileChooser().apply {
+        fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Images PNG ou JPEG", "png", "jpg", "jpeg")
+    }
+    if (choix.showOpenDialog(null) != javax.swing.JFileChooser.APPROVE_OPTION) null
+    else java.util.Base64.getEncoder().encodeToString(choix.selectedFile.readBytes())
+}
+
 actual suspend fun openJsonFileContent(): String? =
         runSwingDialog { fr.vetbrain.vetnutri_mp.Utils.FileUtils.openJsonFileDialog() }
 

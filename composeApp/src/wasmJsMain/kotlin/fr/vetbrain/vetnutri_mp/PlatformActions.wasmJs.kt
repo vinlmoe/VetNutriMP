@@ -127,6 +127,7 @@ actual suspend fun exportApiEnvelopeToFile(envelope: ApiEnvelope, defaultFileNam
         exportJsonToFile(Json.encodeToString(ApiEnvelope.serializer(), envelope), defaultFileName)
 
 actual suspend fun openJsonFileContent(): String? = unFichierJson()
+actual suspend fun openImageFileBase64(): String? = fr.vetbrain.vetnutri_mp.Utils.choisirImageBase64()
 
 /** Lot de copies (notation d'examen) : plusieurs fichiers JSON choisis d'un coup. */
 actual suspend fun openJsonFilesContent(): List<FichierJson>? = choisirFichiers(".json,application/json", plusieurs = true)

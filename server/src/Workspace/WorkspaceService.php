@@ -151,6 +151,63 @@ final class WorkspaceService
         return $this->get($workspaceId);
     }
 
+    /** Octets au plus d'un logo d'espace (image décodée). */
+    public const LOGO_MAX = 300_000;
+
+    /**
+     * Logo de l'espace (en tête des comptes rendus et ordonnances), ou null.
+     *
+     * @return array{mime: string, data: string, updatedAt: string}|null
+     */
+    public function logo(string $workspaceId): ?array
+    {
+        $l = $this->db->fetchOne('SELECT mime, data_enc, updated_at FROM workspace_logos WHERE workspace_id = ?', [$workspaceId]);
+        if ($l === null) {
+            return null;
+        }
+        return [
+            'mime' => (string) $l['mime'],
+            'data' => $this->cipher->decrypt($workspaceId, 'workspace_logos', 'data_enc', $workspaceId, (string) $l['data_enc']),
+            'updatedAt' => Dates::dbToIso((string) $l['updated_at']),
+        ];
+    }
+
+    /**
+     * Pose le logo : PNG ou JPEG (reconnu à ses premiers octets, pas au type annoncé ; jamais de SVG,
+     * qui peut porter du script), [LOGO_MAX] octets au plus.
+     *
+     * @return array{mime: string, data: string, updatedAt: string}
+     */
+    public function setLogo(string $workspaceId, string $base64): array
+    {
+        $this->get($workspaceId);
+        $octets = base64_decode(preg_replace('/\s+/', '', $base64) ?? '', true);
+        if ($octets === false || $octets === '') {
+            throw ApiException::validation('Image illisible.', 'data');
+        }
+        if (strlen($octets) > self::LOGO_MAX) {
+            throw ApiException::validation('Image trop lourde (300 Ko au plus).', 'data');
+        }
+        $mime = match (true) {
+            str_starts_with($octets, "\x89PNG\r\n\x1a\n") => 'image/png',
+            str_starts_with($octets, "\xFF\xD8\xFF") => 'image/jpeg',
+            default => throw ApiException::validation('Image PNG ou JPEG attendue.', 'data'),
+        };
+        $propre = base64_encode($octets);
+        $maintenant = Dates::toDb($this->clock->now());
+        $this->db->execute(
+            'INSERT INTO workspace_logos (workspace_id, mime, data_enc, updated_at) VALUES (?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE mime = VALUES(mime), data_enc = VALUES(data_enc), updated_at = VALUES(updated_at)',
+            [$workspaceId, $mime, $this->cipher->encrypt($workspaceId, 'workspace_logos', 'data_enc', $workspaceId, $propre), $maintenant]
+        );
+        return ['mime' => $mime, 'data' => $propre, 'updatedAt' => Dates::dbToIso($maintenant)];
+    }
+
+    public function deleteLogo(string $workspaceId): void
+    {
+        $this->db->execute('DELETE FROM workspace_logos WHERE workspace_id = ?', [$workspaceId]);
+    }
+
     public function personalWorkspaceId(string $userId): ?string
     {
         $id = $this->db->fetchValue('SELECT id FROM workspaces WHERE personal_owner_id = ?', [$userId]);

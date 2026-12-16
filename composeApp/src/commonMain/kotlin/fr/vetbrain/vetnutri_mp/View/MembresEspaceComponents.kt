@@ -216,6 +216,8 @@ fun GestionEspace(
                         enabled = !ecran.chargement && nom.isNotBlank() && nom.trim() != espace.name
                 ) { Text(translate("membres.renommer")) }
             }
+            // Logo et coordonnées, en tête des comptes rendus et ordonnances de l'espace
+            IdentiteEspaceEditeur(espace.id)
         }
 
         ecran.membres.forEach { membre ->

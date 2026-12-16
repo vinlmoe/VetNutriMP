@@ -618,6 +618,19 @@ seulement pour un étudiant inscrit (`ecolesEtudiant()`). Invitation par courrie
 Tests : `Cas/CasTest`, `DepotsEnLigneTest.ficheDeLectureDUnCasEnUnSeulEnvoi`, `ExamensEnLigneTest.ficheDeLectureDUnCasImporteePuisRetiree`,
 `server/tests/Integration/SharedCasesTest.php`.
 
+### En-tête des documents : logo et coordonnées de l'espace
+Chaque espace (clinique, école, espace personnel) a ses coordonnées (`workspaces.coordonnees`, existant) et un logo
+(migration 0025, `workspace_logos` : PNG ou JPEG reconnu à ses octets, jamais SVG, 300 Ko, chiffré ;
+`GET/PUT/DELETE /workspaces/{id}/logo`, lu par tout membre, posé par un responsable). Client :
+`Compte/IdentiteEspace.kt` (`ClientIdentiteEspace`, `SynchronisationService.identiteEspaces()` ; la modification
+garde les autres clés de `coordonnees`), section « En-tête des documents » de la gestion d'un espace
+(`View/IdentiteEspaceComponents.kt`, `IdentiteEspaceViewModel`), image choisie par `openImageFileBase64`
+(expect, quatre plateformes). `AppPrincipale` lit l'identité de l'espace ouvert dans `Export/IdentiteDocuments`
+(null : rien de renseigné, pas d'espace ou serveur injoignable) ; `HtmlDocumentBuilder.buildHtml` la prend pour
+tous les documents : logo et coordonnées en tête du compte rendu, à la place de l'adresse, du téléphone et du
+courriel des Paramètres dans l'ordonnance (nom et numéro d'ordre restent ceux du praticien). Logo : seulement
+`data:image/(png|jpeg);base64`. Tests : `Compte/IdentiteEspaceTest`, `WorkspaceRoutesTest::testLogoDeLEspace`.
+
 ### Robustesse de la synchronisation
 - Réception : chaque ligne reçue s'applique dans un point de reprise (`EcritureLocale.essayer`, SAVEPOINT) ;
   si elle échoue (parent pas encore reçu…), elle est gardée dans `SYNC_INBOX` et réessayée après chaque

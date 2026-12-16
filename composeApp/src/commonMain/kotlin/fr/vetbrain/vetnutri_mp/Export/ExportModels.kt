@@ -22,6 +22,30 @@ data class PractitionerInfo(
         val email: String
 )
 
+/**
+ * Espace ouvert (clinique, école…) en tête des documents : son logo (adresse `data:` d'une image PNG
+ * ou JPEG) et ses coordonnées, qui remplacent celles des préférences quand il en a.
+ */
+data class CliniqueInfo(
+        val nom: String,
+        val adressePostale: String,
+        val codePostal: String,
+        val ville: String,
+        val telephone: String,
+        val email: String,
+        val logoDataUri: String? = null
+)
+
+/**
+ * Logo et coordonnées de l'espace ouvert, lus au choix de l'espace (`AppPrincipale`) : tous les
+ * documents ([HtmlDocumentBuilder.buildHtml]) les prennent sans que chaque écran d'export les passe.
+ * null : pas d'espace, rien de renseigné, ou serveur injoignable (en-tête des préférences seul).
+ */
+object IdentiteDocuments {
+    @kotlin.concurrent.Volatile
+    var courante: CliniqueInfo? = null
+}
+
 data class ExportData(
         val animal: AnimalEv?,
         val ration: Ration?,
@@ -32,6 +56,7 @@ data class ExportData(
         val htmlSections: List<HtmlSection> = emptyList(),
         val rations: List<Ration> = emptyList(),
         val practitioner: PractitionerInfo? = null,
+        val clinique: CliniqueInfo? = null,
         // Mode d'expression des besoins (PAR_KG/PAR_KCAL/...) pour le formatage d'affichage —
         // n'intervient dans aucun calcul, seule ReferenceEv pilote les équations complémentaires.
         val typeExpressionBesoin: TypeExpressionBesoin? = null,
