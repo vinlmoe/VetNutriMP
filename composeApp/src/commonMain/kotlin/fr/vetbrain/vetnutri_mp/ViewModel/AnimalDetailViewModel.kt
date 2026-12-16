@@ -440,6 +440,28 @@ class AnimalDetailViewModel(
      * Ouvre la fiche (modifiable) de l'animal [animalId] s'il est dans cette base, sinon appelle
      * [onAbsent] : l'auteur d'un cas retrouve sa propre fiche, sauf supprimée ou gardée ailleurs.
      */
+    /**
+     * Fiche ouverte relue dans la base (après une synchronisation) : un cas part avec les
+     * consultations faites ailleurs depuis l'ouverture (collègue, autre poste). Si [afficher] et
+     * qu'aucune édition n'est en cours, la fiche affichée suit quand ses consultations ont changé.
+     */
+    suspend fun ficheAJour(afficher: Boolean): AnimalEv? {
+        val actuelle = _animal.value ?: return null
+        val relue = try {
+            animalRepository.getAnimalById(actuelle.uuid)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            AppLog.w("AnimalDetailViewModel", "Fiche non relue : ${e.message}")
+            null
+        } ?: return actuelle
+        val empreinte = { a: AnimalEv -> a.versionEnLigne to a.consultations.map { it.uuid to it.versionEnLigne }.sortedBy { it.first } }
+        if (afficher && empreinte(relue) != empreinte(actuelle) && _animal.value?.uuid == relue.uuid &&
+                !isEditingConsultation && !isEditingRation && !isEditingAnimal) {
+            setAnimal(relue)
+        }
+        return relue
+    }
+
     fun openAnimalIfPresent(animalId: String, onAbsent: () -> Unit, onPret: () -> Unit) {
         viewModelScope.launch {
             val animal = animalRepository.getAnimalById(animalId)
@@ -1484,6 +1506,7 @@ class AnimalDetailViewModel(
 
     /** Prépare l'édition d'une consultation en plein écran */
     fun editConsultationFullScreen(consultation: ConsultationEv) {
+        if (!ecritureAutorisee()) return
         selectConsultation(consultation)
         startEditingConsultation()
         openFullScreenEdit()
@@ -1491,6 +1514,7 @@ class AnimalDetailViewModel(
 
     /** Prépare la création d'une nouvelle consultation en plein écran */
     fun createNewConsultationFullScreen() {
+        if (!ecritureAutorisee()) return
         val currentMoment = Clock.System.now()
         val localDateTime = currentMoment.toLocalDateTime(TimeZone.currentSystemDefault())
         val currentDate = localDateTime.date

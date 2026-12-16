@@ -153,6 +153,7 @@ private fun ConsultationsMainView(
         onConsultationToDelete: (ConsultationEv?) -> Unit,
         modifier: Modifier = Modifier
 ) {
+    val lectureSeuleFiche by viewModel.lectureSeule.collectAsState()
     // Dialogue de confirmation de suppression
     if (showDeleteConfirmation) {
         AlertDialog(
@@ -248,6 +249,7 @@ private fun ConsultationsMainView(
                                             viewModel.duplicateConsultation(consultation)
                                         },
                                         isDeleteEnabled = canDeleteConsultation,
+                                        lectureSeule = lectureSeuleFiche,
                                         onClick = {
                                             viewModel.selectConsultation(consultation)
                                             onShowConsultationDetail(true)
@@ -319,7 +321,7 @@ private fun ConsultationsMainView(
 
         Scaffold(
                 floatingActionButton = {
-                    if (!showDetailOnly) {
+                    if (!showDetailOnly && !lectureSeuleFiche) {
                         FloatingActionButton(
                                 onClick = { viewModel.createNewConsultationFullScreen() },
                                 backgroundColor = VetNutriColors.Primary

@@ -509,9 +509,11 @@ l'application** (`AppNavModels.casViewModel`) : l'écran des cas (`View/CasView.
 la liste des animaux) et la fiche animal partagent le cas ouvert.
 Ouverture (`AppNavHost`, `Screen.CasEnvoyes`) : l'auteur retrouve sa propre fiche, modifiable
 (`AnimalDetailViewModel.openAnimalIfPresent`) ; un destinataire (ou l'auteur sans la fiche dans cette base) lit
-une **fiche de lecture** : `ExamGradingViewModel.importerCasRecu(lecture = true)` l'importe sous le préfixe
-`copie-<cas>-0-`, `openAnimalReadOnly` l'ouvre, `retirerFichesDeLecture` la retire au retour (animal, aliments et
-référentiels importés pour elle). Le duplicata (« Dupliquer dans ma base », préfixe `copie-<cas>-1-`) est une
+une **fiche de lecture** : `ExamGradingViewModel.importerCasRecu(lecture = true, lecteur)` l'importe sous le préfixe
+`copie-<cas>-<n>-`, n propre au lecteur (`numeroDansLeCas` : compte et espace, pair en lecture, impair pour le
+duplicata, 0 et 1 sans lecteur ; les identifiants sont uniques sur tout le serveur, deux destinataires ne doivent
+jamais partager un numéro ; `estDuplicataDeCas`), `openAnimalReadOnly` l'ouvre, `retirerFichesDeLecture` la retire au retour (animal, aliments et
+référentiels importés pour elle). Le duplicata (« Dupliquer dans ma base », numéro impair) est une
 fiche ordinaire, jamais remplacée ni retirée. Dans la fiche : `BandeauCas` et `PanneauCommentairesCas` (à côté
 au-delà de 960 dp, sinon en dialogue) : commentaires de l'ensemble du cas, de la consultation et de la ration
 affichées et de ses aliments, puis des autres éléments (nommés par `elementsDuCas`, bouton « Afficher »).
@@ -547,11 +549,15 @@ reçu aussitôt (`via_email`) et courriel ; sans compte → invitation à s'insc
 chiffrée + index aveugle, 30 jours, remise au compte à sa première liste de cas : `remettreInvitations`, purge
 `caseInvites`). L'auteur ne voit **jamais** si l'adresse avait un compte : `invitations` (adresses saisies) et
 destinataire par adresse dans `recipients` seulement après ouverture. **Retour de référé** (`replyTo`) : depuis le
-duplicata d'un cas reçu (`casRecuDOrigine`, préfixe `copie-<cas>-1-`), le dialogue d'envoi propose le retour à son
+duplicata d'un cas reçu (`casRecuDOrigine`, numéro impair), le dialogue d'envoi propose le retour à son
 auteur, sans passer par l'annuaire ; `replyTo` {id, titre} si le cas d'origine se lit encore, courriel « Retour de
 référé ». **Lecture seule** (`readOnly`) : pas de « Dupliquer » chez le destinataire (protection de l'application,
 pas technique : le contenu reste lisible). Tests : `CasTest.retourDeRefereEtEnvoiParAdresse`,
 `AnnuaireTest::testCasAdresseParCourrielEtRetourDeRefere`.
+**Fiche à jour à l'envoi** : `exporterFicheAJour` (`AnimalDetailView`) synchronise puis relit la fiche
+(`AnimalDetailViewModel.ficheAJour`) avant d'envoyer un cas ou de renvoyer un cas vivant : une consultation faite
+par un collègue depuis l'ouverture de la page part avec le cas. En lecture seule, l'onglet Consultations n'a ni
+bouton +, ni crayon, dupliquer ou corbeille (`ConsultationCard.lectureSeule`).
 **Contacts et auteurs des consultations** : `GET /cases/contacts` (`Cases/CaseContacts`) rend les correspondants
 récents (comptes qui m'ont envoyé un cas ; ceux à qui j'en ai adressé un seulement s'ils acceptent encore des cas
 dans l'annuaire) et les collègues (responsables et vétérinaires d'une clinique ou école commune ; enseignants de

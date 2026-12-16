@@ -535,6 +535,9 @@ internal fun AppNavHost(
 
         Screen.CasEnvoyes -> {
             val casViewModel = models.casViewModel
+            // Lecteur (compte et espace) : les fiches importées d'un cas ont des identifiants propres
+            val etatSync = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current?.etat?.collectAsState()?.value
+            val lecteur = etatSync?.compte?.id?.let { "$it/${etatSync.espace?.id.orEmpty()}" }
             // Fiche de lecture restée d'un cas quitté autrement que par « Retour » (Paramètres…)
             androidx.compose.runtime.LaunchedEffect(Unit) { models.examGradingViewModel.retirerFichesDeLecture() }
             val montrerFiche: (String) -> Unit = { animalId ->
@@ -548,7 +551,7 @@ internal fun AppNavHost(
                 if (contenu == null) {
                     casViewModel.signaler(fr.vetbrain.vetnutri_mp.Localization.translate("cas.illisible"))
                 } else {
-                    models.examGradingViewModel.importerCasRecu(cas.id, contenu, lecture = true) { animalId, erreur ->
+                    models.examGradingViewModel.importerCasRecu(cas.id, contenu, lecture = true, lecteur = lecteur) { animalId, erreur ->
                         if (animalId == null || erreur != null) {
                             casViewModel.signaler(erreur ?: fr.vetbrain.vetnutri_mp.Localization.translate("cas.illisible"))
                         } else {
@@ -593,7 +596,7 @@ internal fun AppNavHost(
                         casViewModel.duplique(fr.vetbrain.vetnutri_mp.Localization.translate("cas.illisible"))
                     } else {
                         // Duplicata nommé d'après le titre du cas (un animal anonymisé n'a pas de nom), puis ouvert
-                        models.examGradingViewModel.importerCasRecu(cas.id, contenu, titre = cas.title) { animalId, erreur ->
+                        models.examGradingViewModel.importerCasRecu(cas.id, contenu, titre = cas.title, lecteur = lecteur) { animalId, erreur ->
                             if (erreur == null) models.animalListViewModel.loadAnimals()
                             casViewModel.duplique(erreur)
                             if (erreur == null && animalId != null) ouvrirDuplicata(animalId)

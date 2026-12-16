@@ -89,7 +89,9 @@ fun ConsultationCard(
         onClick: () -> Unit = {},
         modifier: Modifier = Modifier,
         /** « Créée par … · modifiée par … » (compte connecté) ; null : rien. */
-        auteurs: String? = null
+        auteurs: String? = null,
+        /** Fiche en lecture seule (cas reçu, copie) : ni modifier, ni dupliquer, ni supprimer. */
+        lectureSeule: Boolean = false
 ) {
         Card(
                 modifier =
@@ -255,7 +257,7 @@ fun ConsultationCard(
                                 }
                         }
                         // Boutons d'action dans une colonne séparée
-                        Column(
+                        if (!lectureSeule) Column(
                                 modifier =
                                         Modifier.padding(
                                                 top = AppSizes.paddingMedium,

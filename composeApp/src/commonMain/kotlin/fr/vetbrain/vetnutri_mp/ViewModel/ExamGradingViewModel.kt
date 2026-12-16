@@ -788,6 +788,8 @@ class ExamGradingViewModel(
             lecture: Boolean = false,
             /** Titre du cas : nom du duplicata d'un animal anonymisé. */
             titre: String? = null,
+            /** Compte et espace qui importent ([fr.vetbrain.vetnutri_mp.Data.numeroDansLeCas]). */
+            lecteur: String? = null,
             onFini: (animalId: String?, erreur: String?) -> Unit
     ) {
         viewModelScope.launch {
@@ -800,7 +802,8 @@ class ExamGradingViewModel(
                             alimentsConnus = foodRepository?.getFoodsByUuids(aliments.toList())?.keys.orEmpty(),
                             referencesConnues = references.filter { id -> referenceRepository?.getReferenceEvById(id) != null }.toSet(),
                             lecture = lecture,
-                            titreDuCas = titre
+                            titreDuCas = titre,
+                            lecteur = lecteur
                     )
                     if (prete.erreur != null) return@launch onFini(null, prete.erreur)
                     if (lecture) {

@@ -122,11 +122,12 @@ fun AnimalDetailView(
         }
 
         // Cas vivants tirés de cette fiche : elle leur est renvoyée telle qu'elle est maintenant
+        val synchronisationCas = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
         val actualiserCasVivants: () -> Unit = {
                 val fiche = viewModel.animal.value
                 if (casViewModel != null && fiche != null && !viewModel.lectureSeule.value) {
                         casViewModel.actualiserCasVivants(fiche.uuid) {
-                                settingsViewModel.exportAnimalJson(fiche, equationRepository, recipeRepository, conseilRepository)
+                                exporterFicheAJour(synchronisationCas, viewModel, settingsViewModel, equationRepository, recipeRepository, conseilRepository, false, fiche)
                         }
                 }
         }
@@ -754,7 +755,7 @@ private fun AnimalDetailLayout(
                                 viewModel = casViewModel,
                                 animal = animalDetails,
                                 exporterAnimal = {
-                                        settingsViewModel.exportAnimalJson(animalDetails, equationRepository, recipeRepository, conseilRepository)
+                                        exporterFicheAJour(synchronisationExamens, viewModel, settingsViewModel, equationRepository, recipeRepository, conseilRepository, true, animalDetails)
                                 },
                                 onDismiss = { showEnvoyerCas = false }
                         )
@@ -1581,4 +1582,29 @@ private fun AnimalDetailLayout(
                         }
                 }
         }
+}
+
+/**
+ * Export de la fiche à envoyer dans un cas : synchronisée puis relue, pour ne pas partir sans les
+ * consultations faites ailleurs (collègue de la clinique, autre poste) depuis l'ouverture. Si
+ * [afficher], la fiche affichée suit ([AnimalDetailViewModel.ficheAJour]).
+ */
+private suspend fun exporterFicheAJour(
+        synchronisation: fr.vetbrain.vetnutri_mp.Sync.SynchronisationService?,
+        viewModel: AnimalDetailViewModel,
+        settingsViewModel: SettingsViewModel,
+        equationRepository: EquationRepository,
+        recipeRepository: RecipeRepository,
+        conseilRepository: fr.vetbrain.vetnutri_mp.Repository.ConseilRepository,
+        afficher: Boolean,
+        fiche: fr.vetbrain.vetnutri_mp.Data.AnimalEv
+): String {
+        try {
+                synchronisation?.synchroniserMaintenant()?.join()
+        } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                fr.vetbrain.vetnutri_mp.Utils.AppLog.d("AnimalDetailView", "Synchronisation avant l'envoi du cas : ${e.message}")
+        }
+        val relue = viewModel.ficheAJour(afficher)?.takeIf { it.uuid == fiche.uuid } ?: fiche
+        return settingsViewModel.exportAnimalJson(relue, equationRepository, recipeRepository, conseilRepository)
 }

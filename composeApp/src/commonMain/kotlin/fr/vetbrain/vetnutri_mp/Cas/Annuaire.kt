@@ -113,7 +113,7 @@ fun FicheAnnuaire.correspond(requete: String, libelleDomaine: (String) -> String
  * cette fiche propose un retour de référé à son auteur. Null pour une autre fiche.
  */
 fun casRecuDOrigine(animalId: String?, recus: List<CasEnvoye>): CasEnvoye? {
-    if (tentativeDeLAnimal(animalId) == 0) return null  // fiche de lecture : pas un duplicata
+    if (!fr.vetbrain.vetnutri_mp.Data.estDuplicataDeCas(animalId)) return null  // fiche de lecture : pas un duplicata
 
     val casId = remiseDeLAnimal(animalId) ?: return null
     return recus.firstOrNull { it.id == casId && !it.mine }
@@ -127,4 +127,4 @@ fun adresseValide(texte: String): Boolean = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+
  * identifiant de la fiche, pour proposer « Ouvrir mon duplicata » plutôt qu'un nouveau duplicata.
  */
 fun duplicatasDesCas(animalIds: Collection<String>): Map<String, String> =
-        animalIds.mapNotNull { id -> remiseDeLAnimal(id)?.takeIf { tentativeDeLAnimal(id) == 1 }?.let { it to id } }.toMap()
+        animalIds.mapNotNull { id -> remiseDeLAnimal(id)?.takeIf { fr.vetbrain.vetnutri_mp.Data.estDuplicataDeCas(id) }?.let { it to id } }.toMap()

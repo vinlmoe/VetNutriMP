@@ -73,8 +73,40 @@ fun auteursDuCas(contenu: String?): Map<String, fr.vetbrain.vetnutri_mp.Compte.A
     }
 }
 
-/** Numéro des identifiants d'une fiche de lecture d'un cas (le duplicata garde le n° 1). */
-private const val NUMERO_LECTURE = 0
+/**
+ * Numéro des identifiants d'une fiche importée d'un cas : pair pour une fiche de lecture, impair pour
+ * un duplicata, et propre à chaque lecteur ([lecteur] : compte et espace). Les identifiants sont
+ * uniques sur tout le serveur : deux destinataires du même cas (ou un même compte dans deux
+ * espaces) qui prendraient le même numéro se verraient refuser l'import (« identifiant pas
+ * disponible »). Sans lecteur connu (anciennes fiches, application sans compte) : 0 et 1.
+ */
+fun numeroDansLeCas(lecture: Boolean, lecteur: String?): Int {
+    val base = lecteur?.takeIf { it.isNotBlank() }?.let { numeroDuLecteur(it) } ?: 0
+    return 2 * base + if (lecture) 0 else 1
+}
+
+/** Empreinte stable (FNV-1a, la même sur toutes les plateformes) du lecteur : 1 à 100 000 000. */
+private fun numeroDuLecteur(lecteur: String): Int {
+    var h = 0x811c9dc5.toInt()
+    lecteur.encodeToByteArray().forEach { o ->
+        h = h xor (o.toInt() and 0xff)
+        h *= 0x01000193
+    }
+    return ((h.toLong() and 0xffffffffL) % 100_000_000L).toInt() + 1
+}
+
+/** Numéro d'une fiche importée d'un cas (null pour une autre fiche). */
+fun numeroDeLaFicheDeCas(animalId: String?): Int? {
+    val id = animalId ?: return null
+    remiseDeLAnimal(id) ?: return null
+    val debut = PREFIXE_COPIE_EN_LIGNE.length + 36 + 1
+    val fin = id.indexOf('-', debut)
+    if (fin <= debut) return null
+    return id.substring(debut, fin).toIntOrNull()
+}
+
+/** Vrai pour le duplicata d'un cas reçu (numéro impair), faux pour une fiche de lecture. */
+fun estDuplicataDeCas(animalId: String?): Boolean = numeroDeLaFicheDeCas(animalId)?.let { it % 2 == 1 } == true
 
 private val idImporte = Regex("^" + PREFIXE_COPIE_EN_LIGNE + ".{36}-\\d+-(.+)$")
 
@@ -143,10 +175,12 @@ fun preparerCasRecu(
         referencesConnues: Set<String>,
         lecture: Boolean = false,
         /** Titre du cas : nom du duplicata d'un animal anonymisé (sinon tous s'appelleraient « Animal anonyme »). */
-        titreDuCas: String? = null
+        titreDuCas: String? = null,
+        /** Compte et espace qui importent la fiche ([numeroDansLeCas]). */
+        lecteur: String? = null
 ): CopieRemisePreparee {
     val prete = preparerCopieRemise(
-            CopieRemise(id = casId, studentUserId = "", attempt = if (lecture) NUMERO_LECTURE else 1, copy = contenu),
+            CopieRemise(id = casId, studentUserId = "", attempt = numeroDansLeCas(lecture, lecteur), copy = contenu),
             "", "", alimentsConnus, referencesConnues
     )
     val texte = prete.json ?: return prete

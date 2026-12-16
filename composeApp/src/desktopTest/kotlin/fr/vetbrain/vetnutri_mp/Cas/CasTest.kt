@@ -132,6 +132,31 @@ class CasTest {
     }
 
     @Test
+    fun chaqueLecteurImporteLeCasSousSesPropresIdentifiants() {
+        val casId = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        val contenu = preparerCasAEnvoyer(export(), true)
+        fun importe(lecture: Boolean, lecteur: String?) = preparerCasRecu(casId, contenu, emptySet(), emptySet(), lecture = lecture, lecteur = lecteur)
+        val martin = importe(true, "u-martin/e-martin")
+        val bernard = importe(true, "u-bernard/e-ecole")
+        val bernardAilleurs = importe(true, "u-bernard/e-perso")
+        val ids = listOf(martin, bernard, bernardAilleurs).map { assertNotNull(it.animalId) }
+        // Deux destinataires (ou un compte dans deux espaces) n'ont jamais les mêmes identifiants
+        assertEquals(3, ids.toSet().size)
+        assertEquals(ids[0], importe(true, "u-martin/e-martin").animalId, "stable pour un même lecteur")
+        // Même cas, même élément d'origine pour tous
+        assertTrue(ids.all { fr.vetbrain.vetnutri_mp.Data.remiseDeLAnimal(it) == casId })
+        assertTrue(ids.all { identifiantDansLeCas(it) == "a-1" }, ids.toString())
+        // Lecture : numéro pair ; duplicata : impair, reconnu comme tel
+        val duplicata = assertNotNull(importe(false, "u-martin/e-martin").animalId)
+        assertTrue(ids.none { fr.vetbrain.vetnutri_mp.Data.estDuplicataDeCas(it) })
+        assertTrue(fr.vetbrain.vetnutri_mp.Data.estDuplicataDeCas(duplicata))
+        assertEquals(mapOf(casId to duplicata), fr.vetbrain.vetnutri_mp.Cas.duplicatasDesCas(ids + duplicata))
+        // Anciennes fiches (sans lecteur) : 0 en lecture, 1 pour le duplicata
+        assertTrue(assertNotNull(importe(true, null).animalId).startsWith("copie-$casId-0-"))
+        assertTrue(fr.vetbrain.vetnutri_mp.Data.estDuplicataDeCas(importe(false, null).animalId))
+    }
+
+    @Test
     fun lesAuteursDesConsultationsVoyagentAvecLeCas() {
         val a = fr.vetbrain.vetnutri_mp.Compte.AuteursConsultation(
                 consultationId = "c-1", createdBy = fr.vetbrain.vetnutri_mp.Compte.AuteurLigne("u-petit", "Dr Petit"), createdAt = "2026-12-01T10:00:00Z",
