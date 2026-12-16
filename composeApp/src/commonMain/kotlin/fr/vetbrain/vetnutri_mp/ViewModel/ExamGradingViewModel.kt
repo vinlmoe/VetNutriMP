@@ -853,6 +853,29 @@ class ExamGradingViewModel(
         }
     }
 
+    /**
+     * Retire des fiches de lecture restées dans la base ([fr.vetbrain.vetnutri_mp.Data.fichesDeLectureRestees]),
+     * sauf celle d'un cas ouvert en ce moment ; [onFini] : liste à relire.
+     */
+    fun retirerAnimaux(animalIds: List<String>, onFini: () -> Unit = {}) {
+        viewModelScope.launch {
+            var retire = false
+            try {
+                verrouCas.withLock {
+                    val ouvertes = fichesDeLecture.values.map { it.animalId }.toSet()
+                    val aRetirer = animalIds.filter { it !in ouvertes }
+                    if (aRetirer.isNotEmpty()) exportImportRepository.groupe.grouper {
+                        aRetirer.forEach { id -> animalRepository?.getAnimalById(id)?.let { animalRepository.deleteAnimal(it); retire = true } }
+                    }
+                }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                fr.vetbrain.vetnutri_mp.Utils.AppLog.w("ExamGradingViewModel", "Fiche de lecture restée non retirée : ${e.message}")
+            }
+            if (retire) onFini()
+        }
+    }
+
     /** Retire les fiches de lecture des cas ouverts (fiche animal quittée) ; [onFini] : liste à relire. */
     fun retirerFichesDeLecture(onFini: () -> Unit = {}) {
         viewModelScope.launch {

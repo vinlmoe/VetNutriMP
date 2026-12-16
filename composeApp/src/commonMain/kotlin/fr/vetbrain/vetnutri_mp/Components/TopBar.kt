@@ -16,6 +16,8 @@ fun TopBar(
         title: String,
         onSettingsClick: () -> Unit,
         modifier: Modifier = Modifier,
+        /** Faux : Paramètres est ailleurs (menu d'un petit écran). */
+        boutonParametres: Boolean = true,
         actions: @Composable RowScope.() -> Unit = {}
 ) {
         Row(
@@ -23,9 +25,13 @@ fun TopBar(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
         ) {
+                // Le titre cède la place aux boutons (sinon ils sont écrasés sur un téléphone)
                 Text(
                         text = title,
-                        style = MaterialTheme.typography.h5.copy(fontSize = AppSizes.fontSizeH5)
+                        style = MaterialTheme.typography.h5.copy(fontSize = AppSizes.fontSizeH5),
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                 )
 
                 Row(
@@ -33,7 +39,7 @@ fun TopBar(
                         verticalAlignment = Alignment.CenterVertically
                 ) {
                         actions()
-                        IconButton(
+                        if (boutonParametres) IconButton(
                                 onClick = onSettingsClick,
                                 modifier = Modifier.size(AppSizes.iconSizeLarge)
                         ) {

@@ -305,5 +305,14 @@ final class AnnuaireTest extends IntegrationTestCase
         self::assertSame([$prof->id], array_column($e->get('/cases/contacts')->json()['colleagues'], 'userId'));
         self::assertSame(201, $e->post('/cases', ['title' => 'Copie', 'content' => self::CONTENU, 'recipients' => [$prof->id]])->status());
         self::assertSame([], $this->client()->actingAs($prof)->get('/cases/contacts')->json()['colleagues']);
+
+        // Deux destinataires : chacun sait qu'un autre lit le cas (un nombre, sans nom) ; l'auteur, non
+        $b = $this->client()->actingAs($prof);
+        $b->put('/directory/me', ['specialties' => ['nutrition']]);
+        $deux = (string) $d->post('/cases', ['title' => 'Deux avis', 'content' => self::CONTENU, 'recipients' => [$petit->id, $prof->id]])->json()['case']['id'];
+        $lu = static fn (array $liste): array => array_values(array_filter($liste, static fn (array $c): bool => $c['id'] === $deux))[0];
+        self::assertSame(1, $lu($p->get('/cases')->json()['received'])['otherRecipients']);
+        self::assertSame(1, $lu($b->get('/cases')->json()['received'])['otherRecipients']);
+        self::assertNull($lu($d->get('/cases')->json()['sent'])['otherRecipients']);
     }
 }

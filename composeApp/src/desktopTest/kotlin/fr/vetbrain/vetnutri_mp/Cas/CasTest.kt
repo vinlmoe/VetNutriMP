@@ -151,6 +151,10 @@ class CasTest {
         assertTrue(ids.none { fr.vetbrain.vetnutri_mp.Data.estDuplicataDeCas(it) })
         assertTrue(fr.vetbrain.vetnutri_mp.Data.estDuplicataDeCas(duplicata))
         assertEquals(mapOf(casId to duplicata), fr.vetbrain.vetnutri_mp.Cas.duplicatasDesCas(ids + duplicata))
+        // Fiches restées : seulement les fiches de lecture de ce lecteur (ni duplicata, ni celle d'un collègue, ni un autre cas)
+        val ancienne = assertNotNull(importe(true, null).animalId)
+        assertEquals(listOf(ids[0], ancienne), fr.vetbrain.vetnutri_mp.Data.fichesDeLectureRestees(
+                ids + duplicata + ancienne + "copie-11111111-2222-3333-4444-555555555555-0-a-1", setOf(casId), "u-martin/e-martin"))
         // Anciennes fiches (sans lecteur) : 0 en lecture, 1 pour le duplicata
         assertTrue(assertNotNull(importe(true, null).animalId).startsWith("copie-$casId-0-"))
         assertTrue(fr.vetbrain.vetnutri_mp.Data.estDuplicataDeCas(importe(false, null).animalId))
@@ -460,7 +464,8 @@ class CasTest {
                 // Avis rendu, puis réponse de l'auteur : le cas revient dans « À traiter »
                 recu("d", EtatCas.AVIS_RENDU, nouveaux = 2)
         )
-        assertEquals(listOf("a", "d"), recus.filtres(FiltreReception.A_TRAITER).map { it.id })
+        // Un cas en cours (premier commentaire fait) reste à traiter jusqu'à l'avis rendu
+        assertEquals(listOf("a", "b", "d"), recus.filtres(FiltreReception.A_TRAITER).map { it.id })
         assertEquals(listOf("b"), recus.filtres(FiltreReception.EN_COURS).map { it.id })
         assertEquals(listOf("c"), recus.filtres(FiltreReception.AVIS_RENDUS).map { it.id })
         assertEquals(4, recus.filtres(FiltreReception.TOUS).size)

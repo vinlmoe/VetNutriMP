@@ -48,6 +48,8 @@ data class CasEnvoye(
         val openComments: Int = 0,
         /** Comptes qui ont ouvert le lien (auteur seulement). */
         val readers: Int? = null,
+        /** Destinataire : autres comptes qui lisent le cas et ses commentaires (null : serveur ancien ou auteur). */
+        val otherRecipients: Int? = null,
         /** Export JSON de l'animal (lecture d'un cas seulement). */
         val content: String? = null,
         /** Reçu et jamais ouvert (destinataire). */

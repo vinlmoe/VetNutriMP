@@ -76,6 +76,8 @@ data class EcranCas(
         val destinatairesChoisis: List<FicheAnnuaire> = emptyList(),
         /** Noms des comptes à qui le cas qui vient d'être envoyé a été adressé. */
         val adresseA: List<String> = emptyList(),
+        /** Le dernier envoi comprenait des adresses électroniques (invitation possible). */
+        val adresseParCourriel: Boolean = false,
         /** Cas en cours d'ouverture (lecture et import de la fiche) : indicateur sur sa carte. */
         val ouverture: String? = null
 ) {
@@ -297,6 +299,7 @@ class CasViewModel(
         _ecran.update {
             it.copy(lienCree = lienDuCas(site(), cree.jeton), depotFait = boite, boiteVerifiee = boite ?: it.boiteVerifiee,
                     dernierDepot = depot ?: it.dernierDepot, envoyes = listOf(cree.cas) + it.envoyes,
+                    adresseParCourriel = options.courriels.any { c -> c.isNotBlank() },
                     adresseA = choisis.map { c -> c.displayName } + options.courriels.map { c -> c.trim() }.filter { c -> c.isNotEmpty() }.distinctBy { c -> c.lowercase() } +
                             listOfNotNull(options.reponseA?.let { r -> it.recus.firstOrNull { c -> c.id == r }?.sender?.displayName }),
                     destinatairesChoisis = emptyList())

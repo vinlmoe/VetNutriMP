@@ -833,6 +833,10 @@ final class SharedCases
                 // Comptes qui ont réellement lu le cas (un cas adressé non ouvert ne compte pas)
                 ? (int) $this->db->fetchValue('SELECT COUNT(*) FROM shared_case_access WHERE case_id = ? AND seen_at IS NOT NULL', [$id])
                 : null,
+            // Destinataire : combien d'autres comptes lisent ce cas (et ses commentaires) ; un nombre, sans nom
+            'otherRecipients' => $auteur === $userId
+                ? null
+                : (int) $this->db->fetchValue('SELECT COUNT(*) FROM shared_case_access WHERE case_id = ? AND user_id <> ?', [$id, $userId]),
         ] + $this->suivi($l, $userId);
     }
 

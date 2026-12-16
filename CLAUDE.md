@@ -558,6 +558,14 @@ pas technique : le contenu reste lisible). Tests : `CasTest.retourDeRefereEtEnvo
 (`AnimalDetailViewModel.ficheAJour`) avant d'envoyer un cas ou de renvoyer un cas vivant : une consultation faite
 par un collègue depuis l'ouverture de la page part avec le cas. En lecture seule, l'onglet Consultations n'a ni
 bouton +, ni crayon, dupliquer ou corbeille (`ConsultationCard.lectureSeule`).
+**Second essai d'ergonomie (`docs/ETUDE_ERGONOMIE_ESSAI_2.md`, branche `claude/essai-ergonomie-2`)** : « À traiter »
+garde tout cas dont l'avis n'est pas rendu (`filtres`) ; un retour de référé se classe (`cas.classer`, état `done`) ;
+`otherRecipients` (nombre d'autres destinataires, sans nom) : avertissement dans le panneau, et dans le dialogue
+dès deux destinataires ; fiches de lecture restées retirées à l'ouverture de l'écran des cas
+(`fichesDeLectureRestees`, seulement celles du lecteur, `ExamGradingViewModel.retirerAnimaux`) ; lien replié après
+un envoi adressé ; pastilles sous le titre ; `TopBar(boutonParametres)` : Paramètres dans le menu ⋮ sous 600 dp.
+Non faits : fiche de lecture importée dans l'espace ouvert (clinique comprise), accès du collègue co-auteur,
+version à jour d'un cas figé dans le même fil.
 **Contacts et auteurs des consultations** : `GET /cases/contacts` (`Cases/CaseContacts`) rend les correspondants
 récents (comptes qui m'ont envoyé un cas ; ceux à qui j'en ai adressé un seulement s'ils acceptent encore des cas
 dans l'annuaire) et les collègues (responsables et vétérinaires d'une clinique ou école commune ; enseignants de

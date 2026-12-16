@@ -105,6 +105,16 @@ fun numeroDeLaFicheDeCas(animalId: String?): Int? {
     return id.substring(debut, fin).toIntOrNull()
 }
 
+/**
+ * Fiches de lecture ([animalIds]) des cas [casIds] encore dans la base, importées par [lecteur] :
+ * une lecture ne garde rien, elles se retirent. Jamais un duplicata, une copie d'examen (son numéro de
+ * remise n'est pas un cas connu) ni la fiche de lecture d'un collègue du même espace (autre numéro).
+ */
+fun fichesDeLectureRestees(animalIds: Collection<String>, casIds: Set<String>, lecteur: String?): List<String> {
+    val miens = setOf(numeroDansLeCas(true, lecteur), numeroDansLeCas(true, null))
+    return animalIds.filter { id -> remiseDeLAnimal(id) in casIds && numeroDeLaFicheDeCas(id) in miens }
+}
+
 /** Vrai pour le duplicata d'un cas reçu (numéro impair), faux pour une fiche de lecture. */
 fun estDuplicataDeCas(animalId: String?): Boolean = numeroDeLaFicheDeCas(animalId)?.let { it % 2 == 1 } == true
 

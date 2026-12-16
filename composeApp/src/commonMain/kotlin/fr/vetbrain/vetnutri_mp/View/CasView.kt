@@ -252,14 +252,22 @@ private fun BoiteDeReception(
         // Cas clos par son auteur : il reste dans la liste, sans rien à ouvrir
         if (!cas.open) {
             CarteCas(cas, ecran, onOuvrir = null) {
+                // Le duplicata reste à soi : il s'ouvre encore
+                duplicatas[cas.id]?.let { d -> TextButton(onClick = { onOuvrirDuplicata(d) }) { Text(translate("cas.ouvrirDuplicata")) } }
                 TextButton(onClick = { onRetirer(cas) }) { Text(translate("cas.retirerDeMaListe")) }
             }
             return@forEach
         }
         CarteCas(cas, ecran, onOuvrir = { viewModel.ouvrir(cas, onOuvrir) }) {
             TextButton(onClick = { viewModel.ouvrir(cas, onOuvrir) }, enabled = !ecran.chargement) { Text(translate("cas.ouvrirFiche")) }
-            // Étape suivante du suivi, lue par l'auteur ; un retour de référé n'attend pas d'avis
-            if (cas.replyTo == null) when (cas.status) {
+            // Étape suivante du suivi, lue par l'auteur ; un retour de référé n'attend pas d'avis : il se classe
+            if (cas.replyTo != null) {
+                if (cas.status != EtatCas.AVIS_RENDU) {
+                    TextButton(onClick = { viewModel.changerEtat(cas, EtatCas.AVIS_RENDU) }, enabled = !ecran.chargement) { Text(translate("cas.classer")) }
+                } else {
+                    TextButton(onClick = { viewModel.changerEtat(cas, EtatCas.EN_COURS) }, enabled = !ecran.chargement) { Text(translate("cas.etat.reprendre")) }
+                }
+            } else when (cas.status) {
                 EtatCas.AVIS_RENDU -> TextButton(onClick = { viewModel.changerEtat(cas, EtatCas.EN_COURS) }, enabled = !ecran.chargement) {
                     Text(translate("cas.etat.reprendre"))
                 }
@@ -424,11 +432,12 @@ private fun resumeDuCas(cas: CasEnvoye): String = listOfNotNull(
 private fun CarteCas(cas: CasEnvoye, ecran: EcranCas, onOuvrir: (() -> Unit)?, actions: @Composable () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth().clickable(enabled = onOuvrir != null && ecran.ouverture == null) { onOuvrir?.invoke() }, elevation = 1.dp) {
         Column(Modifier.padding(AppSizes.paddingMedium), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                        cas.title, style = MaterialTheme.typography.subtitle1, modifier = Modifier.weight(1f, fill = false),
-                        fontWeight = if (cas.aDuNouveau) FontWeight.Bold else FontWeight.Medium
-                )
+            Text(
+                    cas.title, style = MaterialTheme.typography.subtitle1,
+                    fontWeight = if (cas.aDuNouveau) FontWeight.Bold else FontWeight.Medium
+            )
+            // Pastilles sous le titre, à la ligne si besoin : le titre garde toute la largeur
+            FlowRow(mainAxisSpacing = 6.dp, crossAxisSpacing = 4.dp) {
                 if (!cas.open && !cas.mine) Pastille(translate("cas.pastille.clos"), Color.Gray)
                 // Cas clos : ni urgence ni compteurs, plus rien n'attend
                 if (cas.open) when (cas.urgency) {
@@ -442,7 +451,7 @@ private fun CarteCas(cas: CasEnvoye, ecran: EcranCas, onOuvrir: (() -> Unit)?, a
                 if (cas.open && cas.contentChanged) Pastille(translate("cas.misAJour"), VetNutriColors.Primary)
                 when (cas.status) {
                     EtatCas.EN_COURS -> Pastille(translate("cas.filtre.enCours"), Color.Gray)
-                    EtatCas.AVIS_RENDU -> Pastille(translate("cas.etat.rendu"), Color.Gray)
+                    EtatCas.AVIS_RENDU -> Pastille(translate(if (cas.replyTo != null) "cas.classe" else "cas.etat.rendu"), Color.Gray)
                 }
             }
             Text(resumeDuCas(cas), style = MaterialTheme.typography.caption, color = Color.Gray)
@@ -521,6 +530,10 @@ fun PanneauCommentairesCas(
         ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
         cas.message?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.body2) }
         Text(translate(if (cas.live) "cas.vivant.aide" else "cas.fige"), style = MaterialTheme.typography.caption, color = Color.Gray)
+        // Les destinataires d'un même cas lisent les commentaires les uns des autres
+        cas.otherRecipients?.takeIf { it > 0 && !cas.mine }?.let { n ->
+            Text(translate("cas.panneau.autresLecteurs", n.toString()), style = MaterialTheme.typography.caption, color = VetNutriColors.Primary)
+        }
 
         Text(translate("cas.panneau.ensemble"), style = MaterialTheme.typography.subtitle2, fontWeight = FontWeight.Bold)
         BlocCommentaires(ecran, AncreCas.CAS, null, translate("cas.general"), viewModel) { saisie = it }
@@ -781,12 +794,21 @@ fun DialogueEnvoyerCas(
                 )
             }
             if (ecran.adresseA.isNotEmpty()) {
-                Text(translate("cas.adresse.fait", ecran.adresseA.joinToString(", ")), style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium)
+                Text(
+                        translate(if (ecran.adresseParCourriel) "cas.adresse.fait" else "cas.adresse.fait.comptes", ecran.adresseA.joinToString(", ")),
+                        style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium
+                )
             }
-            Text(translate(if (ecran.depotFait == null && ecran.adresseA.isEmpty()) "cas.envoi.fait" else "cas.envoi.fait.depot"), style = MaterialTheme.typography.body2)
-            SelectionContainer { Text(lien, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium) }
-            OutlinedButton(onClick = { pressePapiers.setText(AnnotatedString(lien)) }) { Text(translate("cas.lien.copier")) }
-            Text(translate("cas.envoi.unique"), style = MaterialTheme.typography.caption)
+            // Cas adressé ou déposé : le destinataire l'a déjà ; le lien ne sert qu'à le transmettre à un tiers
+            var montrerLien by remember(lien) { mutableStateOf(ecran.depotFait == null && ecran.adresseA.isEmpty()) }
+            if (montrerLien) {
+                Text(translate(if (ecran.depotFait == null && ecran.adresseA.isEmpty()) "cas.envoi.fait" else "cas.envoi.fait.depot"), style = MaterialTheme.typography.body2)
+                SelectionContainer { Text(lien, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium) }
+                OutlinedButton(onClick = { pressePapiers.setText(AnnotatedString(lien)) }) { Text(translate("cas.lien.copier")) }
+                Text(translate("cas.envoi.unique"), style = MaterialTheme.typography.caption)
+            } else {
+                TextButton(onClick = { montrerLien = true }) { Text(translate("cas.lien.montrer"), style = MaterialTheme.typography.caption) }
+            }
         } else {
             Text(translate("cas.envoi.aide"), style = MaterialTheme.typography.body2)
             // Dernière boîte de dépôt utilisée : proposée d'abord (un étudiant renvoie souvent au même enseignant)
@@ -876,9 +898,13 @@ fun DialogueEnvoyerCas(
                 }
             }
             Text(translate("cas.envoi.courriel.aide"), style = MaterialTheme.typography.caption, color = Color.Gray)
+            if (nombre >= 2) {
+                Text(translate("cas.envoi.plusieurs"), style = MaterialTheme.typography.caption, color = VetNutriColors.Primary)
+            }
             // Urgence toujours visible ; elle ne compte que pour un cas adressé (le dit si ce n'est pas le cas)
             Text(translate("cas.envoi.urgence"), style = MaterialTheme.typography.subtitle2)
-            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            // Sur un téléphone, les choix passent à la ligne au lieu d'être coupés
+            FlowRow {
                 UrgenceCas.TOUTES.forEach { valeur ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { urgence = valeur }.padding(end = AppSizes.paddingSmall)) {
                         RadioButton(
@@ -900,6 +926,7 @@ fun DialogueEnvoyerCas(
                     value = message, onValueChange = { message = it.take(2000) }, minLines = 2,
                     label = { Text(translate("cas.envoi.message")) }, modifier = Modifier.fillMaxWidth()
             )
+            if (anonymiser) Text(translate("cas.envoi.message.aide"), style = MaterialTheme.typography.caption, color = Color.Gray)
             listOf(false to "cas.envoi.fige", true to "cas.envoi.vivant").forEach { (valeur, cle) ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { vivant = valeur }) {
                     RadioButton(

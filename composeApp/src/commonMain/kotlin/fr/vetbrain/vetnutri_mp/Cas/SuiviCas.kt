@@ -36,12 +36,13 @@ val CasEnvoye.aDuNouveau: Boolean get() = unread || newComments > 0 || contentCh
 
 /**
  * Cas reçus à montrer : ceux de l'état choisi, puis la recherche (titre, auteur, boîte, message).
- * Un cas rendu qui reçoit du nouveau (réponse de l'auteur) revient dans « À traiter ».
+ * « À traiter » : tout cas dont l'avis n'est pas rendu (nouveau ou en cours : un premier commentaire
+ * ne le fait pas disparaître), et un cas rendu qui reçoit du nouveau (réponse de l'auteur).
  */
 fun List<CasEnvoye>.filtres(filtre: FiltreReception, recherche: String = ""): List<CasEnvoye> = filter { cas ->
     val dansLeFiltre = when (filtre) {
         FiltreReception.TOUS -> true
-        FiltreReception.A_TRAITER -> cas.status == null || cas.status == EtatCas.A_TRAITER || (cas.status == EtatCas.AVIS_RENDU && cas.aDuNouveau)
+        FiltreReception.A_TRAITER -> cas.status != EtatCas.AVIS_RENDU || cas.aDuNouveau
         FiltreReception.EN_COURS -> cas.status == EtatCas.EN_COURS
         FiltreReception.AVIS_RENDUS -> cas.status == EtatCas.AVIS_RENDU && !cas.aDuNouveau
     }

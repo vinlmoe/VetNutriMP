@@ -17,6 +17,7 @@ import androidx.compose.material.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -56,6 +57,8 @@ internal fun AppNavHost(
                 TopBar(
                     title = examInfoTitle,
                     onSettingsClick = { nav.navigate(Screen.Settings) },
+                    // Petit écran : Paramètres passe dans le menu ⋮
+                    boutonParametres = !barreCompacte || examSession != null,
                     actions = {
                         // Outils qui portent sur tous les animaux, à côté des paramètres
                         if (examSession == null) {
@@ -110,7 +113,7 @@ internal fun AppNavHost(
                             )
                             if (barreCompacte) {
                                 var menuOutils by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-                                androidx.compose.foundation.layout.Box {
+                                androidx.compose.foundation.layout.Box(Modifier.size(fr.vetbrain.vetnutri_mp.Theme.AppSizes.iconSizeLarge)) {
                                     IconButtonWithTooltip(
                                         imageVector = androidx.compose.material.icons.Icons.Default.MoreVert,
                                         contentDescription = translate("animalList.autresOutils"),
@@ -124,6 +127,9 @@ internal fun AppNavHost(
                                         }
                                         androidx.compose.material.DropdownMenuItem(onClick = { menuOutils = false; nav.navigate(Screen.CrossAnalysis) }) {
                                             androidx.compose.material.Text(translate("animalList.crossAnalysis"))
+                                        }
+                                        androidx.compose.material.DropdownMenuItem(onClick = { menuOutils = false; nav.navigate(Screen.Settings) }) {
+                                            androidx.compose.material.Text(translate("topBar.settings"))
                                         }
                                     }
                                 }
@@ -563,6 +569,17 @@ internal fun AppNavHost(
             // Duplicatas des cas reçus déjà dans la base : « Ouvrir mon duplicata »
             val animauxDeLaBase by models.animalListViewModel.animals.collectAsState()
             val duplicatas = remember(animauxDeLaBase) { fr.vetbrain.vetnutri_mp.Cas.duplicatasDesCas(animauxDeLaBase.map { it.uuid }) }
+            // Fiches de lecture restées dans la base (page fermée pendant la lecture) : retirées
+            // (elles apparaissaient comme « Animal anonyme » dans la liste)
+            val ecranCasListe by casViewModel.ecran.collectAsState()
+            val restees = remember(animauxDeLaBase, ecranCasListe.recus, ecranCasListe.envoyes) {
+                fr.vetbrain.vetnutri_mp.Data.fichesDeLectureRestees(
+                        animauxDeLaBase.map { it.uuid }, (ecranCasListe.recus + ecranCasListe.envoyes).map { it.id }.toSet(), lecteur
+                )
+            }
+            androidx.compose.runtime.LaunchedEffect(restees) {
+                if (restees.isNotEmpty()) models.examGradingViewModel.retirerAnimaux(restees) { models.animalListViewModel.loadAnimals() }
+            }
             val ouvrirDuplicata: (String) -> Unit = { animalId ->
                 models.animalDetailViewModel.openAnimalIfPresent(animalId, onAbsent = { casViewModel.finOuverture() }) {
                     casViewModel.finOuverture()
