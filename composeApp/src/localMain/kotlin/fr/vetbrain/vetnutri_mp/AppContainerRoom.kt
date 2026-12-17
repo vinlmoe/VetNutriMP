@@ -16,7 +16,7 @@ import fr.vetbrain.vetnutri_mp.Utils.createPreferencesStorage
 class RoomRepositories(appDatabase: AppDatabase) : DepotsDonnees(appDatabase)
 
 @Composable
-fun rememberAppContainer(appDatabase: AppDatabase): AppContainer {
+fun rememberAppContainer(appDatabase: AppDatabase, bases: fr.vetbrain.vetnutri_mp.Sync.BasesParEspace<AppDatabase>? = null): AppContainer {
     val depots = remember { RoomRepositories(appDatabase) }
     val fileService = remember { createFileService() }
     val startupService = remember { StartupService(depots.exportImportRepository, fileService) }
@@ -29,7 +29,10 @@ fun rememberAppContainer(appDatabase: AppDatabase): AppContainer {
     // quand l'application quitte la composition (App.kt appelle aussi arreter()).
     val synchronisationScope = rememberCoroutineScope()
     val synchronisation: SynchronisationService = remember(appDatabase) {
-        SyncManager(store = RoomSyncLocalStore(appDatabase), scope = synchronisationScope)
+        SyncManager(
+            store = RoomSyncLocalStore(appDatabase), scope = synchronisationScope,
+            basculer = bases?.let { b -> { espace, source -> b.basculer(espace, source) } }
+        )
     }
 
     return AppContainer(

@@ -100,6 +100,10 @@ suspend fun main(args: Array<String> = emptyArray()) {
     // Initialisation de la base de données
     val appDatabase = getRoomDatabase(getDatabaseBuilder(), getDatabasePath())
     desktopAppDatabase = appDatabase
+    // Une base par espace : celle de l'appareil, puis une par autre espace ouvert (rouverte au lancement)
+    val basesDesEspaces = basesParEspace(appDatabase, getDatabasePath()) { chemin ->
+        getRoomDatabase(androidx.room.Room.databaseBuilder<fr.vetbrain.vetnutri_mp.DataBase.AppDatabase>(name = chemin), chemin)
+    }.also { it.demarrer() }
 
     // Création du repository des animaux
     val animalRepository = DatabaseAnimalRepository(appDatabase.animalDao(), appDatabase.foodDao())
@@ -219,7 +223,7 @@ suspend fun main(args: Array<String> = emptyArray()) {
                     icon = painterResource("icon.png"),
                     title = "VetNutri",
                     state = rememberWindowState(width = 1200.dp, height = 800.dp)
-            ) { App(appDatabase) }
+            ) { App(appDatabase, basesDesEspaces) }
         }
     }
 }

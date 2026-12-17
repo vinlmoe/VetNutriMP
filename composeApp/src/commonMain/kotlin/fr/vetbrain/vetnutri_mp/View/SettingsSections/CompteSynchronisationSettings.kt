@@ -108,12 +108,13 @@ fun CompteSynchronisationSettings(service: SynchronisationService, modifier: Mod
     ecran.changementDemande?.let { espace ->
         ConfirmDialog(
                 title = translate("sync.changement.titre"),
-                message = translate("sync.changement.message", etat.espace?.name.orEmpty(), espace.name),
+                message = if (viewModel.basesParEspace) translate("sync.changement.messageBase", etat.espace?.name.orEmpty(), espace.name)
+                else translate("sync.changement.message", etat.espace?.name.orEmpty(), espace.name),
                 onConfirm = viewModel::confirmerChangement,
                 onDismiss = viewModel::annulerChangement,
                 confirmText = translate("sync.changement.confirmer"),
                 dismissText = translate("general.cancel"),
-                isDestructive = true
+                isDestructive = !viewModel.basesParEspace
         )
     }
     ecran.envoiDemande?.let { demande ->

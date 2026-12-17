@@ -2751,6 +2751,8 @@
         "sync.changement.titre": "Changer d'espace ?",
         "sync.changement.message": "Les données de cet appareil correspondent à « %1$s ». En passant à « %2$s », l'appareil quitte « %1$s » : les modifications pas encore envoyées restent rattachées à « %1$s » (elles ne partiront que si l'appareil y est de nouveau associé) et les autres données seront envoyées vers « %2$s ».",
         "sync.changement.confirmer": "Changer d'espace",
+        "sync.changement.messageBase": "Chaque espace a sa propre base sur cet appareil. « %1$s » garde la sienne (ses modifications partiront à sa prochaine ouverture) ; « %2$s » s'ouvre dans la sienne : la première fois, la base partagée et les fiches de l'espace sont téléchargées.",
+        "sync.msg.basculeEspace": "Espace « %1$s » ouvert dans sa propre base.",
         "sync.envoi.titre": "Envoyer les données de cet appareil vers « %1$s » ?",
         "sync.envoi.changement": "Changement d'espace : l'association actuelle sera abandonnée.",
         "sync.envoi.contenu": "Données présentes sur cet appareil :",

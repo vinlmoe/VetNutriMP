@@ -139,6 +139,12 @@ interface SynchronisationService {
      */
     suspend fun membres(): fr.vetbrain.vetnutri_mp.Compte.ServiceMembres? = null
 
+    /**
+     * Une base locale par espace (applications installées) : [changerEspace] ouvre la base de l'autre
+     * espace, sans envoi ni mise de côté de l'espace actuel.
+     */
+    val basesParEspace: Boolean get() = false
+
     /** Coordonnées et logo des espaces (en-tête des comptes rendus et ordonnances) ; null sans session. */
     suspend fun identiteEspaces(): fr.vetbrain.vetnutri_mp.Compte.ServiceIdentiteEspace? = null
 }

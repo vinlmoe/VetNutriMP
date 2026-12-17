@@ -25,16 +25,35 @@ private var baseOuverte: AppDatabase? = null
 suspend fun openAppDatabaseOnce(open: suspend () -> AppDatabase): AppDatabase =
         ouvertureBase.withLock { baseOuverte ?: open().also { baseOuverte = it } }
 
+private var basesOuvertes: fr.vetbrain.vetnutri_mp.Sync.BasesParEspace<AppDatabase>? = null
+
+/** Bases par espace, une fois par processus (comme la base de l'appareil), rouvertes sur l'espace du dernier lancement. */
+private val ouvertureBases = Mutex()
+
+private suspend fun basesUneFois(principale: AppDatabase, chemin: String, ouvrir: suspend (String) -> AppDatabase) =
+        ouvertureBases.withLock {
+            basesOuvertes ?: basesParEspace(principale, chemin, ouvrir).also { it.demarrer(); basesOuvertes = it }
+        }
+
 /**
  * Point d'entrée Android et iOS : la base (sauvegarde .bak, migrations) s'ouvre hors du thread de
  * l'interface, un indicateur s'affiche pendant ce temps.
  */
 @Composable
-fun AppWithDatabase(open: suspend () -> AppDatabase) {
-    val database by produceState<AppDatabase?>(null) { value = openAppDatabaseOnce(open) }
-    val ouverte = database
+fun AppWithDatabase(
+    open: suspend () -> AppDatabase,
+    /** Chemin de la base de l'appareil et ouverture d'une autre base (une par espace) ; null : une seule base. */
+    cheminPrincipal: String? = null,
+    ouvrirChemin: (suspend (String) -> AppDatabase)? = null
+) {
+    val ouverture by produceState<Pair<AppDatabase, fr.vetbrain.vetnutri_mp.Sync.BasesParEspace<AppDatabase>?>?>(null) {
+        val principale = openAppDatabaseOnce(open)
+        val bases = if (cheminPrincipal != null && ouvrirChemin != null) basesUneFois(principale, cheminPrincipal, ouvrirChemin) else null
+        value = principale to bases
+    }
+    val ouverte = ouverture
     if (ouverte != null) {
-        App(ouverte)
+        App(ouverte.first, ouverte.second)
     } else {
         VetNutriTheme {
             Box(

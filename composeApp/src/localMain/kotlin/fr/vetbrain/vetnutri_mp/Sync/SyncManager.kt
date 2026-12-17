@@ -47,8 +47,16 @@ class SyncManager(
         private val creerClient: () -> HttpClient = ::creerClientHttpSync,
         private val scope: CoroutineScope,
         private val antiRebondMs: Long = ANTI_REBOND_MS,
-        private val dossierTemporaire: String = FileSystem.SYSTEM_TEMPORARY_DIRECTORY.toString()
+        private val dossierTemporaire: String = FileSystem.SYSTEM_TEMPORARY_DIRECTORY.toString(),
+        /**
+         * Une base locale par espace ([BasesParEspace]) : changer d'espace ouvre la base de l'autre
+         * espace (l'application est reconstruite sur elle) au lieu de mettre celui-ci de côté.
+         * null : une seule base (tests, outils).
+         */
+        private val basculer: (suspend (espace: EspaceApi, source: EtatSyncLocal) -> String?)? = null
 ) : SynchronisationService {
+    override val basesParEspace: Boolean get() = basculer != null
+
     private val _etat = MutableStateFlow(EtatSynchronisation())
     override val etat: StateFlow<EtatSynchronisation> = _etat.asStateFlow()
 
@@ -77,7 +85,11 @@ class SyncManager(
                 store.changementsAttente().collect { modificationLocale() }
             }
         }
+        if (session && local.workspaceId != null) rechargerEspaces()
         if (session && local.workspaceId != null && local.initialUploadDone) synchroniserMaintenant()
+        // Base neuve d'un espace (ouverte par un changement d'espace) : rien à envoyer, le premier
+        // passage télécharge la base partagée et les fiches de l'espace
+        else if (session && local.workspaceId != null && apercuEnvoiInitial().total == 0) envoyerDonneesLocales()
     }
 
     /** Arrête la surveillance et le passage en cours (fermeture de l'application). */
@@ -279,9 +291,10 @@ class SyncManager(
     }
 
     override suspend fun changerEspace(espaceId: String): String? {
-        if (_etat.value.espacesDisponibles.none { it.id == espaceId }) return "Espace introuvable : rechargez la liste."
+        val espace = _etat.value.espacesDisponibles.firstOrNull { it.id == espaceId } ?: return "Espace introuvable : rechargez la liste."
         if (store.lireEtat().workspaceId == espaceId) return null
         arreterPassages()
+        basculer?.let { return it(espace, store.lireEtat()) }
         verrou.withLock {
             val local = store.lireEtat()
             store.reinitialiser(garderServeur = true)

@@ -12,6 +12,12 @@ fun MainViewController(): UIViewController {
     LocalizationManager.initialize()
 
     return ComposeUIViewController {
-        AppWithDatabase { getRoomDatabase(getDatabaseBuilder(), getDatabasePath()) }
+        AppWithDatabase(
+            open = { getRoomDatabase(getDatabaseBuilder(), getDatabasePath()) },
+            cheminPrincipal = getDatabasePath(),
+            ouvrirChemin = { chemin ->
+                getRoomDatabase(androidx.room.Room.databaseBuilder<fr.vetbrain.vetnutri_mp.DataBase.AppDatabase>(name = chemin), chemin)
+            }
+        )
     }
 }

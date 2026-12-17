@@ -55,6 +55,9 @@ class SyncViewModel(
 
     val etat: StateFlow<EtatSynchronisation> = service.etat
 
+    /** Une base par espace sur cet appareil : changer d'espace ne met pas l'actuel de côté. */
+    val basesParEspace: Boolean get() = service.basesParEspace
+
     private val _ecran = MutableStateFlow(EcranSync())
     val ecran: StateFlow<EcranSync> = _ecran.asStateFlow()
 
@@ -135,6 +138,13 @@ class SyncViewModel(
     fun confirmerChangement() = action {
         val espace = _ecran.value.changementDemande ?: return@action
         _ecran.update { it.copy(changementDemande = null) }
+        // Une base par espace : l'application rouvre la base de l'autre espace (créée et remplie par
+        // son premier passage) ; celui-ci garde la sienne, rien n'est envoyé ailleurs
+        if (service.basesParEspace) {
+            service.changerEspace(espace.id)?.let { return@action echec(it) }
+            info(translate("sync.msg.basculeEspace", espace.name))
+            return@action
+        }
         preparerEnvoi(espace, changement = true)
     }
 

@@ -36,7 +36,16 @@ class MainActivity : ComponentActivity() {
         LocalizationManager.initialize(primaryLanguage)
 
         val context = applicationContext
-        setContent { AppWithDatabase { getRoomDatabase(getDatabaseBuilder(context), getDatabasePath(context)) } }
+        setContent {
+            AppWithDatabase(
+                open = { getRoomDatabase(getDatabaseBuilder(context), getDatabasePath(context)) },
+                cheminPrincipal = getDatabasePath(context),
+                // Base d'un autre espace, à côté de celle de l'appareil
+                ouvrirChemin = { chemin ->
+                    getRoomDatabase(androidx.room.Room.databaseBuilder(context.applicationContext, fr.vetbrain.vetnutri_mp.DataBase.AppDatabase::class.java, chemin), chemin)
+                }
+            )
+        }
     }
 
     override fun onDestroy() {

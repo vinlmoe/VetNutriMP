@@ -2013,6 +2013,8 @@
         "sync.changement.titre": "更换空间？",
         "sync.changement.message": "本设备的数据属于“%1$s”。切换到“%2$s”后，设备将离开“%1$s”：尚未发送的修改仍属于“%1$s”（只有在设备重新关联到该空间时才会发送），其他数据将发送到“%2$s”。",
         "sync.changement.confirmer": "更换空间",
+        "sync.changement.messageBase": "每个空间在本设备上都有自己的数据库。“%1$s”保留自己的数据库（其修改将在下次打开时发送）；“%2$s”在自己的数据库中打开：第一次会下载共享数据库和该空间的档案。",
+        "sync.msg.basculeEspace": "空间“%1$s”已在其自己的数据库中打开。",
         "sync.envoi.titre": "将本设备的数据发送到“%1$s”？",
         "sync.envoi.changement": "更换空间：当前关联将被放弃。",
         "sync.envoi.contenu": "本设备上的数据：",
