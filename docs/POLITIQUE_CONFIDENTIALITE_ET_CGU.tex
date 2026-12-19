@@ -165,7 +165,10 @@ recherche » sur la fiche de l'animal).
   \item Inscription non validée : supprimée après 30 jours.
   \item Liaison avec un compte Google ou Apple : tant que le compte est ouvert, effacée avec
         lui ; connexion en cours : 10 minutes.
-  \item Sessions : 12 heures au plus ; tentatives de connexion : [24 heures].
+  \item Sessions : 30 minutes sans activité et 12 heures au plus ; application installée restée
+        connectée : 30 jours sans usage et 90 jours au plus [valeurs par défaut du serveur, à
+        aligner sur la configuration \code{session.*} du site] ; tentatives de connexion :
+        [24 heures].
   \item Journal d'administration (sans donnée personnelle en clair) : [5 ans].
   \item Copies d'examen et notes : tant que l'école les conserve dans son espace, ou jusqu'à la
         suppression du compte de l'étudiant.
