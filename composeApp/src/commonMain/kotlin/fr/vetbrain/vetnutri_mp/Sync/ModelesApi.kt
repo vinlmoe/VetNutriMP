@@ -180,7 +180,9 @@ class ApiException(
         val status: Int,
         val code: String,
         message: String,
-        val retryAfterSeconds: Int? = null
+        val retryAfterSeconds: Int? = null,
+        /** Corps JSON de la réponse d'erreur (champs propres à l'erreur : `registration_required`…). */
+        val corps: String? = null
 ) : SyncException(message) {
     /** Session absente ou expirée : il faut se reconnecter. */
     val authentificationRequise: Boolean

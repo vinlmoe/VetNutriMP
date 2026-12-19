@@ -459,11 +459,11 @@ final class AuthController
     // --- Outils --------------------------------------------------------------
 
     /**
-     * Réponse de /auth/me et de la connexion.
+     * Réponse de /auth/me et de la connexion (par mot de passe ou par un fournisseur d'identité).
      *
      * @return array<string, mixed>
      */
-    private static function profil(App $app, User $user, Session $session): array
+    public static function profil(App $app, User $user, Session $session): array
     {
         return [
             'user' => $user->toArray(),

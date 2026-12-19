@@ -224,6 +224,22 @@ final class Request
     }
 
     /**
+     * Champs d'un formulaire posté (application/x-www-form-urlencoded) : retour d'un fournisseur
+     * d'identité. Valeurs non textuelles ignorées.
+     *
+     * @return array<string, string>
+     */
+    public function form(): array
+    {
+        $type = strtolower(trim(explode(';', (string) $this->header('Content-Type'))[0]));
+        if ($type !== 'application/x-www-form-urlencoded') {
+            return [];
+        }
+        parse_str($this->body, $champs);
+        return array_filter($champs, static fn (mixed $v, mixed $k): bool => is_string($v) && is_string($k), ARRAY_FILTER_USE_BOTH);
+    }
+
+    /**
      * Corps JSON décodé (objet). Corps vide : tableau vide. Corps invalide : 400.
      *
      * @return array<string, mixed>

@@ -152,6 +152,20 @@ return [
         'busy_threshold' => 30,
     ],
 
+    // Connexion par un compte Google ou Apple (OpenID Connect, sans secret client : le jeton
+    // d'identité, signé par le fournisseur, revient directement au serveur). Un fournisseur est
+    // proposé dès que son identifiant client est renseigné. Adresse de retour à déclarer chez le
+    // fournisseur : <base_url>/api/v1/auth/external/google/callback (…/apple/callback).
+    //  - Google : console Google Cloud > Identifiants > ID client OAuth « Application Web » ;
+    //  - Apple : Certificates, Identifiers & Profiles > Services ID (« Sign in with Apple »),
+    //    domaine du site et adresse de retour déclarés.
+    'external_login' => [
+        'google' => ['client_id' => null],
+        'apple' => ['client_id' => null],
+        // Cache des clés publiques des fournisseurs ('' : dossier temporaire du système, null : aucun).
+        'jwks_cache_dir' => '',
+    ],
+
     'maintenance' => [
         // Migrations par HTTP (hébergement sans SSH), désactivées si null.
         // Mettre l'empreinte SHA-256 d'un jeton aléatoire le temps de

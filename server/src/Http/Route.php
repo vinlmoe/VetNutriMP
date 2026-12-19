@@ -20,6 +20,11 @@ final class Route
         public readonly Closure $handler,
         public readonly string $auth,
         public readonly bool $csrf,
+        /**
+         * Retour d'un fournisseur d'identité (formulaire posté par une autre origine) : corps
+         * en application/x-www-form-urlencoded et requête intersite admis pour cette route seule.
+         */
+        public readonly bool $formPost = false,
     ) {
     }
 }

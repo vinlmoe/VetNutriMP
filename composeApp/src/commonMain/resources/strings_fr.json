@@ -3826,6 +3826,20 @@
         "admin.extraction.espece.FELIN": "Félin sauvage",
         "admin.extraction.espece.CANIN": "Canidé sauvage",
         "admin.extraction.espece.HERBIVORE": "Herbivore",
-        "admin.extraction.espece.FOLIVORE": "Folivore"
+        "admin.extraction.espece.FOLIVORE": "Folivore",
+        "externe.ou": "ou",
+        "externe.continuerAvec": "Continuer avec %1$s",
+        "externe.app.attente": "Terminez la connexion avec %1$s dans votre navigateur. Il vous demandera de confirmer ce code :",
+        "externe.app.verifierCode": "Ne confirmez que si le navigateur affiche exactement le même code.",
+        "externe.app.rouvrir": "Rouvrir le navigateur",
+        "externe.annuler": "Annuler",
+        "externe.inscription.titre": "Terminer l'inscription",
+        "externe.inscription.intro": "Aucun compte VetNutri n'utilise encore l'adresse de votre compte %1$s (%2$s), déjà vérifiée. Complétez votre inscription ; elle peut encore attendre la validation d'un administrateur.",
+        "externe.inscription.nomRequis": "Indiquez votre nom.",
+        "externe.erreur.annulee": "Connexion annulée.",
+        "externe.erreur.expiree": "La connexion a expiré : recommencez.",
+        "externe.erreur.indisponible": "Ce mode de connexion n'est pas proposé par ce serveur.",
+        "externe.erreur.refusee": "Le fournisseur d'identité n'a pas confirmé votre identité.",
+        "externe.erreur.navigateur": "Le navigateur n'a pas pu être ouvert."
     }
 }

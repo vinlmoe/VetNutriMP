@@ -216,6 +216,44 @@ n'identifie pas un robot isolé. Les autres défenses restent : 10 inscriptions 
 par heure, confirmation du courriel et, si `accounts.require_validation` est vrai, validation
 par un administrateur.
 
+### Connexion avec un compte Google ou Apple
+
+OpenID Connect, sans dépendance ni secret client (`Auth/External/`, migration 0026, routes
+`/auth/external/*`). Le jeton d'identité revient directement au serveur (`response_mode=form_post`) ;
+il est accepté seulement signé RS256 par une clé publique du fournisseur (JWKS gardé une heure,
+`external_login.jwks_cache_dir`), avec l'émetteur du fournisseur, l'identifiant client du site en
+audience, le nonce de la demande et une date valide.
+
+1. `GET /auth/external/providers` → `{providers}` : fournisseurs dont `external_login.<fournisseur>.client_id`
+   est renseigné (sinon aucun bouton).
+2. `GET /auth/external/{google|apple}/start?mode=web` (page web : cookie `__Host-vn_external` qui lie
+   la connexion au navigateur) ou `?mode=app&handoff=<SHA-256 hex d'un secret de l'application>`
+   → 303 vers le fournisseur. Connexion valable 10 minutes.
+3. `POST /auth/external/{fournisseur}/callback` (formulaire posté par le fournisseur : seule route,
+   avec `confirm`, qui admet un corps `x-www-form-urlencoded` venu d'un autre site) : jeton vérifié,
+   identité gardée chiffrée. Web : 303 vers `<base_url>/#externe=<ticket>`. Application : page qui
+   montre le code de contrôle affiché par l'application et demande de confirmer
+   (`POST /auth/external/confirm`) : sans cette confirmation, un lien de connexion envoyé à un tiers
+   donnerait sa session à l'auteur du lien.
+4. `POST /auth/external/complete {ticket | handoff, totp?, remember?}` → profil et cookie de session
+   comme `/auth/login` ; `409 external_login_pending` (l'application attend), `410` (expirée ou déjà
+   utilisée ; un ticket présenté sans le cookie du navigateur aussi). Sans compte lié :
+   - un compte dont l'adresse est confirmée et égale à l'adresse **vérifiée** par le fournisseur est
+     relié (courriel d'information) ; refusé ou désactivé : 403 ;
+   - sinon `409 registration_required {provider, email, displayName}` ; la même connexion revient avec
+     `register: true, displayName, profession, ordinalNumber?, school?, invitationKey?, acceptTerms,
+     termsVersion` : compte créé (ou inscription jamais confirmée remplacée), adresse confirmée
+     d'emblée, puis validation selon `accounts.require_validation` et les domaines validés. Mot de
+     passe aléatoire inconnu : « Mot de passe oublié » en donne un (nécessaire pour la double
+     authentification et la suppression du compte).
+
+La double authentification reste exigée des comptes qui l'ont activée et des administrateurs.
+Le « sub » du fournisseur n'est gardé qu'en index aveugle (`user_identities.subject_bidx`) ; les
+connexions échues sont purgées (`Purger`, `externalLogins`). Adresses de retour à déclarer :
+`<base_url>/api/v1/auth/external/google/callback` (ID client OAuth « Application Web » de Google) et
+`…/apple/callback` (Services ID « Sign in with Apple », domaine du site déclaré). Tests :
+`tests/Integration/ConnexionExterneTest.php` (faux fournisseur `tests/Support/FauxFournisseurIdentite`).
+
 ### Plafond du nombre de requêtes
 
 `Http/RequestThrottle` (table `request_counters`, migration 0018) compte chaque requête de l'API,
@@ -1561,7 +1599,7 @@ Code : `src/User/AccountService.php`, `src/Legal/Terms.php`, `src/Routes/account
 `0011_conditions_utilisation.sql` (`users.terms_version`, `users.terms_accepted_at`) ; tests :
 `tests/Integration/CompteRgpdTest.php`. Textes : source `docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex`,
 pages `public/cgu.html`, `public/confidentialite.html` (français), `public/terms.html`,
-`public/privacy.html` (anglais), toutes en version **2026-12-14**. Elles commencent par un commentaire
+`public/privacy.html` (anglais), toutes en version **2026-12-19**. Elles commencent par un commentaire
 HTML invisible rappelant de les faire relire par un juriste ou un DPO : le retirer après relecture.
 
 **Changer de version** : modifier le texte (source LaTeX et les quatre pages), puis la même date dans

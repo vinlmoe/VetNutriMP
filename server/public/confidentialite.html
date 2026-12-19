@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   À FAIRE RELIRE PAR UN JURISTE OU UN DÉLÉGUÉ À LA PROTECTION DES DONNÉES (DPO) AVANT MISE EN LIGNE.
-  Version publiée de docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex (source de rédaction) ; version 2026-12-14
+  Version publiée de docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex (source de rédaction) ; version 2026-12-19
   (VetNutri\Legal\Terms::VERSION, VERSION_CONDITIONS de l'application) : changer les trois ensemble.
   Les éléments entre crochets sont à compléter par l'éditeur. Aucun script (CSP du site).
 -->
@@ -26,7 +26,7 @@ code { font-size: .9em; }
 <main>
 <nav><a href="/">VetNutri</a> <a href="/confidentialite.html">Confidentialité</a> <a href="/cgu.html">Conditions d'utilisation</a> <a href="/privacy.html" hreflang="en">English</a></nav>
 <h1>Politique de confidentialité</h1>
-<p class="version">Version du 2026-12-14.</p>
+<p class="version">Version du 2026-12-19.</p>
 
 <h2>1. Qui traite vos données</h2>
 <p>VetNutri est édité par [raison sociale, forme, adresse, SIREN], ci-après « l'éditeur ». Contact pour la protection des données : [adresse électronique dédiée].</p>
@@ -38,6 +38,7 @@ code { font-size: .9em; }
 <h2>2. Données traitées</h2>
 <dl>
 <dt>Compte</dt><dd>Nom affiché, adresse électronique, profession, numéro d'ordre (facultatif), empreinte du mot de passe (jamais le mot de passe), secret de double authentification et codes de secours (chiffrés ou sous forme d'empreinte), version des conditions acceptée et date d'acceptation, dates d'inscription, de validation et de dernière connexion.</dd>
+<dt>Connexion par Google ou Apple</dt><dd>Si vous l'utilisez : identifiant de votre compte chez le fournisseur (conservé seulement sous forme d'empreinte), adresse électronique transmise par le fournisseur (chiffrée), dates de liaison et de dernière utilisation. Le nom transmis ne sert qu'à préremplir le formulaire d'inscription. Pendant la connexion (10 minutes au plus), le serveur garde ces informations, chiffrées, le temps de vous rattacher à votre compte.</dd>
 <dt>Sécurité</dt><dd>Sessions ouvertes (dates ; le jeton n'est conservé que sous forme d'empreinte) ; tentatives de connexion comptées par empreinte de l'adresse et de l'adresse réseau, jamais en clair.</dd>
 <dt>Espaces</dt><dd>Nom et coordonnées d'un cabinet ou d'une école, membres et rôles, clés d'invitation (empreinte seulement).</dd>
 <dt>Clients et animaux</dt><dd>Nom du propriétaire, nom, espèce, race, sexe, date de naissance de l'animal, pesées, consultations, rations, comptes rendus et textes libres saisis par vous.</dd>
@@ -63,6 +64,7 @@ code { font-size: .9em; }
 <h2>6. Services tiers</h2>
 <ul>
 <li><strong>Version web</strong> : le moteur d'affichage télécharge chez Google (<code>fonts.gstatic.com</code>) les polices des caractères absents de sa police de base (chinois, exposants). Cette requête transmet l'adresse réseau du navigateur ; aucune donnée du compte ni des espaces n'est envoyée.</li>
+<li><strong>Connexion avec Google ou Apple</strong> (facultative, à votre initiative) : votre navigateur est envoyé chez Google (<code>accounts.google.com</code>) ou Apple (<code>appleid.apple.com</code>), qui vous identifie selon ses propres règles de confidentialité et apprend que vous vous connectez à VetNutri. En retour, l'éditeur reçoit seulement un identifiant de compte, votre adresse électronique (avec l'indication qu'elle est vérifiée) et votre nom ; aucune donnée de vos espaces n'est envoyée au fournisseur. Avec « Masquer mon adresse », Apple transmet une adresse relais. Le serveur lit aussi les clés publiques de ces fournisseurs pour vérifier leur signature, sans donnée personnelle. Vous pouvez toujours vous connecter par adresse et mot de passe à la place.</li>
 <li><strong>Applications installées</strong> : la vérification des mises à jour lit un fichier sur <code>www.vetbrain.fr</code> ; le partage d'une fiche par lien ou QR code, à votre seule initiative, envoie le fichier partagé au service jsonbin.io.</li>
 </ul>
 
@@ -73,7 +75,8 @@ code { font-size: .9em; }
 <ul>
 <li>Compte et données des espaces : tant que le compte est ouvert ; effacement immédiat à la suppression du compte, puis des sauvegardes au fil de leur rotation ([30 jours] glissants).</li>
 <li>Inscription non validée : supprimée après 30 jours.</li>
-<li>Sessions : 12 heures au plus ; tentatives de connexion : [24 heures].</li>
+<li>Liaison avec un compte Google ou Apple : tant que le compte est ouvert, effacée avec lui ; connexion en cours : 10 minutes.</li>
+<li>Sessions : 30 minutes sans activité et 12 heures au plus ; application installée restée connectée : 30 jours sans usage et 90 jours au plus ; tentatives de connexion : [24 heures].</li>
 <li>Journal d'administration (sans donnée personnelle en clair) : [5 ans].</li>
 <li>Copies d'examen et notes : tant que l'école les conserve, ou jusqu'à la suppression du compte de l'étudiant.</li>
 </ul>
@@ -81,13 +84,13 @@ code { font-size: .9em; }
 <h2 id="droits">9. Vos droits</h2>
 <p>Vous disposez des droits d'accès, de rectification, d'effacement, de limitation, de portabilité et d'opposition, et du droit de retirer l'accord de recherche. Depuis « Mon compte » (version web : Paramètres &gt; Compte ; applications installées : Paramètres &gt; Compte et synchronisation) :</p>
 <ul>
-<li><strong>Exporter mes données</strong> : fichier JSON avec votre profil, vos appartenances, les espaces dont vous êtes le seul membre et toutes leurs données en clair, vos propositions, vos décisions de recherche, vos inscriptions et copies d'examen ;</li>
+<li><strong>Exporter mes données</strong> : fichier JSON avec votre profil, vos appartenances, les espaces dont vous êtes le seul membre et toutes leurs données en clair, vos propositions, vos décisions de recherche, vos inscriptions et copies d'examen, vos comptes Google ou Apple liés ;</li>
 <li><strong>Supprimer mon compte</strong>, après confirmation par mot de passe (et code de double authentification s'il est actif) : votre espace personnel et les espaces dont vous êtes le seul membre sont effacés ; vous quittez les autres, qui gardent leurs données sans votre nom comme auteur. Seul responsable d'un cabinet ou d'une école qui a d'autres membres, confiez d'abord ce rôle à un membre.</li>
 </ul>
 <p>Vos clients exercent leurs droits sur les données de leur animal auprès de vous ; l'éditeur vous aide à y répondre. Autre demande : [contact]. Réclamation possible auprès de la CNIL (<a href="https://www.cnil.fr">www.cnil.fr</a>).</p>
 
 <h2>10. Cookies et stockage local</h2>
-<p>Un seul cookie, strictement nécessaire à la session (<code>__Host-vn_session</code>) ; aucun traceur publicitaire ni mesure d'audience. La version web ne garde aucune donnée sur le poste. Les applications installées gardent leurs données sur l'appareil et, associées à un compte, les synchronisent avec le serveur.</p>
+<p>Seulement des cookies strictement nécessaires : la session (<code>__Host-vn_session</code>), l'appareil déjà connu, qui évite un blocage après des essais de connexion venus d'ailleurs (<code>__Host-vn_device</code>, 180 jours), et, le temps d'une connexion par Google ou Apple, le lien entre le navigateur et cette connexion (<code>__Host-vn_external</code>, 10 minutes) ; aucun traceur publicitaire ni mesure d'audience. La version web ne garde aucune donnée sur le poste. Les applications installées gardent leurs données sur l'appareil et, associées à un compte, les synchronisent avec le serveur.</p>
 
 <h2>11. Modifications</h2>
 <p>Toute modification de cette politique ou des conditions d'utilisation change leur date de version ; elle est signalée à la connexion et doit être acceptée pour continuer. Une modification de l'article 7 demande un nouvel accord de recherche.</p>

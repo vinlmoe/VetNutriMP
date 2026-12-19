@@ -3088,6 +3088,20 @@
         "admin.extraction.espece.FELIN": "野生猫科动物",
         "admin.extraction.espece.CANIN": "野生犬科动物",
         "admin.extraction.espece.HERBIVORE": "食草动物",
-        "admin.extraction.espece.FOLIVORE": "食叶动物"
+        "admin.extraction.espece.FOLIVORE": "食叶动物",
+        "externe.ou": "或",
+        "externe.continuerAvec": "使用 %1$s 继续",
+        "externe.app.attente": "请在浏览器中完成 %1$s 登录。浏览器会要求您确认此代码：",
+        "externe.app.verifierCode": "仅当浏览器显示完全相同的代码时才确认。",
+        "externe.app.rouvrir": "重新打开浏览器",
+        "externe.annuler": "取消",
+        "externe.inscription.titre": "完成注册",
+        "externe.inscription.intro": "尚无 VetNutri 账户使用您的 %1$s 账户地址（%2$s，已验证）。请完成注册；注册可能仍需管理员审核。",
+        "externe.inscription.nomRequis": "请填写您的姓名。",
+        "externe.erreur.annulee": "登录已取消。",
+        "externe.erreur.expiree": "登录已过期：请重新开始。",
+        "externe.erreur.indisponible": "此服务器不提供该登录方式。",
+        "externe.erreur.refusee": "身份提供方未确认您的身份。",
+        "externe.erreur.navigateur": "无法打开浏览器。"
     }
 }

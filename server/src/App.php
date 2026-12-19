@@ -211,6 +211,33 @@ final class App
         return $this->service('knownDevices', fn (): KnownDevices => new KnownDevices($this->db(), $this->clock()));
     }
 
+    /** Connexion par un compte Google ou Apple (external_login.* de la configuration). */
+    public function externalLogins(): \VetNutri\Auth\External\ExternalLogins
+    {
+        return $this->service('externalLogins', fn (): \VetNutri\Auth\External\ExternalLogins => new \VetNutri\Auth\External\ExternalLogins(
+            $this->db(),
+            $this->cipher(),
+            $this->blindIndex(),
+            new \VetNutri\Auth\External\IdTokenVerifier(
+                $this->httpFetcher(),
+                $this->clock(),
+                ($dossier = $this->config->get('external_login.jwks_cache_dir', '')) === null ? null
+                    : ($dossier === '' ? sys_get_temp_dir() . '/vetnutri-jwks' : (string) $dossier),
+            ),
+            $this->clock(),
+            [
+                \VetNutri\Auth\External\Provider::GOOGLE => $this->config->get('external_login.google.client_id'),
+                \VetNutri\Auth\External\Provider::APPLE => $this->config->get('external_login.apple.client_id'),
+            ],
+        ));
+    }
+
+    /** Lecture HTTPS sortante (clés publiques des fournisseurs d'identité). */
+    public function httpFetcher(): \VetNutri\Auth\External\HttpFetcher
+    {
+        return $this->service('httpFetcher', static fn (): \VetNutri\Auth\External\HttpFetcher => new \VetNutri\Auth\External\StreamHttpFetcher());
+    }
+
     public function tokens(): OneTimeTokens
     {
         return $this->service('tokens', fn (): OneTimeTokens => new OneTimeTokens($this->db(), $this->clock()));
@@ -594,6 +621,7 @@ final class App
             new \VetNutri\Sync\DeletedRowScrubber($this->db(), $this->rowCodec()),
             $this->requestThrottle(),
             $this->sharedCases(),
+            $this->externalLogins(),
         ));
     }
 

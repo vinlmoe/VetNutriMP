@@ -416,6 +416,12 @@ final class UserRepository
         $this->db->execute('UPDATE users SET last_login_at = ? WHERE id = ?', [$maintenant, $user->id]);
     }
 
+    /** Connexion par un fournisseur d'identité (Google, Apple) : date de dernière connexion. */
+    public function recordExternalLogin(string $userId): void
+    {
+        $this->db->execute('UPDATE users SET last_login_at = ? WHERE id = ?', [Dates::toDb($this->clock->now()), $userId]);
+    }
+
     /**
      * Modifie le profil (null : inchangé ; numéro d'ordre et école : chaîne vide pour effacer).
      */

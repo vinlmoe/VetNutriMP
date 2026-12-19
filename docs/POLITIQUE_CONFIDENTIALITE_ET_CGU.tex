@@ -9,7 +9,7 @@
 % modification, avec la même date de version) :
 %   server/public/confidentialite.html, server/public/cgu.html   (français)
 %   server/public/privacy.html,         server/public/terms.html (anglais)
-% Version : 2026-12-14 (VetNutri\Legal\Terms::VERSION côté serveur,
+% Version : 2026-12-19 (VetNutri\Legal\Terms::VERSION côté serveur,
 % VERSION_CONDITIONS côté application) : changer les trois ensemble.
 % =============================================================================
 \documentclass[11pt,a4paper]{article}
@@ -23,7 +23,7 @@
 \setlist{nosep,leftmargin=*}
 
 \title{VetNutri --- Politique de confidentialité\\et conditions générales d'utilisation}
-\author{Projet de l'éditeur, version du 14 décembre 2026}
+\author{Projet de l'éditeur, version du 19 décembre 2026}
 \date{}
 
 \begin{document}
@@ -35,7 +35,7 @@ protection des données avant mise en ligne.} Les éléments entre crochets sont
 Points à faire trancher en priorité : statut de sous-traitant de l'éditeur pour les données
 des clients des vétérinaires (clauses de l'article~28 du RGPD, partie~\ref{sec:soustraitance}),
 durées de conservation, polices téléchargées chez Google par la version web
-(article~\ref{art:tiers}), partage par lien (jsonbin.io) des applications installées,
+(article~\ref{art:tiers}), connexion par Google ou Apple (même article), partage par lien (jsonbin.io) des applications installées,
 analyse d'impact (AIPD) avant la première extraction pour la recherche.}}
 \end{center}
 
@@ -65,6 +65,12 @@ Contact pour la protection des données : [adresse électronique dédiée].
         et codes de secours (sous forme chiffrée ou d'empreinte), version des conditions
         acceptée et date d'acceptation, dates d'inscription, de validation et de dernière
         connexion.
+  \item[Connexion par Google ou Apple] si vous l'utilisez : identifiant de votre compte chez le
+        fournisseur (conservé seulement sous forme d'empreinte), adresse électronique transmise
+        par le fournisseur (chiffrée), dates de liaison et de dernière utilisation. Le nom transmis
+        ne sert qu'à préremplir le formulaire d'inscription. Pendant la connexion (10 minutes au
+        plus), le serveur garde ces informations, chiffrées, le temps de vous rattacher à votre
+        compte.
   \item[Sécurité] sessions ouvertes (dates de création, d'activité, d'expiration ; le jeton
         de session n'est conservé que sous forme d'empreinte) ; tentatives de connexion
         comptées par empreinte de l'adresse et de l'adresse réseau (IP), jamais en clair.
@@ -118,6 +124,17 @@ examinent les propositions pour la base partagée.
         (chinois, exposants). Cette requête transmet l'adresse IP du navigateur à Google ;
         aucune donnée du compte ni des espaces n'est envoyée. [À faire évaluer : transfert hors
         de l'Union européenne ; alternative : héberger ces polices sur le site.]
+  \item \textbf{Connexion avec Google ou Apple} (facultative, à votre initiative) : votre
+        navigateur est envoyé chez Google (\code{accounts.google.com}) ou Apple
+        (\code{appleid.apple.com}), qui vous identifie selon ses propres règles de
+        confidentialité et apprend que vous vous connectez à VetNutri. En retour, l'éditeur reçoit
+        seulement un identifiant de compte, votre adresse électronique (avec l'indication qu'elle
+        est vérifiée) et votre nom ; aucune donnée de vos espaces n'est envoyée au fournisseur.
+        Avec « Masquer mon adresse », Apple transmet une adresse relais. Le serveur lit aussi les
+        clés publiques de ces fournisseurs pour vérifier leur signature, sans donnée personnelle.
+        Vous pouvez toujours vous connecter par adresse et mot de passe à la place. [À faire
+        évaluer : qualification de Google et d'Apple (responsables de traitement distincts pour
+        l'authentification de leurs utilisateurs) et transfert hors de l'Union européenne.]
   \item \textbf{Applications installées} : la vérification des mises à jour lit un fichier sur
         \code{www.vetbrain.fr} ; le partage d'une fiche par lien ou QR code, à votre seule
         initiative, envoie le fichier partagé au service jsonbin.io. [À faire évaluer : contrat
@@ -146,7 +163,12 @@ recherche » sur la fiche de l'animal).
         la suppression du compte (section~\ref{art:droits}), puis effacement des sauvegardes au
         fil de leur rotation ([30 jours] glissants).
   \item Inscription non validée : supprimée après 30 jours.
-  \item Sessions : 12 heures au plus ; tentatives de connexion : [24 heures].
+  \item Liaison avec un compte Google ou Apple : tant que le compte est ouvert, effacée avec
+        lui ; connexion en cours : 10 minutes.
+  \item Sessions : 30 minutes sans activité et 12 heures au plus ; application installée restée
+        connectée : 30 jours sans usage et 90 jours au plus [valeurs par défaut du serveur, à
+        aligner sur la configuration \code{session.*} du site] ; tentatives de connexion :
+        [24 heures].
   \item Journal d'administration (sans donnée personnelle en clair) : [5 ans].
   \item Copies d'examen et notes : tant que l'école les conserve dans son espace, ou jusqu'à la
         suppression du compte de l'étudiant.
@@ -160,7 +182,8 @@ synchronisation) :
 \begin{itemize}
   \item \textbf{Exporter mes données} : fichier JSON avec votre profil, vos appartenances, les
         espaces dont vous êtes le seul membre et toutes leurs lignes en clair, vos propositions,
-        vos décisions de recherche, vos inscriptions et copies d'examen ;
+        vos décisions de recherche, vos inscriptions et copies d'examen, vos comptes Google ou
+        Apple liés ;
   \item \textbf{Supprimer mon compte} : après confirmation par mot de passe (et code de double
         authentification s'il est actif). Votre espace personnel et les espaces dont vous êtes
         le seul membre sont effacés ; vous quittez les autres, qui gardent leurs données sans
@@ -172,7 +195,10 @@ vous aide à y répondre. Toute autre demande : [contact]. Réclamation possible
 (\url{https://www.cnil.fr}).
 
 \section{Cookies et stockage local}
-Un seul cookie, strictement nécessaire à la session (\code{\_\_Host-vn\_session}) ; aucun
+Seulement des cookies strictement nécessaires : la session (\code{\_\_Host-vn\_session}),
+l'appareil déjà connu, qui évite un blocage après des essais de connexion venus d'ailleurs
+(\code{\_\_Host-vn\_device}, 180 jours), et, le temps d'une connexion par Google ou Apple, le
+lien entre le navigateur et cette connexion (\code{\_\_Host-vn\_external}, 10 minutes) ; aucun
 traceur publicitaire ni mesure d'audience. La version web ne garde aucune donnée sur le poste
 (préférences en mémoire le temps de la page). Les applications installées gardent leurs
 données sur l'appareil ; associées à un compte, elles les synchronisent avec le serveur.

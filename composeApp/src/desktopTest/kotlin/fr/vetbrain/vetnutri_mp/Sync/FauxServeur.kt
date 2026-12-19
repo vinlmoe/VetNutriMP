@@ -126,6 +126,15 @@ class FauxServeur(val espace: String = "ws-1") {
 
     /** Compte supprimé par `POST /account/delete` : plus aucune connexion. */
     var compteSupprime = false
+
+    /** Connexion par Google ou Apple : le navigateur a fini (sinon external_login_pending). */
+    var externePret = true
+
+    /** Un compte utilise déjà l'adresse du fournisseur (sinon registration_required). */
+    var externeCompteConnu = false
+
+    /** Corps reçus par POST /auth/external/complete. */
+    val connexionsExternes = mutableListOf<JsonObject>()
     /** Groupe de partage dont l'espace est le seul responsable : apparaît après l'ouverture des conséquences. */
     var groupeSansAutreResponsable = false
     private var consequencesLues = false
@@ -241,6 +250,24 @@ class FauxServeur(val espace: String = "ws-1") {
                 return erreur(409, "terms_outdated", "Conditions changées.")
             }
             return repondre(201, """{"status": "pending_email", "message": "Courriel de confirmation envoyé."}""")
+        }
+        // Connexion par Google ou Apple (ExternalLoginController du serveur, simplifié)
+        if (chemin == "/auth/external/providers") return repondre(200, """{"providers": ["google", "apple"]}""")
+        if (chemin == "/auth/external/complete" && r.method == HttpMethod.Post) {
+            val o = json.parseToJsonElement(corps!!).jsonObject
+            connexionsExternes += o
+            if (!externePret) return erreur(409, "external_login_pending", "Terminez la connexion dans le navigateur.")
+            if (!externeCompteConnu) {
+                if (o["register"]?.jsonPrimitive?.booleanOrNull != true) {
+                    return repondre(409, """{"error": "registration_required", "message": "Complétez votre inscription.",
+                        "provider": "google", "email": "veto@test.invalid", "displayName": "Camille Martin"}""")
+                }
+                if (o["acceptTerms"]?.jsonPrimitive?.booleanOrNull != true) return erreur(422, "terms_not_accepted", "Acceptez les conditions.")
+                externeCompteConnu = true
+            }
+            val jeton = "jeton-${System.nanoTime()}"
+            jetons += jeton
+            return repondre(200, profil(), mapOf("Set-Cookie" to listOf("${SyncApiClient.COOKIE}=$jeton; Path=/; Secure; HttpOnly; SameSite=Strict")))
         }
         if (chemin == "/auth/login" && r.method == HttpMethod.Post) {
             val o = json.parseToJsonElement(corps!!).jsonObject

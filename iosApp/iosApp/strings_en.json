@@ -2751,6 +2751,8 @@
         "sync.changement.titre": "Change workspace?",
         "sync.changement.message": "This device's data belongs to “%1$s”. By switching to “%2$s”, the device leaves “%1$s”: changes not yet sent stay attached to “%1$s” (they will only be sent if the device is linked to it again) and the other data will be sent to “%2$s”.",
         "sync.changement.confirmer": "Change workspace",
+        "sync.changement.messageBase": "Each space has its own database on this device. “%1$s” keeps its own (its changes will be sent the next time it is opened); “%2$s” opens in its own: the first time, the shared database and the space's records are downloaded.",
+        "sync.msg.basculeEspace": "Space “%1$s” opened in its own database.",
         "sync.envoi.titre": "Send this device's data to “%1$s”?",
         "sync.envoi.changement": "Workspace change: the current link will be dropped.",
         "sync.envoi.contenu": "Data on this device:",
@@ -3824,6 +3826,20 @@
         "admin.extraction.espece.FELIN": "Wild feline",
         "admin.extraction.espece.CANIN": "Wild canine",
         "admin.extraction.espece.HERBIVORE": "Herbivore",
-        "admin.extraction.espece.FOLIVORE": "Folivore"
+        "admin.extraction.espece.FOLIVORE": "Folivore",
+        "externe.ou": "or",
+        "externe.continuerAvec": "Continue with %1$s",
+        "externe.app.attente": "Finish signing in with %1$s in your browser. It will ask you to confirm this code:",
+        "externe.app.verifierCode": "Only confirm if the browser shows exactly the same code.",
+        "externe.app.rouvrir": "Open the browser again",
+        "externe.annuler": "Cancel",
+        "externe.inscription.titre": "Complete your registration",
+        "externe.inscription.intro": "No VetNutri account uses the address of your %1$s account (%2$s) yet; it is already verified. Complete your registration; it may still await an administrator's approval.",
+        "externe.inscription.nomRequis": "Enter your name.",
+        "externe.erreur.annulee": "Sign-in cancelled.",
+        "externe.erreur.expiree": "The sign-in has expired: please start again.",
+        "externe.erreur.indisponible": "This sign-in method is not offered by this server.",
+        "externe.erreur.refusee": "The identity provider did not confirm your identity.",
+        "externe.erreur.navigateur": "The browser could not be opened."
     }
 }

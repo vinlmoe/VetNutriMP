@@ -39,10 +39,11 @@ final class Purger
         private readonly ?DeletedRowScrubber $scrubber = null,
         private readonly ?\VetNutri\Http\RequestThrottle $throttle = null,
         private readonly ?\VetNutri\Cases\SharedCases $sharedCases = null,
+        private readonly ?\VetNutri\Auth\External\ExternalLogins $externalLogins = null,
     ) {
     }
 
-    /** @return array{sessions: int, tokens: int, loginAttempts: int, staleAccounts: int, catalogHistory: int, knownDevices: int, deletedRows: int, requestCounters: int, caseInvites: int} */
+    /** @return array{sessions: int, tokens: int, loginAttempts: int, staleAccounts: int, catalogHistory: int, knownDevices: int, deletedRows: int, requestCounters: int, caseInvites: int, externalLogins: int} */
     public function run(): array
     {
         return [
@@ -58,6 +59,8 @@ final class Purger
             'requestCounters' => $this->throttle?->purge() ?? 0,
             // Invitations par adresse échues (adresse de tiers effacée).
             'caseInvites' => $this->sharedCases?->purgeInvites() ?? 0,
+            // Connexions par Google ou Apple échues (identité vérifiée effacée).
+            'externalLogins' => $this->externalLogins?->purge() ?? 0,
         ];
     }
 

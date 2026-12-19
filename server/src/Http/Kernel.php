@@ -78,7 +78,9 @@ final class Kernel
 
         [$route, $params] = $this->app->router()->match($request->method(), $chemin);
         $this->controlerTaille($request, $route);
-        self::controlerOrigineEtType($request);
+        if (!$route->formPost) {
+            self::controlerOrigineEtType($request);
+        }
 
         [$session, $user] = $this->resoudreSession($request, $effacerCookie);
         $this->controlerDebit($request, $user);

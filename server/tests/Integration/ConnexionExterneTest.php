@@ -1,0 +1,344 @@
+<?php
+
+declare(strict_types=1);
+
+namespace VetNutri\Tests\Integration;
+
+use VetNutri\App;
+use VetNutri\Auth\External\ExternalLogins;
+use VetNutri\Auth\SessionManager;
+use VetNutri\Auth\Totp;
+use VetNutri\Legal\Terms;
+use VetNutri\Tests\Support\FauxFournisseurIdentite;
+use VetNutri\Tests\Support\HttpClient;
+use VetNutri\Tests\Support\IntegrationTestCase;
+use VetNutri\Tests\Support\TestResponse;
+use VetNutri\User\User;
+
+/**
+ * Connexion par un compte Google ou Apple (routes /auth/external/*), de bout en bout avec un faux
+ * fournisseur d'identité : version web (ticket lié au navigateur), application installée
+ * (secret, code de contrôle confirmé dans le navigateur), inscription, liaison à un compte
+ * existant, double authentification, jetons refusés.
+ */
+final class ConnexionExterneTest extends IntegrationTestCase
+{
+    private const GOOGLE = 'client-test.apps.googleusercontent.com';
+    private const APPLE = 'fr.vetnutri.test.web';
+
+    private FauxFournisseurIdentite $fournisseur;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->fournisseur = new FauxFournisseurIdentite();
+        $this->app = $this->appExterne();
+    }
+
+    /** @param array<string, mixed> $config */
+    private function appExterne(array $config = []): App
+    {
+        return $this->createApp(array_replace_recursive([
+            'external_login' => [
+                'google' => ['client_id' => self::GOOGLE],
+                'apple' => ['client_id' => self::APPLE],
+                'jwks_cache_dir' => null,
+            ],
+        ], $config), null, ['httpFetcher' => $this->fournisseur]); // faux fournisseur : clés publiques
+    }
+
+    /**
+     * Début de connexion : paramètres envoyés au fournisseur.
+     *
+     * @return array{state: string, nonce: string, location: string}
+     */
+    private function commencer(HttpClient $client, string $fournisseur = 'google', string $requete = 'mode=web'): array
+    {
+        $r = $client->get('/auth/external/' . $fournisseur . '/start?' . $requete);
+        self::assertSame(303, $r->status(), $r->body());
+        $location = (string) $r->header('Location');
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $params);
+        return ['state' => (string) $params['state'], 'nonce' => (string) $params['nonce'], 'location' => $location];
+    }
+
+    /** @param array<string, mixed> $revendications */
+    private function jeton(string $nonce, array $revendications = [], string $fournisseur = 'google'): string
+    {
+        $maintenant = $this->clock->now()->getTimestamp();
+        return $this->fournisseur->jeton($revendications + [
+            'iss' => $fournisseur === 'apple' ? 'https://appleid.apple.com' : 'https://accounts.google.com',
+            'aud' => $fournisseur === 'apple' ? self::APPLE : self::GOOGLE,
+            'sub' => '1234567890',
+            'email' => 'camille@gmail.example',
+            'email_verified' => true,
+            'name' => 'Camille Martin',
+            'nonce' => $nonce,
+            'iat' => $maintenant,
+            'exp' => $maintenant + 3600,
+        ]);
+    }
+
+    /** @param array<string, string> $champs */
+    private function retour(HttpClient $client, string $fournisseur, array $champs): TestResponse
+    {
+        return $client->request('POST', '/auth/external/' . $fournisseur . '/callback', null, [
+            'Content-Type' => 'application/x-www-form-urlencoded',
+            'Sec-Fetch-Site' => 'cross-site',
+        ], http_build_query($champs));
+    }
+
+    /** Connexion web jusqu'au ticket rendu à la page. */
+    private function ticketWeb(HttpClient $client, array $revendications = [], string $fournisseur = 'google'): string
+    {
+        $debut = $this->commencer($client, $fournisseur);
+        $r = $this->retour($client, $fournisseur, ['state' => $debut['state'], 'id_token' => $this->jeton($debut['nonce'], $revendications, $fournisseur)]);
+        self::assertSame(303, $r->status(), $r->body());
+        $location = (string) $r->header('Location');
+        self::assertStringStartsWith('https://vetnutri.test/#externe=', $location);
+        return substr($location, strlen('https://vetnutri.test/#externe='));
+    }
+
+    /** @return array<string, mixed> */
+    private static function formulaire(array $autres = []): array
+    {
+        return $autres + [
+            'register' => true,
+            'displayName' => 'Dr Camille Martin',
+            'profession' => 'veterinaire',
+            'acceptTerms' => true,
+            'termsVersion' => Terms::VERSION,
+        ];
+    }
+
+    public function testFournisseursConfiguresSeulement(): void
+    {
+        self::assertSame(['providers' => ['google', 'apple']], $this->client()->get('/auth/external/providers')->json());
+        $this->app = $this->appExterne(['external_login' => ['apple' => ['client_id' => null]]]);
+        self::assertSame(['providers' => ['google']], $this->client()->get('/auth/external/providers')->json());
+        self::assertSame(404, $this->client()->get('/auth/external/apple/start?mode=web')->status());
+    }
+
+    public function testDemandeEnvoyeeAuFournisseur(): void
+    {
+        $client = $this->client();
+        $debut = $this->commencer($client);
+        self::assertStringStartsWith('https://accounts.google.com/o/oauth2/v2/auth?', $debut['location']);
+        parse_str((string) parse_url($debut['location'], PHP_URL_QUERY), $p);
+        self::assertSame(self::GOOGLE, $p['client_id']);
+        self::assertSame('https://vetnutri.test/api/v1/auth/external/google/callback', $p['redirect_uri']);
+        self::assertSame('form_post', $p['response_mode']);
+        self::assertSame('id_token', $p['response_type']);
+        self::assertNotNull($client->cookie(ExternalLogins::COOKIE_NAME), 'cookie qui lie la connexion au navigateur');
+        // Seules des empreintes sont gardées
+        $ligne = $this->db()->fetchOne('SELECT * FROM external_logins');
+        self::assertSame(hash('sha256', $debut['state']), $ligne['id']);
+        self::assertSame(hash('sha256', (string) $client->cookie(ExternalLogins::COOKIE_NAME)), $ligne['binding_hash']);
+
+        $apple = $this->commencer($this->client(), 'apple');
+        parse_str((string) parse_url($apple['location'], PHP_URL_QUERY), $p);
+        self::assertSame('code id_token', $p['response_type']);
+        self::assertSame('name email', $p['scope']);
+    }
+
+    public function testInscriptionPuisConnexionWeb(): void
+    {
+        $client = $this->client();
+        $ticket = $this->ticketWeb($client);
+
+        $r = $client->post('/auth/external/complete', ['ticket' => $ticket]);
+        self::assertSame(409, $r->status());
+        self::assertSame('registration_required', $r->error());
+        self::assertSame('camille@gmail.example', $r->json()['email']);
+        self::assertSame('Camille Martin', $r->json()['displayName']);
+
+        // Formulaire incomplet : la connexion reste utilisable
+        self::assertSame(422, $client->post('/auth/external/complete', ['ticket' => $ticket] + self::formulaire(['acceptTerms' => false]))->status());
+
+        $r = $client->post('/auth/external/complete', ['ticket' => $ticket] + self::formulaire());
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertTrue($r->json()['created']);
+        self::assertSame(User::STATUS_PENDING_ADMIN, $r->json()['status'], 'adresse confirmée, validation par un administrateur');
+        $user = $this->app->users()->findByEmail('camille@gmail.example');
+        self::assertNotNull($user);
+        self::assertNotNull($user->emailVerifiedAt);
+        self::assertSame(Terms::VERSION, $user->termsVersion);
+        self::assertNotNull($client->cookie(SessionManager::COOKIE_NAME));
+        self::assertNull($client->cookie(ExternalLogins::COOKIE_NAME), 'cookie de la connexion effacé');
+        self::assertCount(0, $this->mailer->sent(), 'aucun courriel de confirmation');
+        // Le sujet du fournisseur n'est gardé qu'en index aveugle
+        $identite = $this->db()->fetchOne('SELECT * FROM user_identities');
+        self::assertSame($user->id, $identite['user_id']);
+        self::assertStringNotContainsString('1234567890', (string) json_encode($identite));
+
+        // Ticket à usage unique
+        self::assertSame(410, $client->post('/auth/external/complete', ['ticket' => $ticket])->status());
+
+        // Connexion suivante : même compte, sans formulaire
+        $autre = $this->client();
+        $r = $autre->post('/auth/external/complete', ['ticket' => $this->ticketWeb($autre)]);
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertFalse($r->json()['created']);
+        self::assertSame($user->id, $r->json()['user']['id']);
+
+        $export = $this->app->accounts()->export($this->app->users()->requireById($user->id));
+        self::assertSame('google', $export['externalIdentities'][0]['provider']);
+        self::assertSame('camille@gmail.example', $export['externalIdentities'][0]['email']);
+    }
+
+    public function testTicketInutilisableDansUnAutreNavigateur(): void
+    {
+        $this->createUser('camille@gmail.example');
+        $ticket = $this->ticketWeb($this->client());
+        // Lien de retour transmis à quelqu'un d'autre : il ne le connecte pas au compte de son auteur
+        $r = $this->client()->post('/auth/external/complete', ['ticket' => $ticket]);
+        self::assertSame(410, $r->status());
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM sessions'));
+    }
+
+    public function testCompteExistantRelieEtDoubleAuthentification(): void
+    {
+        $user = $this->createUser('camille@gmail.example');
+        $client = $this->client();
+        $r = $client->post('/auth/external/complete', ['ticket' => $this->ticketWeb($client)]);
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertSame($user->id, $r->json()['user']['id']);
+        self::assertSame('active', $r->json()['status']);
+        $courriel = $this->mailer->last();
+        self::assertNotNull($courriel);
+        self::assertSame('camille@gmail.example', $courriel->to);
+        self::assertStringContainsString('Google', $courriel->subject);
+
+        // Double authentification activée : le code reste exigé
+        $secret = $this->app->twoFactor()->setup($user->id, $user->email)['secret'];
+        $this->app->twoFactor()->confirm($user->id, Totp::code($secret, $this->clock->now()->getTimestamp()));
+        $client = $this->client();
+        $ticket = $this->ticketWeb($client);
+        self::assertSame('totp_required', $client->post('/auth/external/complete', ['ticket' => $ticket])->error());
+        self::assertSame('invalid_totp', $client->post('/auth/external/complete', ['ticket' => $ticket, 'totp' => '000000'])->error());
+        $this->clock->advance(31);
+        $r = $client->post('/auth/external/complete', ['ticket' => $ticket, 'totp' => Totp::code($secret, $this->clock->now()->getTimestamp())]);
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertTrue($r->json()['session']['totpVerified']);
+    }
+
+    public function testCompteDesactiveRefuse(): void
+    {
+        $this->createUser('camille@gmail.example', User::STATUS_DISABLED);
+        $client = $this->client();
+        self::assertSame('account_disabled', $client->post('/auth/external/complete', ['ticket' => $this->ticketWeb($client)])->error());
+    }
+
+    public function testInscriptionJamaisConfirmeeRemplacee(): void
+    {
+        // Un tiers a saisi l'adresse sans pouvoir la confirmer
+        $pirate = $this->createUser('camille@gmail.example', User::STATUS_PENDING_EMAIL, 'Usurpateur');
+        $client = $this->client();
+        $ticket = $this->ticketWeb($client);
+        self::assertSame('registration_required', $client->post('/auth/external/complete', ['ticket' => $ticket])->error());
+        $r = $client->post('/auth/external/complete', ['ticket' => $ticket] + self::formulaire());
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertSame($pirate->id, $r->json()['user']['id']);
+        $user = $this->app->users()->requireById($pirate->id);
+        self::assertSame('Dr Camille Martin', $user->displayName);
+        self::assertFalse($this->app->passwords()->verify(self::PASSWORD, $user->passwordHash), 'mot de passe du tiers remplacé');
+    }
+
+    public function testAdresseNonVerifieeRefusee(): void
+    {
+        $client = $this->client();
+        $r = $client->post('/auth/external/complete', ['ticket' => $this->ticketWeb($client, ['email_verified' => false])]);
+        self::assertSame(422, $r->status());
+        self::assertSame('external_email_unverified', $r->error());
+    }
+
+    public function testApplicationInstalleeAvecConfirmationDansLeNavigateur(): void
+    {
+        $secret = bin2hex(random_bytes(32));
+        $empreinte = hash('sha256', $secret);
+        $navigateur = $this->client();
+        $application = $this->client();
+        $debut = $this->commencer($navigateur, 'apple', 'mode=app&handoff=' . $empreinte);
+        self::assertNull($navigateur->cookie(ExternalLogins::COOKIE_NAME));
+
+        $attente = $application->post('/auth/external/complete', ['handoff' => $secret, 'remember' => true]);
+        self::assertSame(409, $attente->status());
+        self::assertSame('external_login_pending', $attente->error());
+
+        // Apple : nom transmis à part, à la première autorisation
+        $page = $this->retour($navigateur, 'apple', [
+            'state' => $debut['state'],
+            'id_token' => $this->jeton($debut['nonce'], ['name' => null, 'email' => 'x7@privaterelay.appleid.com', 'email_verified' => 'true'], 'apple'),
+            'code' => 'ignoré',
+            'user' => '{"name":{"firstName":"Camille","lastName":"Martin"},"email":"x7@privaterelay.appleid.com"}',
+        ]);
+        self::assertSame(200, $page->status());
+        self::assertStringStartsWith('text/html', (string) $page->header('Content-Type'));
+        self::assertStringContainsString(ExternalLogins::codeDeControle($empreinte), $page->body());
+        self::assertStringNotContainsString('<script', $page->body());
+        preg_match('/name="token" value="([^"]+)"/', $page->body(), $m);
+
+        // Pas encore confirmé dans le navigateur : l'application attend toujours
+        self::assertSame('external_login_pending', $application->post('/auth/external/complete', ['handoff' => $secret])->error());
+        $confirme = $navigateur->request('POST', '/auth/external/confirm', null, ['Content-Type' => 'application/x-www-form-urlencoded', 'Sec-Fetch-Site' => 'same-origin'], http_build_query(['token' => $m[1]]));
+        self::assertSame(200, $confirme->status());
+        self::assertSame(410, $navigateur->request('POST', '/auth/external/confirm', null, ['Content-Type' => 'application/x-www-form-urlencoded'], http_build_query(['token' => $m[1]]))->status());
+
+        $r = $application->post('/auth/external/complete', ['handoff' => $secret, 'remember' => true]);
+        self::assertSame('registration_required', $r->error());
+        self::assertSame('Camille Martin', $r->json()['displayName']);
+        $r = $application->post('/auth/external/complete', ['handoff' => $secret, 'remember' => true] + self::formulaire());
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertSame('x7@privaterelay.appleid.com', $r->json()['user']['email']);
+        self::assertSame(1, (int) $this->db()->fetchValue('SELECT persistent FROM sessions'), 'session durable de l\'application');
+        self::assertSame(410, $application->post('/auth/external/complete', ['handoff' => $secret])->status());
+    }
+
+    public function testJetonsRefuses(): void
+    {
+        $cas = [
+            'audience' => ['aud' => 'autre-client'],
+            'émetteur' => ['iss' => 'https://faux.example'],
+            'nonce' => ['nonce' => 'autre-nonce'],
+            'expiré' => ['exp' => $this->clock->now()->getTimestamp() - 600],
+        ];
+        foreach ($cas as $nom => $revendications) {
+            $client = $this->client();
+            $debut = $this->commencer($client);
+            $r = $this->retour($client, 'google', ['state' => $debut['state'], 'id_token' => $this->jeton($debut['nonce'], $revendications)]);
+            self::assertSame(401, $r->status(), $nom);
+            self::assertStringContainsString('#externe-erreur=external_login_invalid', $r->body(), $nom);
+        }
+        // Signature d'une autre clé
+        $client = $this->client();
+        $debut = $this->commencer($client);
+        $autreCle = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+        $maintenant = $this->clock->now()->getTimestamp();
+        $faux = $this->fournisseur->jeton(['iss' => 'https://accounts.google.com', 'aud' => self::GOOGLE, 'sub' => '1', 'nonce' => $debut['nonce'], 'exp' => $maintenant + 60], [], $autreCle);
+        self::assertSame(401, $this->retour($client, 'google', ['state' => $debut['state'], 'id_token' => $faux])->status());
+        // Algorithme « none »
+        $client = $this->client();
+        $debut = $this->commencer($client);
+        $sansSignature = FauxFournisseurIdentite::b64('{"alg":"none","kid":"cle-de-test"}') . '.' . FauxFournisseurIdentite::b64((string) json_encode(['iss' => 'https://accounts.google.com', 'aud' => self::GOOGLE, 'sub' => '1', 'nonce' => $debut['nonce'], 'exp' => $maintenant + 60])) . '.';
+        self::assertSame(401, $this->retour($client, 'google', ['state' => $debut['state'], 'id_token' => $sansSignature])->status());
+        // State inconnu, annulation
+        self::assertSame(410, $this->retour($this->client(), 'google', ['state' => 'inconnu', 'id_token' => 'x.y.z'])->status());
+        self::assertSame(400, $this->retour($this->client(), 'google', ['error' => 'access_denied', 'state' => 'x'])->status());
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM user_identities'));
+    }
+
+    public function testConnexionExpireeEtPurgee(): void
+    {
+        $client = $this->client();
+        $debut = $this->commencer($client);
+        $this->clock->advance(ExternalLogins::DUREE + 1);
+        self::assertSame(410, $this->retour($client, 'google', ['state' => $debut['state'], 'id_token' => $this->jeton($debut['nonce'])])->status());
+        self::assertSame(1, $this->app->purger()->run()['externalLogins']);
+    }
+
+    public function testRetourRefuseSansFormulaire(): void
+    {
+        // Le corps JSON reste refusé ailleurs : seule la route de retour accepte un formulaire
+        $r = $this->client()->request('POST', '/auth/login', null, ['Content-Type' => 'application/x-www-form-urlencoded'], 'email=a&password=b');
+        self::assertSame(415, $r->status());
+    }
+}

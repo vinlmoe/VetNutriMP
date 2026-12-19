@@ -3826,6 +3826,20 @@
         "admin.extraction.espece.FELIN": "Wild feline",
         "admin.extraction.espece.CANIN": "Wild canine",
         "admin.extraction.espece.HERBIVORE": "Herbivore",
-        "admin.extraction.espece.FOLIVORE": "Folivore"
+        "admin.extraction.espece.FOLIVORE": "Folivore",
+        "externe.ou": "or",
+        "externe.continuerAvec": "Continue with %1$s",
+        "externe.app.attente": "Finish signing in with %1$s in your browser. It will ask you to confirm this code:",
+        "externe.app.verifierCode": "Only confirm if the browser shows exactly the same code.",
+        "externe.app.rouvrir": "Open the browser again",
+        "externe.annuler": "Cancel",
+        "externe.inscription.titre": "Complete your registration",
+        "externe.inscription.intro": "No VetNutri account uses the address of your %1$s account (%2$s) yet; it is already verified. Complete your registration; it may still await an administrator's approval.",
+        "externe.inscription.nomRequis": "Enter your name.",
+        "externe.erreur.annulee": "Sign-in cancelled.",
+        "externe.erreur.expiree": "The sign-in has expired: please start again.",
+        "externe.erreur.indisponible": "This sign-in method is not offered by this server.",
+        "externe.erreur.refusee": "The identity provider did not confirm your identity.",
+        "externe.erreur.navigateur": "The browser could not be opened."
     }
 }
