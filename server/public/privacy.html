@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   À FAIRE RELIRE PAR UN JURISTE OU UN DÉLÉGUÉ À LA PROTECTION DES DONNÉES (DPO) AVANT MISE EN LIGNE.
-  Version publiée de docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex (source de rédaction) ; version 2026-12-14
+  Version publiée de docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex (source de rédaction) ; version 2026-12-19
   (VetNutri\Legal\Terms::VERSION, VERSION_CONDITIONS de l'application) : changer les trois ensemble.
   Les éléments entre crochets sont à compléter par l'éditeur. Aucun script (CSP du site).
 -->
@@ -26,7 +26,7 @@ code { font-size: .9em; }
 <main>
 <nav><a href="/">VetNutri</a> <a href="/privacy.html">Privacy</a> <a href="/terms.html">Terms of use</a> <a href="/confidentialite.html" hreflang="fr">Français</a></nav>
 <h1>Privacy policy</h1>
-<p class="version">Version of 2026-12-14. The French version is the reference text.</p>
+<p class="version">Version of 2026-12-19. The French version is the reference text.</p>
 
 <h2>1. Who processes your data</h2>
 <p>VetNutri is published by [company name, legal form, address, registration number] (“the publisher”). Data protection contact: [dedicated e-mail address].</p>
@@ -38,6 +38,7 @@ code { font-size: .9em; }
 <h2>2. Data processed</h2>
 <dl>
 <dt>Account</dt><dd>Display name, e-mail address, profession, registration number (optional), password hash (never the password), two-factor secret and recovery codes (encrypted or hashed), accepted terms version and acceptance date, sign-up, validation and last sign-in dates.</dd>
+<dt>Sign-in with Google or Apple</dt><dd>If you use it: your account identifier at the provider (kept only as a hash), the email address sent by the provider (encrypted), dates of linking and last use. The name sent is only used to prefill the registration form. During sign-in (10 minutes at most), the server keeps this information, encrypted, while it attaches you to your account.</dd>
 <dt>Security</dt><dd>Open sessions (dates; the token is only stored as a hash); sign-in attempts counted by hashes of the address and network address, never in clear text.</dd>
 <dt>Workspaces</dt><dd>Name and contact details of a practice or school, members and roles, invitation keys (hash only).</dd>
 <dt>Clients and animals</dt><dd>Owner name, animal name, species, breed, sex, date of birth, weighings, consultations, rations, reports and free texts entered by you.</dd>
@@ -63,6 +64,7 @@ code { font-size: .9em; }
 <h2>6. Third-party services</h2>
 <ul>
 <li><strong>Web version</strong>: the rendering engine downloads from Google (<code>fonts.gstatic.com</code>) the fonts for characters missing from its base font (Chinese, superscripts). This request discloses the browser's network address; no account or workspace data is sent.</li>
+<li><strong>Sign-in with Google or Apple</strong> (optional, at your initiative): your browser is sent to Google (<code>accounts.google.com</code>) or Apple (<code>appleid.apple.com</code>), which identifies you under its own privacy rules and learns that you are signing in to VetNutri. In return, the publisher only receives an account identifier, your email address (with an indication that it is verified) and your name; no workspace data is sent to the provider. With “Hide My Email”, Apple sends a relay address. The server also reads these providers' public keys to check their signature, without any personal data. You can always sign in with your email address and password instead.</li>
 <li><strong>Installed apps</strong>: the update check reads a file on <code>www.vetbrain.fr</code>; sharing a record by link or QR code, only at your request, sends the shared file to the jsonbin.io service.</li>
 </ul>
 
@@ -73,6 +75,7 @@ code { font-size: .9em; }
 <ul>
 <li>Account and workspace data: while the account is open; erased immediately when the account is deleted, then from backups as they rotate ([30 days] rolling).</li>
 <li>Unvalidated sign-up: deleted after 30 days.</li>
+<li>Link with a Google or Apple account: as long as the account is open, erased with it; sign-in in progress: 10 minutes.</li>
 <li>Sessions: 12 hours at most; sign-in attempts: [24 hours].</li>
 <li>Administration log (no personal data in clear text): [5 years].</li>
 <li>Exam copies and grades: as long as the school keeps them, or until the student's account is deleted.</li>
@@ -81,13 +84,13 @@ code { font-size: .9em; }
 <h2 id="rights">9. Your rights</h2>
 <p>You have the rights of access, rectification, erasure, restriction, portability and objection, and the right to withdraw research consent. From “My account” (web version: Settings &gt; Account; installed apps: Settings &gt; Account and synchronisation):</p>
 <ul>
-<li><strong>Export my data</strong>: JSON file with your profile, memberships, the workspaces of which you are the only member with all their data in clear text, your proposals, research decisions, enrolments and exam copies;</li>
+<li><strong>Export my data</strong>: JSON file with your profile, memberships, the workspaces of which you are the only member with all their data in clear text, your proposals, research decisions, enrolments and exam copies, your linked Google or Apple accounts;</li>
 <li><strong>Delete my account</strong>, confirmed by your password (and two-factor code if enabled): your personal workspace and the workspaces of which you are the only member are erased; you leave the others, which keep their data without your name as author. If you are the only manager of a practice or school with other members, first hand this role over to a member.</li>
 </ul>
 <p>Your clients exercise their rights over their animal's data with you; the publisher helps you answer. Other requests: [contact]. You may lodge a complaint with the CNIL (<a href="https://www.cnil.fr">www.cnil.fr</a>).</p>
 
 <h2>10. Cookies and local storage</h2>
-<p>A single cookie, strictly necessary for the session (<code>__Host-vn_session</code>); no advertising tracker or audience measurement. The web version keeps no data on the device. Installed apps keep their data on the device and, when linked to an account, synchronise it with the server.</p>
+<p>Only strictly necessary cookies: the session (<code>__Host-vn_session</code>), the known device, which avoids a lockout after sign-in attempts from elsewhere (<code>__Host-vn_device</code>, 180 days), and, for the duration of a sign-in with Google or Apple, the link between the browser and that sign-in (<code>__Host-vn_external</code>, 10 minutes); no advertising tracker or audience measurement. The web version keeps no data on the device. Installed apps keep their data on the device and, when linked to an account, synchronise it with the server.</p>
 
 <h2>11. Changes</h2>
 <p>Any change to this policy or to the terms of use changes their version date; it is shown at sign-in and must be accepted to continue. A change to section 7 requires a new research consent.</p>
