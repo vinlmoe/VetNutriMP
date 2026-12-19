@@ -43,6 +43,12 @@ class ConteneurWeb(
 
     /** Page ouverte par le lien d'un courriel d'invitation (`…/#inscription`) : formulaire d'inscription d'abord. */
     var inscriptionDemandee: Boolean = false
+
+    /** Retour d'une connexion par Google ou Apple (`…/#externe=<ticket>`), lu au démarrage de la session. */
+    var ticketConnexionExterne: String? = null
+
+    /** Connexion par Google ou Apple interrompue (`…/#externe-erreur=<code>`). */
+    var erreurConnexionExterne: String? = null
     val magasin = MagasinEnLigne(api)
 
     private val lecture = chargerInstantane ?: { client -> InstantaneTexte(client.instantaneTexte(allege = true)) }

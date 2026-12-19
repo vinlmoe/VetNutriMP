@@ -177,6 +177,7 @@ private fun DialogueCompteApplication(service: SynchronisationService, onFermer:
                                     modifier = Modifier.fillMaxWidth()
                             )
                         }
+                        fr.vetbrain.vetnutri_mp.View.ConnexionExterneApplication(viewModel, serveur, enabled = !ecran.actionEnCours)
                         TextButton(onClick = { uri.openUri(serveur) }) { Text(translate("compte.rapide.creer")) }
                     }
                     ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }

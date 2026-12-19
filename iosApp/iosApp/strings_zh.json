@@ -2013,6 +2013,8 @@
         "sync.changement.titre": "更换空间？",
         "sync.changement.message": "本设备的数据属于“%1$s”。切换到“%2$s”后，设备将离开“%1$s”：尚未发送的修改仍属于“%1$s”（只有在设备重新关联到该空间时才会发送），其他数据将发送到“%2$s”。",
         "sync.changement.confirmer": "更换空间",
+        "sync.changement.messageBase": "每个空间在本设备上都有自己的数据库。“%1$s”保留自己的数据库（其修改将在下次打开时发送）；“%2$s”在自己的数据库中打开：第一次会下载共享数据库和该空间的档案。",
+        "sync.msg.basculeEspace": "空间“%1$s”已在其自己的数据库中打开。",
         "sync.envoi.titre": "将本设备的数据发送到“%1$s”？",
         "sync.envoi.changement": "更换空间：当前关联将被放弃。",
         "sync.envoi.contenu": "本设备上的数据：",
@@ -3086,6 +3088,20 @@
         "admin.extraction.espece.FELIN": "野生猫科动物",
         "admin.extraction.espece.CANIN": "野生犬科动物",
         "admin.extraction.espece.HERBIVORE": "食草动物",
-        "admin.extraction.espece.FOLIVORE": "食叶动物"
+        "admin.extraction.espece.FOLIVORE": "食叶动物",
+        "externe.ou": "或",
+        "externe.continuerAvec": "使用 %1$s 继续",
+        "externe.app.attente": "请在浏览器中完成 %1$s 登录。浏览器会要求您确认此代码：",
+        "externe.app.verifierCode": "仅当浏览器显示完全相同的代码时才确认。",
+        "externe.app.rouvrir": "重新打开浏览器",
+        "externe.annuler": "取消",
+        "externe.inscription.titre": "完成注册",
+        "externe.inscription.intro": "尚无 VetNutri 账户使用您的 %1$s 账户地址（%2$s，已验证）。请完成注册；注册可能仍需管理员审核。",
+        "externe.inscription.nomRequis": "请填写您的姓名。",
+        "externe.erreur.annulee": "登录已取消。",
+        "externe.erreur.expiree": "登录已过期：请重新开始。",
+        "externe.erreur.indisponible": "此服务器不提供该登录方式。",
+        "externe.erreur.refusee": "身份提供方未确认您的身份。",
+        "externe.erreur.navigateur": "无法打开浏览器。"
     }
 }

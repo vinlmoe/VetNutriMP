@@ -107,6 +107,19 @@ final class MailTemplates
         ) . self::SIGNATURE);
     }
 
+    /** Courriel d'information : un compte Google ou Apple est désormais lié au compte. */
+    public function externalIdentityLinked(string $to, ?string $nom, string $fournisseur): Message
+    {
+        return new Message($to, 'Connexion avec ' . $fournisseur . ' activée — VetNutri', sprintf(
+            "%s\n\nVotre compte VetNutri vient d'être relié à votre compte %s, qui utilise la même adresse : vous pouvez désormais vous connecter avec « Continuer avec %s ». Votre mot de passe et votre double authentification restent valables.\n\nSi vous n'êtes pas à l'origine de cette connexion, sécurisez votre compte %s et changez votre mot de passe VetNutri (« Mot de passe oublié ») :\n\n%s",
+            self::salutation($nom),
+            $fournisseur,
+            $fournisseur,
+            $fournisseur,
+            $this->baseUrl . '/connexion'
+        ) . self::SIGNATURE);
+    }
+
     public function totpReset(string $to, ?string $nom): Message
     {
         return new Message($to, 'Double authentification réinitialisée — VetNutri', sprintf(

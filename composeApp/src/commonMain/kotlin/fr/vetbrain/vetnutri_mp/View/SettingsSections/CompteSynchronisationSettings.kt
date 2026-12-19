@@ -227,6 +227,8 @@ private fun Reglages(etat: EtatSynchronisation, ecran: EcranSync, viewModel: Syn
                     enabled = !ecran.actionEnCours,
                     colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
             ) { Text(translate("sync.connexion.seConnecter")) }
+            // Continuer avec Google / Apple (connexion dans le navigateur du système)
+            fr.vetbrain.vetnutri_mp.View.ConnexionExterneApplication(viewModel, etat.adresseServeur, enabled = !ecran.actionEnCours)
         }
     }
 

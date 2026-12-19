@@ -265,7 +265,27 @@ final class AccountService
             'researchDecisions' => $this->decisionsRecherche($user->id),
             'schools' => $this->ecoles($user->id),
             'examSubmissions' => $this->remises($user->id),
+            // Comptes Google ou Apple liés (connexion par un fournisseur d'identité)
+            'externalIdentities' => $this->identitesExternes($user->id),
         ];
+    }
+
+    /**
+     * Comptes Google ou Apple liés : fournisseur, adresse transmise, dates (table absente : aucun).
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function identitesExternes(string $userId): array
+    {
+        if (!$this->db->tableExists('user_identities')) {
+            return [];
+        }
+        return array_map(fn (array $l): array => [
+            'provider' => (string) $l['provider'],
+            'email' => $this->cipher->decryptNullable(null, 'user_identities', 'email_enc', (string) $l['id'], $l['email_enc'] === null ? null : (string) $l['email_enc']),
+            'createdAt' => Dates::dbToIso((string) $l['created_at']),
+            'lastUsedAt' => Dates::dbToIso($l['last_used_at'] === null ? null : (string) $l['last_used_at']),
+        ], $this->db->fetchAll('SELECT id, provider, email_enc, created_at, last_used_at FROM user_identities WHERE user_id = ? ORDER BY created_at', [$userId]));
     }
 
     /**

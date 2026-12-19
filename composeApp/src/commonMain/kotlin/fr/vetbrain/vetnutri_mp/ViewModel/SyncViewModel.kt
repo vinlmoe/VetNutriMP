@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.minutes
 
 /** Premier envoi demandé : espace visé, aperçu des données, changement d'espace ou non. */
 data class EnvoiDemande(val espace: EspaceApi, val apercu: ApercuEnvoiInitial, val changementEspace: Boolean)
@@ -41,6 +42,18 @@ data class EcranSync(
         val refus: List<RefusAffiche> = emptyList(),
         val propositions: List<PropositionApi>? = null,
         val erreurPropositions: String? = null
+)
+
+/**
+ * Connexion par Google ou Apple en cours dans le navigateur du système : code de contrôle montré,
+ * puis code de double authentification ou formulaire d'inscription si le serveur les demande.
+ */
+data class EtatConnexionExterne(
+        val demande: fr.vetbrain.vetnutri_mp.Compte.DemandeConnexionExterne,
+        val codeRequis: Boolean = false,
+        val inscription: fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne.InscriptionRequise? = null,
+        val erreur: String? = null,
+        val enCours: Boolean = false
 )
 
 /**
@@ -93,6 +106,116 @@ class SyncViewModel(
                 echec(r.message)
             }
             is ResultatConnexion.Erreur -> echec(r.message)
+        }
+    }
+
+    // --- Connexion par Google ou Apple ----------------------------------------------------------
+
+    private val _fournisseurs = MutableStateFlow<List<String>>(emptyList())
+
+    /** Fournisseurs d'identité proposés par le serveur (boutons « Continuer avec … »). */
+    val fournisseurs: StateFlow<List<String>> = _fournisseurs.asStateFlow()
+
+    private val _externe = MutableStateFlow<EtatConnexionExterne?>(null)
+    val connexionExterne: StateFlow<EtatConnexionExterne?> = _externe.asStateFlow()
+
+    private var attenteExterne: Job? = null
+
+    fun chargerFournisseurs() {
+        scope.launch { _fournisseurs.value = service.fournisseursExternes() }
+    }
+
+    /**
+     * Ouvre la connexion [fournisseur] dans le navigateur ([ouvrir]) puis attend qu'elle y soit
+     * confirmée (interrogation du serveur toutes les [INTERVALLE_ATTENTE_MS], 10 minutes au plus).
+     */
+    fun commencerConnexionExterne(fournisseur: String, ouvrir: (String) -> Unit) {
+        annulerConnexionExterne()
+        attenteExterne = scope.launch {
+            val demande = service.commencerConnexionExterne(fournisseur)
+                    ?: return@launch echec(etat.value.derniereErreur ?: translate("externe.erreur.indisponible"))
+            _externe.value = EtatConnexionExterne(demande)
+            _ecran.update { it.copy(erreur = null, message = null) }
+            try {
+                ouvrir(demande.adresse)
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                AppLog.w("SyncViewModel", "Navigateur non ouvert : ${e.message}")
+                _externe.value = null
+                return@launch echec(translate("externe.erreur.navigateur"))
+            }
+            val fin = kotlin.time.TimeSource.Monotonic.markNow() + 10.minutes
+            while (fin.hasNotPassedNow()) {
+                kotlinx.coroutines.delay(INTERVALLE_ATTENTE_MS)
+                val courant = _externe.value ?: return@launch
+                if (courant.demande !== demande || courant.codeRequis || courant.inscription != null) return@launch
+                if (traiterExterne(demande, service.terminerConnexionExterne(demande))) return@launch
+            }
+            _externe.value = null
+            echec(translate("externe.erreur.expiree"))
+        }
+    }
+
+    /** Code de double authentification demandé pour terminer la connexion. */
+    fun envoyerCodeExterne(code: String) = finirExterne(codeTotp = normaliserCodeDoubleAuthentification(code).takeIf { it.isNotBlank() })
+
+    /** Formulaire d'inscription d'un compte créé avec Google ou Apple. */
+    fun inscrireExterne(inscription: fr.vetbrain.vetnutri_mp.Compte.InscriptionExterne) {
+        inscription.manque()?.let { cle -> return _externe.update { it?.copy(erreur = translate(cle)) } }
+        finirExterne(inscription = inscription)
+    }
+
+    fun annulerConnexionExterne() {
+        attenteExterne?.cancel()
+        attenteExterne = null
+        _externe.value = null
+    }
+
+    private fun finirExterne(codeTotp: String? = null, inscription: fr.vetbrain.vetnutri_mp.Compte.InscriptionExterne? = null) {
+        val courant = _externe.value ?: return
+        if (courant.enCours) return
+        _externe.value = courant.copy(enCours = true, erreur = null)
+        scope.launch {
+            traiterExterne(courant.demande, service.terminerConnexionExterne(courant.demande, codeTotp, inscription))
+        }
+    }
+
+    /** Applique la réponse du serveur ; vrai quand l'attente est finie (connecté, formulaire ou échec). */
+    private fun traiterExterne(
+            demande: fr.vetbrain.vetnutri_mp.Compte.DemandeConnexionExterne,
+            r: fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne
+    ): Boolean {
+        val courant = _externe.value?.takeIf { it.demande === demande } ?: return true
+        return when (r) {
+            is fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne.Connecte -> {
+                _externe.value = null
+                _ecran.update { it.copy(codeRequis = false) }
+                info(translate("sync.msg.connecte"))
+                chargerPropositions()
+                true
+            }
+            fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne.EnAttente -> {
+                _externe.value = courant.copy(enCours = false)
+                false
+            }
+            is fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne.CodeRequis -> {
+                _externe.value = courant.copy(codeRequis = true, enCours = false, erreur = null)
+                true
+            }
+            is fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne.InscriptionRequise -> {
+                _externe.value = courant.copy(inscription = r, enCours = false, erreur = null)
+                true
+            }
+            is fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne.Erreur -> {
+                if (r.definitive) {
+                    _externe.value = null
+                    echec(r.message)
+                    true
+                } else {
+                    _externe.value = courant.copy(enCours = false, erreur = r.message)
+                    courant.codeRequis || courant.inscription != null
+                }
+            }
         }
     }
 
@@ -231,6 +354,9 @@ class SyncViewModel(
     }
 
     companion object {
+        /** Interrogation du serveur pendant la connexion par Google ou Apple dans le navigateur. */
+        const val INTERVALLE_ATTENTE_MS = 2000L
+
         /**
          * Saisie du code de double authentification : code de l'application (chiffres) ou code de
          * secours du serveur (Base32, « ABCDE-FGHIJ ») ; lettres en majuscules, au plus 11 caractères.

@@ -8,6 +8,9 @@ fun origineDuSite(): String = js("window.location.origin")
 /** Ancre de l'adresse de la page (`#inscription` : lien d'un courriel d'invitation). */
 fun ancreDeLaPage(): String = js("(window.location.hash || '')")
 
+/** Retire l'ancre de l'adresse, sans recharger la page ni ajouter d'entrée à l'historique. */
+fun effacerAncreDeLaPage(): Unit = js("{ history.replaceState(null, '', window.location.pathname + window.location.search); }")
+
 /** Langue préférée du navigateur (`fr-FR`, `en-US`…). */
 fun langueDuNavigateur(): String = js("(navigator.language || 'fr')")
 

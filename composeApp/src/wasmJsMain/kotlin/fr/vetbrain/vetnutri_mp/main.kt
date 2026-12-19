@@ -16,6 +16,7 @@ import fr.vetbrain.vetnutri_mp.Utils.masquerAttente
 import fr.vetbrain.vetnutri_mp.Utils.noterErreursDejaSignalees
 import fr.vetbrain.vetnutri_mp.Utils.origineDuSite
 import fr.vetbrain.vetnutri_mp.Utils.ancreDeLaPage
+import fr.vetbrain.vetnutri_mp.Utils.effacerAncreDeLaPage
 import fr.vetbrain.vetnutri_mp.Utils.retirerCadreImpression
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.View.AppWeb
@@ -88,7 +89,13 @@ fun main() {
                 chargerInstantane = { InstantaneNavigateur.charger() }
         )
         conteneur.nettoyagePage = ::retirerCadreImpression
-        conteneur.inscriptionDemandee = ancreDeLaPage() == "#inscription"
+        val ancre = ancreDeLaPage()
+        conteneur.inscriptionDemandee = ancre == "#inscription"
+        // Retour d'une connexion par Google ou Apple : ticket à usage unique, retiré de l'adresse
+        // (historique, rechargement de la page) dès qu'il est lu.
+        if (ancre.startsWith("#externe=")) conteneur.ticketConnexionExterne = ancre.removePrefix("#externe=").takeIf { it.isNotBlank() }
+        if (ancre.startsWith("#externe-erreur=")) conteneur.erreurConnexionExterne = ancre.removePrefix("#externe-erreur=")
+        if (ancre.startsWith("#externe")) effacerAncreDeLaPage()
         // Connexion en vrais champs de la page (gestionnaire de mots de passe du navigateur)
         if (!fr.vetbrain.vetnutri_mp.Essai.galerieDemandee()) {
             fr.vetbrain.vetnutri_mp.Components.ConnexionNavigateur.formulaire = fr.vetbrain.vetnutri_mp.Utils.formulaireConnexionDeLaPage()

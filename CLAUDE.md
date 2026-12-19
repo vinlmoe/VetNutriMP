@@ -419,6 +419,24 @@ puis oublié. Textes `admin.extraction.…` (`admin.recherche.…` = champ de re
   valable 12 h seulement, après quoi l'administration redemande une connexion ; refusée à toute requête qui porte
   l'en-tête `Origin`, donc à une page web). Tests : `SessionManagerTest`, `AuthConnexionTest`.
 
+### Connexion avec Google ou Apple
+OpenID Connect sans secret client (serveur `Auth/External/`, migration 0026 : `user_identities`,
+`external_logins` ; routes `/auth/external/*`, configuration `external_login.<google|apple>.client_id` ;
+détails dans `server/README.md`, « Connexion avec un compte Google ou Apple »). Jeton d'identité RS256
+vérifié par `IdTokenVerifier` (JWKS, émetteur, audience, nonce) ; la route de retour (`formPost` de
+`Router`) est la seule qui admet un formulaire posté depuis un autre site. Compte retrouvé par l'identité
+liée, sinon relié par l'adresse vérifiée (compte confirmé), sinon `registration_required` puis formulaire
+(nom, type, école d'un enseignant, conditions) ; la double authentification reste exigée.
+Client : `Compte/ConnexionExterne.kt` (corps de `complete`, `resultat(ApiException)` qui lit
+`ApiException.corps`, code de contrôle calculé comme `ExternalLogins::codeDeControle`). Web : liens
+« Continuer avec … » du formulaire `#connexion` (`EtatFormulaireConnexion.adresseGoogle/Apple`), retour
+`#externe=<ticket>` lu par `main` puis effacé de l'adresse, `SessionWebViewModel.terminerConnexionExterne`
+(état `ConnexionExterne`). Applications : `SynchronisationService.commencerConnexionExterne` /
+`terminerConnexionExterne` (`SyncManager`, secret « handoff », session durable), `SyncViewModel`
+(attente toutes les 2 s, 10 min au plus), vue `View/ConnexionExterneComponents.kt`
+(`ConnexionExterneApplication`, dans Paramètres et le bouton de compte). Tests :
+`Compte/ConnexionExterneTest`, `server/tests/Integration/ConnexionExterneTest.php`.
+
 ### Défi anti-robot de l'inscription et plafond de requêtes
 - **Défi de l'inscription** (pas d'énigme visuelle : un programme les résout mieux qu'une personne) : preuve de
   calcul. Serveur : `Auth/RegistrationChallenge`, `POST /auth/register/challenge` → défi signé (HMAC, lié au

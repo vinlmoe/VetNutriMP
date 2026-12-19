@@ -115,6 +115,7 @@ final class Router
             Closure::fromCallable($handler),
             $auth,
             (bool) ($options['csrf'] ?? true),
+            (bool) ($options['formPost'] ?? false),
         );
     }
 

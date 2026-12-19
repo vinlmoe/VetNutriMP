@@ -14,6 +14,7 @@ declare(strict_types=1);
  */
 
 use VetNutri\Auth\AuthController;
+use VetNutri\Auth\External\ExternalLoginController;
 use VetNutri\Http\Router;
 
 return static function (Router $r): void {
@@ -24,6 +25,14 @@ return static function (Router $r): void {
     $r->post('/auth/login', AuthController::login(...), $public);
     $r->post('/auth/password/forgot', AuthController::forgotPassword(...), $public);
     $r->post('/auth/password/reset', AuthController::resetPassword(...), $public);
+
+    // Connexion par un compte Google ou Apple (voir VetNutri\Auth\External). Le retour du
+    // fournisseur et le bouton de confirmation de l'application sont des formulaires postés.
+    $r->get('/auth/external/providers', ExternalLoginController::providers(...), $public);
+    $r->get('/auth/external/{provider}/start', ExternalLoginController::start(...), $public);
+    $r->post('/auth/external/{provider}/callback', ExternalLoginController::callback(...), $public + ['formPost' => true]);
+    $r->post('/auth/external/confirm', ExternalLoginController::confirm(...), $public + ['formPost' => true]);
+    $r->post('/auth/external/complete', ExternalLoginController::complete(...), $public);
 
     $r->post('/auth/logout', AuthController::logout(...), ['auth' => Router::AUTH_SESSION]);
     $r->get('/auth/me', AuthController::me(...), ['auth' => Router::AUTH_SESSION]);

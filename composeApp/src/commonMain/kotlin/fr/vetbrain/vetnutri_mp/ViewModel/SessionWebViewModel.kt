@@ -33,6 +33,18 @@ sealed class EtatSessionWeb {
             val info: String? = null
     ) : EtatSessionWeb()
 
+    /**
+     * Retour d'une connexion par Google ou Apple (ticket de l'ancre de la page) : code de double
+     * authentification ou formulaire d'inscription si le serveur les demande.
+     */
+    data class ConnexionExterne(
+            val totpDemande: Boolean = false,
+            /** Aucun compte n'utilise l'adresse du fournisseur : formulaire d'inscription. */
+            val inscription: fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne.InscriptionRequise? = null,
+            val erreur: String? = null,
+            val enCours: Boolean = false
+    ) : EtatSessionWeb()
+
     /** Création d'un compte (case des conditions d'utilisation obligatoire). */
     data class Inscription(
             val erreur: String? = null,
@@ -103,10 +115,47 @@ class SessionWebViewModel(
         }
     }
 
-    /** Reprend la session ouverte dans ce navigateur, sinon affiche la connexion. */
-    fun demarrer() {
+    private val _fournisseurs = MutableStateFlow<List<String>>(emptyList())
+
+    /** Fournisseurs d'identité proposés par le serveur (boutons « Continuer avec Google / Apple »). */
+    val fournisseurs: StateFlow<List<String>> = _fournisseurs.asStateFlow()
+
+    private var fournisseursCharges = false
+
+    /**
+     * Lit une fois les fournisseurs d'identité du serveur, à l'affichage du formulaire de connexion
+     * (un serveur qui ne les connaît pas : aucun bouton).
+     */
+    fun chargerFournisseurs() {
+        if (fournisseursCharges) return
+        fournisseursCharges = true
         scope.launch {
-            _etat.value = try {
+            try {
+                _fournisseurs.value = api.fournisseursExternes()
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                fournisseursCharges = false
+                AppLog.d("SessionWebViewModel", "Fournisseurs d'identité inconnus : ${e.message}")
+            }
+        }
+    }
+
+    /** Ticket d'une connexion par Google ou Apple, rendu par le serveur dans l'ancre de la page. */
+    private var ticketExterne: String? = null
+
+    /**
+     * Reprend la session ouverte dans ce navigateur, sinon affiche la connexion. [ticketExterne] :
+     * retour d'une connexion par Google ou Apple ; [erreurExterne] : code d'erreur de ce retour.
+     */
+    fun demarrer(ticketExterne: String? = null, erreurExterne: String? = null) {
+        if (ticketExterne != null) {
+            this.ticketExterne = ticketExterne
+            _etat.value = EtatSessionWeb.ConnexionExterne()
+            terminerConnexionExterne()
+            return
+        }
+        scope.launch {
+            _etat.value = if (erreurExterne != null) EtatSessionWeb.Connexion(erreur = messageErreurExterne(erreurExterne)) else try {
                 apresConnexion(api.profil())
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
@@ -139,6 +188,55 @@ class SessionWebViewModel(
             }
         }
     }
+
+    /**
+     * Termine la connexion par Google ou Apple : [codeTotp] si le serveur l'a demandé,
+     * [inscription] si aucun compte n'utilise l'adresse du fournisseur.
+     */
+    fun terminerConnexionExterne(codeTotp: String = "", inscription: fr.vetbrain.vetnutri_mp.Compte.InscriptionExterne? = null) {
+        val ticket = ticketExterne ?: return
+        val courant = _etat.value as? EtatSessionWeb.ConnexionExterne ?: EtatSessionWeb.ConnexionExterne()
+        if (courant.enCours) return
+        inscription?.manque()?.let { return run { _etat.value = courant.copy(erreur = translate(it)) } }
+        _etat.value = courant.copy(enCours = true, erreur = null)
+        scope.launch {
+            val corps = fr.vetbrain.vetnutri_mp.Compte.ConnexionExterne.corpsFin(
+                    ticket = ticket, codeTotp = codeTotp.takeIf { courant.totpDemande }, inscription = inscription)
+            _etat.value = try {
+                val profil = api.terminerConnexionExterne(corps)
+                ticketExterne = null
+                apresConnexion(profil)
+            } catch (e: ApiException) {
+                when (val r = fr.vetbrain.vetnutri_mp.Compte.ConnexionExterne.resultat(e)) {
+                    is fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne.CodeRequis -> courant.copy(totpDemande = true, enCours = false, erreur = null)
+                    is fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne.InscriptionRequise -> courant.copy(inscription = r, enCours = false, erreur = null)
+                    is fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne.Erreur ->
+                        if (r.definitive) {
+                            ticketExterne = null
+                            EtatSessionWeb.Connexion(erreur = r.message)
+                        } else courant.copy(enCours = false, erreur = r.message, totpDemande = courant.totpDemande || e.code == "invalid_totp")
+                    else -> courant.copy(enCours = false, erreur = e.message)
+                }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                courant.copy(enCours = false, erreur = e.message ?: translate("web.connexion.impossible"))
+            }
+        }
+    }
+
+    /** Abandon de la connexion par Google ou Apple : retour à la connexion. */
+    fun annulerConnexionExterne() {
+        if (_etat.value !is EtatSessionWeb.ConnexionExterne) return
+        ticketExterne = null
+        _etat.value = EtatSessionWeb.Connexion()
+    }
+
+    private fun messageErreurExterne(code: String): String = translate(when (code) {
+        "external_login_cancelled" -> "externe.erreur.annulee"
+        "external_login_expired" -> "externe.erreur.expiree"
+        "external_provider_unavailable" -> "externe.erreur.indisponible"
+        else -> "externe.erreur.refusee"
+    })
 
     /** Un seul espace : ouvert directement ; sinon l'utilisateur choisit. */
     private suspend fun apresConnexion(profil: ProfilApi): EtatSessionWeb {

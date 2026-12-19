@@ -38,6 +38,11 @@
         #connexion-inscription { border: 0; padding: 8px; background: none; color: #008B8B; align-self: flex-start;
                                  text-transform: uppercase; }
         #connexion button:disabled { opacity: .5; cursor: default; }
+        #connexion-ou { text-align: center; color: #555; font-size: 12px; }
+        #connexion a.externe { display: block; text-align: center; padding: 11px; border: 1px solid #8A8A8A; border-radius: 4px;
+            color: #222; text-decoration: none; font-size: 14px; }
+        #connexion a.externe[hidden] { display: none; }
+        #connexion a.externe[aria-disabled="true"] { opacity: .5; pointer-events: none; }
         #connexion .liens { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; }
         #connexion a { color: #008B8B; }
     </style>
@@ -66,6 +71,9 @@
         </label>
         <p id="connexion-erreur" role="alert" hidden></p>
         <button id="connexion-envoyer" type="submit"></button>
+        <p id="connexion-ou" hidden></p>
+        <a id="connexion-google" class="externe" hidden></a>
+        <a id="connexion-apple" class="externe" hidden></a>
         <button id="connexion-inscription" type="button"></button>
         <div class="liens">
             <a id="connexion-conditions" target="_blank" rel="noopener noreferrer"></a>

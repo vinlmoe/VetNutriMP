@@ -69,8 +69,9 @@ abstract class IntegrationTestCase extends TestCase
      *
      * @param array<string, mixed> $config surcharge de configuration
      * @param Database|null $db autre connexion (tests de concurrence, voir nouvelleConnexion())
+     * @param array<string, object> $services services remplacés (ex. httpFetcher : faux fournisseur d'identité)
      */
-    protected function createApp(array $config = [], ?Database $db = null): App
+    protected function createApp(array $config = [], ?Database $db = null, array $services = []): App
     {
         self::$cleMaitresse ??= sodium_crypto_secretbox_keygen();
         return new App(new Config(array_replace_recursive(self::testConfig(), $config)), [
@@ -78,7 +79,7 @@ abstract class IntegrationTestCase extends TestCase
             'clock' => $this->clock,
             'mailer' => $this->mailer,
             'masterKeys' => [1 => self::$cleMaitresse],
-        ]);
+        ] + $services);
     }
 
     protected function client(?App $app = null): HttpClient
