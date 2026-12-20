@@ -30,7 +30,7 @@ L'audit porte sur \code{main} au commit \code{2f6b785}. Il suit celui du 14 déc
 (\path{docs/AUDIT_SECURITE_WEB_2026-12-14.tex}), qui s'arrêtait à la migration 0012 : la sécurité
 est donc relue sur ce qui a été ajouté depuis (migrations 0013 à 0026 : organisations, profil, cas
 envoyés, annuaire, sessions durables, plafond de requêtes, domaines validés, logo, connexion Google
-et Apple). L'efficacité est relue sur l'ensemble du serveur et du client.
+et Apple). L'efficacité est relue sur l'ensemble du serveur et du client. Les corrections faites depuis, et ce qui reste ouvert, sont en section~\ref{sec:corrections}.
 
 \paragraph{Sécurité.} Aucune faille critique. \textbf{Deux constats hauts}, tous deux liés à des
 fonctions récentes :
@@ -636,5 +636,117 @@ taille dans la tâche l'éviterait.
   \item \textbf{Ensuite} : \ref{s:copies}, \ref{s:parseur}, le reste de \ref{s:courriels}, les
         constats faibles, \ref{e:citations}, \ref{e:push}, les constats moyens d'efficacité du serveur et du client.
 \end{enumerate}
+
+\section{Corrections apportées}\label{sec:corrections}
+
+Les constats ont été corrigés sur la branche de l'audit, après sa rédaction. Le serveur a été
+vérifié ici : la suite PHPUnit passe en entier sur MariaDB (456 tests, dont
+\path{server/tests/Integration/DurcissementAuditTest.php}, ajouté pour ces corrections). Le client
+ne se compile pas dans l'environnement de l'audit : ses corrections sont vérifiées par
+l'intégration continue du dépôt (tests JVM et Android), à l'exception du parseur d'équations,
+compilé et exécuté à part. Rien n'a été essayé sur iOS ni sur un serveur déployé.
+
+\subsection{Sécurité}
+
+\begin{longtable}{@{}p{0.09\textwidth}p{0.13\textwidth}p{0.72\textwidth}@{}}
+\toprule
+Constat & État & Ce qui a été fait \\
+\midrule
+\endhead
+\ref{s:domaine} & corrigé & Un compte non étudiant d'un domaine rattaché à une école avec un rôle
+  de membre n'est plus activé seul : il attend un administrateur, et n'est rattaché qu'à cette
+  validation. \\
+\ref{s:jwks} & corrigé & Clés gardées dans \path{server/var/jwks}, fichier vérifié (propriétaire,
+  droits, pas de lien), écriture atomique en 0600. \\
+\ref{s:google} & corrigé & Rapprochement par adresse seulement pour une adresse que Google
+  garantit (\code{gmail.com}, ou domaine \code{hd} égal à celui de l'adresse). \\
+\ref{s:handoff} & corrigé & La page de confirmation fait saisir le code montré par l'application
+  (5 essais), au lieu de l'afficher. \\
+\ref{s:delier} & corrigé côté serveur & \code{GET /account/identities},
+  \code{POST /account/identities/unlink} (mot de passe) ; identités déliées à la réinitialisation
+  du mot de passe. \textbf{Reste} : l'écran correspondant dans l'application. \\
+\ref{s:coordonnees} & corrigé & Coordonnées : objet plat de textes, 30 clés au plus ; des
+  coordonnées illisibles ne bloquent plus la liste des espaces. \\
+\ref{s:courriels} & corrigé & Un seul courriel \og avis rendu\fg{} par cas et par destinataire ;
+  5 cas par jour vers un même destinataire, 40 cas adressés par jour ; nom de l'expéditeur hors du
+  sujet et écarté s'il porte une adresse ; une invitation par adresse et par jour ; limites
+  réservées avant l'envoi. \\
+\ref{s:copies} & corrigé en partie & Les copies par fichier, par lien et d'un dossier de notation
+  s'importent sans réécrire une fiche connue (aliment, référentiel, équation, bibliographie) ;
+  conseils, recettes et rations isolées ne sont plus repris. \textbf{Reste} : l'animal et ses
+  consultations gardent leurs identifiants (pas de préfixe propre au lot), les coefficients d'un
+  référentiel inconnu aussi. \\
+\ref{s:parseur} & corrigé & 2\,000 caractères et 64 niveaux au plus ; au-delà,
+  \code{MathParserException}. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Constats faibles corrigés.} Compte à l'adresse non confirmée (\code{email\_verified\_at}
+exigé) ; \code{otherRecipients} ; second facteur d'une session durable borné à 12~h par une
+constante ; limites d'inscription réservées avant le travail ; relecture des clés au plus une fois
+par minute ; annuaire mis à jour ou retiré au changement de type de compte ; place totale des cas
+par compte (64~Mo) et plafond quotidien des demandes d'organisation ; export du compte complété
+(cas, commentaires, boîtes de dépôt, demandes) et nombre de cas effacés annoncé avant la
+suppression ; espace des cas reçus oublié quand le compte le quitte ou n'y écrit plus ; noms
+effacés aussi des noms de ration d'un cas anonymisé ; lien \code{\#cas=} ou \code{\#depot=} retiré
+de l'adresse de la page ; dossier de la base du bureau réservé au compte.
+
+\paragraph{Restent ouverts.} Jeton de session en clair sur le poste (iOS et Windows : non modifié,
+faute de pouvoir le compiler et l'essayer) ; fiches jointes à un cas anonymisé (aliments,
+référentiels) envoyées telles quelles ; contenu d'un cas clos jamais purgé ; points divers
+(co-auteurs déclarés sans vérification, plafond de 500 commentaires hors transaction, suffixes
+publics d'un domaine validé, clés jsonbin dans l'APK de l'intégration continue).
+
+\subsection{Efficacité du serveur}
+
+\begin{longtable}{@{}p{0.09\textwidth}p{0.13\textwidth}p{0.72\textwidth}@{}}
+\toprule
+Constat & État & Ce qui a été fait \\
+\midrule
+\endhead
+\ref{e:pull} & corrigé & Aucune table n'est lue quand rien n'a changé ; sinon seules les tables
+  qui ont des lignes dans la tranche rendue. \\
+\ref{e:cas} & corrigé & La liste ne lit plus le contenu chiffré ; compteurs de commentaires
+  regroupés ; noms mémorisés. \\
+\ref{e:prepare} & corrigé & Requêtes préparées gardées par connexion (256 au plus). \\
+\ref{e:fixe} & corrigé & Un seul \code{SET} à l'ouverture ; dernière activité notée au plus une
+  fois par minute ; plafond de requêtes en une instruction. \\
+\ref{e:push} & en partie & Seul le gain de \ref{e:prepare} s'applique. Le regroupement des
+  lectures par fiche n'est pas fait : il touche le c\oe{}ur de la synchronisation et demande une
+  campagne d'essais propre. \\
+\ref{e:citations} & corrigé & Deux requêtes indexables : l'espace de la fiche, puis les autres
+  espaces seulement si la fiche leur a été partagée. Plan non vérifié par \code{EXPLAIN} sur une
+  base de production. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Constats moyens.} Corrigés : rattrapage des lignes supprimées une fois par jour ;
+agrégats du pilotage gardés dix minutes (files d'attente toujours relues) ; \code{ETag} sur la
+colonne d'un nutriment. \textbf{Restent ouverts} : export du compte et extraction pour la recherche
+en mémoire, courriels envoyés dans la requête, fiches de groupe partagées une à une, instantané
+écrit dans la requête de publication, pages des copies d'examen.
+
+\subsection{Efficacité du client}
+
+\begin{longtable}{@{}p{0.09\textwidth}p{0.13\textwidth}p{0.72\textwidth}@{}}
+\toprule
+Constat & État & Ce qui a été fait \\
+\midrule
+\endhead
+\ref{c:sauvegarde} & corrigé en partie & La sauvegarde périodique ne repasse que si la base a
+  changé (écritures suivies par Room). \textbf{Reste} : le catalogue fait toujours partie de chaque
+  sauvegarde. \\
+\ref{c:export} & corrigé & Animaux filtrés avant le chargement des consultations ; aliments d'une
+  sélection lus par lots ; identifiants d'aliments lus sans leur contenu. \\
+\ref{c:analyse} & corrigé en partie & Équations complémentaires prises dans le référentiel ;
+  calcul inutilisé supprimé. \textbf{Reste} : analyse faite deux fois par l'écran, exploration
+  multiration, analyses croisées. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Constats moyens du client.} Aucun n'est corrigé (requêtes en boucle des dépôts, version
+par table en web, coût quadratique d'une écriture groupée, abonnements, copie de la base au
+démarrage, comptages après chaque modification, index) : ce sont des changements de structure qui
+demandent des mesures sur un appareil.
 
 \end{document}
