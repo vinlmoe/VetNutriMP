@@ -238,7 +238,9 @@ final class ExternalLoginController
             'registrationsFromNetwork' => $limiteur->count('register_ip', $req->ip(), self::HEURE),
             'siteBusy' => $app->registrationChallenge()->isSiteBusy(),
         ]));
-        $limiteur->hit('register_ip', $req->ip());
+        if (!$limiteur->reserve('register_ip', $req->ip(), self::REGISTER_MAX_PAR_IP, self::HEURE)) {
+            throw ApiException::tooManyRequests(self::HEURE, 'Trop d\'inscriptions depuis cette adresse réseau. Réessayez plus tard.');
+        }
         $app->registrationChallenge()->recordRegistration();
 
         // Mot de passe aléatoire, jamais montré : la connexion passe par le fournisseur.

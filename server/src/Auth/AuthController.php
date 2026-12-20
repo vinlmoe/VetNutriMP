@@ -135,7 +135,10 @@ final class AuthController
             'registrationsFromNetwork' => $limiteur->count('register_ip', $req->ip(), self::HEURE),
             'siteBusy' => $app->registrationChallenge()->isSiteBusy(),
         ]));
-        $limiteur->hit('register_ip', $req->ip());
+        // Compté puis vérifié : des inscriptions simultanées ne passent pas ensemble sous le plafond
+        if (!$limiteur->reserve('register_ip', $req->ip(), self::REGISTER_MAX_PAR_IP, self::HEURE)) {
+            throw ApiException::tooManyRequests(self::HEURE, 'Trop d\'inscriptions depuis cette adresse réseau. Réessayez plus tard.');
+        }
         $app->registrationChallenge()->recordRegistration();
 
         $reponse = Response::json([
@@ -146,10 +149,9 @@ final class AuthController
         // réponse mais plus aucun courriel (un tiers ne peut pas faire écrire
         // en boucle à une adresse qui n'est pas la sienne).
         $adresse = BlindIndex::normalizeEmail($email);
-        if ($limiteur->isLimited('register_account', $adresse, self::REGISTER_MAX_PAR_ADRESSE, self::HEURE)) {
+        if (!$limiteur->reserve('register_account', $adresse, self::REGISTER_MAX_PAR_ADRESSE, self::HEURE)) {
             return $reponse;
         }
-        $limiteur->hit('register_account', $adresse);
 
         $existant = $app->users()->findByEmail($email);
         if ($existant === null) {

@@ -98,4 +98,67 @@ final class DurcissementAuditTest extends IntegrationTestCase
         self::assertSame(200, $ouvert->status());
         self::assertSame(0, $ouvert->json()['case']['otherRecipients'], 'l\'accès par adresse non ouvert ne compte pas');
     }
+
+    public function testEspaceDesCasOublieQuandLeCompteQuitteLEspaceOuNYEcritPlus(): void
+    {
+        $chef = $this->createUser('chef@example.org');
+        $membre = $this->createUser('membre@example.org');
+        $c = $this->client()->actingAs($chef);
+        $m = $this->client()->actingAs($membre);
+        $espace = (string) $c->post('/workspaces', ['type' => 'cabinet', 'name' => 'Clinique'])->json()['id'];
+        $this->app->workspaces()->addMember($espace, $membre->id, 'veterinaire');
+        self::assertSame($espace, $m->put('/cases/settings', ['importWorkspaceId' => $espace])->json()['importWorkspaceId']);
+        self::assertSame(200, $c->patch("/workspaces/$espace/members/{$membre->id}", ['role' => 'lecture'])->status());
+        self::assertNull($m->get('/cases/settings')->json()['importWorkspaceId']);
+
+        self::assertSame(200, $c->patch("/workspaces/$espace/members/{$membre->id}", ['role' => 'veterinaire'])->status());
+        $m->put('/cases/settings', ['importWorkspaceId' => $espace]);
+        self::assertSame(204, $m->delete("/workspaces/$espace/members/{$membre->id}")->status());
+        self::assertNull($m->get('/cases/settings')->json()['importWorkspaceId']);
+    }
+
+    public function testPlaceTotaleDesCasParCompte(): void
+    {
+        $auteur = $this->createUser('auteur@example.org');
+        $a = $this->client()->actingAs($auteur);
+        $r = $a->post('/cases', ['title' => 'Un', 'content' => self::CONTENU]);
+        $id = (string) $r->json()['case']['id'];
+        // Le compte occupe déjà presque toute sa place (taille notée, sans écrire 64 Mo)
+        $this->db()->execute('UPDATE shared_cases SET content_bytes = ? WHERE id = ?', [\VetNutri\Cases\SharedCases::MAX_OCTETS_PAR_COMPTE - 10, $id]);
+        $refus = $a->post('/cases', ['title' => 'Deux', 'content' => self::CONTENU]);
+        self::assertSame(409, $refus->status());
+        self::assertSame('shared_cases_storage_full', $refus->json()['error']);
+        // Remplacer le contenu du cas lui-même ne le compte pas deux fois
+        $autre = '{"version":"1","animals":[{"uuid":"a-1","name":"Médor"}]}';
+        self::assertSame(200, $a->post("/cases/$id/content", ['content' => $autre])->status());
+    }
+
+    public function testExportDuCompteAvecCasCommentairesBoitesEtDemandes(): void
+    {
+        $auteur = $this->createUser('auteur@example.org');
+        $a = $this->client()->actingAs($auteur);
+        $id = (string) $a->post('/cases', ['title' => 'Mon cas', 'message' => 'Merci', 'content' => self::CONTENU])->json()['case']['id'];
+        self::assertSame(201, $a->post("/cases/$id/comments", ['body' => 'Ma remarque'])->status());
+        self::assertSame(201, $a->post('/case-dropboxes', ['title' => 'Ma boîte'])->status());
+        self::assertSame(201, $a->post('/workspace-requests', ['type' => 'cabinet', 'name' => 'Ma clinique'])->status());
+        $export = $a->get('/account/export')->json();
+        self::assertSame(['Mon cas'], array_column($export['sharedCases'], 'title'));
+        self::assertSame('Merci', $export['sharedCases'][0]['message']);
+        self::assertArrayNotHasKey('content', $export['sharedCases'][0]);
+        self::assertSame(['Ma remarque'], array_column($export['caseComments'], 'body'));
+        self::assertSame(['Ma boîte'], array_column($export['caseDropboxes'], 'title'));
+        self::assertSame(['Ma clinique'], array_column($export['workspaceRequests'], 'name'));
+        self::assertSame(1, $a->get('/account/deletion')->json()['sharedCasesDeleted']);
+    }
+
+    public function testDemandesDOrganisationLimiteesParJour(): void
+    {
+        $a = $this->client()->actingAs($this->createUser('auteur@example.org'));
+        for ($i = 0; $i < 10; $i++) {
+            $r = $a->post('/workspace-requests', ['type' => 'cabinet', 'name' => "Clinique $i"]);
+            self::assertSame(201, $r->status());
+            $a->delete('/workspace-requests/' . $r->json()['id']);
+        }
+        self::assertSame(429, $a->post('/workspace-requests', ['type' => 'cabinet', 'name' => 'Encore'])->status());
+    }
 }

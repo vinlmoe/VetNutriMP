@@ -197,7 +197,12 @@ final class AccountService
         $dernierAdmin = $this->estDernierAdministrateur($user);
         $cites = $this->citationsDAutresEspaces(array_column($detenus, 'id'));
         $remises = (int) $this->db->fetchValue('SELECT COUNT(*) FROM exam_submissions WHERE student_user_id = ?', [$user->id]);
+        $cas = $this->db->tableExists('shared_cases')
+            ? (int) $this->db->fetchValue('SELECT COUNT(*) FROM shared_cases WHERE sender_id = ?', [$user->id])
+            : 0;
         return [
+            // Cas envoyés pour avis, effacés avec le compte (leurs commentaires aussi).
+            'sharedCasesDeleted' => $cas,
             'canDelete' => $obstacles === [] && $groupesObstacles === [] && !$dernierAdmin && $cites === [],
             // Fiches partagées que d'autres espaces citent encore (table citée => lignes qui citent).
             'citedByOtherWorkspaces' => $cites,
@@ -267,7 +272,88 @@ final class AccountService
             'examSubmissions' => $this->remises($user->id),
             // Comptes Google ou Apple liés (connexion par un fournisseur d'identité)
             'externalIdentities' => $this->identitesExternes($user->id),
+            // Cas envoyés pour avis (titre, message, dates ; le contenu est la fiche de l'espace,
+            // exportée plus haut), commentaires écrits, boîtes de dépôt, demandes d'organisation.
+            'sharedCases' => $this->casEnvoyes($user->id),
+            'caseComments' => $this->commentairesDeCas($user->id),
+            'caseDropboxes' => $this->boitesDeDepot($user->id),
+            'workspaceRequests' => $this->demandesDOrganisation($user->id),
         ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function casEnvoyes(string $userId): array
+    {
+        if (!$this->db->tableExists('shared_cases')) {
+            return [];
+        }
+        return array_map(fn (array $l): array => [
+            'id' => (string) $l['id'],
+            'title' => $this->cipher->decrypt(null, 'shared_cases', 'title_enc', (string) $l['id'], (string) $l['title_enc']),
+            'message' => $this->cipher->decryptNullable(null, 'shared_cases', 'message_enc', (string) $l['id'], $l['message_enc'] === null ? null : (string) $l['message_enc']),
+            'bytes' => (int) $l['content_bytes'],
+            'anonymized' => (bool) $l['anonymized'],
+            'createdAt' => Dates::dbToIso((string) $l['created_at']),
+            'expiresAt' => $l['expires_at'] === null ? null : Dates::dbToIso((string) $l['expires_at']),
+            'revokedAt' => $l['revoked_at'] === null ? null : Dates::dbToIso((string) $l['revoked_at']),
+        ], $this->db->fetchAll(
+            'SELECT id, title_enc, message_enc, content_bytes, anonymized, created_at, expires_at, revoked_at
+             FROM shared_cases WHERE sender_id = ? ORDER BY created_at, id',
+            [$userId]
+        ));
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function commentairesDeCas(string $userId): array
+    {
+        if (!$this->db->tableExists('shared_case_comments')) {
+            return [];
+        }
+        return array_map(fn (array $l): array => [
+            'id' => (string) $l['id'],
+            'caseId' => (string) $l['case_id'],
+            'kind' => (string) $l['kind'],
+            'body' => $this->cipher->decrypt(null, 'shared_case_comments', 'body_enc', (string) $l['id'], (string) $l['body_enc']),
+            'createdAt' => Dates::dbToIso((string) $l['created_at']),
+        ], $this->db->fetchAll(
+            'SELECT id, case_id, kind, body_enc, created_at FROM shared_case_comments WHERE author_id = ? ORDER BY created_at, id',
+            [$userId]
+        ));
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function boitesDeDepot(string $userId): array
+    {
+        if (!$this->db->tableExists('shared_case_dropboxes')) {
+            return [];
+        }
+        return array_map(fn (array $l): array => [
+            'id' => (string) $l['id'],
+            'title' => $this->cipher->decrypt(null, 'shared_case_dropboxes', 'title_enc', (string) $l['id'], (string) $l['title_enc']),
+            'createdAt' => Dates::dbToIso((string) $l['created_at']),
+        ], $this->db->fetchAll('SELECT id, title_enc, created_at FROM shared_case_dropboxes WHERE owner_id = ? ORDER BY created_at, id', [$userId]));
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function demandesDOrganisation(string $userId): array
+    {
+        if (!$this->db->tableExists('workspace_requests')) {
+            return [];
+        }
+        return array_map(fn (array $l): array => [
+            'id' => (string) $l['id'],
+            'type' => (string) $l['type'],
+            'name' => $this->cipher->decrypt(null, 'workspace_requests', 'name_enc', (string) $l['id'], (string) $l['name_enc']),
+            'message' => $this->cipher->decryptNullable(null, 'workspace_requests', 'message_enc', (string) $l['id'], $l['message_enc'] === null ? null : (string) $l['message_enc']),
+            'status' => (string) $l['status'],
+            'reason' => $this->cipher->decryptNullable(null, 'workspace_requests', 'reason_enc', (string) $l['id'], $l['reason_enc'] === null ? null : (string) $l['reason_enc']),
+            'createdAt' => Dates::dbToIso((string) $l['created_at']),
+            'decidedAt' => $l['decided_at'] === null ? null : Dates::dbToIso((string) $l['decided_at']),
+        ], $this->db->fetchAll(
+            'SELECT id, type, name_enc, message_enc, status, reason_enc, created_at, decided_at
+             FROM workspace_requests WHERE user_id = ? ORDER BY created_at, id',
+            [$userId]
+        ));
     }
 
     /**

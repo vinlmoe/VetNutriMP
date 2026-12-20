@@ -335,6 +335,9 @@ final class WorkspaceService
                 'UPDATE workspace_members SET role = ?, updated_at = ? WHERE workspace_id = ? AND user_id = ?',
                 [$role, Dates::toDb($this->clock->now()), $workspaceId, $userId]
             );
+            if ($role === Role::LECTURE) {
+                $this->oublierEspaceDesCas($workspaceId, $userId);
+            }
             return new Membership($workspaceId, $actuel->workspaceType, $userId, $role);
         });
     }
@@ -358,7 +361,20 @@ final class WorkspaceService
             }
             $this->db->execute('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [$workspaceId, $userId]);
             $this->revoquerClesDe($workspaceId, $userId);
+            $this->oublierEspaceDesCas($workspaceId, $userId);
         });
+    }
+
+    /**
+     * L'espace choisi pour ouvrir les cas reçus ne reste pas désigné quand le compte le quitte
+     * ou n'y écrit plus : le réglage revient à « l'espace ouvert ».
+     */
+    private function oublierEspaceDesCas(string $workspaceId, string $userId): void
+    {
+        $this->db->execute(
+            'UPDATE users SET case_workspace_id = NULL WHERE id = ? AND case_workspace_id = ?',
+            [$userId, $workspaceId]
+        );
     }
 
     /**

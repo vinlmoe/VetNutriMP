@@ -39,6 +39,8 @@ final class SharedCases
     public const MAX_CONTENT_BYTES = 4 * 1024 * 1024;
     /** Cas qu'un compte peut garder envoyés en même temps. */
     public const MAX_PAR_COMPTE = 100;
+    /** Place totale des cas d'un compte (contenus avant chiffrement) : 100 cas de 4 Mo feraient 400 Mo. */
+    public const MAX_OCTETS_PAR_COMPTE = 64 * 1024 * 1024;
     public const MAX_COMMENTAIRES = 500;
     /** Boîtes de dépôt qu'un compte peut garder. */
     public const MAX_BOITES = 20;
@@ -175,6 +177,7 @@ final class SharedCases
             if ($nombre >= self::MAX_PAR_COMPTE) {
                 throw ApiException::conflict('too_many_shared_cases', 'Trop de cas envoyés : supprimez-en d\'anciens.');
             }
+            $this->exigerPlace($userId, $taille, null);
             // Dépôt dans la boîte d'un autre compte : il reçoit le cas sans échange de lien.
             $boite = $depot === null ? null : $this->boiteDuLien($depot);
             if ($boite !== null && (string) $boite['owner_id'] === $userId) {
@@ -286,6 +289,7 @@ final class SharedCases
         $this->ajouterCoAuteurs($casId, $userId, $coAuteurs);
         $actuel = $this->contenu($casId);
         if ($actuel !== $contenu) {
+            $this->exigerPlace($userId, $taille, $casId);
             $this->db->execute(
                 'UPDATE shared_cases SET content_enc = ?, content_bytes = ?, content_updated_at = ? WHERE id = ?',
                 [$this->cipher->encrypt(null, 'shared_cases', 'content_enc', $casId, $contenu), $taille, Dates::toDb($this->clock->now()), $casId]
@@ -324,6 +328,21 @@ final class SharedCases
                  ON DUPLICATE KEY UPDATE coauthor = 1',
                 [$casId, $c, Dates::toDb($this->clock->now())]
             );
+        }
+    }
+
+    /**
+     * Refuse un contenu qui ferait dépasser au compte la place totale de ses cas ([$saufCas] :
+     * le cas dont le contenu est remplacé, qui ne compte pas deux fois).
+     */
+    private function exigerPlace(string $userId, int $taille, ?string $saufCas): void
+    {
+        $occupe = (int) $this->db->fetchValue(
+            'SELECT COALESCE(SUM(content_bytes), 0) FROM shared_cases WHERE sender_id = ? AND id <> ?',
+            [$userId, $saufCas ?? '']
+        );
+        if ($occupe + $taille > self::MAX_OCTETS_PAR_COMPTE) {
+            throw ApiException::conflict('shared_cases_storage_full', 'Place des cas envoyés dépassée : supprimez-en d\'anciens.');
         }
     }
 

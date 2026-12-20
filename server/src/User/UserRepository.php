@@ -528,6 +528,15 @@ final class UserRepository
             }
             $valeurs[] = $userId;
             $this->db->execute('UPDATE users SET ' . implode(', ', $champs) . ' WHERE id = ?', $valeurs);
+            if ($accepter && $this->db->tableExists('directory_entries')) {
+                // L'annuaire ne montre que des vétérinaires et des enseignants, sous leur type
+                // du moment : la fiche suit le nouveau type, ou disparaît avec le droit d'y être.
+                if (in_array($demande, ['veterinaire', 'enseignant'], true)) {
+                    $this->db->execute('UPDATE directory_entries SET kind = ? WHERE user_id = ?', [$demande, $userId]);
+                } else {
+                    $this->db->execute('DELETE FROM directory_entries WHERE user_id = ?', [$userId]);
+                }
+            }
             return ['user' => $this->requireById($userId), 'from' => $user->profession, 'to' => $demande];
         });
     }

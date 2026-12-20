@@ -83,6 +83,10 @@ return static function (Router $r): void {
         $type = (string) $req->enum('type', WorkspaceType::SHARED);
         $nom = (string) $req->string('name', true, 200);
         $message = $req->string('message', false, 2000);
+        // Une demande déposée puis retirée en boucle n'occupe pas la file de l'administration.
+        if (!$app->rateLimiter()->reserve('workspace_request', $req->requireUser()->id, 10, 86400)) {
+            throw ApiException::tooManyRequests(3600, 'Trop de demandes aujourd\'hui. Réessayez demain.');
+        }
         return Response::json($app->workspaceRequests()->create($req->requireUser()->id, $type, $nom, $message), 201);
     });
 
