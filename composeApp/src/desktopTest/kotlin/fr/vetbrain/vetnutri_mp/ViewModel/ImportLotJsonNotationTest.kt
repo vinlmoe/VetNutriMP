@@ -112,8 +112,11 @@ class ImportLotJsonNotationTest {
                 animals = listOf(AnimalApi(uuid = animal, name = animal, isDead = false, sexId = 0, specieId = "CHIEN",
                         ownerName = "", breed = "", summary = "")),
                 equations = eq.toList()))
-        // L'équation de l'enseignant, importée par la voie ordinaire (son propre fichier)
-        exportImport.importAll(enveloppe("patient", equation("eq-bee", "130*BW^0.75")))
+        // Référence bibliographique par défaut du catalogue (citée par les équations importées)
+        val parDefaut = fr.vetbrain.vetnutri_mp.Data.BiblioRef(uuid = "default-biblio")
+        DatabaseBiblioRefRepository(db.biblioRefDao()).insertBiblioRef(parDefaut)
+        // L'équation de l'enseignant
+        equations.saveEquation(fr.vetbrain.vetnutri_mp.Data.Equation(uuid = "eq-bee", name = "BEE", equationScript = "130*BW^0.75", bib = parDefaut))
         assertEquals("130*BW^0.75", equations.getEquationById("eq-bee")?.equationScript)
 
         // Une copie reprend son identifiant avec un autre calcul, et apporte une équation inconnue

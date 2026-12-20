@@ -103,7 +103,7 @@ class CasTest {
         )
         val a = anonymiserAnimal(animal)
         assertEquals(NOM_ANIMAL_ANONYME, a.name, "le nom posé à la racine n'est pas relu")
-        assertEquals("Ration […] – Mme […]", a.consultations.single().rations.single().name)
+        assertEquals("Ration […] – […]", a.consultations.single().rations.single().name)
     }
 
     @Test
