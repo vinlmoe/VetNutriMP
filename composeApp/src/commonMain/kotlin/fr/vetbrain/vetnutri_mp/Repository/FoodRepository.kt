@@ -79,6 +79,13 @@ interface FoodRepository {
      */
     suspend fun clearAllFoods(): Int
 
+    /**
+     * Identifiants de tous les aliments. Par défaut par [getAllFoods] ; l'implémentation Room ne
+     * lit que la colonne (un import n'a pas à charger 11 000 aliments et leurs valeurs pour
+     * savoir lesquels existent).
+     */
+    suspend fun getAllFoodIds(): Set<String> = getAllFoods().map { it.uuid }.toSet()
+
     /** Retourne le nombre d'aliments sans charger leur contenu. */
     suspend fun getFoodsCount(): Int
 

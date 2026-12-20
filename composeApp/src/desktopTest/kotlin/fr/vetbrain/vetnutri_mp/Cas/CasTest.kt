@@ -93,6 +93,20 @@ class CasTest {
     }
 
     @Test
+    fun lAnonymisationEffaceAussiLesNomsDesRations() {
+        val animal = AnimalApi(
+                uuid = "a-1", name = "Rex", isDead = false, externalId = "", sexId = 1, specieId = "1",
+                ownerName = "Mme Durand", breed = "Beagle", summary = "",
+                consultations = listOf(ConsultationApi(uuid = "c-1", rations = listOf(
+                        ration("r-1", "c-1", 1).copy(name = "Ration Rex – Mme Durand")
+                )))
+        )
+        val a = anonymiserAnimal(animal)
+        assertEquals(NOM_ANIMAL_ANONYME, a.name, "le nom posé à la racine n'est pas relu")
+        assertEquals("Ration […] – Mme […]", a.consultations.single().rations.single().name)
+    }
+
+    @Test
     fun lAnonymisationEffaceLesNomsDeTousLesTextesDeLaFiche() {
         // Anamnèse, examen clinique, texte additionnel, nom de ration : tout champ texte est parcouru
         val animal = AnimalApi(

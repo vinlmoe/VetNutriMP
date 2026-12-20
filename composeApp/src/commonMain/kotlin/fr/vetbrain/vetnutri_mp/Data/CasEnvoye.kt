@@ -225,15 +225,22 @@ fun anonymiserAnimal(animal: AnimalApi): AnimalApi {
     return jsonCas.decodeFromJsonElement(AnimalApi.serializer(), effacerNomsJson(arbre, noms, null))
 }
 
-/** Clé d'un champ qui n'est pas un texte libre : identifiant, date, code. */
-private fun cleNonTexte(cle: String): Boolean =
-        cle == "uuid" || cle == "name" || cle == "ownerName" || cle == "externalId" || cle.endsWith("Id") || cle.endsWith("Ids") ||
-                cle.endsWith("date", ignoreCase = true) || cle.endsWith("At")
+/**
+ * Clé d'un champ qui n'est pas un texte libre : identifiant, date, code. Le nom, le propriétaire et
+ * l'identifiant externe ne sont écartés qu'à la racine de l'animal ([racine] : ils viennent d'y
+ * être remplacés) : ailleurs, « name » est le nom d'une ration ou d'un groupe, où le nom du
+ * propriétaire se retrouve souvent (« Ration Rex – Mme Dupont »).
+ */
+private fun cleNonTexte(cle: String, racine: Boolean): Boolean =
+        cle == "uuid" || (racine && (cle == "name" || cle == "ownerName" || cle == "externalId")) ||
+                cle.endsWith("Id") || cle.endsWith("Ids") || cle.endsWith("date", ignoreCase = true) || cle.endsWith("At")
 
-private fun effacerNomsJson(e: JsonElement, noms: List<String>, cle: String?): JsonElement = when (e) {
-    is JsonObject -> JsonObject(e.mapValues { (k, v) -> effacerNomsJson(v, noms, k) })
-    is JsonArray -> JsonArray(e.map { effacerNomsJson(it, noms, cle) })
-    is JsonPrimitive -> if (e.isString && (cle == null || !cleNonTexte(cle))) JsonPrimitive(effacerNoms(e.content, noms)) else e
+private fun effacerNomsJson(e: JsonElement, noms: List<String>, cle: String?, racine: Boolean = true): JsonElement = when (e) {
+    is JsonObject -> JsonObject(e.mapValues { (k, v) ->
+        if (v is JsonPrimitive) effacerNomsJson(v, noms, k, racine) else effacerNomsJson(v, noms, k, false)
+    })
+    is JsonArray -> JsonArray(e.map { effacerNomsJson(it, noms, cle, racine) })
+    is JsonPrimitive -> if (e.isString && (cle == null || !cleNonTexte(cle, racine))) JsonPrimitive(effacerNoms(e.content, noms)) else e
     else -> e
 }
 

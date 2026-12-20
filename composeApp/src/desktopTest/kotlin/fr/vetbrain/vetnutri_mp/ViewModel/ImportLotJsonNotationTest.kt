@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import fr.vetbrain.vetnutri_mp.Data.AnimalApi
 import fr.vetbrain.vetnutri_mp.Data.ApiEnvelope
+import fr.vetbrain.vetnutri_mp.Data.EquationApi
 import fr.vetbrain.vetnutri_mp.Data.FichierJson
 import fr.vetbrain.vetnutri_mp.DataBase.AppDatabase
 import fr.vetbrain.vetnutri_mp.Repository.*
@@ -86,5 +87,46 @@ class ImportLotJsonNotationTest {
         assertEquals("faux.json", session.entries.single { !it.success }.binId)
         // La session est aussi conservée dans l'historique de l'examen
         assertEquals(1, vm.importSessionHistory.value.size)
+    }
+
+    @Test
+    fun lotJson_neReecritPasUneEquationDeLEnseignant() = runBlocking {
+        System.setProperty("user.home", home.absolutePath)
+        val animaux = DatabaseAnimalRepository(db.animalDao(), db.foodDao(), db.nutrientValueDao())
+        val aliments = DatabaseFoodRepository(db.foodDao(), db.nutrientValueDao(), db.customNutrientDao(), db.alimentBiblioRefDao(),
+                db.biblioRefDao(), db.energyPerSpeciesDao())
+        val equations = DatabaseEquationRepository(db.equationDao(), db.biblioRefDao())
+        val exportImport = ExportImportRepository(
+                animalRepository = animaux, foodRepository = aliments,
+                equationRepository = equations,
+                referenceRepository = DatabaseReferenceEvRepository(db.referenceEvDao(), db.equationDao(), db.biblioRefDao()),
+                biblioRepository = DatabaseBiblioRefRepository(db.biblioRefDao()),
+                consultationRepository = DatabaseConsultationRepository(db.consultationDao(), aliments),
+                recipeRepository = DatabaseRecipeRepository(db.recipeDao(), db.foodDao()),
+                conseilRepository = DatabaseConseilRepository(db.htmlSectionDao())
+        )
+        fun equation(uuid: String, script: String) = EquationApi(uuid = uuid, name = uuid, specie = "CHIEN",
+                kind = "ENERGYNEED", nutrient = null, script = script, variables = emptyList(), ratio = false)
+        fun enveloppe(animal: String, vararg eq: EquationApi) = Json { encodeDefaults = true }.encodeToString(
+                ApiEnvelope.serializer(), ApiEnvelope(version = "3", generatedAtEpochMs = 0,
+                animals = listOf(AnimalApi(uuid = animal, name = animal, isDead = false, sexId = 0, specieId = "CHIEN",
+                        ownerName = "", breed = "", summary = "")),
+                equations = eq.toList()))
+        // L'équation de l'enseignant, importée par la voie ordinaire (son propre fichier)
+        exportImport.importAll(enveloppe("patient", equation("eq-bee", "130*BW^0.75")))
+        assertEquals("130*BW^0.75", equations.getEquationById("eq-bee")?.equationScript)
+
+        // Une copie reprend son identifiant avec un autre calcul, et apporte une équation inconnue
+        val vm = ExamGradingViewModel(DatabaseExamGradingRepository(db.examGradingDao()), exportImport, FileService())
+        val fini = CompletableDeferred<Unit>()
+        vm.importerLotJson(
+                listOf(FichierJson("pirate.json", enveloppe("c9", equation("eq-bee", "1"), equation("eq-neuve", "2*BW")))),
+                examId = "NUT", exerciseId = "EX", rattacher = true
+        ) { fini.complete(Unit) }
+        withTimeout(30_000) { fini.await() }
+
+        assertNotNull(animaux.getAnimalById("c9"))
+        assertEquals("130*BW^0.75", equations.getEquationById("eq-bee")?.equationScript, "équation connue : citée, jamais réécrite")
+        assertEquals("2*BW", equations.getEquationById("eq-neuve")?.equationScript)
     }
 }

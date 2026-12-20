@@ -217,7 +217,7 @@ class ExamGradingViewModel(
         viewModelScope.launch {
             _sauvegardeEnCours.value = true
             try {
-                dossier.copiesJson?.let { exportImportRepository.importAll(it).requireComplete() }
+                dossier.copiesJson?.let { exportImportRepository.importerSansReecrireLesFiches(it).requireComplete() }
                 dossier.bareme?.let { repository.saveRule(it) }
                 if (dossier.notes.isNotEmpty()) repository.saveGrades(dossier.notes)
                 dossier.baremesPrecedents.forEach { ecrireSnapshot(it) }
@@ -504,7 +504,7 @@ class ExamGradingViewModel(
                             fileService.writeText(cacheFile, recordJson)
                         }
 
-                        exportImportRepository.importAll(recordJson).requireComplete()
+                        exportImportRepository.importerSansReecrireLesFiches(recordJson).requireComplete()
                         entries += ExamCopyImportEntry(
                             nom = row.nom,
                             prenom = row.prenom,
@@ -590,7 +590,7 @@ class ExamGradingViewModel(
                     val now = Clock.System.now().toEpochMilliseconds()
                     val copie = preparerCopieJson(fichier, examId, exerciseId, rattacher)
                     val erreur = copie.erreur ?: try {
-                        exportImportRepository.importAll(copie.json!!).requireComplete()
+                        exportImportRepository.importerSansReecrireLesFiches(copie.json!!).requireComplete()
                         null
                     } catch (e: Exception) {
                         e.rethrowIfCancellation()

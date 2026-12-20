@@ -148,24 +148,22 @@ class ExportImportRepository(
                 val allDomainAnimals =
                         if (options.includeAnimals) animalRepository.getAllAnimals()
                         else emptyList()
-                // Charger les consultations/rations sur les animaux retenus
-                val allDomainAnimalsWithConsultations: List<AnimalEv> =
+                // Le filtre d'abord : envoyer un cas ou rendre une copie ne charge que les
+                // consultations de l'animal demandé, pas celles de toute la base.
+                val selectedDomainAnimals =
+                        allDomainAnimals.filter { domainAnimal ->
+                                options.animalIds.isEmpty() ||
+                                        options.animalIds.contains(domainAnimal.uuid)
+                        }
+                val filteredDomainAnimals: List<AnimalEv> =
                         if (consultationRepository != null) {
                                 // Une lecture en échec fait échouer l'export : un animal sans
                                 // ses consultations ne doit pas passer pour un export complet.
-                                allDomainAnimals.map { animal ->
+                                selectedDomainAnimals.map { animal ->
                                         animal.copy(consultations = consultationRepository
                                                 .getConsultationsForAnimal(animal.uuid).toMutableList())
                                 }
-                        } else allDomainAnimals
-                val filteredDomainAnimals =
-                        allDomainAnimalsWithConsultations
-                                .asSequence()
-                                .filter { domainAnimal ->
-                                        options.animalIds.isEmpty() ||
-                                                options.animalIds.contains(domainAnimal.uuid)
-                                }
-                                .toList()
+                        } else selectedDomainAnimals
                 val animals: List<AnimalApi> = filteredDomainAnimals.map { it.toApi() }
 
                 // Déduire les éléments liés aux animaux sélectionnés (aliments, références, équations)
@@ -283,14 +281,20 @@ class ExportImportRepository(
                                 (options.includeLinkedFromAnimals &&
                                         linkedReferenceIds.isNotEmpty())
 
-                // Forcer le chargement frais des aliments (avec nutriments) avant export filtré
-                if (shouldIncludeFoods && foodRepository != null) {
-                        foodRepository.forceRefresh()
-                }
+                // Export d'une sélection (un animal et ses aliments) : seuls les aliments cités sont
+                // lus, par lots. L'export général garde la lecture fraîche de toute la table.
                 val allFoods =
-                        if (shouldIncludeFoods)
-                                (foodRepository?.getAllFoods() ?: emptyList())
-                        else emptyList()
+                        when {
+                                !shouldIncludeFoods || foodRepository == null -> emptyList()
+                                effectiveFoodIds.isNotEmpty() ->
+                                        foodRepository.getFoodsByUuids(effectiveFoodIds.toList())
+                                                .values.sortedBy { it.uuid }
+                                options.animalIds.isNotEmpty() -> emptyList()
+                                else -> {
+                                        foodRepository.forceRefresh()
+                                        foodRepository.getAllFoods()
+                                }
+                        }
                 val foods: List<FoodApi> =
                         allFoods.asSequence()
                                 .filter {
@@ -453,6 +457,43 @@ class ExportImportRepository(
                         references = references,
                         conseils = conseils,
                         consultationKeywords = consultationKeywords
+                )
+        }
+
+        /**
+         * Importe un fichier écrit par un tiers (copie d'examen rendue par fichier, lien jsonbin,
+         * dossier de notation) sans qu'il puisse réécrire une fiche de la base : l'import écrit
+         * par identifiant, et une copie qui reprendrait l'identifiant d'une équation, d'un aliment
+         * ou d'un référentiel du catalogue (identifiants publics) la remplacerait pour tous les
+         * patients. Les fiches déjà présentes sont donc retirées du fichier (citées, jamais
+         * réécrites) ; celles que la base ne connaît pas sont importées. Conseils, recettes,
+         * rations isolées et mots-clés, propres à la base de l'auteur, ne sont pas repris.
+         */
+        suspend fun importerSansReecrireLesFiches(
+                apiJson: String,
+                listener: ImportProgressListener? = null
+        ): ImportCounts = withContext(AppDispatchers.IO) {
+                val envelope = jsonPretty.decodeFromString<ApiEnvelope>(apiJson)
+                val alimentsConnus = foodRepository
+                        ?.getFoodsByUuids(envelope.foods.map { it.uuid }.distinct())?.keys.orEmpty()
+                val referencesConnues = envelope.references.map { it.uuid }
+                        .filter { referenceRepository?.getReferenceEvById(it) != null }.toSet()
+                val equationsConnues = envelope.equations.map { it.uuid }
+                        .filter { equationRepository?.getEquationById(it) != null }.toSet()
+                val biblioConnues = envelope.biblioRefs.map { it.uuid }
+                        .filter { biblioRepository?.getBiblioRefById(it) != null }.toSet()
+                return@withContext importAll(
+                        envelope.copy(
+                                foods = envelope.foods.filter { it.uuid !in alimentsConnus },
+                                references = envelope.references.filter { it.uuid !in referencesConnues },
+                                equations = envelope.equations.filter { it.uuid !in equationsConnues },
+                                biblioRefs = envelope.biblioRefs.filter { it.uuid !in biblioConnues },
+                                rations = emptyList(),
+                                recipes = emptyList(),
+                                conseils = emptyList(),
+                                consultationKeywords = emptyList()
+                        ),
+                        listener
                 )
         }
 
@@ -920,7 +961,7 @@ class ExportImportRepository(
                         var existingFoodIdsForRations: MutableSet<String> = mutableSetOf()
                         if (foodRepository != null) {
                                 existingFoodIdsForRations =
-                                        foodRepository.getAllFoods().map { it.uuid }.toMutableSet()
+                                        foodRepository.getAllFoodIds().toMutableSet()
                         }
                         for (animalApi in envelope.animals) {
                                 try {
@@ -1033,7 +1074,7 @@ class ExportImportRepository(
                         val existingFoodIds: MutableSet<String> =
                                 if (foodRepository != null) {
                                         try {
-                                                foodRepository.getAllFoods().map { it.uuid }.toMutableSet()
+                                                foodRepository.getAllFoodIds().toMutableSet()
                                         } catch (e: Exception) {
                                                 e.rethrowIfCancellation()
                                                 if (e is kotlinx.coroutines.CancellationException) throw e

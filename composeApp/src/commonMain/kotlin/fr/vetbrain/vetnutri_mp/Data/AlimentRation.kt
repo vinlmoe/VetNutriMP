@@ -104,8 +104,13 @@ data class AlimentRation(
                         if (selectedUuids.isNotEmpty()) {
                                 var accum: Double? = null
                                 val especePref = referenceEv.espece
+                                // Le référentiel porte déjà ses équations complémentaires : elles
+                                // ne se relisent en base (deux requêtes chacune, pour chaque
+                                // nutriment de chaque aliment) que si l'une n'a pas son calcul.
+                                val duReferentiel = referenceEv.equationsNut.associateBy { it.uuid }
                                 selectedUuids.forEach { uuid ->
-                                        val eq = equationRepository.getEquationById(uuid)
+                                        val eq = duReferentiel[uuid]?.takeIf { it.equationScript.isNotBlank() }
+                                                ?: equationRepository.getEquationById(uuid)
                                         if (eq != null) {
                                                 val kindOk =
                                                         eq.kind ==
