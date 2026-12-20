@@ -161,4 +161,41 @@ final class DurcissementAuditTest extends IntegrationTestCase
         }
         self::assertSame(429, $a->post('/workspace-requests', ['type' => 'cabinet', 'name' => 'Encore'])->status());
     }
+
+    public function testColonneDUnNutrimentRevalideeParSonEtag(): void
+    {
+        $a = $this->client()->actingAs($this->createUser('auteur@example.org'));
+        $r = $a->get('/catalog/nutrient-values?label=Prot%C3%A9ines');
+        self::assertSame(200, $r->status());
+        $etag = (string) $r->header('ETag');
+        self::assertNotSame('', $etag);
+        self::assertSame(304, $a->get('/catalog/nutrient-values?label=Prot%C3%A9ines', ['If-None-Match' => $etag])->status());
+        self::assertSame(200, $a->get('/catalog/nutrient-values?label=Calcium', ['If-None-Match' => $etag])->status());
+    }
+
+    public function testDerniereActiviteDUneSessionNoteeAuPlusUneFoisParMinute(): void
+    {
+        $a = $this->client()->actingAs($this->createUser('auteur@example.org'));
+        self::assertSame(200, $a->get('/auth/me')->status());
+        $this->db()->execute('UPDATE sessions SET last_seen_at = last_seen_at - INTERVAL 30 SECOND');
+        $avant = $this->db()->fetchValue('SELECT last_seen_at FROM sessions');
+        self::assertSame(200, $a->get('/auth/me')->status());
+        self::assertSame($avant, $this->db()->fetchValue('SELECT last_seen_at FROM sessions'));
+        $this->db()->execute('UPDATE sessions SET last_seen_at = last_seen_at - INTERVAL 90 SECOND');
+        $avant = $this->db()->fetchValue('SELECT last_seen_at FROM sessions');
+        self::assertSame(200, $a->get('/auth/me')->status());
+        self::assertNotSame($avant, $this->db()->fetchValue('SELECT last_seen_at FROM sessions'));
+    }
+
+    public function testSynchronisationAVideSansLectureDesTables(): void
+    {
+        $a = $this->client()->actingAs($this->createUser('auteur@example.org'));
+        $espace = (string) $a->get('/workspaces')->json()['workspaces'][0]['id'];
+        $r = $a->get("/workspaces/$espace/sync?since=0");
+        self::assertSame(200, $r->status());
+        $revision = (int) $r->json()['revision'];
+        $vide = $a->get("/workspaces/$espace/sync?since=$revision")->json();
+        self::assertSame([], $vide['changes']);
+        self::assertSame($revision, $vide['revision']);
+    }
 }

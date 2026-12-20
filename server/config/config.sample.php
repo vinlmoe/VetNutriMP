@@ -114,6 +114,19 @@ return [
         'max_row_bytes' => 8388608,
     ],
 
+    'admin' => [
+        // Secondes pendant lesquelles les agrégats du pilotage (nombres de tout le
+        // site) sont gardés dans var/cache ; les files d'attente se relisent
+        // toujours. 0 : recalculés à chaque ouverture.
+        'stats_cache_seconds' => 600,
+    ],
+
+    'maintenance' => [
+        // Heures entre deux rattrapages des lignes supprimées par la tâche
+        // planifiée (balayage de toutes les tables). 0 : à chaque passage.
+        'scrub_interval_hours' => 24,
+    ],
+
     'http' => [
         // Taille maximale du corps d'une requête (octets) : au-delà, 413
         // too_large sans lire le corps. Rester sous post_max_size de PHP.

@@ -143,10 +143,19 @@ return static function (Router $r): void {
         return ['labels' => array_keys($libelles), 'values' => (object) $valeurs];
     });
 
-    $r->get('/catalog/nutrient-values', static function (Request $req, App $app): array {
+    $r->get('/catalog/nutrient-values', static function (Request $req, App $app): Response {
         $libelle = $req->query('label');
         if ($libelle === null || $libelle === '' || strlen($libelle) > 191) {
             throw ApiException::validation('Libellé de nutriment attendu.', 'label');
+        }
+        // La colonne d'un nutriment ne change qu'à une publication : le navigateur la garde
+        // et la revalide par la version du catalogue (304 sans relire la table).
+        $entetes = [
+            'ETag' => sprintf('W/"%d-%s"', (int) ($app->catalogSnapshots()->latest()['version'] ?? 0), hash('sha256', $libelle)),
+            'Cache-Control' => 'private, no-cache',
+        ];
+        if (Negotiation::etagMatches($req->header('If-None-Match'), $entetes['ETag'])) {
+            return new Response(304, '', $entetes);
         }
         $valeurs = [];
         $lignes = $app->db()->stream(
@@ -156,6 +165,10 @@ return static function (Router $r): void {
         foreach ($lignes as $l) {
             $valeurs[(string) $l['refAliment']] = (float) $l['value'];
         }
-        return ['label' => $libelle, 'values' => (object) $valeurs];
+        $reponse = Response::json(['label' => $libelle, 'values' => (object) $valeurs]);
+        foreach ($entetes as $nom => $valeur) {
+            $reponse = $reponse->withHeader($nom, $valeur);
+        }
+        return $reponse;
     });
 };

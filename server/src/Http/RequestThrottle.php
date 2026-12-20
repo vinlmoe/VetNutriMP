@@ -56,15 +56,14 @@ final class RequestThrottle
         $maintenant = $this->clock->now()->getTimestamp();
         $debut = $maintenant - ($maintenant % $this->fenetre);
         $fenetre = Dates::toDb($this->clock->now()->setTimestamp($debut));
+        // Une seule instruction : LAST_INSERT_ID(expr) rend le compteur mis à jour (0 pour une
+        // ligne neuve, qui vaut donc 1), sans relecture.
         $this->db->execute(
             'INSERT INTO request_counters (subject_hash, window_start, hits) VALUES (?, ?, 1)
-             ON DUPLICATE KEY UPDATE hits = hits + 1',
+             ON DUPLICATE KEY UPDATE hits = LAST_INSERT_ID(hits + 1)',
             [$sujet, $fenetre]
         );
-        $vus = (int) $this->db->fetchValue(
-            'SELECT hits FROM request_counters WHERE subject_hash = ? AND window_start = ?',
-            [$sujet, $fenetre]
-        );
+        $vus = max(1, (int) $this->db->lastInsertId());
         return $vus > $max ? max(1, $debut + $this->fenetre - $maintenant) : null;
     }
 
