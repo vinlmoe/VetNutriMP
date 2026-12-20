@@ -162,7 +162,8 @@ return [
     'external_login' => [
         'google' => ['client_id' => null],
         'apple' => ['client_id' => null],
-        // Cache des clés publiques des fournisseurs ('' : dossier temporaire du système, null : aucun).
+        // Cache des clés publiques des fournisseurs ('' : dossier var/jwks du serveur, hors racine web ;
+        // null : aucun). Jamais un dossier que d'autres comptes peuvent écrire.
         'jwks_cache_dir' => '',
     ],
 

@@ -56,6 +56,26 @@ return static function (Router $r): void {
         return Response::json(['deleted' => true] + $resultat)->withCookie($app->sessions()->clearCookieHeader());
     }, $session);
 
+    // Comptes Google ou Apple liés : les voir, en retirer un (mot de passe et code TOTP
+    // redemandés). Sans cette route, une liaison abusive ne pouvait pas être coupée.
+    $r->get('/account/identities', static fn (Request $req, App $app): array => [
+        'identities' => array_map(
+            static fn (array $i): array => ['provider' => $i['provider'], 'linkedAt' => $i['linkedAt'], 'lastUsedAt' => $i['lastUsedAt']],
+            $app->externalLogins()->identitiesOf($req->requireUser()->id)
+        ),
+    ], $session);
+
+    $r->post('/account/identities/unlink', static function (Request $req, App $app): array {
+        $user = $req->requireUser();
+        $fournisseur = (string) $req->string('provider', true, 16);
+        AuthController::exigerIdentite($req, $app, $user);
+        $retirees = $app->externalLogins()->unlink($user->id, $fournisseur);
+        if ($retirees > 0) {
+            $app->adminLog()->record(null, 'user_external_unlink', 'user', $user->id, ['provider' => $fournisseur]);
+        }
+        return ['unlinked' => $retirees];
+    }, $session);
+
     // Profil : nom, numéro d'ordre et école se modifient librement ; un autre type de compte
     // (profession) devient une demande qu'un administrateur décide. Le type actuel retire la
     // demande en attente.

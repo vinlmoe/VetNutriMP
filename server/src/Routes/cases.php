@@ -65,18 +65,24 @@ return static function (Router $r): void {
         // Tentatives d'envoi limitées par compte (contenu volumineux).
         $limiteur = $app->rateLimiter();
         $user = $req->requireUser();
-        if ($limiteur->isLimited('shared_case_create', $user->id, 30, 3600)) {
+        if (!$limiteur->reserve('shared_case_create', $user->id, 30, 3600)) {
             throw ApiException::tooManyRequests(3600, 'Trop d\'envois de cas. Réessayez plus tard.');
         }
-        $limiteur->hit('shared_case_create', $user->id);
-        // Adresses électroniques : courriels vers des tiers, comptés à part (30 par jour)
+        // Adresses électroniques : courriels vers des tiers, comptés un par un (30 par jour)
         $courriels = is_array($corps['emails'] ?? null) ? array_values($corps['emails']) : [];
-        if ($courriels !== []) {
-            if ($limiteur->isLimited('shared_case_email', $user->id, 30, 86400)) {
+        foreach ($courriels as $_) {
+            if (!$limiteur->reserve('shared_case_email', $user->id, 30, 86400)) {
                 throw ApiException::tooManyRequests(86400, 'Trop de cas adressés par courriel aujourd\'hui. Réessayez demain.');
             }
-            foreach ($courriels as $_) {
-                $limiteur->hit('shared_case_email', $user->id);
+        }
+        // Cas adressés à un compte : plafonds par jour, au total et par destinataire. Ils ne
+        // redescendent pas quand le cas est supprimé : une boîte de réception ne se remplit
+        // pas en boucle, ni les courriels « cas adressé » d'un même référent.
+        $destinataires = is_array($corps['recipients'] ?? null) ? array_values(array_unique(array_filter($corps['recipients'], 'is_string'))) : [];
+        foreach (array_slice($destinataires, 0, 10) as $destinataire) {
+            if (!$limiteur->reserve('shared_case_addressed', $user->id, 40, 86400)
+                || !$limiteur->reserve('shared_case_pair', $user->id . '>' . $destinataire, 5, 86400)) {
+                throw ApiException::tooManyRequests(86400, 'Trop de cas adressés à ce destinataire aujourd\'hui. Réessayez demain.');
             }
         }
         $resultat = $app->sharedCases()->create(

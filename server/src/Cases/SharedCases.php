@@ -217,11 +217,18 @@ final class SharedCases
             }
             foreach ($adressesCourriel as $courriel) {
                 $empreinte = $this->blindIndex->email($courriel);
-                $compte = $this->db->fetchOne('SELECT id, status FROM users WHERE email_bidx = ?', [$empreinte]);
+                $compte = $this->db->fetchOne('SELECT id, status, email_verified_at FROM users WHERE email_bidx = ?', [$empreinte]);
                 if ($compte !== null && (string) $compte['id'] === $userId) {
                     throw ApiException::validation('Vous ne pouvez pas vous adresser un cas.', 'emails');
                 }
-                $remis = $compte !== null && $compte['status'] === 'active';
+                // Adresse confirmée exigée : un compte validé sans confirmation du courriel
+                // n'a pas prouvé qu'il tient cette boîte, il ne reçoit pas ce qui lui est adressé
+                $remis = $compte !== null && $compte['status'] === 'active' && $compte['email_verified_at'] !== null;
+                // Une seule invitation par adresse et par jour, tous expéditeurs confondus
+                $dejaInvitee = $this->db->fetchOne(
+                    'SELECT 1 AS oui FROM shared_case_invites WHERE email_bidx = ? AND claimed_at IS NULL AND created_at > ? LIMIT 1',
+                    [$empreinte, Dates::toDb($maintenant->modify('-1 day'))]
+                ) !== null;
                 $inviteId = Uuid::v4();
                 $this->db->insert('shared_case_invites', [
                     'id' => $inviteId,
@@ -241,7 +248,7 @@ final class SharedCases
                     if (!in_array((string) $compte['id'], $adresses, true)) {
                         $adresses[] = (string) $compte['id'];
                     }
-                } elseif ($compte === null) {
+                } elseif ($compte === null && !$dejaInvitee) {
                     // Pas de compte : invitation à s'inscrire (un compte en attente le recevra à sa validation)
                     $invitations[] = $courriel;
                 }
@@ -277,7 +284,7 @@ final class SharedCases
             throw ApiException::conflict('shared_case_closed', 'Ce cas est clos : il ne se met plus à jour.');
         }
         $this->ajouterCoAuteurs($casId, $userId, $coAuteurs);
-        $actuel = $this->cipher->decrypt(null, 'shared_cases', 'content_enc', $casId, (string) $ligne['content_enc']);
+        $actuel = $this->contenu($casId);
         if ($actuel !== $contenu) {
             $this->db->execute(
                 'UPDATE shared_cases SET content_enc = ?, content_bytes = ?, content_updated_at = ? WHERE id = ?',
@@ -480,9 +487,9 @@ final class SharedCases
     public function listForUser(string $userId): array
     {
         $this->remettreInvitations($userId);
-        $envoyes = $this->db->fetchAll('SELECT * FROM shared_cases WHERE sender_id = ? ORDER BY created_at DESC, id LIMIT 200', [$userId]);
+        $envoyes = $this->db->fetchAll('SELECT ' . $this->colonnes() . ' FROM shared_cases WHERE sender_id = ? ORDER BY created_at DESC, id LIMIT 200', [$userId]);
         $recus = $this->db->fetchAll(
-            'SELECT c.* FROM shared_case_access a JOIN shared_cases c ON c.id = a.case_id
+            'SELECT ' . $this->colonnes('c') . ' FROM shared_case_access a JOIN shared_cases c ON c.id = a.case_id
              WHERE a.user_id = ? AND c.sender_id <> ? ORDER BY a.opened_at DESC, c.id LIMIT 200',
             [$userId, $userId]
         );
@@ -505,8 +512,8 @@ final class SharedCases
      */
     private function remettreInvitations(string $userId): void
     {
-        $compte = $this->db->fetchOne('SELECT email_bidx, status FROM users WHERE id = ?', [$userId]);
-        if ($compte === null || $compte['status'] !== 'active') {
+        $compte = $this->db->fetchOne('SELECT email_bidx, status, email_verified_at FROM users WHERE id = ?', [$userId]);
+        if ($compte === null || $compte['status'] !== 'active' || $compte['email_verified_at'] === null) {
             return;
         }
         $maintenant = Dates::toDb($this->clock->now());
@@ -540,7 +547,7 @@ final class SharedCases
     {
         // Lien complet collé : le jeton est après « cas= ».
         $jeton = self::jetonDuLien($jeton, 'cas=');
-        $ligne = $jeton === '' ? null : $this->db->fetchOne('SELECT * FROM shared_cases WHERE token_hash = ?', [hash('sha256', $jeton)]);
+        $ligne = $jeton === '' ? null : $this->db->fetchOne('SELECT ' . $this->colonnes() . ' FROM shared_cases WHERE token_hash = ?', [hash('sha256', $jeton)]);
         if ($ligne === null || !$this->ouvert($ligne)) {
             throw ApiException::notFound('shared_case_not_found', 'Ce lien n\'est pas valable : cas retiré, expiré ou lien incomplet.');
         }
@@ -563,7 +570,7 @@ final class SharedCases
     {
         $ligne = $this->accessible($userId, $id);
         $cas = $this->resume($ligne, $userId) + [
-            'content' => $this->cipher->decrypt(null, 'shared_cases', 'content_enc', (string) $ligne['id'], (string) $ligne['content_enc']),
+            'content' => $this->contenu((string) $ligne['id']),
         ];
         // Le cas est lu : ce qui était nouveau (cas, commentaires, mise à jour) ne l'est plus à la
         // prochaine liste. La réponse garde l'état d'avant la lecture.
@@ -593,9 +600,17 @@ final class SharedCases
         if ((string) $ligne['sender_id'] === $userId) {
             throw ApiException::notFound('shared_case_not_found', 'Cas introuvable.');
         }
-        $avant = $this->db->fetchValue('SELECT status FROM shared_case_access WHERE case_id = ? AND user_id = ?', [(string) $ligne['id'], $userId]);
-        if ($etat === 'done' && $avant !== 'done') {
-            $this->notifications?->adviceGiven($ligne, $userId);
+        $avant = $this->db->fetchOne('SELECT status, advice_notified_at FROM shared_case_access WHERE case_id = ? AND user_id = ?', [(string) $ligne['id'], $userId]);
+        // Un seul courriel « avis rendu » par cas et par destinataire : repasser l'état de
+        // « nouveau » à « rendu » en boucle ne fait pas partir un courriel à chaque fois.
+        if ($etat === 'done' && ($avant['status'] ?? null) !== 'done' && ($avant['advice_notified_at'] ?? null) === null) {
+            $marque = $this->db->execute(
+                'UPDATE shared_case_access SET advice_notified_at = ? WHERE case_id = ? AND user_id = ? AND advice_notified_at IS NULL',
+                [Dates::toDb($this->clock->now()), (string) $ligne['id'], $userId]
+            );
+            if ($marque === 1) {
+                $this->notifications?->adviceGiven($ligne, $userId);
+            }
         }
         $this->db->execute(
             'UPDATE shared_case_access SET status = ?, status_at = ? WHERE case_id = ? AND user_id = ?',
@@ -786,8 +801,51 @@ final class SharedCases
         if (!Uuid::isValid($id)) {
             throw ApiException::notFound('shared_case_not_found', 'Cas introuvable.');
         }
-        return $this->db->fetchOne('SELECT * FROM shared_cases WHERE id = ?', [$id])
+        return $this->db->fetchOne('SELECT ' . $this->colonnes() . ' FROM shared_cases WHERE id = ?', [$id])
             ?? throw ApiException::notFound('shared_case_not_found', 'Cas introuvable.');
+    }
+
+    /** @var array<string, string> listes de colonnes de shared_cases sans le contenu, par alias */
+    private array $colonnesSansContenu = [];
+
+    /**
+     * Colonnes de shared_cases SANS content_enc (jusqu'à 5 Mo par cas) : listes, commentaires et
+     * changements d'état n'en ont pas besoin, et le lire pour 200 cas épuisait la mémoire. Le
+     * contenu se lit par contenu(). Liste prise du schéma : une colonne ajoutée par une
+     * migration y entre sans changer ce code.
+     */
+    private function colonnes(string $alias = ''): string
+    {
+        if (!isset($this->colonnesSansContenu[$alias])) {
+            $noms = [];
+            foreach ($this->db->fetchAll('SHOW COLUMNS FROM shared_cases') as $c) {
+                $nom = (string) ($c['Field'] ?? '');
+                if ($nom !== '' && $nom !== 'content_enc') {
+                    $noms[] = ($alias === '' ? '' : $alias . '.') . '`' . $nom . '`';
+                }
+            }
+            $this->colonnesSansContenu[$alias] = implode(', ', $noms);
+        }
+        return $this->colonnesSansContenu[$alias];
+    }
+
+    /** Contenu déchiffré d'un cas. */
+    private function contenu(string $id): string
+    {
+        $chiffre = $this->db->fetchValue('SELECT content_enc FROM shared_cases WHERE id = ?', [$id]);
+        return $this->cipher->decrypt(null, 'shared_cases', 'content_enc', $id, (string) $chiffre);
+    }
+
+    /** @var array<string, string|null> noms affichés déjà lus dans cette requête */
+    private array $noms = [];
+
+    private function nomDe(string $userId): ?string
+    {
+        if (!array_key_exists($userId, $this->noms)) {
+            $nom = $this->db->fetchValue('SELECT display_name_enc FROM users WHERE id = ?', [$userId]);
+            $this->noms[$userId] = is_string($nom) ? $this->cipher->decrypt(null, 'users', 'display_name_enc', $userId, $nom) : null;
+        }
+        return $this->noms[$userId];
     }
 
     /** @return array<string, mixed> */
@@ -861,7 +919,11 @@ final class SharedCases
     {
         $id = (string) $l['id'];
         $auteur = (string) $l['sender_id'];
-        $nom = $this->db->fetchValue('SELECT display_name_enc FROM users WHERE id = ?', [$auteur]);
+        // Commentaires : total et fils ouverts en une requête
+        $compteurs = $this->db->fetchOne(
+            'SELECT COUNT(*) AS n, COALESCE(SUM(resolved = 0 AND parent_id IS NULL), 0) AS ouverts FROM shared_case_comments WHERE case_id = ?',
+            [$id]
+        ) ?? ['n' => 0, 'ouverts' => 0];
         // Le suivi complète et précise le résumé (animalId pour un co-auteur)
         return array_replace([
             'id' => $id,
@@ -869,7 +931,7 @@ final class SharedCases
             'message' => $this->cipher->decryptNullable(null, 'shared_cases', 'message_enc', $id, $l['message_enc'] === null ? null : (string) $l['message_enc']),
             'sender' => [
                 'userId' => $auteur,
-                'displayName' => is_string($nom) ? $this->cipher->decrypt(null, 'users', 'display_name_enc', $auteur, $nom) : null,
+                'displayName' => $this->nomDe($auteur),
             ],
             'mine' => $auteur === $userId,
             'anonymized' => (int) $l['anonymized'] === 1,
@@ -889,8 +951,8 @@ final class SharedCases
             'revoked' => $l['revoked_at'] !== null,
             'createdAt' => Dates::dbToIso((string) $l['created_at']),
             'expiresAt' => Dates::dbToIso($l['expires_at'] === null ? null : (string) $l['expires_at']),
-            'comments' => (int) $this->db->fetchValue('SELECT COUNT(*) FROM shared_case_comments WHERE case_id = ?', [$id]),
-            'openComments' => (int) $this->db->fetchValue('SELECT COUNT(*) FROM shared_case_comments WHERE case_id = ? AND resolved = 0 AND parent_id IS NULL', [$id]),
+            'comments' => (int) $compteurs['n'],
+            'openComments' => (int) $compteurs['ouverts'],
             'readers' => $auteur === $userId
                 // Comptes qui ont réellement lu le cas (un cas adressé non ouvert ne compte pas)
                 ? (int) $this->db->fetchValue('SELECT COUNT(*) FROM shared_case_access WHERE case_id = ? AND seen_at IS NOT NULL', [$id])
@@ -898,7 +960,9 @@ final class SharedCases
             // Destinataire : combien d'autres comptes lisent ce cas (et ses commentaires) ; un nombre, sans nom
             'otherRecipients' => $auteur === $userId
                 ? null
-                : (int) $this->db->fetchValue('SELECT COUNT(*) FROM shared_case_access WHERE case_id = ? AND user_id <> ?', [$id, $userId]),
+                // Un accès créé pour une adresse saisie ne compte qu'une fois le cas ouvert : sinon ce
+                // nombre dirait à l'auteur (par un second compte) si l'adresse avait un compte
+                : (int) $this->db->fetchValue('SELECT COUNT(*) FROM shared_case_access WHERE case_id = ? AND user_id <> ? AND (via_email = 0 OR seen_at IS NOT NULL)', [$id, $userId]),
         ], $this->suivi($l, $userId));
     }
 
@@ -916,11 +980,14 @@ final class SharedCases
         $acces = $auteur ? null : $this->db->fetchOne('SELECT seen_at, status, addressed, via_email, coauthor FROM shared_case_access WHERE case_id = ? AND user_id = ?', [$id, $userId]);
         // Dernière lecture : l'auteur a vu son cas en l'envoyant ; un destinataire, peut-être jamais.
         $vu = $auteur ? (string) ($l['sender_seen_at'] ?? $l['created_at']) : ($acces['seen_at'] ?? null);
-        $nouveaux = (int) $this->db->fetchValue(
-            'SELECT COUNT(*) FROM shared_case_comments WHERE case_id = ? AND (author_id IS NULL OR author_id <> ?)' . ($vu === null ? '' : ' AND created_at > ?'),
-            $vu === null ? [$id, $userId] : [$id, $userId, (string) $vu]
-        );
-        $dernier = $this->db->fetchValue('SELECT MAX(created_at) FROM shared_case_comments WHERE case_id = ?', [$id]);
+        // Nouveaux commentaires des autres et dernière activité, en une requête
+        $com = $this->db->fetchOne(
+            'SELECT COALESCE(SUM((author_id IS NULL OR author_id <> ?)' . ($vu === null ? '' : ' AND created_at > ?') . '), 0) AS nouveaux, MAX(created_at) AS dernier'
+            . ' FROM shared_case_comments WHERE case_id = ?',
+            $vu === null ? [$userId, $id] : [$userId, (string) $vu, $id]
+        ) ?? ['nouveaux' => 0, 'dernier' => null];
+        $nouveaux = (int) $com['nouveaux'];
+        $dernier = $com['dernier'];
         $activite = max((string) $l['created_at'], (string) ($l['content_updated_at'] ?? ''), is_string($dernier) ? $dernier : '');
         $suivi = [
             'unread' => !$auteur && $vu === null,
@@ -942,10 +1009,9 @@ final class SharedCases
         if ($auteur) {
             $suivi['recipients'] = array_map(function (array $a): array {
                 $compte = (string) $a['user_id'];
-                $nom = $this->db->fetchValue('SELECT display_name_enc FROM users WHERE id = ?', [$compte]);
                 return [
                     'userId' => $compte,
-                    'displayName' => is_string($nom) ? $this->cipher->decrypt(null, 'users', 'display_name_enc', $compte, $nom) : null,
+                    'displayName' => $this->nomDe($compte),
                     'addressed' => (int) ($a['addressed'] ?? 0) === 1,
                     'coauthor' => (int) ($a['coauthor'] ?? 0) === 1,
                     'receivedAt' => Dates::dbToIso((string) $a['opened_at']),

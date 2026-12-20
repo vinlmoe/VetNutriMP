@@ -222,7 +222,7 @@ final class App
                 $this->httpFetcher(),
                 $this->clock(),
                 ($dossier = $this->config->get('external_login.jwks_cache_dir', '')) === null ? null
-                    : ($dossier === '' ? sys_get_temp_dir() . '/vetnutri-jwks' : (string) $dossier),
+                    : ($dossier === '' ? dirname(__DIR__) . '/var/jwks' : (string) $dossier),
             ),
             $this->clock(),
             [

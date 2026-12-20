@@ -82,9 +82,17 @@ final class DomainesValidesTest extends IntegrationTestCase
         $etudiant = $this->createUser('e1@etu.vetagro-sup.fr', User::STATUS_PENDING_EMAIL, 'Étudiant Un', 'etudiant');
         $enseignant = $this->createUser('prof@vetagro-sup.fr', User::STATUS_PENDING_EMAIL, 'Pr Deux', 'enseignant');
         $asv = $this->createUser('asv@lilas.vet', User::STATUS_PENDING_EMAIL, 'ASV Trois', 'autre');
-        foreach ([$etudiant, $enseignant, $asv] as $u) {
+        foreach ([$etudiant, $asv] as $u) {
             self::assertSame(User::STATUS_ACTIVE, $users->confirmEmail($u->id)->status);
         }
+        // Membre d'une école : la profession se déclare librement, un administrateur valide
+        self::assertSame(User::STATUS_PENDING_ADMIN, $users->confirmEmail($enseignant->id)->status);
+        self::assertNull($this->app->workspaces()->membership($ecole, $enseignant->id));
+        // Un étudiant du domaine qui se dit enseignant n'entre pas seul dans l'école
+        $faux = $this->createUser('faux@etu.vetagro-sup.fr', User::STATUS_PENDING_EMAIL, 'Étudiant Faux', 'enseignant');
+        self::assertSame(User::STATUS_PENDING_ADMIN, $users->confirmEmail($faux->id)->status);
+        self::assertNull($this->app->workspaces()->membership($ecole, $faux->id));
+        self::assertSame(200, $client->post('/admin/accounts/' . $enseignant->id . '/validate')->status());
 
         // La liste des comptes dit par quel domaine chacun est entré
         $actifs = $client->get('/admin/accounts?status=active')->json()['accounts'];
@@ -98,8 +106,9 @@ final class DomainesValidesTest extends IntegrationTestCase
         self::assertNull($this->app->workspaces()->membership($ecole, $etudiant->id));
         self::assertSame('veterinaire', $this->app->workspaces()->membership($ecole, $enseignant->id)?->role);
         self::assertSame('assistant', $this->app->workspaces()->membership($clinique, $asv->id)?->role);
-        $journal = $this->app->adminLog()->list();
-        self::assertSame(['domain' => 'lilas.vet', 'workspaceId' => $clinique, 'role' => 'assistant'], $journal[0]['details']);
+        $journal = array_column(array_reverse($this->app->adminLog()->list()), 'details', 'action');
+        self::assertSame(['domain' => 'lilas.vet', 'workspaceId' => $clinique, 'role' => 'assistant'], $journal['user_auto_validate']);
+        self::assertSame(['domain' => 'vetagro-sup.fr', 'workspaceId' => $ecole, 'role' => 'veterinaire'], $journal['user_domain_attach']);
 
         // Organisation supprimée : rattachement oublié, la validation continue
         $this->app->db()->execute('UPDATE auto_validated_domains SET workspace_id = NULL WHERE domain = ?', ['lilas.vet']);

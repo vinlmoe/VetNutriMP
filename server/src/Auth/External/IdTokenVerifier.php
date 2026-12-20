@@ -18,6 +18,8 @@ final class IdTokenVerifier
 {
     private const DECALAGE = 120;
     private const DUREE_CACHE = 3600;
+    /** Secondes entre deux relectures forcées des clés (kid inconnu). */
+    private const DELAI_RELECTURE = 60;
 
     /** @var array<string, array{at: int, keys: array<string, array<string, mixed>>}> cache en mémoire par adresse JWKS */
     private array $jwks = [];
@@ -105,8 +107,11 @@ final class IdTokenVerifier
             return $enMemoire['keys'];
         }
         $fichier = $this->dossierCache === null ? null : rtrim($this->dossierCache, '/') . '/jwks-' . hash('sha256', $uri) . '.json';
-        if (!$relire && $fichier !== null && is_file($fichier) && $maintenant - (int) @filemtime($fichier) < self::DUREE_CACHE) {
-            $cles = self::lireJwks((string) @file_get_contents($fichier));
+        $age = $fichier !== null && self::fichierSur($fichier) ? $maintenant - (int) @filemtime($fichier) : null;
+        // Relecture forcée (kid inconnu) : une par minute au plus, sinon un jeton au kid
+        // inventé ferait partir une requête vers le fournisseur à chaque essai.
+        if ($age !== null && $age >= 0 && $age < ($relire ? self::DELAI_RELECTURE : self::DUREE_CACHE)) {
+            $cles = self::lireJwks((string) @file_get_contents((string) $fichier));
             if ($cles !== []) {
                 $this->jwks[$uri] = ['at' => $maintenant, 'keys' => $cles];
                 return $cles;
@@ -124,9 +129,39 @@ final class IdTokenVerifier
         }
         $this->jwks[$uri] = ['at' => $maintenant, 'keys' => $cles];
         if ($fichier !== null && (is_dir(dirname($fichier)) || @mkdir(dirname($fichier), 0700, true))) {
-            @file_put_contents($fichier, $corps, LOCK_EX);
+            // Écriture atomique, fichier lisible par ce seul compte
+            $temporaire = $fichier . '.' . bin2hex(random_bytes(6)) . '.tmp';
+            if (@file_put_contents($temporaire, $corps, LOCK_EX) !== false) {
+                @chmod($temporaire, 0600);
+                if (!@rename($temporaire, $fichier)) {
+                    @unlink($temporaire);
+                }
+            }
         }
         return $cles;
+    }
+
+    /**
+     * Le cache n'est cru que s'il appartient au compte du serveur et que personne d'autre ne
+     * peut l'écrire : des clés déposées par un tiers lui permettraient de signer un jeton pour
+     * n'importe quelle adresse.
+     */
+    private static function fichierSur(string $fichier): bool
+    {
+        if (!is_file($fichier) || is_link($fichier)) {
+            return false;
+        }
+        $droits = @fileperms($fichier);
+        if ($droits === false || ($droits & 0022) !== 0) {
+            return false;
+        }
+        if (function_exists('posix_geteuid')) {
+            $proprietaire = @fileowner($fichier);
+            if ($proprietaire === false || $proprietaire !== posix_geteuid()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** @return array<string, array<string, mixed>> clés RSA de signature, par kid */

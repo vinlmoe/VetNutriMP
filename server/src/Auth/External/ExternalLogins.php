@@ -127,7 +127,8 @@ final class ExternalLogins
             throw ApiException::unauthorized('external_login_invalid', 'Le fournisseur d\'identité n\'a pas confirmé votre identité.');
         }
         $email = is_string($revendications['email'] ?? null) ? trim($revendications['email']) : null;
-        $verifiee = in_array($revendications['email_verified'] ?? false, [true, 'true'], true);
+        $verifiee = in_array($revendications['email_verified'] ?? false, [true, 'true'], true)
+            && self::adresseGarantie($nom, $email, $revendications);
         $nomPropose = is_string($revendications['name'] ?? null) ? $revendications['name'] : $nomFourni;
         $identite = json_encode([
             'email' => $email !== null && filter_var($email, FILTER_VALIDATE_EMAIL) !== false ? $email : null,
@@ -156,13 +157,87 @@ final class ExternalLogins
         ];
     }
 
-    /** Confirmation, sur la page du navigateur, de la connexion de l'application qui montre le code. */
-    public function confirmApp(string $jeton): bool
+    /**
+     * Google ne garantit l'adresse que pour ses propres boîtes (gmail.com) ou pour un domaine
+     * qu'il administre (revendication hd). Un compte Google créé sur une adresse tierce garde
+     * « email_verified » après que l'adresse a été retirée ou réattribuée : elle ne vaut alors
+     * ni liaison à un compte, ni adresse confirmée.
+     *
+     * @param array<string, mixed> $revendications
+     */
+    private static function adresseGarantie(string $fournisseur, ?string $email, array $revendications): bool
     {
+        if ($fournisseur !== Provider::GOOGLE) {
+            return true;
+        }
+        if ($email === null) {
+            return false;
+        }
+        $domaine = strtolower((string) substr($email, (int) strrpos($email, '@') + 1));
+        if (in_array($domaine, ['gmail.com', 'googlemail.com'], true)) {
+            return true;
+        }
+        $hd = $revendications['hd'] ?? null;
+        return is_string($hd) && $hd !== '' && strtolower($hd) === $domaine;
+    }
+
+    /** Essais de code au plus sur la page de confirmation, après quoi la demande est close. */
+    public const ESSAIS_CODE = 5;
+
+    /**
+     * Confirmation, sur la page du navigateur, de la connexion de l'application : la personne
+     * SAISIT le code que son application affiche. Un lien de connexion reçu d'un tiers ne se
+     * confirme donc pas d'un clic : sans l'application devant soi, on n'a pas le code.
+     *
+     * @return string 'ok', 'code' (code faux, on peut réessayer) ou 'expire'
+     */
+    public function confirmApp(string $jeton, string $code): string
+    {
+        $maintenant = Dates::toDb($this->clock->now());
+        $empreinte = hash('sha256', $jeton);
+        $ligne = $this->db->fetchOne(
+            "SELECT id, binding_hash, code_attempts FROM external_logins WHERE ticket_hash = ? AND mode = 'app' AND status = 'unconfirmed' AND expires_at > ?",
+            [$empreinte, $maintenant]
+        );
+        if ($ligne === null) {
+            return 'expire';
+        }
+        $saisi = strtoupper((string) preg_replace('/[^0-9A-Za-z]/', '', $code));
+        $attendu = str_replace('-', '', self::codeDeControle((string) $ligne['binding_hash']));
+        if (!hash_equals($attendu, $saisi)) {
+            $this->db->execute('UPDATE external_logins SET code_attempts = code_attempts + 1 WHERE id = ?', [(string) $ligne['id']]);
+            if ((int) $ligne['code_attempts'] + 1 >= self::ESSAIS_CODE) {
+                $this->db->execute("UPDATE external_logins SET status = 'used' WHERE id = ? AND status = 'unconfirmed'", [(string) $ligne['id']]);
+                return 'expire';
+            }
+            return 'code';
+        }
         return $this->db->execute(
-            "UPDATE external_logins SET status = 'authenticated' WHERE ticket_hash = ? AND mode = 'app' AND status = 'unconfirmed' AND expires_at > ?",
-            [hash('sha256', $jeton), Dates::toDb($this->clock->now())]
-        ) === 1;
+            "UPDATE external_logins SET status = 'authenticated' WHERE id = ? AND status = 'unconfirmed' AND expires_at > ?",
+            [(string) $ligne['id'], $maintenant]
+        ) === 1 ? 'ok' : 'expire';
+    }
+
+    /**
+     * Identités liées à un compte.
+     *
+     * @return list<array{provider: string, linkedAt: string, lastUsedAt: string|null}>
+     */
+    public function identitiesOf(string $userId): array
+    {
+        return array_map(static fn (array $l): array => [
+            'provider' => (string) $l['provider'],
+            'linkedAt' => Dates::dbToIso((string) $l['created_at']),
+            'lastUsedAt' => $l['last_used_at'] === null ? null : Dates::dbToIso((string) $l['last_used_at']),
+        ], $this->db->fetchAll('SELECT provider, created_at, last_used_at FROM user_identities WHERE user_id = ? ORDER BY created_at', [$userId]));
+    }
+
+    /** Retire les identités liées à un compte (une seule si $provider est donné) ; leur nombre. */
+    public function unlink(string $userId, ?string $provider = null): int
+    {
+        return $provider === null
+            ? $this->db->execute('DELETE FROM user_identities WHERE user_id = ?', [$userId])
+            : $this->db->execute('DELETE FROM user_identities WHERE user_id = ? AND provider = ?', [$userId, $provider]);
     }
 
     /**

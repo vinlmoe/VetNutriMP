@@ -374,6 +374,9 @@ final class AuthController
             // Les appareils connus sont oubliés avec l'ancien mot de passe : un appareil
             // perdu ou volé ne garde pas le droit de passer le plafond d'échecs.
             $app->knownDevices()->forgetAll($user->id);
+            // Comptes Google ou Apple liés : retirés aussi, sinon une liaison abusive
+            // survivrait au changement de mot de passe.
+            $app->externalLogins()->unlink($user->id);
         });
         $app->rateLimiter()->resetAccount($user->email);
         self::envoyer($app, $app->mailTemplates()->passwordChanged($user->email, self::nomPourCourriel($user)));

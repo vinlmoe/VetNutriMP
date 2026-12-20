@@ -196,6 +196,23 @@ final class AutoValidatedDomains
     }
 
     /**
+     * Vrai si [domaine] ferait entrer ce compte comme MEMBRE d'une école : la profession est
+     * déclarée librement à l'inscription, un étudiant du domaine se dirait « enseignant » pour
+     * lire les copies. Un tel compte attend la validation d'un administrateur, qui le rattache.
+     */
+    public function membreDEcole(string $domaine, string $profession): bool
+    {
+        if ($profession === 'etudiant') {
+            return false;
+        }
+        $ligne = $this->db->fetchOne(
+            'SELECT d.member_role, w.type FROM auto_validated_domains d JOIN workspaces w ON w.id = d.workspace_id WHERE d.domain = ?',
+            [$domaine]
+        );
+        return $ligne !== null && $ligne['type'] === WorkspaceType::ECOLE && $ligne['member_role'] !== null;
+    }
+
+    /**
      * Fait entrer un compte qui vient d'être validé par [domaine] dans l'organisation du domaine
      * (appelé dans la transaction de la validation, compte déjà actif). Rend ce qui a été fait
      * ({workspaceId, role}, role « etudiant » pour une inscription d'étudiant) ou null. Un refus
