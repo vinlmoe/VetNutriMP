@@ -332,7 +332,7 @@ entrées `admin_log` visant le compte sans cible ; mot de passe et code TOTP si 
 `SynchronisationService.administration()` (null sans session). Écran `Screen.AdministrationSite`
 (`View/AdministrationSiteView.kt`, `AdministrationSiteViewModel`) : onglets Comptes (inscriptions à valider ou
 refuser, rôle, désactivation, réinitialisation du TOTP), Base partagée (propositions comparées à la fiche
-actuelle, décision avec la `rowVersion` relue ; changements en attente ; publication), Journal, Recherche (extraction de données anonymisées), Clés d'invitation.
+actuelle, décision avec la `rowVersion` relue ; changements en attente ; publication), Journal, Recherche (extraction de données anonymisées), Clés d'invitation, Serveur.
 Une proposition s'ouvre en pleine page (`View/RevuePropositionView.kt`) : toute la fiche proposée case par case,
 avant / après (`Data/RevueProposition`, moteur pur, construit de la comparaison du serveur et du contenu lu par
 `contenuProposition` = `GET /catalog/proposals/{id}`) ; chaque écart se retient, s'écarte ou se retouche, et
@@ -357,6 +357,22 @@ date du relevé ; `csv(libelle)`), `ServiceAdministration.statistiques`, `Admini
 (`chargerStatistiques`, `choisirPeriodeStatistiques` ; serveur sans la route, 404 : `statistiquesIndisponibles`).
 Libellés : `libellePilotage` (commun à l'écran et au CSV, `admin.pilotage.…`). « Compte vu » = dernière connexion
 ou dernière requête d'une session. Tests : `AdministrationTest`, `server/tests/Integration/SiteStatisticsTest.php`.
+
+### Serveur, organisations existantes et fiche de compte (administration)
+Migration 0028 (`workspace_log`, `maintenance_runs` ; aucune table Room). Serveur : `Admin/ServerStatus`,
+`Admin/Organisations`, `Routes/admin_server.php`, `Routes/admin_organisations.php`. Client :
+`Administration/AdministrationServeur.kt` (modèles), vues `View/AdministrationServeurView.kt`.
+- **Onglet Serveur** (`OngletServeur`) : versions, migrations en attente (application avec un code TOTP frais),
+  tâche planifiée et purge, essai de courriel. Alertes `AlerteServeur` (`CODES` = `ServerStatus::alertes`, à changer
+  ensemble avec `admin.serveur.alerte.<code>`), aussi en tête du Pilotage. Ni secret, ni chemin, ni nom d'hôte.
+- **Onglet Organisations** : organisations existantes (`OrganisationsExistantes`, celles sans responsable actif en
+  tête) ou demandes de création. Ajouter un compte par son adresse, changer un rôle, retirer : jamais soi-même,
+  jamais un espace personnel, aucune donnée de l'espace lue ; journalisé des deux côtés, courriel aux responsables.
+- **Comptes** : filtre « Tous », fiche d'un compte (`DialogueFicheCompte` : organisations, sessions à fermer,
+  historique) ; **Clés** : révocation ; **Journal** : noms relus par le serveur (`adminName`, `targetName`,
+  `workspaceName`), jamais enregistrés.
+Serveur antérieur (404) : `serveur` et `organisations` null, ces commandes sont masquées. Tests : `AdministrationTest`
+(chaque code du serveur a son libellé), `server/tests/Integration/OrganisationsAdminTest.php`.
 
 ### Extraction pour la recherche (administration)
 Onglet « Recherche » de l'administration du site (`View/ExportRechercheView.kt`, `OngletRecherche`) : formulaire
@@ -397,13 +413,19 @@ puis oublié. Textes `admin.extraction.…` (`admin.recherche.…` = champ de re
   vétérinaire par ce changement de rôle) ; `RoleEspace.cleLibelle` : le rôle `veterinaire` se lit « enseignant »
   dans une école. On ne change pas son propre rôle ici.
 - **Section Organisation** (`View/OrganisationView.kt`, icône de la liste des animaux, même `Screen.ExamensEnLigne`) :
-  un compte membre d'une clinique (`TypesOrganisation.aUneClinique`) a l'icône « Organisation » et la gestion
-  de ses cliniques en pleine page (`OrganisationsEnPage`, `GestionEspace` partagé avec la fenêtre de « Mon compte »,
-  choix en tête s'il y en a plusieurs) ; onglet « Examens » en plus pour une école ou un étudiant inscrit
-  (`avecExamens`). Sans clinique : l'écran des examens, comme avant. Le responsable renomme l'espace (`PATCH /workspaces/{id}`) ;
+  gestion en pleine page des cliniques et des écoles du compte (`OrganisationsEnPage`, `GestionEspace` partagé avec
+  la fenêtre de « Mon compte », choix en tête s'il y en a plusieurs) et onglet « Examens » pour l'enseignement
+  (`avecExamens`). Membre d'une école sans clinique : examens d'abord, « Établissement » en second onglet ; sans
+  espace partagé (étudiant inscrit) : l'écran des examens seul. Un responsable a des sections (`SectionEspace`) : vue
+  d'ensemble, membres, invitations (clé à transmettre ou envoyée à une adresse), étudiants (école), nom et en-tête,
+  journal ; un autre membre ne voit que les membres. Vue d'ensemble et journal masqués sur un serveur antérieur (404).
+  « Rejoindre une organisation » (`FormulaireRejoindre`, Mon compte) : clé reçue par un compte existant. Une action
+  journalisée ajoutée côté serveur a son libellé `membres.journal.action.<action>`.
+  Le responsable renomme l'espace (`PATCH /workspaces/{id}`) ;
   tout membre peut le quitter, sauf l'espace utilisé (ouvert dans la page ou associé à l'appareil : refus sur le
-  poste) ; le serveur refuse le départ du dernier responsable. Après l'un ou l'autre : `rechargerEspaces()`. Tests : `Compte/MembresEspaceTest`.
-- **Recherche** : `ChampRechercheAdmin` filtre la liste chargée de chaque onglet de l'administration par
+  poste) ; le serveur refuse le départ du dernier responsable. Après l'un ou l'autre : `rechargerEspaces()`. Tests : `Compte/MembresEspaceTest`,
+  `server/tests/Integration/GestionEspaceTest.php`.
+- **Recherche** : `ChampRechercheAdmin` filtre la liste chargée de chaque onglet de l'administration (sauf Pilotage et Serveur) par
   `Recherche.correspond` (aucun appel au serveur).
 - **Bouton de compte** (`Components/BoutonCompte`, barre du haut de la liste des animaux) : icône discrète qui
   ouvre la connexion (applications : `SyncViewModel`) ou, connecté, espace, synchronisation et déconnexion ; en

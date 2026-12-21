@@ -254,7 +254,7 @@ private fun LigneATraiter(element: ElementATraiter, onOuvrir: () -> Unit) {
 private const val JOURS_ALERTE = 7
 
 @Composable
-private fun Tuile(valeur: String, libelle: String) {
+internal fun Tuile(valeur: String, libelle: String) {
     Card(elevation = 0.dp, border = BorderStroke(1.dp, VetNutriColors.Primary.copy(alpha = 0.25f))) {
         Column(Modifier.width(150.dp).padding(10.dp)) {
             Text(valeur, style = MaterialTheme.typography.h5, fontWeight = FontWeight.Bold, color = VetNutriColors.PrimaryVariant)

@@ -151,6 +151,26 @@ server/
   type de compte est une demande, décidée par `POST /admin/accounts/{id}/profession` `{accept}` (liste :
   `GET /admin/profession-requests` ; 409 `no_profession_request`). Inscription d'un enseignant : `school`
   obligatoire. Migration 0014. Tests : `ProfilTest`.
+- **Organisations, comptes et serveur depuis l'administration** (migration 0028 ; administrateur validé par
+  TOTP) :
+  - `GET /admin/workspaces` (cabinets et écoles : membres, responsables actifs, étudiants, clés valides ;
+    jamais leurs données), `GET /admin/workspaces/{id}` (avec les membres), `POST …/{id}/members`
+    `{email, role}`, `PATCH` / `DELETE …/{id}/members/{userId}` : pour rétablir une organisation dont le
+    responsable est parti. Jamais soi-même (403 `self_membership_forbidden`), jamais un espace personnel
+    (404) ; journal du site et de l'espace, courriel aux responsables et au compte concerné.
+  - `GET /admin/accounts/{id}` (organisations, écoles, sessions ouvertes sans adresse réseau, historique),
+    `GET /admin/accounts?status=all`, `POST /admin/users/{id}/sessions/close`,
+    `POST /admin/invitations/{id}/revoke`, `GET /admin/log?target=<compte>` ; les noms du journal sont relus
+    à l'affichage, jamais enregistrés.
+  - `GET /admin/server` : versions, taille de la base, migrations en attente, dernière purge, courriels et
+    `alerts` (`{code, count}`, voir `Admin/ServerStatus`) ; `POST /admin/server/purge`,
+    `POST /admin/server/mail-test`, `POST /admin/server/migrate` `{code}` (code TOTP frais, 5 essais par
+    15 min ; sauvegarder la base avant). Table `maintenance_runs` : passages de la purge, 90 jours.
+- **Gestion d'un cabinet ou d'une école par ses responsables** : `GET /workspaces/{id}/overview` (nombres),
+  `GET /workspaces/{id}/log?before=` (table `workspace_log` : entrées, départs, rôles, clés, étudiants,
+  réglages ; identifiants seulement, 730 jours) ; `POST /workspaces/{id}/invitations` avec `email` envoie la
+  clé, alors d'une seule utilisation, à cette adresse, qui n'est pas conservée (`emailed` dans la réponse ;
+  50 par jour et par compte, 3 par adresse).
 - **Pilotage et statistiques** : `GET /admin/stats?months=12` (administrateur validé par TOTP ; 1 à 36 mois)
   rend les files d'attente de l'administration (`pending` : nombre et date du plus ancien élément) et des
   statistiques d'usage (`accounts`, `workspaces`, `data`, `catalog`, `teaching`, `research`, `sessions`, et
@@ -683,7 +703,7 @@ jour, voir « Mise à jour » plus bas.
    localement avec `php bin/genkey.php` puis envoyée par SFTP), droits 0600. Copier le
    fichier **hors ligne** (coffre, support chiffré) avant toute mise en service : sans
    elle, les données chiffrées de la base sont perdues.
-7. **Migrations** (voir ci-dessous) : `0001` à `0012` ; `php bin/migrate.php --status`
+7. **Migrations** (voir ci-dessous) : `0001` à `0028` ; `php bin/migrate.php --status`
    doit les montrer toutes appliquées.
 8. **Premier administrateur** (voir ci-dessous) : sans lui, personne ne peut valider
    les inscriptions.
@@ -728,6 +748,8 @@ jour, voir « Mise à jour » plus bas.
 
 ### Migrations
 
+- **Depuis l'application** (serveur déjà en 0028 ou après) : Administration du site > Serveur > « Appliquer
+  les migrations », avec un code de double authentification.
 - **Avec SSH** : `php bin/migrate.php` (et `--status`).
 - **Sans SSH, par tâche planifiée** : créer une tâche ponctuelle sur
   `vetnutri/bin/migrate.php`, consulter son journal, puis la supprimer.

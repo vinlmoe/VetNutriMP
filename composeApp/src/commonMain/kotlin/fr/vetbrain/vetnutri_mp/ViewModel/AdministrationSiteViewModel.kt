@@ -11,7 +11,13 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import fr.vetbrain.vetnutri_mp.Administration.ClientAdministration
 import fr.vetbrain.vetnutri_mp.Administration.CompteAdmin
+import fr.vetbrain.vetnutri_mp.Administration.DetailOrganisation
+import fr.vetbrain.vetnutri_mp.Administration.EtatServeur
+import fr.vetbrain.vetnutri_mp.Administration.FicheCompte
+import fr.vetbrain.vetnutri_mp.Administration.MembreAdmin
+import fr.vetbrain.vetnutri_mp.Administration.OrganisationAdmin
 import fr.vetbrain.vetnutri_mp.Administration.EntreeJournal
 import fr.vetbrain.vetnutri_mp.Administration.InvitationAdmin
 import fr.vetbrain.vetnutri_mp.Administration.DomaineValide
@@ -60,11 +66,23 @@ data class EcranAdministration(
         // Comptes
         val statutComptes: String = StatutCompte.EN_ATTENTE,
         val comptes: List<CompteAdmin> = emptyList(),
+        /** Une page suivante de comptes est à lire. */
+        val comptesASuivre: Boolean = false,
+        /** Fiche du compte ouvert. */
+        val ficheCompte: FicheCompte? = null,
         /** Comptes qui demandent un changement de type. */
         val demandesType: List<CompteAdmin> = emptyList(),
         // Organisations (cliniques, enseignement)
         val statutDemandes: String = StatutDemande.EN_ATTENTE,
         val demandes: List<DemandeOrganisation> = emptyList(),
+        /** Cabinets et écoles existants ; null avant la première lecture ou si le serveur ne les donne pas (404). */
+        val organisations: List<OrganisationAdmin>? = null,
+        /** Organisation ouverte, avec ses membres. */
+        val organisation: DetailOrganisation? = null,
+        // Serveur
+        /** null avant la première lecture ou si le serveur ne le donne pas (404). */
+        val serveur: EtatServeur? = null,
+        val serveurIndisponible: Boolean = false,
         // Base partagée
         val statutPropositions: String = StatutProposition.EN_ATTENTE,
         val propositions: List<PropositionAdmin> = emptyList(),
@@ -164,6 +182,51 @@ class AdministrationSiteViewModel(
         lirePropositions(s)
         lireChangements(s)
         lireStatistiques(s)
+        lireServeur(s)
+    }
+
+    /** Lecture d'une route absente d'un serveur d'une version antérieure : null sur un 404. */
+    private suspend fun <T> siPresente(lecture: suspend () -> T): T? = try {
+        lecture()
+    } catch (e: ApiException) {
+        if (e.status != 404) throw e
+        null
+    }
+
+    // --- Serveur ------------------------------------------------------------------------------
+
+    private suspend fun lireServeur(s: ServiceAdministration) {
+        val etat = siPresente { s.etatServeur() }
+        _ecran.update { it.copy(serveur = etat, serveurIndisponible = etat == null) }
+    }
+
+    fun chargerServeur(): Job = action { lireServeur(it) }
+
+    fun purger(): Job = action { s ->
+        val effacees = s.purger().values.sum()
+        lireServeur(s)
+        _ecran.update { it.copy(message = translate("admin.serveur.purge.faite", effacees.toString())) }
+    }
+
+    fun essayerCourriel(): Job = action { s ->
+        if (s.essayerCourriel()) _ecran.update { it.copy(message = translate("admin.serveur.courriel.envoye")) }
+        else _ecran.update { it.copy(erreur = translate("admin.serveur.courriel.echec")) }
+    }
+
+    /** Applique les migrations en attente avec un [code] de double authentification frais. */
+    fun appliquerMigrations(code: String): Job {
+        if (code.isBlank()) return saisieRefusee("admin.extraction.erreur.code")
+        return action { s ->
+            val appliquees = try {
+                s.appliquerMigrations(code)
+            } catch (e: ApiException) {
+                // Une partie a pu passer avant l'échec : l'état affiché est relu.
+                if (e.code == "migration_failed") lireServeur(s)
+                throw e
+            }
+            lireServeur(s)
+            _ecran.update { it.copy(message = translate("admin.serveur.migrations.faites", appliquees.size.toString())) }
+        }
     }
 
     // --- Pilotage -----------------------------------------------------------------------------
@@ -273,7 +336,8 @@ class AdministrationSiteViewModel(
     }
 
     private suspend fun lireComptes(s: ServiceAdministration) {
-        val comptes = s.comptes(_ecran.value.statutComptes)
+        val statut = _ecran.value.statutComptes
+        val comptes = s.comptes(statut)
         val demandesType = try {
             s.demandesTypeCompte()
         } catch (e: ApiException) {
@@ -281,7 +345,42 @@ class AdministrationSiteViewModel(
             if (e.status != 404) throw e
             emptyList()
         }
-        _ecran.update { it.copy(comptes = comptes, demandesType = demandesType) }
+        _ecran.update {
+            // Statut changé pendant la lecture : la liste de l'autre statut arrive, celle-ci est dépassée.
+            if (it.statutComptes != statut) it.copy(demandesType = demandesType)
+            else it.copy(comptes = comptes, demandesType = demandesType, comptesASuivre = comptes.size >= ClientAdministration.PAGE_COMPTES)
+        }
+    }
+
+    /** Page suivante de la liste des comptes. */
+    fun comptesSuivants(): Job = action { s ->
+        val ecran = _ecran.value
+        val page = s.comptes(ecran.statutComptes, ecran.comptes.size)
+        _ecran.update {
+            if (it.statutComptes != ecran.statutComptes) it
+            else it.copy(comptes = (it.comptes + page).distinctBy { c -> c.id }, comptesASuivre = page.size >= ClientAdministration.PAGE_COMPTES)
+        }
+    }
+
+    // --- Fiche d'un compte --------------------------------------------------------------------
+
+    fun ouvrirCompte(compteId: String): Job = action { s ->
+        val fiche = s.ficheCompte(compteId)
+        _ecran.update { it.copy(ficheCompte = fiche) }
+    }
+
+    fun fermerFicheCompte() = _ecran.update { it.copy(ficheCompte = null) }
+
+    /** Ferme les sessions ouvertes du compte : il devra se reconnecter partout. */
+    fun fermerSessions(compte: CompteAdmin): Job = action { s ->
+        val fermees = s.fermerSessions(compte.id)
+        val fiche = s.ficheCompte(compte.id)
+        _ecran.update {
+            it.copy(
+                    ficheCompte = if (it.ficheCompte?.account?.id == compte.id) fiche else it.ficheCompte,
+                    message = translate("admin.fiche.sessionsFermees", fermees.toString(), nom(compte))
+            )
+        }
     }
 
     fun deciderTypeCompte(compte: CompteAdmin, accepter: Boolean): Job = action { s ->
@@ -303,7 +402,7 @@ class AdministrationSiteViewModel(
     // --- Comptes ------------------------------------------------------------------------------
 
     fun choisirStatutComptes(statut: String): Job {
-        _ecran.update { it.copy(statutComptes = statut, comptes = emptyList()) }
+        _ecran.update { it.copy(statutComptes = statut, comptes = emptyList(), comptesASuivre = false) }
         return action { lireComptes(it) }
     }
 
@@ -353,6 +452,7 @@ class AdministrationSiteViewModel(
     fun accepterOrganisation(demande: DemandeOrganisation): Job = action { s ->
         s.accepterOrganisation(demande.id)
         lireDemandes(s)
+        if (_ecran.value.organisations != null) lireOrganisations(s)
         _ecran.update { it.copy(message = translate("admin.organisations.acceptee", demande.name)) }
     }
 
@@ -362,6 +462,43 @@ class AdministrationSiteViewModel(
         lireDemandes(s)
         _ecran.update { it.copy(message = translate("admin.organisations.refusee", demande.name)) }
     }
+
+    private suspend fun lireOrganisations(s: ServiceAdministration) {
+        val organisations = siPresente { s.organisations() }
+        _ecran.update { it.copy(organisations = organisations) }
+    }
+
+    fun chargerOrganisations(): Job = action { lireOrganisations(it) }
+
+    fun ouvrirOrganisation(organisation: OrganisationAdmin): Job = action { s ->
+        val detail = s.organisation(organisation.id)
+        _ecran.update { it.copy(organisation = detail) }
+    }
+
+    fun fermerOrganisation() = _ecran.update { it.copy(organisation = null) }
+
+    /** Intervention sur les membres de l'organisation ouverte : le serveur rend l'organisation relue. */
+    private fun intervenir(message: String, bloc: suspend (ServiceAdministration, String) -> DetailOrganisation): Job = action { s ->
+        val ouverte = _ecran.value.organisation?.workspace ?: return@action
+        val detail = bloc(s, ouverte.id)
+        _ecran.update { it.copy(organisation = if (it.organisation?.workspace?.id == ouverte.id) detail else it.organisation) }
+        lireOrganisations(s)
+        lireServeur(s)
+        _ecran.update { it.copy(message = message) }
+    }
+
+    fun ajouterMembre(courriel: String, role: String): Job {
+        if (!courriel.contains('@')) return saisieRefusee("admin.organisations.membre.courrielInvalide")
+        return intervenir(translate("admin.organisations.membre.ajoute", courriel.trim())) { s, id -> s.ajouterMembre(id, courriel, role) }
+    }
+
+    fun changerRoleMembre(membre: MembreAdmin, role: String): Job {
+        if (role == membre.role) return Job().apply { complete() }
+        return intervenir(translate("admin.organisations.membre.roleChange", membre.displayName)) { s, id -> s.changerRoleMembre(id, membre.userId, role) }
+    }
+
+    fun retirerMembre(membre: MembreAdmin): Job =
+            intervenir(translate("admin.organisations.membre.retire", membre.displayName)) { s, id -> s.retirerMembre(id, membre.userId) }
 
     // --- Base partagée ------------------------------------------------------------------------
 
@@ -513,6 +650,12 @@ class AdministrationSiteViewModel(
     fun chargerInvitations(): Job = action { s ->
         val cles = s.invitations()
         _ecran.update { it.copy(invitations = cles) }
+    }
+
+    fun revoquerInvitation(cle: InvitationAdmin): Job = action { s ->
+        s.revoquerInvitation(cle.id)
+        val cles = s.invitations()
+        _ecran.update { it.copy(invitations = cles, message = translate("admin.cles.revoquee.faite")) }
     }
 
     private companion object {

@@ -39,6 +39,7 @@ final class WorkspaceService
         private readonly KeyRing $keyRing,
         private readonly Revisions $revisions,
         private readonly Clock $clock,
+        private readonly WorkspaceLog $log,
     ) {
     }
 
@@ -297,12 +298,13 @@ final class WorkspaceService
 
     /**
      * Ajoute un membre à un cabinet ou une école (invitation acceptée).
-     * 409 already_member s'il en fait déjà partie.
+     * 409 already_member s'il en fait déjà partie. $acteurId : qui l'ajoute (null : le compte
+     * lui-même, par une clé ou un domaine) ; $parLeSite : administrateur du site.
      */
-    public function addMember(string $workspaceId, string $userId, string $role): Membership
+    public function addMember(string $workspaceId, string $userId, string $role, ?string $acteurId = null, bool $parLeSite = false): Membership
     {
         self::validerRole($role);
-        return $this->db->transaction(function () use ($workspaceId, $userId, $role): Membership {
+        return $this->db->transaction(function () use ($workspaceId, $userId, $role, $acteurId, $parLeSite): Membership {
             $espace = $this->verrouillerEspace($workspaceId);
             if ($espace['type'] === WorkspaceType::PERSONAL) {
                 throw ApiException::forbidden('personal_workspace', 'L\'espace personnel ne se partage pas.');
@@ -312,15 +314,16 @@ final class WorkspaceService
                 throw ApiException::conflict('already_member', 'Ce compte est déjà membre de cet espace.');
             }
             $this->insererMembre($workspaceId, $userId, $role);
+            $this->log->record($workspaceId, $acteurId ?? $userId, 'member_join', $userId, ['role' => $role] + self::origine($parLeSite));
             return new Membership($workspaceId, (string) $espace['type'], $userId, $role);
         });
     }
 
     /** Change le rôle d'un membre ; refuse de supprimer le dernier responsable. */
-    public function changeRole(string $workspaceId, string $userId, string $role): Membership
+    public function changeRole(string $workspaceId, string $userId, string $role, ?string $acteurId = null, bool $parLeSite = false): Membership
     {
         self::validerRole($role);
-        return $this->db->transaction(function () use ($workspaceId, $userId, $role): Membership {
+        return $this->db->transaction(function () use ($workspaceId, $userId, $role, $acteurId, $parLeSite): Membership {
             $espace = $this->verrouillerEspace($workspaceId);
             if ($espace['type'] === WorkspaceType::PERSONAL) {
                 throw ApiException::forbidden('personal_workspace', 'Le rôle dans l\'espace personnel ne change pas.');
@@ -338,6 +341,9 @@ final class WorkspaceService
             if ($role === Role::LECTURE) {
                 $this->oublierEspaceDesCas($workspaceId, $userId);
             }
+            if ($actuel->role !== $role) {
+                $this->log->record($workspaceId, $acteurId, 'member_role', $userId, ['from' => $actuel->role, 'to' => $role] + self::origine($parLeSite));
+            }
             return new Membership($workspaceId, $actuel->workspaceType, $userId, $role);
         });
     }
@@ -347,9 +353,9 @@ final class WorkspaceService
      * les clés d'invitation qu'il a créées sont révoquées.
      * Refuse de retirer le dernier responsable et de vider l'espace personnel.
      */
-    public function removeMember(string $workspaceId, string $userId): void
+    public function removeMember(string $workspaceId, string $userId, ?string $acteurId = null, bool $parLeSite = false): void
     {
-        $this->db->transaction(function () use ($workspaceId, $userId): void {
+        $this->db->transaction(function () use ($workspaceId, $userId, $acteurId, $parLeSite): void {
             $espace = $this->verrouillerEspace($workspaceId);
             if ($espace['type'] === WorkspaceType::PERSONAL) {
                 throw ApiException::forbidden('personal_workspace', 'On ne quitte pas son espace personnel.');
@@ -362,6 +368,13 @@ final class WorkspaceService
             $this->db->execute('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [$workspaceId, $userId]);
             $this->revoquerClesDe($workspaceId, $userId);
             $this->oublierEspaceDesCas($workspaceId, $userId);
+            $this->log->record(
+                $workspaceId,
+                $acteurId,
+                $acteurId === $userId ? 'member_leave' : 'member_remove',
+                $userId,
+                ['role' => $actuel->role] + self::origine($parLeSite)
+            );
         });
     }
 
@@ -540,6 +553,12 @@ final class WorkspaceService
                 'La création d\'un espace est réservée aux comptes validés par un administrateur.'
             );
         }
+    }
+
+    /** @return array<string, bool> détail du journal d'une action du site */
+    private static function origine(bool $parLeSite): array
+    {
+        return $parLeSite ? ['bySite' => true] : [];
     }
 
     private static function validerNom(string $nom): string

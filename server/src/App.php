@@ -293,6 +293,26 @@ final class App
             $this->keyRing(),
             $this->revisions(),
             $this->clock(),
+            $this->workspaceLog(),
+        ));
+    }
+
+    /** Journal de gestion de chaque espace partagé. */
+    public function workspaceLog(): \VetNutri\Workspace\WorkspaceLog
+    {
+        return $this->service('workspaceLog', fn (): \VetNutri\Workspace\WorkspaceLog => new \VetNutri\Workspace\WorkspaceLog(
+            $this->db(),
+            $this->cipher(),
+            $this->clock(),
+        ));
+    }
+
+    /** Vue d'ensemble d'un espace pour ses responsables (nombres seulement). */
+    public function workspaceOverview(): \VetNutri\Workspace\WorkspaceOverview
+    {
+        return $this->service('workspaceOverview', fn (): \VetNutri\Workspace\WorkspaceOverview => new \VetNutri\Workspace\WorkspaceOverview(
+            $this->db(),
+            $this->clock(),
         ));
     }
 
@@ -447,6 +467,7 @@ final class App
             $this->db(),
             $this->workspaces(),
             $this->clock(),
+            $this->workspaceLog(),
             $this->schoolStudents(),
         ));
     }
@@ -581,7 +602,7 @@ final class App
 
     public function adminLog(): AdminLog
     {
-        return $this->service('adminLog', fn (): AdminLog => new AdminLog($this->db(), $this->clock()));
+        return $this->service('adminLog', fn (): AdminLog => new AdminLog($this->db(), $this->clock(), $this->cipher()));
     }
 
     /** Pilotage et statistiques du site (nombres seulement). */
@@ -592,6 +613,32 @@ final class App
             $this->clock(),
             dirname(__DIR__) . '/var/cache',
             $this->config->int('admin.stats_cache_seconds', 600),
+        ));
+    }
+
+    /** Cabinets et écoles, vus par l'administration du site. */
+    public function organisations(): \VetNutri\Admin\Organisations
+    {
+        return $this->service('organisations', fn (): \VetNutri\Admin\Organisations => new \VetNutri\Admin\Organisations(
+            $this->db(),
+            $this->cipher(),
+            $this->workspaces(),
+            $this->users(),
+            $this->adminLog(),
+            $this->clock(),
+        ));
+    }
+
+    /** État technique du serveur (administration) et purge dont le passage est noté. */
+    public function serverStatus(): \VetNutri\Admin\ServerStatus
+    {
+        return $this->service('serverStatus', fn (): \VetNutri\Admin\ServerStatus => new \VetNutri\Admin\ServerStatus(
+            $this->db(),
+            $this->migrator(),
+            $this->purger(),
+            $this->organisations(),
+            $this->config,
+            $this->clock(),
         ));
     }
 
@@ -629,6 +676,7 @@ final class App
             $this->externalLogins(),
             ($heures = $this->config->int('maintenance.scrub_interval_hours', 24)) > 0 ? dirname(__DIR__) . '/var/cache/scrub.stamp' : null,
             $heures * 3600,
+            $this->workspaceLog(),
         ));
     }
 

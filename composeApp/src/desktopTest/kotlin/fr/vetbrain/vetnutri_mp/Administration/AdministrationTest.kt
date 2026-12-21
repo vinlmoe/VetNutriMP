@@ -67,6 +67,57 @@ class AdministrationTest {
         val extractions = mutableListOf("e-1")
         val transmissions = mutableListOf<String>()
 
+        /** Vrai : serveur avec l'état du serveur, les organisations existantes et la fiche d'un compte. */
+        var serveurRecent = true
+        val migrations = mutableListOf("0027_administration")
+        var courrielPart = true
+        var cleRevoquee = false
+        /** Membres de la clinique w-1 : compte → rôle. */
+        val membres = linkedMapOf("u-9" to "veterinaire")
+
+        private fun organisation() =
+                """{"id": "w-1", "type": "cabinet", "name": "Clinique des Alpes", "createdAt": "2026-11-01T10:00:00Z", "members": ${membres.size},
+                    "activeManagers": ${membres.count { it.value == "responsable" }}, "students": 0, "activeKeys": 1, "lastLoginAt": null}"""
+
+        private fun routeRecente(methode: String, route: String, o: JsonObject?): String = when {
+            route == "/admin/server" ->
+                """{"generatedAt": "2026-12-15T10:00:00Z", "environment": "production", "phpVersion": "8.3.6", "databaseVersion": "8.0.36",
+                    "databaseBytes": 3450000000, "diskFreeBytes": null,
+                    "migrations": {"applied": 26, "last": "0026_connexion_externe", "pending": [${migrations.joinToString(",") { "\"$it\"" }}]},
+                    "purge": {"at": "2026-12-15T09:00:00Z", "origin": "cron", "result": {"sessions": 3, "tokens": 0}, "lastCronAt": "2026-12-15T09:00:00Z"},
+                    "mail": {"transport": "mail", "from": "no-reply@test.invalid"}, "accountValidation": true, "workspaceValidation": true,
+                    "alerts": [{"code": "single_admin", "count": null}${if (migrations.isEmpty()) "" else """, {"code": "migrations_pending", "count": 1}"""}]}"""
+            route == "/admin/server/purge" -> """{"result": {"sessions": 2, "tokens": 5}}"""
+            route == "/admin/server/mail-test" -> """{"sent": $courrielPart}"""
+            route == "/admin/server/migrate" -> {
+                if (o!!["code"]!!.jsonPrimitive.content != "123456") throw ApiException(403, "totp_invalid", "Code invalide.")
+                """{"applied": [${migrations.joinToString(",") { "\"$it\"" }}]}""".also { migrations.clear() }
+            }
+            route == "/admin/workspaces" -> """{"workspaces": [${organisation()}]}"""
+            route.startsWith("/admin/workspaces/w-1") -> {
+                val id = route.substringAfterLast('/')
+                when (methode) {
+                    "POST" -> {
+                        if (o!!["email"]!!.jsonPrimitive.content != "u-3@test.invalid") throw ApiException(404, "user_not_found", "Aucun compte n'a cette adresse.")
+                        membres["u-3"] = o["role"]!!.jsonPrimitive.content
+                    }
+                    "PATCH" -> membres[id] = o!!["role"]!!.jsonPrimitive.content
+                    "DELETE" -> membres.remove(id)
+                }
+                """{"workspace": ${organisation()}, "members": [${membres.entries.joinToString(",") { (u, role) ->
+                    """{"userId": "$u", "displayName": "Dr $u", "email": "$u@test.invalid", "status": "active", "role": "$role", "joinedAt": null, "lastLoginAt": null}"""
+                }}]}"""
+            }
+            route.endsWith("/sessions/close") -> """{"closed": 2}"""
+            route.endsWith("/revoke") -> """{"revoked": true}""".also { cleRevoquee = true }
+            else -> """{"account": ${compte(route.substringAfterLast('/'))},
+                "workspaces": [{"id": "w-1", "type": "cabinet", "name": "Clinique des Alpes", "role": "veterinaire"}],
+                "schools": [{"id": "e-1", "name": "École test", "enrolledAt": "2026-10-01T10:00:00Z"}],
+                "sessions": [{"createdAt": "2026-12-10T10:00:00Z", "lastSeenAt": "2026-12-14T10:00:00Z", "persistent": true}],
+                "log": [{"id": 9, "adminId": "u-0", "action": "account_validate", "targetType": "user", "targetId": "u-1", "details": [],
+                    "createdAt": "2026-12-03T10:00:00Z", "adminName": "Dr Moi", "targetName": "Dr u-1", "workspaceName": null}]}"""
+        }
+
         private fun codeRechercheBon(o: JsonObject?) {
             if (voieWebRecherche != true) throw ApiException(403, "research_web_disabled", "Ligne de commande seulement.")
             if (o?.get("code")?.jsonPrimitive?.content != codeRecherche) throw ApiException(403, "totp_invalid", "Code invalide ou déjà utilisé.")
@@ -291,6 +342,11 @@ class AdministrationTest {
                         "futurIndicateur": {"inconnu": 1},
                         "series": [${(0 until mois).joinToString(",") { """{"month": "2026-${(it % 12 + 1).toString().padStart(2, '0')}", "signups": $it, "animals": 2, "consultations": 3, "proposals": 0, "cases": 1, "submissions": 0}""" }}]}"""
                 }
+                route.startsWith("/admin/server") || route.startsWith("/admin/workspaces") || route.endsWith("/sessions/close")
+                        || route.startsWith("/admin/invitations/") || route.startsWith("/admin/accounts/") -> {
+                    if (!serveurRecent) throw ApiException(404, "not_found", "Route inconnue")
+                    routeRecente(methode, route, o)
+                }
                 else -> throw ApiException(404, "not_found", "Route inconnue : $methode $chemin")
             }
         }
@@ -304,6 +360,130 @@ class AdministrationTest {
 
     private fun racineDepot(): java.io.File = java.io.File(System.getProperty("user.dir")).let { d ->
         if (java.io.File(d, "server").isDirectory) d else d.parentFile
+    }
+
+    @Test
+    fun lEtatDuServeurAlerteEtLesMigrationsDemandentUnCode() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        val etat = assertNotNull(vm.ecran.value.serveur)
+        assertEquals(listOf("single_admin", "migrations_pending"), etat.alerts.map { it.code })
+        assertEquals(listOf(false, true), etat.alerts.map { it.urgente })
+        assertEquals(true to "3,4", tailleArrondie(etat.databaseBytes))
+        assertEquals(false to "12", tailleArrondie(12_345_678))
+
+        // Sans code, rien ne part ; un code faux n'applique rien.
+        val avant = api.appels.size
+        vm.appliquerMigrations(" ").join()
+        assertEquals(avant, api.appels.size)
+        vm.appliquerMigrations("000000").join()
+        assertNotNull(vm.ecran.value.erreur)
+        assertEquals(1, api.migrations.size)
+        vm.appliquerMigrations(" 123456 ").join()
+        assertNull(vm.ecran.value.erreur)
+        assertEquals(emptyList(), vm.ecran.value.serveur!!.migrations.pending)
+
+        vm.purger().join()
+        assertTrue("7" in assertNotNull(vm.ecran.value.message))
+        vm.essayerCourriel().join()
+        assertNotNull(vm.ecran.value.message)
+        api.courrielPart = false
+        vm.essayerCourriel().join()
+        assertNotNull(vm.ecran.value.erreur, "un envoi en échec ne passe pas pour une réussite")
+        assertNull(vm.ecran.value.message)
+    }
+
+    @Test
+    fun lesCodesDuServeurOntLeurLibelleDansLesTroisLangues() {
+        val sources = { chemin: String -> java.io.File(racineDepot(), "server/src/$chemin").readText() }
+        val alertes = Regex("ajouter\\('([a-z_]+)'").findAll(sources("Admin/ServerStatus.php")).map { it.groupValues[1] }.toList()
+        assertEquals(AlerteServeur.CODES.toSet(), alertes.toSet())
+        val purge = Regex("'([a-zA-Z]+)' => \\$").findAll(
+                sources("Maintenance/Purger.php").substringAfter("return [").substringBefore("];")
+        ).map { it.groupValues[1] }.toList()
+        assertTrue(purge.size >= 10)
+        val site = listOf("Admin/Organisations.php", "Routes/admin_server.php", "Routes/admin.php").flatMap { f ->
+            Regex("record\\([^,]+(?:->id)?, '([a-z_]+)'").findAll(sources(f)).map { it.groupValues[1] }
+        }
+        assertTrue("workspace_member_add" in site && "server_migrate" in site && "invitation_revoke" in site)
+        val espace = java.io.File(racineDepot(), "server/src").walkTopDown().filter { it.extension == "php" }.flatMap { f ->
+            Regex("(?:log|workspaceLog\\(\\))->record\\(([^;]*);").findAll(f.readText())
+                    .filter { f.name != "WorkspaceRequests.php" }
+                    .flatMap { m -> Regex("'((?:member|key|student|workspace|logo)_[a-z]+)'").findAll(m.groupValues[1]).map { it.groupValues[1] } }
+        }.toSet() - "workspace_id"
+        assertTrue(espace.containsAll(setOf("member_join", "member_leave", "key_create", "student_remove", "logo_set", "workspace_update")), "$espace")
+        val cles = alertes.map { "admin.serveur.alerte.$it" } + purge.map { "admin.serveur.purge.nature.$it" } +
+                site.map { "admin.journal.action.$it" } + espace.filterNot { it.startsWith("workspace_member") }.map { "membres.journal.action.$it" } +
+                StatutCompte.TOUS.map { "admin.comptes.etat.$it" } + "admin.comptes.statut.all"
+        for (langue in listOf("fr", "en", "zh")) {
+            val textes = java.io.File(racineDepot(), "composeApp/src/commonMain/resources/strings_$langue.json").readText()
+            assertEquals(emptyList(), cles.filterNot { "\"$it\"" in textes }, langue)
+        }
+    }
+
+    @Test
+    fun uneOrganisationSansResponsableSeRetablit() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        vm.chargerOrganisations().join()
+        val clinique = vm.ecran.value.organisations!!.single()
+        assertTrue(clinique.sansResponsable)
+        vm.ouvrirOrganisation(clinique).join()
+        assertEquals(listOf("u-9"), vm.ecran.value.organisation!!.members.map { it.userId })
+
+        val avant = api.appels.size
+        vm.ajouterMembre("pas une adresse", "responsable").join()
+        assertEquals(avant, api.appels.size)
+        vm.ajouterMembre("inconnu@test.invalid", "responsable").join()
+        assertNotNull(vm.ecran.value.erreur)
+        vm.ajouterMembre(" u-3@test.invalid ", "responsable").join()
+        assertNull(vm.ecran.value.erreur)
+        assertFalse(vm.ecran.value.organisation!!.workspace.sansResponsable)
+        assertFalse(vm.ecran.value.organisations!!.single().sansResponsable, "la liste est relue")
+
+        val u9 = vm.ecran.value.organisation!!.members.first { it.userId == "u-9" }
+        vm.changerRoleMembre(u9, "lecture").join()
+        assertEquals("lecture", api.membres["u-9"])
+        vm.retirerMembre(u9).join()
+        assertEquals(listOf("u-3"), vm.ecran.value.organisation!!.members.map { it.userId })
+        vm.fermerOrganisation()
+        assertNull(vm.ecran.value.organisation)
+    }
+
+    @Test
+    fun ficheDUnCompteSessionsEtCleRevoquee() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        vm.ouvrirCompte("u-1").join()
+        val fiche = assertNotNull(vm.ecran.value.ficheCompte)
+        assertEquals("u-1", fiche.account.id)
+        assertEquals("Clinique des Alpes", fiche.workspaces.single().name)
+        assertEquals("École test", fiche.schools.single().name)
+        assertEquals("Dr Moi", fiche.log.single().adminName)
+        vm.fermerSessions(fiche.account).join()
+        assertTrue(api.appels.any { it.second == "/admin/users/u-1/sessions/close" })
+        assertTrue("2" in assertNotNull(vm.ecran.value.message))
+
+        vm.chargerInvitations().join()
+        vm.revoquerInvitation(vm.ecran.value.invitations.single()).join()
+        assertTrue(api.cleRevoquee)
+
+        vm.choisirStatutComptes(StatutCompte.SANS_FILTRE).join()
+        assertTrue(api.appels.any { it.second.startsWith("/admin/accounts?status=all&") })
+        assertFalse(vm.ecran.value.comptesASuivre)
+    }
+
+    @Test
+    fun unServeurAnterieurGardeLAdministrationSansEtatNiOrganisations() = runBlocking {
+        api.serveurRecent = false
+        val vm = viewModel()
+        vm.charger().join()
+        vm.chargerOrganisations().join()
+        assertNull(vm.ecran.value.erreur)
+        assertNull(vm.ecran.value.serveur)
+        assertTrue(vm.ecran.value.serveurIndisponible)
+        assertNull(vm.ecran.value.organisations)
+        assertEquals(listOf("u-1", "u-2"), vm.ecran.value.comptes.map { it.id })
     }
 
     @Test

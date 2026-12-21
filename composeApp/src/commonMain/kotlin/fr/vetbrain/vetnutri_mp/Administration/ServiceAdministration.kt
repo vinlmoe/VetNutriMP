@@ -27,7 +27,7 @@ import kotlinx.serialization.json.JsonObject
  */
 interface ServiceAdministration {
     /** Comptes d'un statut ([StatutCompte]), les plus anciens d'abord. */
-    suspend fun comptes(statut: String): List<CompteAdmin>
+    suspend fun comptes(statut: String, decalage: Int = 0): List<CompteAdmin>
 
     /** Comptes qui demandent un changement de type (profession), les plus anciennes demandes d'abord. */
     suspend fun demandesTypeCompte(): List<CompteAdmin>
@@ -136,6 +136,42 @@ interface ServiceAdministration {
 
     /** Retire un domaine ; rend la liste. */
     suspend fun retirerDomaineValide(domaine: String): ListeDomaines
+
+    /** Fiche d'un compte : organisations, écoles, sessions ouvertes, historique. 404 : serveur antérieur. */
+    suspend fun ficheCompte(compteId: String): FicheCompte
+
+    /** Ferme les sessions ouvertes d'un compte (les siennes : sauf celle-ci) ; rend leur nombre. */
+    suspend fun fermerSessions(compteId: String): Int
+
+    /** Révoque une clé d'invitation ; les membres déjà entrés restent. */
+    suspend fun revoquerInvitation(invitationId: String)
+
+    /** Cabinets et écoles, les plus récents d'abord. 404 : serveur antérieur. */
+    suspend fun organisations(): List<OrganisationAdmin>
+
+    suspend fun organisation(id: String): DetailOrganisation
+
+    /**
+     * Fait entrer un compte actif, trouvé par son [courriel]. Comme les deux actions suivantes : les
+     * responsables sont prévenus par courriel, jamais soi-même (403 `self_membership_forbidden`).
+     */
+    suspend fun ajouterMembre(organisationId: String, courriel: String, role: String): DetailOrganisation
+
+    suspend fun changerRoleMembre(organisationId: String, compteId: String, role: String): DetailOrganisation
+
+    suspend fun retirerMembre(organisationId: String, compteId: String): DetailOrganisation
+
+    /** État technique et alertes. 404 : serveur antérieur. */
+    suspend fun etatServeur(): EtatServeur
+
+    /** Lance la purge de la tâche planifiée ; rend le nombre de lignes effacées par nature. */
+    suspend fun purger(): Map<String, Int>
+
+    /** Envoie un courriel d'essai à l'administrateur ; faux si l'envoi a échoué. */
+    suspend fun essayerCourriel(): Boolean
+
+    /** Applique les migrations en attente ; [code] : code de double authentification frais (403 `totp_invalid`). */
+    suspend fun appliquerMigrations(code: String): List<String>
 }
 
 /** Organisation (cabinet ou école) à laquelle un domaine rattache. */
@@ -163,6 +199,10 @@ object StatutCompte {
     const val REFUSE = "refused"
     const val ADRESSE_A_CONFIRMER = "pending_email"
     val TOUS = listOf(EN_ATTENTE, ACTIF, DESACTIVE, REFUSE, ADRESSE_A_CONFIRMER)
+
+    /** Tous les comptes, pour en retrouver un sans connaître son statut (serveur : `all`). */
+    const val SANS_FILTRE = "all"
+    val FILTRES = TOUS + SANS_FILTRE
 }
 
 object StatutProposition {
@@ -238,7 +278,11 @@ data class EntreeJournal(
         val targetId: String? = null,
         /** Identifiants et statuts seulement (objet, ou liste vide). */
         val details: JsonElement? = null,
-        val createdAt: String? = null
+        val createdAt: String? = null,
+        /** Noms relus par le serveur à la lecture (jamais enregistrés dans le journal) ; null : compte supprimé, ou serveur antérieur. */
+        val adminName: String? = null,
+        val targetName: String? = null,
+        val workspaceName: String? = null
 )
 
 @Serializable
@@ -388,8 +432,8 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
 
     private fun id(valeur: String) = valeur.encodeURLPathPart()
 
-    override suspend fun comptes(statut: String): List<CompteAdmin> =
-            lire("GET", "/admin/accounts?status=${statut.encodeURLParameter()}&limit=500", ReponseComptes.serializer()).accounts
+    override suspend fun comptes(statut: String, decalage: Int): List<CompteAdmin> =
+            lire("GET", "/admin/accounts?status=${statut.encodeURLParameter()}&limit=$PAGE_COMPTES" + (if (decalage > 0) "&offset=$decalage" else ""), ReponseComptes.serializer()).accounts
 
     override suspend fun demandesTypeCompte(): List<CompteAdmin> =
             lire("GET", "/admin/profession-requests?limit=500", ReponseComptes.serializer()).accounts
@@ -507,6 +551,62 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
     override suspend fun telechargerExtraction(extractionId: String, code: String): String =
             api.appelJson("POST", "/admin/research/exports/${id(extractionId)}/download", corps(CorpsCode.serializer(), CorpsCode(code.trim())))
 
+    override suspend fun ficheCompte(compteId: String): FicheCompte =
+            lire("GET", "/admin/accounts/${id(compteId)}", FicheCompte.serializer())
+
+    override suspend fun fermerSessions(compteId: String): Int =
+            lire("POST", "/admin/users/${id(compteId)}/sessions/close", ReponseSessions.serializer(), "{}").closed
+
+    override suspend fun revoquerInvitation(invitationId: String) {
+        api.appelJson("POST", "/admin/invitations/${id(invitationId)}/revoke", "{}")
+    }
+
+    override suspend fun organisations(): List<OrganisationAdmin> =
+            lire("GET", "/admin/workspaces?limit=500", ReponseOrganisations.serializer()).workspaces
+
+    override suspend fun organisation(id: String): DetailOrganisation =
+            lire("GET", "/admin/workspaces/${id(id)}", DetailOrganisation.serializer())
+
+    override suspend fun ajouterMembre(organisationId: String, courriel: String, role: String): DetailOrganisation =
+            lire("POST", "/admin/workspaces/${id(organisationId)}/members", DetailOrganisation.serializer(),
+                    corps(CorpsMembre.serializer(), CorpsMembre(courriel.trim(), role)))
+
+    override suspend fun changerRoleMembre(organisationId: String, compteId: String, role: String): DetailOrganisation =
+            lire("PATCH", "/admin/workspaces/${id(organisationId)}/members/${id(compteId)}", DetailOrganisation.serializer(),
+                    corps(CorpsRole.serializer(), CorpsRole(role)))
+
+    override suspend fun retirerMembre(organisationId: String, compteId: String): DetailOrganisation =
+            lire("DELETE", "/admin/workspaces/${id(organisationId)}/members/${id(compteId)}", DetailOrganisation.serializer())
+
+    override suspend fun etatServeur(): EtatServeur = lire("GET", "/admin/server", EtatServeur.serializer())
+
+    override suspend fun purger(): Map<String, Int> =
+            lire("POST", "/admin/server/purge", ReponsePurge.serializer(), "{}").result
+
+    override suspend fun essayerCourriel(): Boolean =
+            lire("POST", "/admin/server/mail-test", ReponseCourriel.serializer(), "{}").sent
+
+    override suspend fun appliquerMigrations(code: String): List<String> =
+            lire("POST", "/admin/server/migrate", ReponseMigrations.serializer(), corps(CorpsCode.serializer(), CorpsCode(code.trim()))).applied
+
+    @Serializable
+    private data class ReponseSessions(val closed: Int = 0)
+
+    @Serializable
+    private data class ReponseOrganisations(val workspaces: List<OrganisationAdmin> = emptyList())
+
+    @Serializable
+    private data class CorpsMembre(val email: String, val role: String)
+
+    @Serializable
+    private data class ReponsePurge(val result: Map<String, Int> = emptyMap())
+
+    @Serializable
+    private data class ReponseCourriel(val sent: Boolean = false)
+
+    @Serializable
+    private data class ReponseMigrations(val applied: List<String> = emptyList())
+
     @Serializable
     private data class ReponseExtraction(val export: ResultatExtraction)
 
@@ -556,6 +656,8 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
     private data class CorpsNotes(val notes: String)
 
     companion object {
+        /** Comptes lus par appel (maximum du serveur). */
+        const val PAGE_COMPTES = 500
         internal val json = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true }
     }
 }

@@ -33,6 +33,7 @@ final class InvitationService
         private readonly Database $db,
         private readonly WorkspaceService $workspaces,
         private readonly Clock $clock,
+        private readonly WorkspaceLog $log,
         private readonly ?SchoolStudents $students = null,
     ) {
     }
@@ -42,7 +43,7 @@ final class InvitationService
      *
      * @return array{invitation: array<string, mixed>, key: string}
      */
-    public function create(string $workspaceId, string $createurId, string $role, DateTimeImmutable $expiresAt, int $maxUses): array
+    public function create(string $workspaceId, string $createurId, string $role, DateTimeImmutable $expiresAt, int $maxUses, bool $parCourriel = false): array
     {
         if (!in_array($role, Role::INVITATION_ROLES, true)) {
             throw ApiException::validation('Rôle inconnu.', 'role');
@@ -67,18 +68,22 @@ final class InvitationService
 
         $cle = self::genererCle();
         $id = Uuid::v4();
-        $this->db->insert('invitation_keys', [
-            'id' => $id,
-            'workspace_id' => $workspaceId,
-            'key_hash' => self::hash($cle),
-            'role' => $role,
-            'expires_at' => Dates::toDb($expiresAt),
-            'max_uses' => $maxUses,
-            'uses' => 0,
-            'revoked_at' => null,
-            'created_by' => $createurId,
-            'created_at' => Dates::toDb($maintenant),
-        ]);
+        $this->db->transaction(function () use ($id, $workspaceId, $cle, $role, $expiresAt, $maxUses, $createurId, $maintenant, $parCourriel): void {
+            $this->db->insert('invitation_keys', [
+                'id' => $id,
+                'workspace_id' => $workspaceId,
+                'key_hash' => self::hash($cle),
+                'role' => $role,
+                'expires_at' => Dates::toDb($expiresAt),
+                'max_uses' => $maxUses,
+                'uses' => 0,
+                'revoked_at' => null,
+                'created_by' => $createurId,
+                'created_at' => Dates::toDb($maintenant),
+            ]);
+            $this->log->record($workspaceId, $createurId, 'key_create', null,
+                ['role' => $role, 'maxUses' => $maxUses] + ($parCourriel ? ['byEmail' => true] : []));
+        });
         return ['invitation' => $this->getForWorkspace($workspaceId, $id), 'key' => $cle];
     }
 
@@ -171,15 +176,32 @@ final class InvitationService
     /**
      * Révoque une clé de l'espace (404 si elle n'appartient pas à cet espace).
      */
-    public function revoke(string $workspaceId, string $invitationId): void
+    public function revoke(string $workspaceId, string $invitationId, ?string $acteurId = null, bool $parLeSite = false): void
     {
-        $touchees = $this->db->execute(
-            'UPDATE invitation_keys SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ? AND workspace_id = ?',
-            [Dates::toDb($this->clock->now()), $invitationId, $workspaceId]
-        );
-        if ($touchees === 0 && !$this->existeDansEspace($workspaceId, $invitationId)) {
-            throw ApiException::notFound('invitation_not_found', 'Clé d\'invitation introuvable.');
-        }
+        $this->db->transaction(function () use ($workspaceId, $invitationId, $acteurId, $parLeSite): void {
+            $ligne = $this->db->fetchOne(
+                'SELECT role, revoked_at FROM invitation_keys WHERE id = ? AND workspace_id = ? FOR UPDATE',
+                [$invitationId, $workspaceId]
+            ) ?? throw ApiException::notFound('invitation_not_found', 'Clé d\'invitation introuvable.');
+            if ($ligne['revoked_at'] !== null) {
+                return; // déjà révoquée : la première date reste
+            }
+            $this->db->execute(
+                'UPDATE invitation_keys SET revoked_at = ? WHERE id = ?',
+                [Dates::toDb($this->clock->now()), $invitationId]
+            );
+            $this->log->record($workspaceId, $acteurId, 'key_revoke', null,
+                ['role' => (string) $ligne['role']] + ($parLeSite ? ['bySite' => true] : []));
+        });
+    }
+
+    /** Révoque une clé de n'importe quelle organisation (administration du site) ; rend son espace. */
+    public function revokeBySite(string $invitationId, string $adminId): string
+    {
+        $espace = $this->db->fetchValue('SELECT workspace_id FROM invitation_keys WHERE id = ?', [$invitationId])
+            ?? throw ApiException::notFound('invitation_not_found', 'Clé d\'invitation introuvable.');
+        $this->revoke((string) $espace, $invitationId, $adminId, true);
+        return (string) $espace;
     }
 
     /**
@@ -269,14 +291,6 @@ final class InvitationService
         return $ligne['revoked_at'] === null
             && Dates::fromDb((string) $ligne['expires_at']) > $this->clock->now()
             && (int) $ligne['uses'] < (int) $ligne['max_uses'];
-    }
-
-    private function existeDansEspace(string $workspaceId, string $invitationId): bool
-    {
-        return $this->db->fetchValue(
-            'SELECT 1 FROM invitation_keys WHERE id = ? AND workspace_id = ?',
-            [$invitationId, $workspaceId]
-        ) !== null;
     }
 
     /**

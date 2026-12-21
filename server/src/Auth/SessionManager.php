@@ -180,6 +180,31 @@ final class SessionManager
         return $this->db->execute('DELETE FROM sessions WHERE user_id = ?', [$userId]);
     }
 
+    /**
+     * Sessions encore ouvertes d'un compte, la plus récente d'abord : dates seulement (ni jeton, ni
+     * empreinte, ni adresse réseau).
+     *
+     * @return list<array{createdAt: string|null, lastSeenAt: string|null, persistent: bool}>
+     */
+    public function openForUser(string $userId): array
+    {
+        $maintenant = $this->clock->now();
+        return array_map(static fn (array $l): array => [
+            'createdAt' => Dates::dbToIso((string) $l['created_at']),
+            'lastSeenAt' => Dates::dbToIso((string) $l['last_seen_at']),
+            'persistent' => (bool) $l['persistent'],
+        ], $this->db->fetchAll(
+            'SELECT created_at, last_seen_at, persistent FROM sessions WHERE user_id = ? AND expires_at > ?
+                AND last_seen_at > IF(persistent = 1, ?, ?) ORDER BY last_seen_at DESC LIMIT 50',
+            [
+                $userId,
+                Dates::toDb($maintenant),
+                Dates::toDb($maintenant->modify('-' . $this->inactiviteMaxDurable . ' seconds')),
+                Dates::toDb($maintenant->modify('-' . $this->inactiviteMax . ' seconds')),
+            ]
+        ));
+    }
+
     /** Purge des sessions expirées (tâche planifiée). */
     public function purgeExpired(): int
     {

@@ -1,11 +1,16 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
 import androidx.lifecycle.ViewModel
+import fr.vetbrain.vetnutri_mp.Compte.ApercuEspace
 import fr.vetbrain.vetnutri_mp.Compte.CleInvitation
+import fr.vetbrain.vetnutri_mp.Compte.EntreeJournalEspace
 import fr.vetbrain.vetnutri_mp.Compte.MembreEspace
 import fr.vetbrain.vetnutri_mp.Compte.RoleEspace
 import fr.vetbrain.vetnutri_mp.Compte.ServiceMembres
+import fr.vetbrain.vetnutri_mp.Compte.TypeOrganisation
+import fr.vetbrain.vetnutri_mp.Examens.EtudiantInscrit
 import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Sync.ApiException
 import fr.vetbrain.vetnutri_mp.Sync.EspaceApi
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
@@ -23,6 +28,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** Parties de la gestion d'un espace ; libellé `membres.section.<cle>`. */
+enum class SectionEspace(val cle: String) {
+    APERCU("apercu"), MEMBRES("membres"), INVITATIONS("invitations"), ETUDIANTS("etudiants"), IDENTITE("identite"), JOURNAL("journal")
+}
+
 data class EcranMembresEspace(
         /** Espaces partagés du compte ; null avant la première lecture. */
         val espaces: List<EspaceApi>? = null,
@@ -33,17 +43,41 @@ data class EcranMembresEspace(
         val cles: List<CleInvitation> = emptyList(),
         /** Clé qui vient d'être créée : sa valeur n'est montrée qu'une fois. */
         val cleCreee: CleInvitation? = null,
+        /** Section affichée (responsable ; un autre membre ne voit que les membres). */
+        val section: SectionEspace = SectionEspace.MEMBRES,
+        /** Nombres de l'espace ; null avant la lecture ou si le serveur ne les donne pas (404). */
+        val apercu: ApercuEspace? = null,
+        /** Étudiants inscrits (école) ; null avant la première lecture. */
+        val etudiants: List<EtudiantInscrit>? = null,
+        /** Journal de l'espace ; null avant la première lecture. */
+        val journal: List<EntreeJournalEspace>? = null,
+        val journalASuivre: Boolean = false,
         val chargement: Boolean = false,
         val erreur: String? = null,
         val message: String? = null
 ) {
     /** Le compte gère-t-il l'espace ouvert (rôles, retraits, clés) ? */
     val gestion: Boolean get() = espace?.role == RoleEspace.RESPONSABLE
+
+    /** Sections du responsable ; vue d'ensemble et journal seulement si le serveur les donne. */
+    val sections: List<SectionEspace> get() = SectionEspace.entries.filter {
+        when (it) {
+            SectionEspace.MEMBRES -> true
+            SectionEspace.APERCU, SectionEspace.JOURNAL -> gestion && apercu != null
+            SectionEspace.ETUDIANTS -> gestion && espace?.type == TypeOrganisation.ENSEIGNEMENT
+            else -> gestion
+        }
+    }
+
+    /** Écran sans espace ouvert, la liste des espaces gardée. */
+    internal fun sansEspace(): EcranMembresEspace = EcranMembresEspace(espaces = espaces, chargement = chargement)
 }
 
 /**
- * Membres d'un espace partagé (« Mon compte ») : liste pour tout membre ; pour le responsable,
- * changement de rôle, retrait et clés d'invitation. Le serveur garde le dernier mot (un espace
+ * Espace partagé (« Mon compte », section Organisation) : liste des membres pour tous ; pour le
+ * responsable, vue d'ensemble, rôles, retraits, clés d'invitation (aussi envoyées par courriel),
+ * étudiants inscrits d'une école et journal ([SectionEspace]). Un compte peut aussi [rejoindre] un
+ * espace avec une clé. Le serveur garde le dernier mot (un espace
  * ne reste jamais sans responsable) : son refus est affiché tel quel.
  */
 class MembresEspaceViewModel(
@@ -85,19 +119,94 @@ class MembresEspaceViewModel(
     fun charger(): Job = action { s -> _ecran.update { it.copy(espaces = s.espacesPartages()) } }
 
     fun ouvrir(espace: EspaceApi): Job {
-        _ecran.update { it.copy(espace = espace, membres = emptyList(), cles = emptyList(), cleCreee = null, erreur = null, message = null) }
+        _ecran.update { it.sansEspace().copy(espace = espace) }
         return action { lire(it) }
     }
 
     fun fermer() {
-        _ecran.update { it.copy(espace = null, membres = emptyList(), cles = emptyList(), cleCreee = null, erreur = null, message = null) }
+        _ecran.update { it.sansEspace() }
     }
 
     private suspend fun lire(s: ServiceMembres) {
         val espace = _ecran.value.espace ?: return
         val membres = s.membres(espace.id)
-        val cles = if (_ecran.value.gestion) s.cles(espace.id) else emptyList()
-        _ecran.update { if (it.espace?.id == espace.id) it.copy(membres = membres, cles = cles) else it }
+        val gestion = _ecran.value.gestion
+        val cles = if (gestion) s.cles(espace.id) else emptyList()
+        val apercu = if (gestion) lireApercu(s, espace.id) else null
+        _ecran.update {
+            if (it.espace?.id != espace.id) it
+            else it.copy(
+                    membres = membres, cles = cles, apercu = apercu,
+                    // À l'ouverture, la vue d'ensemble d'abord ; ensuite la section choisie reste.
+                    section = if (it.apercu == null && apercu != null && it.section == SectionEspace.MEMBRES) SectionEspace.APERCU else it.section,
+                    // Ce que cette lecture ne reprend pas sera relu à l'affichage de sa section
+                    journal = null, journalASuivre = false
+            )
+        }
+        if (_ecran.value.section == SectionEspace.JOURNAL) lireJournal(s)
+    }
+
+    private suspend fun lireApercu(s: ServiceMembres, espaceId: String): ApercuEspace? = try {
+        s.apercu(espaceId)
+    } catch (e: ApiException) {
+        // Serveur d'une version antérieure, sans la vue d'ensemble ni le journal.
+        if (e.status != 404) throw e
+        null
+    }
+
+    /** Affiche une section ; les étudiants et le journal se lisent à la première ouverture. */
+    fun choisirSection(section: SectionEspace): Job {
+        _ecran.update { it.copy(section = section, erreur = null, message = null) }
+        val ecran = _ecran.value
+        return when {
+            section == SectionEspace.ETUDIANTS && ecran.etudiants == null -> action { lireEtudiants(it) }
+            section == SectionEspace.JOURNAL && ecran.journal == null -> action { lireJournal(it) }
+            else -> Job().apply { complete() }
+        }
+    }
+
+    private suspend fun lireEtudiants(s: ServiceMembres) {
+        val espace = _ecran.value.espace ?: return
+        val etudiants = s.etudiants(espace.id)
+        _ecran.update { if (it.espace?.id == espace.id) it.copy(etudiants = etudiants) else it }
+    }
+
+    private suspend fun lireJournal(s: ServiceMembres) {
+        val espace = _ecran.value.espace ?: return
+        val entrees = s.journal(espace.id)
+        _ecran.update { if (it.espace?.id == espace.id) it.copy(journal = entrees, journalASuivre = entrees.size >= PAGE_JOURNAL) else it }
+    }
+
+    fun journalSuivant(): Job = action { s ->
+        val espace = _ecran.value.espace ?: return@action
+        val dernier = _ecran.value.journal?.lastOrNull()?.id ?: return@action
+        val entrees = s.journal(espace.id, dernier)
+        _ecran.update {
+            if (it.espace?.id == espace.id) it.copy(journal = it.journal.orEmpty() + entrees, journalASuivre = entrees.size >= PAGE_JOURNAL) else it
+        }
+    }
+
+    /** Désinscrit un étudiant de l'école ouverte (ses copies rendues restent au serveur). */
+    fun retirerEtudiant(etudiant: EtudiantInscrit): Job = action { s ->
+        val espace = _ecran.value.espace ?: return@action
+        s.retirerEtudiant(espace.id, etudiant.userId)
+        lire(s)
+        lireEtudiants(s)
+        _ecran.update { it.copy(message = translate("membres.etudiant.retire", etudiant.displayName)) }
+    }
+
+    /**
+     * Le compte entre dans une clinique ou une école avec une clé reçue. Une clé d'étudiant
+     * inscrit aux examens, sans faire entrer dans l'espace : le message le dit.
+     */
+    fun rejoindre(cle: String): Job = action { s ->
+        if (cle.isBlank()) return@action
+        val espace = s.rejoindre(cle)
+        _ecran.update { it.copy(espaces = s.espacesPartages()) }
+        apresChangement()
+        _ecran.update {
+            it.copy(message = translate(if (espace.role == RoleEspace.ETUDIANT) "membres.rejoindre.etudiant" else "membres.rejoindre.fait", espace.name))
+        }
     }
 
     fun changerRole(membre: MembreEspace, role: String): Job = action { s ->
@@ -151,24 +260,36 @@ class MembresEspaceViewModel(
         }
         s.retirer(espace.id, monId)
         _ecran.update { e ->
-            e.copy(
-                    espace = null, membres = emptyList(), cles = emptyList(), cleCreee = null,
-                    espaces = e.espaces?.filterNot { it.id == espace.id }
-            )
+            e.sansEspace().copy(espaces = e.espaces?.filterNot { it.id == espace.id })
         }
         apresChangement()
     }
 
-    /** Nouvelle clé : [jours] de validité (1 à 365), [utilisations] possibles (au moins 1). */
-    fun creerCle(role: String, jours: Int, utilisations: Int): Job = action { s ->
+    /**
+     * Nouvelle clé : [jours] de validité (1 à 365), [utilisations] possibles (au moins 1). Avec un
+     * [courriel], le serveur l'envoie à cette adresse et elle ne sert qu'une fois.
+     */
+    fun creerCle(role: String, jours: Int, utilisations: Int, courriel: String = ""): Job = action { s ->
         val espace = _ecran.value.espace ?: return@action
+        val adresse = courriel.trim().takeIf { it.isNotEmpty() }
+        if (adresse != null && !adresse.contains('@')) {
+            _ecran.update { it.copy(erreur = translate("membres.cle.courrielInvalide")) }
+            return@action
+        }
         if (jours !in 1..365 || utilisations !in 1..10000) {
             _ecran.update { it.copy(erreur = translate("membres.cle.saisie")) }
             return@action
         }
-        val cle = s.creerCle(espace.id, role, (maintenant() + jours.days).toString(), utilisations)
+        val cle = s.creerCle(espace.id, role, (maintenant() + jours.days).toString(), if (adresse != null) 1 else utilisations, adresse)
+        // Montrée avant toute relecture : une clé qui ne s'affiche pas est perdue.
+        _ecran.update {
+            it.copy(
+                    cleCreee = cle,
+                    message = if (cle.emailed == true && adresse != null) translate("membres.cle.envoyee", adresse) else null,
+                    erreur = if (adresse != null && cle.emailed != true) translate("membres.cle.nonEnvoyee") else null
+            )
+        }
         lire(s)
-        _ecran.update { it.copy(cleCreee = cle) }
     }
 
     fun oublierCleCreee() {
@@ -180,5 +301,10 @@ class MembresEspaceViewModel(
         s.revoquerCle(espace.id, cle.id)
         lire(s)
         _ecran.update { it.copy(message = translate("membres.cle.revoquee")) }
+    }
+
+    private companion object {
+        /** Taille d'une page du journal (serveur : `/workspaces/{id}/log`). */
+        const val PAGE_JOURNAL = 50
     }
 }
