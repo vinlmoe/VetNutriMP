@@ -9,7 +9,7 @@
 % modification, avec la même date de version) :
 %   server/public/confidentialite.html, server/public/cgu.html   (français)
 %   server/public/privacy.html,         server/public/terms.html (anglais)
-% Version : 2026-12-19 (VetNutri\Legal\Terms::VERSION côté serveur,
+% Version : 2026-12-21 (VetNutri\Legal\Terms::VERSION côté serveur,
 % VERSION_CONDITIONS côté application) : changer les trois ensemble.
 % =============================================================================
 \documentclass[11pt,a4paper]{article}
@@ -23,7 +23,7 @@
 \setlist{nosep,leftmargin=*}
 
 \title{VetNutri --- Politique de confidentialité\\et conditions générales d'utilisation}
-\author{Projet de l'éditeur, version du 19 décembre 2026}
+\author{Projet de l'éditeur, version du 21 décembre 2026}
 \date{}
 
 \begin{document}
@@ -75,7 +75,13 @@ Contact pour la protection des données : [adresse électronique dédiée].
         de session n'est conservé que sous forme d'empreinte) ; tentatives de connexion
         comptées par empreinte de l'adresse et de l'adresse réseau (IP), jamais en clair.
   \item[Espaces] nom et coordonnées d'un cabinet ou d'une école, liste des membres et rôles,
-        clés d'invitation (empreinte seulement).
+        clés d'invitation (empreinte seulement). L'adresse à laquelle un responsable envoie une
+        clé sert à cet envoi et n'est pas enregistrée en clair.
+  \item[Journal d'un espace] actions de gestion d'un cabinet, d'une école ou d'un espace
+        personnel : entrées, départs et changements de rôle des membres, étudiants désinscrits,
+        clés d'invitation créées ou révoquées, modification du nom, des coordonnées ou du logo ;
+        avec la date, l'auteur de l'action et la personne concernée. Ni les animaux, ni les
+        consultations, ni les rations n'y figurent.
   \item[Clients et animaux] nom du propriétaire, nom, espèce, race, sexe, date de naissance de
         l'animal, pesées, consultations, rations, comptes rendus, textes libres, notes saisies
         par vous.
@@ -93,6 +99,8 @@ Contact pour la protection des données : [adresse électronique dédiée].
         version web, notation d'examen) : exécution du contrat (conditions d'utilisation).
   \item Sécurité, prévention des abus et des intrusions (limitation des tentatives, journaux) :
         intérêt légitime de l'éditeur.
+  \item Journal d'un espace (savoir qui a donné ou retiré un accès) : intérêt légitime du
+        responsable de l'espace et de l'éditeur.
   \item Courriels de service (confirmation d'adresse, réinitialisation du mot de passe,
         changement de sécurité, suppression du compte) : exécution du contrat.
   \item Recherche sur données anonymisées : accord explicite et facultatif de l'espace
@@ -116,6 +124,13 @@ copies et ses notes publiées ; les enseignants de l'école voient les copies re
 administrateurs de l'éditeur n'accèdent aux données d'un espace que pour une demande
 d'assistance que vous formulez ou pour une obligation légale ; ils valident les inscriptions et
 examinent les propositions pour la base partagée.
+
+Le journal d'un espace n'est lu que par ses responsables. Pour gérer le site, les administrateurs
+de l'éditeur voient les comptes (identité, dates de connexion, sessions ouvertes) et, pour chaque
+cabinet ou école, son nom, ses membres et leurs rôles, sans les animaux ni les consultations. Ils
+peuvent ajouter ou retirer un membre ou changer un rôle, par exemple quand une organisation n'a
+plus de responsable : l'action est inscrite au journal de l'espace et signalée par courriel à ses
+responsables et à la personne concernée.
 
 \section{Services tiers}\label{art:tiers}
 \begin{itemize}
@@ -170,6 +185,8 @@ recherche » sur la fiche de l'animal).
         aligner sur la configuration \code{session.*} du site] ; tentatives de connexion :
         [24 heures].
   \item Journal d'administration (sans donnée personnelle en clair) : [5 ans].
+  \item Journal d'un espace : deux ans, ou jusqu'à la suppression de l'espace. À la suppression
+        d'un compte, son nom disparaît du journal ; l'action et sa date y restent.
   \item Copies d'examen et notes : tant que l'école les conserve dans son espace, ou jusqu'à la
         suppression du compte de l'étudiant.
 \end{itemize}
@@ -183,7 +200,8 @@ synchronisation) :
   \item \textbf{Exporter mes données} : fichier JSON avec votre profil, vos appartenances, les
         espaces dont vous êtes le seul membre et toutes leurs lignes en clair, vos propositions,
         vos décisions de recherche, vos inscriptions et copies d'examen, vos comptes Google ou
-        Apple liés ;
+        Apple liés, les actions des journaux d'espace dont vous êtes l'auteur ou la personne
+        concernée ;
   \item \textbf{Supprimer mon compte} : après confirmation par mot de passe (et code de double
         authentification s'il est actif). Votre espace personnel et les espaces dont vous êtes
         le seul membre sont effacés ; vous quittez les autres, qui gardent leurs données sans

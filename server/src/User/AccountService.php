@@ -278,6 +278,8 @@ final class AccountService
             'caseComments' => $this->commentairesDeCas($user->id),
             'caseDropboxes' => $this->boitesDeDepot($user->id),
             'workspaceRequests' => $this->demandesDOrganisation($user->id),
+            // Journaux des espaces : actions du compte, ou qui le concernent (l'autre personne n'est pas nommée)
+            'workspaceLog' => $this->journauxDesEspaces($user->id),
         ];
     }
 
@@ -332,6 +334,26 @@ final class AccountService
             'title' => $this->cipher->decrypt(null, 'shared_case_dropboxes', 'title_enc', (string) $l['id'], (string) $l['title_enc']),
             'createdAt' => Dates::dbToIso((string) $l['created_at']),
         ], $this->db->fetchAll('SELECT id, title_enc, created_at FROM shared_case_dropboxes WHERE owner_id = ? ORDER BY created_at, id', [$userId]));
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function journauxDesEspaces(string $userId): array
+    {
+        if (!$this->db->tableExists('workspace_log')) {
+            return [];
+        }
+        return array_map(static fn (array $l): array => [
+            'workspaceId' => (string) $l['workspace_id'],
+            'action' => (string) $l['action'],
+            'isAuthor' => $l['actor_id'] === $userId,
+            'isTarget' => $l['target_user_id'] === $userId,
+            'details' => $l['details'] === null ? null : json_decode((string) $l['details'], true),
+            'createdAt' => Dates::dbToIso((string) $l['created_at']),
+        ], $this->db->fetchAll(
+            'SELECT workspace_id, action, actor_id, target_user_id, details, created_at
+             FROM workspace_log WHERE actor_id = ? OR target_user_id = ? ORDER BY id',
+            [$userId, $userId]
+        ));
     }
 
     /** @return list<array<string, mixed>> */

@@ -40,6 +40,12 @@ final class GestionEspaceTest extends IntegrationTestCase
         $page = $c->get("/workspaces/$espace/log?before={$entrees[0]['id']}")->json()['entries'];
         self::assertSame($entrees[1]['id'], $page[0]['id']);
 
+        // Droit d'accès : l'export d'un compte rend ses lignes du journal, sans nommer l'autre personne.
+        $export = $this->app->accounts()->export($veto)['workspaceLog'];
+        self::assertSame(['member_join', 'member_role'], array_column($export, 'action'));
+        self::assertSame([false, true], [$export[1]['isAuthor'], $export[1]['isTarget']]);
+        self::assertStringNotContainsString($chef->id, (string) json_encode($export));
+
         foreach (['overview', 'log'] as $route) {
             self::assertSame(403, $v->get("/workspaces/$espace/$route")->status(), $route);
             $tiers = $this->client()->actingAs($this->app->users()->findByEmail("tiers-$route@example.org") ?? $this->createUser("tiers-$route@example.org"));

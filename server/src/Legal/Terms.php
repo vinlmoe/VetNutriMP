@@ -15,7 +15,7 @@ namespace VetNutri\Legal;
  */
 final class Terms
 {
-    public const VERSION = '2026-12-19';
+    public const VERSION = '2026-12-21';
 
     /** Pages publiées, chemins relatifs à la racine du site. */
     public const PAGES = [

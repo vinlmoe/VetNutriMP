@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   À FAIRE RELIRE PAR UN JURISTE OU UN DÉLÉGUÉ À LA PROTECTION DES DONNÉES (DPO) AVANT MISE EN LIGNE.
-  Version publiée de docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex (source de rédaction) ; version 2026-12-19
+  Version publiée de docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex (source de rédaction) ; version 2026-12-21
   (VetNutri\Legal\Terms::VERSION, VERSION_CONDITIONS de l'application) : changer les trois ensemble.
   Les éléments entre crochets sont à compléter par l'éditeur. Aucun script (CSP du site).
 -->
@@ -26,7 +26,7 @@ code { font-size: .9em; }
 <main>
 <nav><a href="/">VetNutri</a> <a href="/confidentialite.html">Confidentialité</a> <a href="/cgu.html">Conditions d'utilisation</a> <a href="/privacy.html" hreflang="en">English</a></nav>
 <h1>Politique de confidentialité</h1>
-<p class="version">Version du 2026-12-19.</p>
+<p class="version">Version du 2026-12-21.</p>
 
 <h2>1. Qui traite vos données</h2>
 <p>VetNutri est édité par [raison sociale, forme, adresse, SIREN], ci-après « l'éditeur ». Contact pour la protection des données : [adresse électronique dédiée].</p>
@@ -40,7 +40,8 @@ code { font-size: .9em; }
 <dt>Compte</dt><dd>Nom affiché, adresse électronique, profession, numéro d'ordre (facultatif), empreinte du mot de passe (jamais le mot de passe), secret de double authentification et codes de secours (chiffrés ou sous forme d'empreinte), version des conditions acceptée et date d'acceptation, dates d'inscription, de validation et de dernière connexion.</dd>
 <dt>Connexion par Google ou Apple</dt><dd>Si vous l'utilisez : identifiant de votre compte chez le fournisseur (conservé seulement sous forme d'empreinte), adresse électronique transmise par le fournisseur (chiffrée), dates de liaison et de dernière utilisation. Le nom transmis ne sert qu'à préremplir le formulaire d'inscription. Pendant la connexion (10 minutes au plus), le serveur garde ces informations, chiffrées, le temps de vous rattacher à votre compte.</dd>
 <dt>Sécurité</dt><dd>Sessions ouvertes (dates ; le jeton n'est conservé que sous forme d'empreinte) ; tentatives de connexion comptées par empreinte de l'adresse et de l'adresse réseau, jamais en clair.</dd>
-<dt>Espaces</dt><dd>Nom et coordonnées d'un cabinet ou d'une école, membres et rôles, clés d'invitation (empreinte seulement).</dd>
+<dt>Espaces</dt><dd>Nom et coordonnées d'un cabinet ou d'une école, membres et rôles, clés d'invitation (empreinte seulement). L'adresse à laquelle un responsable envoie une clé sert à cet envoi et n'est pas enregistrée en clair.</dd>
+<dt>Journal d'un espace</dt><dd>Actions de gestion d'un cabinet, d'une école ou d'un espace personnel : entrées, départs et changements de rôle des membres, étudiants désinscrits, clés d'invitation créées ou révoquées, modification du nom, des coordonnées ou du logo ; avec la date, l'auteur de l'action et la personne concernée. Ni les animaux, ni les consultations, ni les rations n'y figurent.</dd>
 <dt>Clients et animaux</dt><dd>Nom du propriétaire, nom, espèce, race, sexe, date de naissance de l'animal, pesées, consultations, rations, comptes rendus et textes libres saisis par vous.</dd>
 <dt>Aliments et référentiels</dt><dd>Fiches personnelles, propositions envoyées pour la base partagée (justification, source, réponse).</dd>
 <dt>Écoles</dt><dd>Identité de l'étudiant inscrit (nom, adresse, numéro d'étudiant déclaré), copies d'examen remises, notes publiées.</dd>
@@ -51,6 +52,7 @@ code { font-size: .9em; }
 <ul>
 <li>Fournir le service (comptes, espaces, synchronisation des applications installées, version web, notation d'examen, courriels de service) : exécution du contrat.</li>
 <li>Sécurité et prévention des abus (limitation des tentatives, journaux) : intérêt légitime de l'éditeur.</li>
+<li>Journal d'un espace (savoir qui a donné ou retiré un accès) : intérêt légitime du responsable de l'espace et de l'éditeur.</li>
 <li>Recherche sur données anonymisées : accord explicite et facultatif de l'espace (article 7).</li>
 </ul>
 <p>Aucune donnée n'est vendue, louée ni utilisée à des fins publicitaires ou de profilage.</p>
@@ -60,6 +62,7 @@ code { font-size: .9em; }
 
 <h2>5. Qui accède à vos données</h2>
 <p>Seuls vous et les membres de votre cabinet ou de votre école, selon leur rôle (responsable, vétérinaire, assistant, lecture), accèdent aux données d'un espace. Un étudiant ne voit que ses copies et ses notes publiées ; les enseignants de l'école voient les copies remises. Les administrateurs de l'éditeur n'accèdent aux données d'un espace que pour une demande d'assistance que vous formulez ou pour une obligation légale.</p>
+<p>Le journal d'un espace n'est lu que par ses responsables. Pour gérer le site, les administrateurs de l'éditeur voient les comptes (identité, dates de connexion, sessions ouvertes) et, pour chaque cabinet ou école, son nom, ses membres et leurs rôles, sans les animaux ni les consultations. Ils peuvent ajouter ou retirer un membre ou changer un rôle, par exemple quand une organisation n'a plus de responsable : l'action est inscrite au journal de l'espace et signalée par courriel à ses responsables et à la personne concernée.</p>
 
 <h2>6. Services tiers</h2>
 <ul>
@@ -78,13 +81,14 @@ code { font-size: .9em; }
 <li>Liaison avec un compte Google ou Apple : tant que le compte est ouvert, effacée avec lui ; connexion en cours : 10 minutes.</li>
 <li>Sessions : 30 minutes sans activité et 12 heures au plus ; application installée restée connectée : 30 jours sans usage et 90 jours au plus ; tentatives de connexion : [24 heures].</li>
 <li>Journal d'administration (sans donnée personnelle en clair) : [5 ans].</li>
+<li>Journal d'un espace : deux ans, ou jusqu'à la suppression de l'espace. À la suppression d'un compte, son nom disparaît du journal ; l'action et sa date y restent.</li>
 <li>Copies d'examen et notes : tant que l'école les conserve, ou jusqu'à la suppression du compte de l'étudiant.</li>
 </ul>
 
 <h2 id="droits">9. Vos droits</h2>
 <p>Vous disposez des droits d'accès, de rectification, d'effacement, de limitation, de portabilité et d'opposition, et du droit de retirer l'accord de recherche. Depuis « Mon compte » (version web : Paramètres &gt; Compte ; applications installées : Paramètres &gt; Compte et synchronisation) :</p>
 <ul>
-<li><strong>Exporter mes données</strong> : fichier JSON avec votre profil, vos appartenances, les espaces dont vous êtes le seul membre et toutes leurs données en clair, vos propositions, vos décisions de recherche, vos inscriptions et copies d'examen, vos comptes Google ou Apple liés ;</li>
+<li><strong>Exporter mes données</strong> : fichier JSON avec votre profil, vos appartenances, les espaces dont vous êtes le seul membre et toutes leurs données en clair, vos propositions, vos décisions de recherche, vos inscriptions et copies d'examen, vos comptes Google ou Apple liés, les actions des journaux d'espace dont vous êtes l'auteur ou la personne concernée ;</li>
 <li><strong>Supprimer mon compte</strong>, après confirmation par mot de passe (et code de double authentification s'il est actif) : votre espace personnel et les espaces dont vous êtes le seul membre sont effacés ; vous quittez les autres, qui gardent leurs données sans votre nom comme auteur. Seul responsable d'un cabinet ou d'une école qui a d'autres membres, confiez d'abord ce rôle à un membre.</li>
 </ul>
 <p>Vos clients exercent leurs droits sur les données de leur animal auprès de vous ; l'éditeur vous aide à y répondre. Autre demande : [contact]. Réclamation possible auprès de la CNIL (<a href="https://www.cnil.fr">www.cnil.fr</a>).</p>
