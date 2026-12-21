@@ -165,7 +165,11 @@ configurés comptent), `noteAutomatique` (plafonnée, ou proportionnelle si `not
 `statistiquesNotes` (réussite par critère), `identifiantsCopies` (clé `studentId` unique par copie : la table
 `EXAM_GRADES` a pour clé examen + exercice + studentId). La densité énergétique des copies est en kcal/g.
 Copies : lot de JSON (`openJsonFilesContent`, expect ; le desktop accepte un dossier ; `preparerCopieJson`
-rattache à l'examen les copies sans identifiant ; `importerLotJson`) ou CSV Moodle de liens jsonbin.
+rattache à l'examen les copies sans identifiant ; `importerLotJson`) ou CSV Moodle de liens jsonbin. Ces
+copies, et celles d'un dossier de notation, s'importent par `ExportImportRepository.importerSansReecrireLesFiches` :
+aliments, référentiels, équations et bibliographie déjà dans la base sont retirés du fichier (cités, jamais
+réécrits), conseils, recettes et rations isolées ne sont pas repris. Ne jamais passer le fichier d'un tiers à
+`importAll` directement.
 « Voir la copie » : `AnimalDetailViewModel.openAnimalReadOnly` (`lectureSeule` ; toutes les écritures passent
 par `ecritureAutorisee()`, ignorées sans message en lecture seule ; le bouton Retour de la fiche, libellé
 « Retour à la notation », revient via `detailReturnScreen = CrossAnalysisGrading`). L'état de l'écran
@@ -425,8 +429,11 @@ OpenID Connect sans secret client (serveur `Auth/External/`, migration 0026 : `u
 détails dans `server/README.md`, « Connexion avec un compte Google ou Apple »). Jeton d'identité RS256
 vérifié par `IdTokenVerifier` (JWKS, émetteur, audience, nonce) ; la route de retour (`formPost` de
 `Router`) est la seule qui admet un formulaire posté depuis un autre site. Compte retrouvé par l'identité
-liée, sinon relié par l'adresse vérifiée (compte confirmé), sinon `registration_required` puis formulaire
-(nom, type, école d'un enseignant, conditions) ; la double authentification reste exigée.
+liée, sinon relié par l'adresse vérifiée (compte confirmé ; pour Google, seulement une adresse que Google
+garantit : `gmail.com` ou domaine `hd`, `ExternalLogins::adresseGarantie`), sinon `registration_required` puis
+formulaire (nom, type, école d'un enseignant, conditions) ; la double authentification reste exigée. Clés JWKS
+gardées dans `server/var/jwks` (jamais le dossier temporaire partagé ; fichier vérifié avant lecture). Une
+identité se délie par `POST /account/identities/unlink` (mot de passe) et à la réinitialisation du mot de passe.
 Client : `Compte/ConnexionExterne.kt` (corps de `complete`, `resultat(ApiException)` qui lit
 `ApiException.corps`, code de contrôle calculé comme `ExternalLogins::codeDeControle`). Web : liens
 « Continuer avec … » du formulaire `#connexion` (`EtatFormulaireConnexion.adresseGoogle/Apple`), retour
@@ -434,7 +441,9 @@ Client : `Compte/ConnexionExterne.kt` (corps de `complete`, `resultat(ApiExcepti
 (état `ConnexionExterne`). Applications : `SynchronisationService.commencerConnexionExterne` /
 `terminerConnexionExterne` (`SyncManager`, secret « handoff », session durable), `SyncViewModel`
 (attente toutes les 2 s, 10 min au plus), vue `View/ConnexionExterneComponents.kt`
-(`ConnexionExterneApplication`, dans Paramètres et le bouton de compte). Tests :
+(`ConnexionExterneApplication`, dans Paramètres et le bouton de compte). La page de confirmation du navigateur
+fait **saisir** le code de contrôle montré par l'application (5 essais, `external_logins.code_attempts`) : un
+lien reçu d'un tiers ne suffit pas à lui ouvrir une session. Tests :
 `Compte/ConnexionExterneTest`, `server/tests/Integration/ConnexionExterneTest.php`.
 
 ### Défi anti-robot de l'inscription et plafond de requêtes
@@ -469,7 +478,10 @@ domaine de la liste ou d'un sous-domaine (`etu.vetagro-sup.fr` pour `vetagro-sup
 refusées (`OUVERTS`). Rattachement (migration 0023, `rattacher`) : un domaine peut faire entrer le compte dans un
 cabinet ou une école ; dans une école, un compte « étudiant » est **inscrit** (`SchoolStudents`, jamais membre), les
 autres deviennent membres avec `member_role` (vétérinaire, assistant, lecture ; jamais responsable ; null dans une
-école : étudiants seulement) ; un refus n'empêche pas la validation. Routes `/admin/auto-domains` (GET {domains,
+école : étudiants seulement) ; un refus n'empêche pas la validation. Exception (audit du 20 décembre) : un compte
+non étudiant d'un domaine rattaché à une **école** avec un rôle de membre n'est jamais activé seul
+(`AutoValidatedDomains::membreDEcole` → `pending_admin`) : il lirait les copies et les notes ; le rattachement se
+fait quand un administrateur le valide (`UserRepository::activate`, journal `user_domain_attach`). Routes `/admin/auto-domains` (GET {domains,
 organisations}, POST {domain, note, workspaceId, memberRole}, DELETE `/{domain}`) ; client
 `ServiceAdministration.domainesValides` / `ajouterDomaineValide` / `retirerDomaineValide`, carte repliable en tête
 de l'onglet Comptes (`CarteDomainesValides`, masquée sur un serveur sans la route). Tests :
@@ -515,7 +527,11 @@ jamais modifiée par le destinataire (il commente, ou duplique). Trois façons :
 - **boîte de dépôt** : lien permanent d'un compte (`…#depot=<jeton>`, relisible par son propriétaire) ; l'étudiant
   le colle dans le dialogue d'envoi et l'enseignant reçoit le cas sans échange de lien. Il ne sert qu'à déposer.
 Le lien d'un cas (`…#cas=<jeton>`, montré une seule fois, seule son empreinte est gardée) ne périme pas, sauf
-« 30 jours » coché. Serveur : migrations 0015, 0017 et 0020 (`shared_cases`, `shared_case_access`,
+« 30 jours » coché. Ouvert dans le navigateur, il est retiré de l'adresse par `main` et proposé une fois dans le
+champ de l'écran des cas (`Cas/ServiceCas.kt`, `LienRecuParLAdresse`). Plafonds du serveur : 64 Mo de cas par
+compte (`SharedCases::MAX_OCTETS_PAR_COMPTE`), 5 cas par jour vers un même destinataire, une invitation par
+adresse et par jour, un seul courriel « avis rendu » par cas et par destinataire. La liste des cas ne lit
+jamais `content_enc` (`SharedCases::colonnes`, contenu par `contenu($id)`). Serveur : migrations 0015, 0017 et 0020 (`shared_cases`, `shared_case_access`,
 `shared_case_comments`, `shared_case_dropboxes` ; titre, contenu, commentaires et jeton de boîte chiffrés par la
 clé du site ; aucune table Room), `Cases/SharedCases`, `Routes/cases.php` (`/cases`, `/cases/open`, `/cases/{id}`,
 `…/content`, `…/revoke`, `…/comments`, `…/resolve`, `/case-dropboxes`, `…/check`). Un tiers reçoit 404 comme
@@ -623,7 +639,8 @@ sont jamais montrés. Tests : `CasTest.lesAuteursDesConsultationsVoyagentAvecLeC
 `DialogueAdaptatif` (zone qui défile, boutons fixes, plein écran sous 600 dp) ; titre proposé (`titreProposeDuCas` :
 espèce et motif de la dernière consultation, « Retour : … » pour un retour) ; retour de référé choisi d'office depuis
 un duplicata, sinon replié ; anonymisation décochée d'office pour un retour. `anonymiserAnimal` efface les noms de
-**tous** les textes de la fiche (parcours du JSON, sauf identifiants et dates : `cleNonTexte`). Duplicata nommé
+**tous** les textes de la fiche (parcours du JSON, sauf identifiants et dates : `cleNonTexte` ; `name` n'est
+écarté qu'à la racine de l'animal, le nom d'une ration est donc nettoyé). Duplicata nommé
 d'après le titre du cas (`preparerCasRecu(titreDuCas)`) puis ouvert ; `duplicatasDesCas` → « Ouvrir mon duplicata ».
 Cas clos : gardé dans la liste du destinataire (pastille « Clos par l'auteur », rien à ouvrir) ; `readers` ne compte
 que les lectures ; `viaEmail` distingue un cas reçu par adresse. Lecture seule : toutes les écritures de rations
@@ -833,6 +850,9 @@ Rapport et suivi des corrections : `docs/AUDIT_SECURITE_WEB_2026-12-14.tex`.
 - Tout `catch (e: Exception)` / `catch (e: Throwable)` commence par `e.rethrowIfCancellation()` :
   sinon l'annulation d'une coroutine est avalée et la tâche continue sur un écran fermé.
 - Pas de `catch` vide : journaliser au minimum avec `AppLog.d`.
+- Une équation reçue (fichier, cas, copie) est bornée : `MathParser.LONGUEUR_MAX` (2 000 caractères) et
+  `PROFONDEUR_MAX` (64 niveaux), sinon `MathParserException` (plus de débordement de pile). Test :
+  `MathParserLimitesTest`.
 - Pas de `!!` sur une donnée lue **après** un clic ou une attente asynchrone (sélection, état
   d'écran) : elle a pu changer. Utiliser `valeur.orUserError("aucune ration n'est sélectionnée") ?: return@launch`
   (`Utils/UserErrors`) : l'utilisateur voit « Action impossible : … » dans `UserErrorDialog`
@@ -849,6 +869,14 @@ du bundle iOS (`iosApp/iosApp/` : données et `strings_fr/en/zh.json`) sont rafr
 `syncInitialDataIos` (appelée avant `embedAndSignAppleFrameworkForXcode`). `InitialDataSyncTest` échoue
 si elles divergent : après modification d'une source, lancer `./gradlew :composeApp:syncInitialDataIos`
 et commiter les copies.
+
+### Sauvegarde automatique et exports
+`BackupService` ne refait la sauvegarde périodique que si `temoinDeChangement` a bougé : compteur des écritures
+suivi par Room dans `App.kt` (localMain, `invalidationTracker.createFlow` sur les tables de données sauf
+`NUTRIENT_VALUES`), passé par `OptionsApplication.temoinChangementsBase` ; null : sauvegarde à chaque passage.
+`ExportImportRepository.buildEnvelopeWithSelection` filtre les animaux **avant** de charger leurs consultations
+et lit les aliments d'une sélection par `getFoodsByUuids` ; pour de simples identifiants, `FoodRepository.getAllFoodIds()`
+(jamais `getAllFoods().map { it.uuid }`).
 
 ### ViewModels
 Tous héritent de `androidx.lifecycle.ViewModel` et sont créés par `rememberViewModel(clés) { … }`
@@ -895,6 +923,15 @@ Room, régénérer et commiter. Tests : `cd server && composer install && vendor
 voir `server/README.md`).
 
 ---
+
+### Serveur : coût par requête (audit du 20 décembre)
+Rapport et suivi : `docs/AUDIT_SECURITE_EFFICACITE_2026-12-20.tex`. `Database` garde les requêtes préparées de
+`fetchOne` / `fetchAll` / `fetchValue` / `execute` / `insert` (pas de `run()` ni de `stream()`, dont l'appelant
+parcourt le curseur) ; `last_seen_at` d'une session s'écrit au plus une fois par minute ; `SyncService::pull` ne
+lit aucune table quand `since` vaut la révision courante ; agrégats du pilotage gardés dans `var/cache`
+(`admin.stats_cache_seconds`, files d'attente toujours relues) ; rattrapage des lignes supprimées une fois par
+jour (`maintenance.scrub_interval_hours`) ; `GET /catalog/nutrient-values` porte un ETag de version. Coordonnées
+d'un espace : objet plat de textes (30 clés au plus). Tests : `DurcissementAuditTest`.
 
 ## Ajouter un type de nutriment
 

@@ -335,6 +335,9 @@ final class WorkspaceService
                 'UPDATE workspace_members SET role = ?, updated_at = ? WHERE workspace_id = ? AND user_id = ?',
                 [$role, Dates::toDb($this->clock->now()), $workspaceId, $userId]
             );
+            if ($role === Role::LECTURE) {
+                $this->oublierEspaceDesCas($workspaceId, $userId);
+            }
             return new Membership($workspaceId, $actuel->workspaceType, $userId, $role);
         });
     }
@@ -358,7 +361,20 @@ final class WorkspaceService
             }
             $this->db->execute('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [$workspaceId, $userId]);
             $this->revoquerClesDe($workspaceId, $userId);
+            $this->oublierEspaceDesCas($workspaceId, $userId);
         });
+    }
+
+    /**
+     * L'espace choisi pour ouvrir les cas reçus ne reste pas désigné quand le compte le quitte
+     * ou n'y écrit plus : le réglage revient à « l'espace ouvert ».
+     */
+    private function oublierEspaceDesCas(string $workspaceId, string $userId): void
+    {
+        $this->db->execute(
+            'UPDATE users SET case_workspace_id = NULL WHERE id = ? AND case_workspace_id = ?',
+            [$userId, $workspaceId]
+        );
     }
 
     /**
@@ -388,7 +404,7 @@ final class WorkspaceService
             'id' => $id,
             'type' => (string) $ligne['type'],
             'name' => $this->cipher->decrypt($id, 'workspaces', 'name_enc', $id, (string) $ligne['name_enc']),
-            'coordonnees' => $coordonnees === null ? null : json_decode($coordonnees, true, 16, JSON_THROW_ON_ERROR),
+            'coordonnees' => $coordonnees === null ? null : self::lireCoordonnees($coordonnees),
             'createdAt' => Dates::dbToIso((string) $ligne['created_at']),
             'updatedAt' => Dates::dbToIso((string) $ligne['updated_at']),
         ];
@@ -436,9 +452,35 @@ final class WorkspaceService
         ]);
     }
 
+    /**
+     * Coordonnées enregistrées ; null si elles ne se relisent pas (un espace illisible ne doit
+     * jamais faire échouer la liste des espaces de ses membres).
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function lireCoordonnees(string $json): ?array
+    {
+        try {
+            $valeur = json_decode($json, true, 16, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return null;
+        }
+        return is_array($valeur) ? $valeur : null;
+    }
+
     /** @param array<string, mixed> $coordonnees */
     private function chiffrerCoordonnees(string $workspaceId, array $coordonnees): string
     {
+        // Un seul niveau de valeurs simples : des coordonnées imbriquées s'enregistraient puis
+        // faisaient échouer la relecture, donc la liste des espaces de CHAQUE membre.
+        if (count($coordonnees) > 30) {
+            throw ApiException::validation('Coordonnées invalides.', 'coordonnees');
+        }
+        foreach ($coordonnees as $cle => $valeur) {
+            if (!is_string($cle) || $cle === '' || strlen($cle) > 60 || !($valeur === null || is_scalar($valeur))) {
+                throw ApiException::validation('Coordonnées invalides : des champs simples sont attendus.', 'coordonnees');
+            }
+        }
         $json = json_encode($coordonnees, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         if (strlen($json) > self::COORDONNEES_MAX) {
             throw ApiException::validation('Coordonnées trop longues.', 'coordonnees');

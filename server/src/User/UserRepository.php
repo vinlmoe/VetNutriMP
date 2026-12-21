@@ -226,8 +226,10 @@ final class UserRepository
             } elseif (!$this->validationRequise) {
                 // Pas de validation des inscriptions : l'adresse confirmée suffit.
                 $this->activate($userId, null);
-            } elseif (($domaine = $this->domainesAuto?->matching($user->email)) !== null) {
-                // Adresse confirmée d'un domaine validé automatiquement (école, organisme)
+            } elseif (($domaine = $this->domainesAuto?->matching($user->email)) !== null && !$this->domainesAuto->membreDEcole($domaine, $user->profession)) {
+                // Adresse confirmée d'un domaine validé automatiquement (école, organisme).
+                // Sauf pour entrer comme membre d'une école (profession déclarée librement) :
+                // ce compte attend un administrateur, qui le rattache en le validant.
                 $this->activate($userId, null);
                 $rattachement = $this->domainesAuto->rattacher($domaine, $userId, $user->profession);
                 $this->journal?->record(null, 'user_auto_validate', 'user', $userId, ['domain' => $domaine] + ($rattachement ?? []));
@@ -258,6 +260,16 @@ final class UserRepository
             }
             $this->changerStatut($user, User::STATUS_ACTIVE, $autres);
             $this->workspaces->createPersonal($userId);
+            // Validé par un administrateur après la confirmation de son adresse : le domaine
+            // validé le rattache maintenant (membre d'une école, retenu à l'inscription).
+            if ($validePar !== null && $user->status === User::STATUS_PENDING_ADMIN && $user->emailVerifiedAt !== null
+                && ($domaine = $this->domainesAuto?->matching($user->email)) !== null
+                && $this->domainesAuto->membreDEcole($domaine, $user->profession)) {
+                $rattachement = $this->domainesAuto->rattacher($domaine, $userId, $user->profession);
+                if ($rattachement !== null) {
+                    $this->journal?->record($validePar, 'user_domain_attach', 'user', $userId, ['domain' => $domaine] + $rattachement);
+                }
+            }
             return $this->requireById($userId);
         });
     }
@@ -516,6 +528,15 @@ final class UserRepository
             }
             $valeurs[] = $userId;
             $this->db->execute('UPDATE users SET ' . implode(', ', $champs) . ' WHERE id = ?', $valeurs);
+            if ($accepter && $this->db->tableExists('directory_entries')) {
+                // L'annuaire ne montre que des vétérinaires et des enseignants, sous leur type
+                // du moment : la fiche suit le nouveau type, ou disparaît avec le droit d'y être.
+                if (in_array($demande, ['veterinaire', 'enseignant'], true)) {
+                    $this->db->execute('UPDATE directory_entries SET kind = ? WHERE user_id = ?', [$demande, $userId]);
+                } else {
+                    $this->db->execute('DELETE FROM directory_entries WHERE user_id = ?', [$userId]);
+                }
+            }
             return ['user' => $this->requireById($userId), 'from' => $user->profession, 'to' => $demande];
         });
     }

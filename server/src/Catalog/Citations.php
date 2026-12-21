@@ -65,7 +65,28 @@ final class Citations
         if ($portee === '' || in_array($table, self::PAR_PORTEE, true)) {
             return $this->compter($table, $id, $portee, null, null, $seuil);
         }
-        return $this->compter($table, $id, $portee, '(%s = ? OR ' . self::ACCES . ')', [$portee, $table, $id], $seuil);
+        // Deux requêtes indexables au lieu d'un OR sur un EXISTS corrélé (qui balayait toutes
+        // les consultations du site) : l'espace de la fiche d'abord (préfixe de l'index de
+        // synchronisation), puis les autres espaces seulement si la fiche leur a été partagée.
+        $total = $this->compter($table, $id, $portee, '%s = ?', [$portee], $seuil);
+        if ($seuil !== null && $total > $seuil) {
+            return $total;
+        }
+        $partagee = $this->db->fetchValue(
+            'SELECT 1 FROM `catalog_share_grants` WHERE `table_name` = ? AND `row_id` = ? AND `workspace_id` <> ? LIMIT 1',
+            [$table, $id, $portee]
+        ) !== null;
+        if (!$partagee) {
+            return $total;
+        }
+        return $total + $this->compter(
+            $table,
+            $id,
+            $portee,
+            '%s <> ? AND %s IN (SELECT g.`workspace_id` FROM `catalog_share_grants` g WHERE g.`table_name` = ? AND g.`row_id` = ?)',
+            [$portee, $table, $id],
+            $seuil === null ? null : $seuil - $total
+        );
     }
 
     /**

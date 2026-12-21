@@ -1,0 +1,752 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{booktabs,longtable,array,xcolor,hyperref,enumitem}
+\usepackage[htt]{hyphenat}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\constat}[3]{\subsection{#1 --- #2}\label{#3}}
+\newcommand{\ou}{\par\noindent\textbf{Où.} }
+\newcommand{\scenario}{\par\noindent\textbf{Scénario.} }
+\newcommand{\mecanisme}{\par\noindent\textbf{Mécanisme.} }
+\newcommand{\echelle}{\par\noindent\textbf{Échelle.} }
+\newcommand{\correctif}{\par\noindent\textbf{Correctif.} }
+\newcommand{\preuve}{\par\noindent\textbf{Vérification.} }
+\setlist{nosep,leftmargin=*}
+\emergencystretch=5em
+
+\title{VetNutriMP --- Audit de sécurité et d'efficacité}
+\author{Serveur PHP (\code{server/}), client Kotlin (\code{composeApp/})}
+\date{20 décembre 2026}
+
+\begin{document}
+\maketitle
+
+\section{Résumé}
+
+L'audit porte sur \code{main} au commit \code{2f6b785}. Il suit celui du 14 décembre
+(\path{docs/AUDIT_SECURITE_WEB_2026-12-14.tex}), qui s'arrêtait à la migration 0012 : la sécurité
+est donc relue sur ce qui a été ajouté depuis (migrations 0013 à 0026 : organisations, profil, cas
+envoyés, annuaire, sessions durables, plafond de requêtes, domaines validés, logo, connexion Google
+et Apple). L'efficacité est relue sur l'ensemble du serveur et du client. Les corrections faites depuis, et ce qui reste ouvert, sont en section~\ref{sec:corrections}.
+
+\paragraph{Sécurité.} Aucune faille critique. \textbf{Deux constats hauts}, tous deux liés à des
+fonctions récentes :
+\begin{enumerate}
+  \item un domaine validé rattaché à une école avec un rôle de membre fait entrer comme
+        \og enseignant\fg{} tout étudiant du domaine qui déclare une autre profession à
+        l'inscription : il lit les copies et publie les notes (\ref{s:domaine}, reproduit) ;
+  \item les clés publiques de Google et d'Apple sont gardées dans le dossier temporaire du système
+        et relues sans contrôle : qui peut y écrire peut se connecter à n'importe quel compte
+        (\ref{s:jwks}, gravité à confirmer sur l'hébergement).
+\end{enumerate}
+Sept constats moyens suivent : confiance dans l'adresse donnée par Google, connexion d'une
+application par un simple clic, identité liée impossible à retirer, coordonnées d'espace qui
+bloquent la connexion de tous ses membres, courriels sans plafond déclenchés par les cas, copies
+d'examen importées par fichier qui réécrivent les fiches de l'enseignant, expression trop imbriquée
+qui arrête l'application.
+
+\paragraph{Efficacité du serveur.} Rien ne bloque à l'échelle actuelle. Six points coûteront dès
+que l'usage montera, dont trois se corrigent en quelques lignes : la synchronisation \og à vide\fg{}
+fait 36 requêtes (\ref{e:pull}), la liste des cas relit le contenu entier de chaque cas et fait
+8 requêtes par cas (\ref{e:cas}), chaque requête SQL est préparée puis exécutée sans réutilisation
+(\ref{e:prepare}).
+
+\paragraph{Efficacité du client.} Trois points forts, tous liés au fait que la base embarque
+11\,000 aliments et 506\,000 valeurs nutritionnelles : la sauvegarde automatique exporte toute la
+base toutes les dix minutes (\ref{c:sauvegarde}) ; exporter ou importer un seul animal charge tous
+les aliments, ce qui en version web télécharge toute la table des valeurs partagées
+(\ref{c:export}) ; l'analyse de ration relit les équations en base pour chaque nutriment de chaque
+aliment (\ref{c:analyse}).
+
+\section{Périmètre et méthode}
+
+\begin{itemize}
+  \item \textbf{Sécurité du serveur} : \code{Cases/}, \code{Auth/External/}, \code{SessionManager},
+        \code{RegistrationChallenge}, \code{RequestThrottle}, \code{AutoValidatedDomains},
+        \code{WorkspaceRequests}, profil, logo, routes d'administration et de recherche, socle
+        HTTP, modèles de courriel ; migrations 0013 à 0026.
+  \item \textbf{Sécurité du client} : entrée web et ancres de l'adresse, connexion externe,
+        stockage de la session, génération du HTML, contenus reçus (cas, copies, imports),
+        évaluateur d'équations, lecture seule, SQL local, intégration continue.
+  \item \textbf{Efficacité du serveur} : coût fixe d'une requête, synchronisation, catalogue, cas,
+        examens, recherche, statistiques, purge, index de toutes les migrations.
+  \item \textbf{Efficacité du client} : base locale et dépôts, listes, Compose, moteurs de calcul,
+        import initial, synchronisation, version web.
+\end{itemize}
+
+Méthode : cinq lots de revue de code menés en parallèle, puis seconde lecture des constats hauts et
+moyens aux lignes citées. À la différence de l'audit précédent, \textbf{le serveur a été exécuté} :
+les 441 tests PHPUnit passent sur MariaDB 10.11, et quatre constats ont été reproduits par un test
+temporaire (non conservé dans le dépôt). Chaque constat porte l'une de ces mentions :
+\begin{description}
+  \item[reproduit] observé à l'exécution sur la base de test ;
+  \item[relu] mécanisme relu une seconde fois dans le code, non exécuté ;
+  \item[lot] issu d'un lot de revue, lignes citées par le relecteur, sans seconde lecture.
+\end{description}
+
+\paragraph{Limites.} Aucun essai sur un serveur déployé ni sur l'hébergement OVH (dossier
+temporaire, adresse du client derrière un mandataire, quota de \code{mail()}). Le client n'a été ni
+compilé ni lancé. Les nombres de requêtes sont mesurés ou comptés dans le code ; les durées et les
+seuils de mémoire sont des estimations, sauf mention contraire. Le plafond de requêtes est coupé
+dans la configuration des tests : ses deux requêtes par appel sont comptées dans le code, pas
+mesurées. Le comportement de Google sur \code{email\_verified} (\ref{s:google}) est à relire dans sa
+documentation avant de corriger.
+
+\section{Tableau des constats}
+
+\begin{longtable}{@{}l l l p{8.6cm}@{}}
+\toprule
+Réf. & Gravité & Preuve & Constat \\
+\midrule
+\endhead
+\multicolumn{4}{@{}l}{\emph{Sécurité}} \\
+\ref{s:domaine} & Haute & reproduit & Domaine validé d'une école : rôle d'enseignant par simple déclaration \\
+\ref{s:jwks} & Haute, à confirmer & relu & Clés publiques des fournisseurs d'identité lues dans le dossier temporaire \\
+\ref{s:google} & Moyenne & relu & Adresse Google tenue pour vérifiée sans contrôle de son autorité \\
+\ref{s:handoff} & Moyenne & relu & Connexion d'une application : un clic suffit, session de 90 jours \\
+\ref{s:delier} & Moyenne & relu & Identité liée impossible à retirer \\
+\ref{s:coordonnees} & Moyenne & reproduit & Coordonnées imbriquées : connexion bloquée pour tous les membres \\
+\ref{s:courriels} & Moyenne & reproduit (a) & Courriels sans plafond déclenchés par les cas \\
+\ref{s:copies} & Moyenne & relu & Copie d'examen importée par fichier : fiches de l'enseignant réécrites \\
+\ref{s:parseur} & Moyenne à faible & relu & Expression très imbriquée : débordement de pile \\
+\ref{s:faibles} & Faible & voir texte & Onze constats faibles \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Efficacité du serveur}} \\
+\ref{e:pull} & Fort & reproduit & Synchronisation à vide : 36 requêtes \\
+\ref{e:cas} & Fort & reproduit & Liste des cas : contenu entier lu, 8 requêtes par cas \\
+\ref{e:prepare} & Fort & relu & Chaque requête préparée puis exécutée, sans réutilisation \\
+\ref{e:fixe} & Fort & reproduit en partie & Coût fixe d'une requête authentifiée \\
+\ref{e:push} & Fort & lot & Envoi de synchronisation : 7 à 10 requêtes par ligne, sous verrou \\
+\ref{e:citations} & Fort & relu & Citations d'un référentiel : balayage de toutes les consultations \\
+\ref{e:moyens} & Moyen & lot & Neuf constats moyens \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Efficacité du client}} \\
+\ref{c:sauvegarde} & Fort & relu & Sauvegarde automatique : toute la base exportée toutes les dix minutes \\
+\ref{c:export} & Fort & relu & Exporter ou importer un animal charge toute la base \\
+\ref{c:analyse} & Fort & relu en partie & Analyse de ration : équations relues en base à chaque nutriment \\
+\ref{c:moyens} & Moyen & lot & Sept constats moyens \\
+\bottomrule
+\end{longtable}
+
+\section{Sécurité : constats hauts}
+
+\constat{S1}{Domaine validé d'une école : rôle d'enseignant par simple déclaration}{s:domaine}
+\ou \path{server/src/User/AutoValidatedDomains.php} l.~207--235 (\code{rattacher}) ;
+\path{server/src/User/UserRepository.php} l.~228--232 (\code{confirmEmail}) ; profession prise du
+formulaire d'inscription (\path{AuthController.php} l.~98, \path{ExternalLoginController.php}
+l.~201).
+\mecanisme Dans une école, \code{rattacher} n'inscrit comme étudiant (sans accès aux copies) que si
+la profession déclarée vaut \code{etudiant}. Toute autre profession devient \textbf{membre} de
+l'école avec le rôle du domaine. Or la profession est choisie librement à l'inscription, et le
+domaine validé supprime justement le contrôle d'un administrateur. La règle couvre les
+sous-domaines.
+\scenario Règle \code{vetagro-sup.fr} $\rightarrow$ école, rôle \code{veterinaire} (le cas du test
+\path{DomainesValidesTest.php}). Un étudiant \code{x@etu.vetagro-sup.fr} s'inscrit en se déclarant
+\og enseignant\fg{} et confirme son adresse. Il est actif et membre \code{veterinaire} de l'école :
+il lit les examens et toutes les copies, enregistre et publie les notes, supprime un examen, liste
+les étudiants.
+\preuve Reproduit : compte actif, espaces \code{[personal, responsable]} et
+\code{[ecole, veterinaire]}, \code{GET /workspaces/\{école\}/exams} $\rightarrow$ 200.
+\correctif Dans une école, le domaine n'inscrit que des étudiants ; un enseignant entre par clé
+d'invitation ou par décision d'un responsable. À défaut : adhésion en attente, confirmée par un
+responsable de l'école, et rôle accordé seulement sur le domaine exact (pas ses sous-domaines).
+L'écran d'administration devrait dire ce que le rôle ouvre.
+
+\constat{S2}{Clés publiques des fournisseurs d'identité lues dans le dossier temporaire}{s:jwks}
+\ou \path{server/src/App.php} l.~224--225 (valeur vide $\rightarrow$
+\code{sys\_get\_temp\_dir() . '/vetnutri-jwks'}) ; \path{config/config.sample.php} l.~166 ;
+\path{server/src/Auth/External/IdTokenVerifier.php} l.~107--114 (lecture) et 126--128 (écriture).
+\mecanisme Un fichier \code{jwks-<sha256 de l'adresse>.json} de moins d'une heure est cru tel quel :
+ni propriétaire, ni droits, ni signature. Le dossier n'est créé en 0700 que s'il n'existe pas ; le
+fichier suit le umask. Le nom est prévisible.
+\scenario Un autre code capable d'écrire dans ce dossier (autre site du même hébergement,
+application tierce compromise, \code{/tmp} partagé) dépose un jeu de clés contenant la sienne et le
+rafraîchit. Il signe alors un jeton d'identité pour n'importe quelle adresse : connexion à tout
+compte sans double authentification (liaison par adresse) et création de comptes à l'adresse
+\og confirmée\fg{}.
+\preuve Mécanisme relu. \textbf{À confirmer sur l'hébergement} : le dossier temporaire est-il
+propre au compte, et partagé entre les sites d'un même hébergement ? Si \code{/tmp} est privé, le
+constat devient faible.
+\correctif Par défaut, un dossier \code{var/} du serveur, hors racine web, en 0700 ; refuser un
+fichier dont le propriétaire n'est pas celui du processus ; ou authentifier le fichier par un HMAC
+dérivé de la clé maîtresse. Écriture atomique (fichier temporaire puis \code{rename}).
+
+\section{Sécurité : constats moyens}
+
+\constat{S3}{Adresse Google tenue pour vérifiée sans contrôle de son autorité}{s:google}
+\ou \path{server/src/Auth/External/ExternalLogins.php} l.~129--130 ;
+\path{ExternalLoginController.php} l.~132--142 (liaison à un compte existant) et l.~253
+(\code{confirmEmail}, donc domaine validé et rattachement).
+\mecanisme \code{email\_verified: true} suffit. Pour un compte Google créé sur une adresse tierce
+(ni Gmail, ni Google Workspace), Google n'a vérifié l'adresse qu'à la création du compte Google.
+\scenario Un ancien étudiant garde le compte Google personnel créé sur son adresse de l'école.
+L'adresse lui est retirée, ou réattribuée. \og Continuer avec Google\fg{} lui donne encore un compte
+actif par le domaine validé (et, avec \ref{s:domaine}, l'entrée dans l'école), ou la liaison au
+compte VetNutri du nouveau titulaire de l'adresse, s'il n'a pas de double authentification.
+\correctif Pour Google, ne tenir l'adresse pour confirmée que si elle est en \code{gmail.com} ou si
+la revendication \code{hd} est présente. Sinon : ni liaison automatique ni \code{confirmEmail} ;
+envoyer le lien de confirmation du site et ne lier l'identité qu'après le clic.
+
+\constat{S4}{Connexion d'une application : un clic suffit, session de 90 jours}{s:handoff}
+\ou \path{server/src/Auth/External/ExternalLoginController.php} l.~50--57 (\code{start} : GET
+public, \code{mode=app\&handoff=<empreinte>} choisi par l'appelant), l.~89--97 (page de
+confirmation).
+\mecanisme La seule barrière est le bouton \og Oui, connecter cette application\fg{}. Le code de
+contrôle est \emph{affiché} par la page, pas saisi : une personne qui n'a pas d'application devant
+elle n'a rien à comparer.
+\scenario L'attaquant tire un secret et envoie à la victime un lien du vrai site,
+\path{/auth/external/google/start?mode=app&handoff=...}. La victime choisit son compte Google, arrive sur une page du site et clique.
+L'attaquant, qui interroge \code{complete} avec son secret, reçoit une session durable (30 jours
+sans usage, 90 au plus) sur tout compte sans double authentification.
+\correctif Faire \emph{saisir} sur la page le code montré par l'application (essais limités) ;
+nommer le compte VetNutri visé ; prévenir par courriel d'une nouvelle application connectée.
+
+\constat{S5}{Identité liée impossible à retirer}{s:delier}
+\ou \path{server/src/Auth/External/ExternalLogins.php} l.~221--230 : \code{user\_identities} n'est
+écrite qu'ici, aucune suppression dans \code{src/} ; \path{Mail/MailTemplates.php} l.~111--121.
+\mecanisme Aucune route ne délie une identité. Le courriel \og Connexion avec … activée\fg{}
+conseille de changer le mot de passe, ce qui ne retire pas l'accès par le fournisseur ; la
+réinitialisation du mot de passe ferme les sessions, pas les identités.
+\scenario Après une liaison abusive (\ref{s:jwks}, \ref{s:google}, compte Google compromis), le
+titulaire d'un compte sans double authentification ne peut pas couper l'accès.
+\correctif Route \og délier\fg{} dans \og Mon compte\fg{} (mot de passe redemandé) ; la
+réinitialisation du mot de passe supprime les identités liées ; même action dans l'administration.
+
+\constat{S6}{Coordonnées imbriquées : connexion bloquée pour tous les membres}{s:coordonnees}
+\ou \path{server/src/Workspace/WorkspaceService.php} l.~136--152 (\code{update}), l.~440--447
+(\code{chiffrerCoordonnees}), l.~391 (\code{versTableau}) ; \path{Http/Request.php} l.~256.
+\mecanisme Le corps de la requête est décodé avec une profondeur de 64 ; \code{chiffrerCoordonnees}
+ne contrôle que la taille ; la relecture décode avec une profondeur de 16 et lève une exception.
+L'écriture a déjà eu lieu.
+\scenario Le responsable d'une clinique ou d'une école envoie \code{PATCH /workspaces/\{id\}} avec
+des coordonnées imbriquées sur 17 niveaux. Pour \emph{chaque membre}, la liste des espaces échoue :
+500 sur \code{GET /workspaces}, sur \code{/auth/me} et sur la réponse de connexion. Les membres
+perdent aussi l'accès à leur espace personnel ; la réparation passe par la base.
+\preuve Reproduit avec 20 niveaux : \code{PATCH} $\rightarrow$ 500, puis \code{GET /workspaces}
+$\rightarrow$ 500 et \code{GET /auth/me} $\rightarrow$ 500.
+\correctif Dans \code{chiffrerCoordonnees}, n'accepter que des valeurs scalaires sous des clés
+connues (ou une profondeur de 2). Dans \code{versTableau}, attraper l'erreur et rendre \code{null} :
+un espace illisible ne doit jamais faire échouer la liste entière.
+
+\constat{S7}{Courriels sans plafond déclenchés par les cas}{s:courriels}
+Trois voies, même conséquence possible : épuiser le quota de \code{mail()} de l'hébergement, ce qui
+bloque les confirmations d'adresse et les mots de passe oubliés de tout le site.
+\begin{description}
+  \item[(a) Avis rendu.] \path{Cases/SharedCases.php} l.~587--605 : chaque passage à \code{done}
+        depuis un autre état envoie un courriel à l'auteur, sans anti-répétition et sans limiteur
+        sur la route. Un destinataire qui alterne \code{new} et \code{done} envoie un courriel par
+        alternance. \emph{Reproduit : 10 alternances, 10 courriels.}
+  \item[(b) Cas adressés.] \path{Routes/cases.php} l.~66--71 : 30 créations par heure, 5
+        destinataires chacune, soit 150 courriels par heure vers des référents de l'annuaire, sans
+        limite par destinataire ; supprimer un cas libère le plafond de 100. Le destinataire ne
+        peut pas bloquer un expéditeur.
+  \item[(c) Invitation par adresse.] \path{Mail/MailTemplates.php} l.~285--303 : le nom affiché de
+        l'expéditeur (200 caractères, modifiable librement, adresses web admises) figure dans le
+        sujet et deux fois dans le corps d'un courriel envoyé par le domaine du site à une adresse
+        sans compte : relais d'hameçonnage. La limite de 30 par jour est testée une fois avant
+        d'ajouter toutes les adresses de l'envoi (\path{Routes/cases.php} l.~73--81).
+\end{description}
+Les sauts de ligne sont bien filtrés : pas d'injection d'en-tête.
+\correctif (a) Un seul courriel \og avis rendu\fg{} par couple cas--destinataire. (b) Plafond par
+couple expéditeur--destinataire et par jour ; compteur qui ne redescend pas à la suppression ;
+blocage d'un expéditeur. (c) Nom hors du sujet ; nom refusé ou tronqué s'il contient une adresse ;
+une invitation par adresse et par période, tous expéditeurs confondus ; limite réservée par
+adresse (\code{RateLimiter::reserve}).
+
+\constat{S8}{Copie d'examen importée par fichier : fiches de l'enseignant réécrites}{s:copies}
+\ou \path{ViewModel/ExamGradingViewModel.kt} l.~220 (dossier de notation), 507 (CSV Moodle), 593
+(\code{importerLotJson}) ; \path{Data/NotationExamen.kt} l.~249--286 (\code{preparerCopieJson}) ;
+\path{Repository/DatabaseEquationRepository.kt} l.~82--85.
+\mecanisme \code{preparerCopieJson} ne touche qu'aux champs d'examen de l'animal ; l'enveloppe
+entière part ensuite dans \code{importAll}, qui écrit par identifiant, sans renommage : équations
+(mise à jour si l'identifiant existe), aliments, référentiels, bibliographie, conseils. Seule la
+voie en ligne (\code{preparerCopieRemise}) renomme et retire les fiches connues.
+\scenario Un étudiant rend un JSON dont la liste d'équations contient l'identifiant d'une équation
+de besoin énergétique du catalogue (identifiants publics, dans les données initiales), avec un
+calcul modifié. Après l'import, l'équation de l'enseignant est remplacée, pour ses vrais patients
+aussi. Dans un appareil associé à un espace, le serveur refuse l'écriture du catalogue partagé ; il
+reste à vérifier que la base locale est alors remise en état. Sans compte, la réécriture reste.
+\correctif Faire passer ces trois voies par la même préparation que les copies en ligne (préfixe
+propre au lot, fiches connues citées et non réécrites, bibliographie et conseils retirés).
+
+\constat{S9}{Expression très imbriquée : débordement de pile}{s:parseur}
+\ou \path{Utils/MathParser.kt} l.~200--221 (\code{parseBase} récursif sur \code{(}, \code{-},
+\code{+}) et l.~477--483 (\code{ExpressionMathematique.evaluer} n'attrape que \code{Exception}).
+\mecanisme Ni longueur ni profondeur limitées. Quelques milliers de parenthèses ouvrantes donnent
+un \code{StackOverflowError} (JVM, Android) ou une erreur de pile en wasm, qui ne sont pas des
+\code{Exception}.
+\scenario Un cas envoyé contient un référentiel inconnu du destinataire, avec une telle équation.
+À l'ouverture de la fiche de lecture, l'analyse l'évalue et l'application s'arrête ; avec un
+duplicata, à chaque ouverture. Rien d'autre n'est exécutable : le parseur ne connaît que
+l'arithmétique et des fonctions fixes.
+\correctif Compteur de profondeur (64) dans \code{parseBase} et longueur maximale de l'expression
+(2\,000 caractères), en levant \code{MathParserException} ; même contrôle à l'import d'une équation.
+
+\section{Sécurité : constats faibles}\label{s:faibles}
+
+\begin{enumerate}
+  \item \textbf{Jeton de session durable en clair sur le poste} (lot).
+        \path{localMain/…/Sync/SessionSync.kt}, \path{PlateformeSync.ios.kt},
+        \path{PlateformeSync.desktop.kt}. L'audit précédent l'acceptait parce que la session
+        expirait vite ; elle dure maintenant 30 à 90 jours. Sans classe de protection sur iOS ;
+        sous Windows, \code{setReadable}/\code{setWritable} ne restreignent presque rien.
+        \emph{Correctif} : trousseau du système ; au minimum \code{NSFileProtectionComplete}.
+  \item \textbf{Compte actif à l'adresse jamais confirmée} (relu). Un compte validé \og sans
+        confirmation du courriel\fg{} reçoit les cas adressés à cette adresse
+        (\path{SharedCases.php} l.~220--224 et 506--526 : seul \code{status = active} est exigé) et
+        se voit relier l'identité Google de son vrai titulaire
+        (\path{ExternalLoginController.php} l.~137). \emph{Correctif} : exiger
+        \code{email\_verified\_at} aux trois endroits.
+  \item \textbf{\code{otherRecipients} révèle si une adresse a un compte} (relu).
+        \path{SharedCases.php} l.~899--901 : le décompte inclut les accès créés pour une adresse
+        qui a un compte, cachés partout ailleurs à l'auteur. Avec un second compte, l'auteur lit 1
+        ou 0. \emph{Correctif} : même filtre \code{(via\_email = 0 OR seen\_at IS NOT NULL)}.
+  \item \textbf{Anonymisation d'un cas incomplète} (relu). \path{Data/CasEnvoye.kt} l.~228--230 :
+        \code{cleNonTexte} écarte toute clé \code{name}, donc le nom des rations ; l.~37--43 :
+        aliments, référentiels et conseils joints partent tels quels. Une ration \og Ration Rex --
+        Mme Dupont\fg{} part avec un cas coché anonymisé. \emph{Correctif} : n'écarter \code{name}
+        qu'à la racine de l'animal ; nettoyer les fiches jointes ou le dire dans le dialogue.
+  \item \textbf{Le modèle de configuration allonge la validité du second facteur} (relu).
+        \path{config/config.sample.php} l.~51--55 (24~h, 7~jours) ; \path{SessionManager.php}
+        l.~116--122 borne la double authentification d'une session durable par cette même durée :
+        7~jours au lieu des 12~h documentées. \emph{Correctif} : constante propre de 12~h.
+  \item \textbf{Plafonds d'inscription encore \og lire puis compter\fg{}} (lot).
+        \path{AuthController.php} l.~88 et 149--152, \path{ExternalLoginController.php} l.~197 et
+        228. \emph{Correctif} : \code{RateLimiter::reserve}, comme ailleurs depuis le 14 décembre.
+  \item \textbf{Relecture forcée des clés par un \code{kid} inconnu} (lot).
+        \path{IdTokenVerifier.php} l.~89--97 : chaque jeton au \code{kid} aléatoire provoque une
+        requête sortante de 5~s au plus, avant toute vérification. \emph{Correctif} : une relecture
+        forcée par minute.
+  \item \textbf{L'inscription à l'annuaire survit à un changement de type de compte} (lot).
+        \path{UserRepository.php} l.~501--521 ; \path{Cases/Directory.php} l.~128--174.
+  \item \textbf{Stockage sans quota réel} (lot). 100 cas de 4~Mo par compte (environ 530~Mo en
+        base) ; le contenu d'un cas clos n'est jamais purgé ; \code{workspace\_requests} ne plafonne
+        que les demandes en attente (boucle création--annulation).
+  \item \textbf{Export et suppression du compte incomplets} (lot). \path{AccountService.php}
+        l.~234--242 : ni cas envoyés, ni commentaires, ni boîtes de dépôt, ni demandes
+        d'organisation dans l'export ; \code{deletionImpact} n'annonce pas que les cas envoyés
+        disparaissent chez leurs destinataires.
+  \item \textbf{Poste de travail} (lot). Base du bureau créée avec les droits par défaut
+        (\path{desktopMain/…/DataBase/Database.kt} l.~17) ; un lien \code{\#cas=} ou
+        \code{\#depot=} ouvert dans le navigateur reste dans l'adresse et l'historique
+        (\path{wasmJsMain/…/main.kt} l.~92--98 n'efface que \code{\#externe}).
+\end{enumerate}
+
+\paragraph{Points divers.} Co-auteurs déclarés par l'expéditeur sans lien vérifié avec les auteurs
+réels ; \code{users.case\_workspace\_id} gardé après le départ de l'espace ; plafond de 500
+commentaires vérifié hors transaction ; un domaine validé accepte un suffixe public (\code{ac.uk},
+\code{asso.fr}) ; plafond de requêtes compté par compte seulement dès qu'une session existe ; des
+ouvertures d'adresse contournent la garde de schéma (\code{LocalUriHandler.openUri}) ; l'APK de
+l'intégration continue contient les clés jsonbin ; les K d'une consultation importée ne suivent pas
+les coefficients renommés (\path{Data/CopieExamenEnLigne.kt} l.~158, fonctionnel).
+
+\section{Contrôles vérifiés et jugés corrects}
+
+\begin{itemize}
+  \item \textbf{Cas.} Toutes les routes passent par \code{accessible()} ou \code{duCompte()} ; un
+        tiers reçoit le même 404 qu'un cas inexistant ; jetons de 24 octets, seule l'empreinte est
+        gardée ; contenu, titre, commentaires et jeton de boîte chiffrés (XChaCha20-Poly1305, nonce
+        par valeur) ; SQL paramétré partout.
+  \item \textbf{Jeton d'identité.} RS256 seul, \code{kid} obligatoire, clé d'au moins 2\,048 bits,
+        signature vérifiée avant les revendications, émetteur, audience, échéance, nonce en temps
+        constant ; adresses des clés constantes, HTTPS, sans redirection : pas de SSRF ; ticket web
+        lié au cookie du navigateur d'origine, usage unique, 10 minutes.
+  \item \textbf{Sessions.} Jeton de 256 bits, empreinte seule en base, cookie \code{\_\_Host-},
+        \code{Secure}, \code{HttpOnly}, \code{SameSite=Strict} ; session durable refusée à toute
+        requête portant \code{Origin} ; double authentification toujours exigée après une connexion
+        externe.
+  \item \textbf{Défi d'inscription, domaines validés, extraction pour la recherche.} HMAC lié au
+        réseau, usage unique ; correspondance par étiquettes entières (\code{evil-vetagro-sup.fr}
+        ne correspond pas), rôle responsable impossible ; code frais anti-rejeu, aucun chemin du
+        serveur dans les réponses.
+  \item \textbf{Client.} Secret de transfert tiré d'un générateur sûr sur les quatre plateformes ;
+        \code{\#externe} effacé de l'adresse ; aucun \code{innerHTML} ; aucun jeton, mot de passe
+        ni code dans les journaux ; cas reçus toujours préfixés, fiches connues jamais réécrites ;
+        écritures gardées par \code{ecritureAutorisee()} ; SQL local à valeurs liées ; règles de
+        l'audit précédent tenues dans le code écrit depuis (CSV, HTML assaini, secrets hors
+        \code{commonMain}) ; actions de l'intégration continue épinglées.
+\end{itemize}
+
+\section{Efficacité du serveur}
+
+Mesures faites sur la base de test (MariaDB locale, plafond de requêtes coupé) :
+
+\begin{center}
+\begin{tabular}{@{}l r r@{}}
+\toprule
+Appel & Instructions préparées & Écritures \\
+\midrule
+\code{GET /auth/me} & 5 & 1 \\
+\code{GET /workspaces/\{id\}/sync} à jour, rien à recevoir & 36 & 1 \\
+\code{GET /cases}, 20 cas envoyés de 200~Ko & 168 & 1 \\
+\bottomrule
+\end{tabular}
+\end{center}
+En production s'ajoutent trois \code{SET} à la connexion et les deux requêtes du plafond (une
+écriture).
+
+\constat{E1}{Synchronisation à vide : 36 requêtes}{e:pull}
+\ou \path{server/src/Sync/SyncService.php} l.~104--204.
+\mecanisme Aucune sortie quand \code{since} vaut la révision courante : un \code{GROUP BY} par
+table pour les 29 tables, plus \code{catalog\_transfers}. S'il y a des lignes, 29 \code{SELECT *}
+de plus, y compris sur les tables sans rien dans l'intervalle.
+\echelle C'est l'appel le plus fréquent : synchronisation périodique des applications, relecture
+après chaque écriture en version web.
+\correctif Juste après la lecture de la révision : \code{if (\$since === \$courante)} rendre la
+réponse vide (une requête au lieu de 31). Ne faire le \code{SELECT *} que sur les tables où le
+comptage a trouvé des lignes.
+
+\constat{E2}{Liste des cas : contenu entier lu, 8 requêtes par cas}{e:cas}
+\ou \path{server/src/Cases/SharedCases.php} l.~480--500, \code{resume()} l.~860--903,
+\code{suivi()} l.~912--968.
+\mecanisme \code{SELECT *} ramène \code{content\_enc} (jusqu'à 5,3~Mo par cas) alors que la liste
+n'en lit que la taille. Par cas, 7 à 10 requêtes (nom de l'auteur, compteurs de commentaires,
+accès, dernière activité), plus une par destinataire.
+\preuve Mesuré : 168 instructions et 9,7~Mo de pic pour 20 cas de 200~Ko.
+\echelle 100 cas de 1,5~Mo dépassent 128~Mo : la liste échoue. La pastille de l'icône des cas
+appelle cette route en silence. Le même \code{SELECT *} sert à chaque commentaire et à chaque
+changement d'état.
+\correctif Liste de colonnes sans \code{content\_enc} dans \code{listForUser()} et \code{ligne()} ;
+contenu lu à part dans \code{get()}. Compteurs en trois ou quatre requêtes groupées
+(\code{GROUP BY case\_id}), noms par \code{IN (…)}. Pour \code{updateContent}, comparer une
+empreinte gardée plutôt que déchiffrer le contenu.
+
+\constat{E3}{Chaque requête préparée puis exécutée, sans réutilisation}{e:prepare}
+\ou \path{server/src/Db/Database.php} l.~47--52 (\code{ATTR\_EMULATE\_PREPARES => false}) et
+l.~64--88 (\code{run()} appelle \code{prepare()} à chaque fois).
+\mecanisme Deux allers-retours par requête. La même requête répétée 500 fois dans un envoi de
+synchronisation est préparée 500 fois. Le coût dépend de la latence entre PHP et MySQL, distincts
+sur un hébergement mutualisé.
+\correctif Cache borné de \code{PDOStatement} indexé par le texte SQL dans \code{run()}
+(contourné dans \code{stream()}). Divise par près de deux les allers-retours.
+
+\constat{E4}{Coût fixe d'une requête authentifiée}{e:fixe}
+\ou \path{Db/Database.php} l.~313--317 (trois \code{SET} séparés) ; \path{Auth/SessionManager.php}
+l.~88 et 98 ; \path{Http/RequestThrottle.php} l.~59--67.
+\mecanisme Avant le contrôleur : connexion, trois \code{SET}, lecture de la session, écriture de
+\code{last\_seen\_at} \emph{à chaque requête}, lecture du compte, clé système, écriture puis lecture
+du compteur de requêtes. Environ 15 allers-retours et deux écritures durables.
+\correctif Un seul \code{SET} (ou \code{MYSQL\_ATTR\_INIT\_COMMAND}) ; n'écrire
+\code{last\_seen\_at} que s'il date de plus de 60~s ; compteur lu par \code{LAST\_INSERT\_ID} dans
+la même instruction ; session et compte par une jointure.
+
+\constat{E5}{Envoi de synchronisation : 7 à 10 requêtes par ligne, sous verrou}{e:push}
+\ou \path{server/src/Sync/SyncService.php}, \code{traiter()} l.~449--534,
+\code{verifierFicheVersionnee()} l.~621--685, \code{verifierCles()} l.~911--988,
+\code{etatFinal()} l.~373--391.
+\echelle Un lot de 500 lignes fait environ 4\,000 instructions pendant lesquelles la révision de
+l'espace est verrouillée : les autres membres attendent. Un premier envoi avec catalogue personnel
+(120\,000 lignes) fait 240 lots.
+\correctif Par gain décroissant : \ref{e:prepare} ; mémoriser par fiche (et non par ligne enfant)
+l'état de la fiche racine et de ses changements en attente ; ne relire l'état final que si le lot
+contient une suppression ; précharger les lignes existantes par paquets.
+
+\constat{E6}{Citations d'un référentiel : balayage de toutes les consultations}{e:citations}
+\ou \path{server/src/Catalog/Citations.php} l.~63--69 et 136--165.
+\mecanisme La seconde passe cherche l'identifiant dans \code{referencesMaladiesJson}
+(\code{FIND\_IN\_SET}, \code{LIKE}) avec un \code{OR} sur un \code{EXISTS} corrélé : aucun index
+n'est utilisable, toute la table \code{CONSULTATIONS} du site est parcourue. Elle s'exécute toujours
+pour un référentiel non cité, c'est-à-dire quand l'édition est permise. Plan d'exécution non vérifié
+par \code{EXPLAIN}.
+\correctif Deux requêtes indexables : d'abord l'espace seul (préfixe de l'index de synchronisation),
+puis, seulement si des partages existent, une jointure depuis \code{catalog\_share\_grants}, avec un
+index \code{(table\_name, row\_id, workspace\_id)}.
+
+\subsection{Constats moyens}\label{e:moyens}
+
+\begin{enumerate}
+  \item \textbf{Export du compte en mémoire} (\path{User/AccountService.php} l.~223--384) : toutes
+        les tables de chaque espace, puis un seul \code{json\_encode}. Échoue pour les plus gros
+        comptes. Écrire en flux, table par table.
+  \item \textbf{Tâche horaire} (\path{Sync/DeletedRowScrubber.php} l.~76--117) : balayage complet
+        de chaque table de données toutes les heures, sans rien à trouver en régime normal. En
+        faire un rattrapage unique, ou borner par date.
+  \item \textbf{Extraction pour la recherche} (\path{Research/ResearchExporter.php} l.~162--245) :
+        tout le jeu en mémoire, route web comprise. Deux passes, ou grosses extractions en ligne
+        de commande.
+  \item \textbf{Statistiques d'administration} (\path{Admin/SiteStatistics.php}) : une dizaine de
+        balayages complets à chaque ouverture du premier onglet. Garder le résultat dix minutes.
+  \item \textbf{Courriels envoyés dans la requête} : seul le mot de passe oublié passe par
+        \code{Response::after}. Un commentaire peut attendre 51 envois. File d'envois vidée après
+        la réponse (à vérifier : \code{fastcgi\_finish\_request} n'existe que sous PHP-FPM).
+  \item \textbf{Fiches de groupe partagées une à une} (\path{Catalog/GroupVisibility.php}
+        l.~62--132, 298--327) : plusieurs requêtes par fiche, recalculées à chaque appel, même pour
+        répondre \og inchangé\fg{}.
+  \item \textbf{Valeurs nutritionnelles par nutriment jamais mises en cache}
+        (\path{Routes/catalog.php} l.~146--160) : la réponse ne change qu'à une publication.
+        \code{ETag} sur la version du catalogue, comme pour l'instantané.
+  \item \textbf{Instantané écrit dans la requête de publication}
+        (\path{Catalog/CatalogPublisher.php} l.~165--179) : plusieurs dizaines de secondes au-delà
+        de 500\,000 lignes. Le confier à la tâche planifiée.
+  \item \textbf{Copies d'examen} (\path{Exam/ExamService.php} l.~169--232) : toutes les remises
+        relues à chaque page, une requête d'identité par remise, pages de 12~Mo. Identités en une
+        requête, \code{LIMIT} en SQL, pages de 4 à 6~Mo.
+\end{enumerate}
+
+\paragraph{Faibles.} Suppression en cascade ligne à ligne ; annuaire déchiffré en entier à chaque
+recherche, \code{LIMIT 5000} sans \code{ORDER BY} ; routeur qui compare 151 routes à chaque
+requête (moins d'une milliseconde) ; purge des sessions sans index ; \code{admin\_log},
+\code{catalog\_transfers} et contenu des cas clos jamais purgés ; \code{.wasm} compressé à la volée
+et police \code{.ttf} non compressée.
+
+\paragraph{Déjà efficace.} Index de synchronisation sur toutes les tables de données ; instantané
+du catalogue servi en flux avec \code{ETag} et version allégée ; pagination bornée de la réception
+et de l'envoi ; clés de données gardées le temps de la requête ; purges indexées des sessions,
+jetons, essais de connexion et compteurs ; migrations jamais vérifiées pendant une requête ;
+services créés à la demande.
+
+\section{Efficacité du client}\label{sec:client-efficacite}
+
+Base de mesure : les données initiales comptent 11\,161 aliments, 27 référentiels et 29 équations,
+soit environ 506\,000 valeurs nutritionnelles en base. Le client n'a pas été lancé : les mécanismes
+sont lus dans le code, les durées et la mémoire sont des estimations. Les chemins sont relatifs à
+\path{composeApp/src/commonMain/kotlin/fr/vetbrain/vetnutri_mp/}.
+
+\constat{C1}{Sauvegarde automatique : toute la base exportée toutes les dix minutes}{c:sauvegarde}
+\ou \path{Service/BackupService.kt} l.~35 et 66--76 ; \path{Repository/ExportImportRepository.kt}
+l.~97--126 ; \path{Repository/DatabaseFoodRepository.kt} l.~541--604.
+\mecanisme Au démarrage puis toutes les dix minutes, sans tester si quelque chose a changé : tous
+les animaux et leurs consultations, \code{forceRefresh()} (qui réémet la liste des aliments à tous
+ses observateurs), puis les 11\,000 aliments avec leurs 506\,000 valeurs, convertis deux fois et
+écrits en JSON. La liste complète reste ensuite en mémoire (\code{cachedFoods}). Dix fichiers sont
+gardés, chacun avec tout le catalogue.
+\echelle Dès la base initiale : plusieurs secondes de calcul et d'écriture toutes les dix minutes
+sur un téléphone, 40 à 70~Mo retenus, environ 200~Mo de disque, surtout des données qui ne changent
+jamais.
+\preuve Relu (intervalle, boucle, absence de test de changement).
+\correctif Ne sauvegarder que si la base a changé (\code{PRAGMA data\_version} ou compteur
+d'écritures) ; sortir le catalogue de la sauvegarde périodique ; pas de \code{forceRefresh()} dans
+un export.
+
+\constat{C2}{Exporter ou importer un animal charge toute la base}{c:export}
+\ou \path{Repository/ExportImportRepository.kt} l.~146--168 (tous les animaux et toutes leurs
+consultations sont chargés \emph{avant} le filtre sur l'animal demandé), l.~286--292
+(\code{forceRefresh} puis \code{getAllFoods()}), l.~923 et 1036
+(\code{getAllFoods().map \{ it.uuid \}} pour un simple ensemble d'identifiants).
+\mecanisme Envoyer un cas, renvoyer un cas vivant en quittant la fiche, rendre une copie, ouvrir un
+cas reçu, importer un lot de copies : le coût suit la taille de toute la base, pas celle de la
+fiche. Comme chaque aliment écrit vide le cache, un lot de $N$ copies recharge tout $N$ fois.
+\echelle \textbf{Version web} : \code{getAllFoods()} y lit les valeurs de tous les aliments par
+lots de 500, soit environ 23 appels qui téléchargent toute la table des valeurs partagées --- ce que
+le guide d'architecture interdit expressément. Un envoi de cas ou l'ouverture d'un cas reçu le
+déclenche. Applications : plusieurs secondes dès quelques centaines d'animaux.
+\preuve Relu aux lignes citées.
+\correctif Filtrer les animaux avant de charger leurs consultations ; charger les aliments cités
+par \code{getFoodsByUuids} ; exposer \code{getAllFoodIds()} dans l'interface du dépôt (la requête
+existe déjà dans le DAO) ; lire les équations une fois avant la boucle.
+
+\constat{C3}{Analyse de ration : équations relues en base à chaque nutriment de chaque aliment}{c:analyse}
+\ou \path{Data/AlimentRation.kt} l.~101--140 ; \path{Repository/DatabaseEquationRepository.kt}
+l.~60--64 ; \path{Data/RationNutrientAnalyzer.kt} l.~230--246.
+\mecanisme Le référentiel porte déjà ses équations complémentaires ; le code n'en garde que les
+identifiants et relit chacune en base (deux requêtes par lecture). \code{quantitesTotales} est
+calculé pour chaque ratio et jamais lu. La même analyse est faite deux fois pour la même ration
+(\path{View/AnalNut/cardNutrient.kt} l.~199 et \path{RationQuantitativeSection.kt} l.~105).
+\echelle Ration de 8 aliments avec des valeurs manquantes : des milliers de requêtes unitaires à
+chaque changement de quantité. \textbf{Exploration multiration} (\path{Data/ExplorationMultiration.kt}
+l.~432--472) : ce coût est payé pour chacun des 2\,000 scénarios, le cache des teneurs ne servant
+qu'à l'ajustement. \textbf{Analyses croisées}
+(\path{ViewModel/CrossConsultationAnalysisViewModel.kt} l.~358--406) : le référentiel est relu deux
+fois par consultation (environ 80 requêtes chacune) et le calcul tourne sur le fil principal.
+\preuve Relu pour \code{AlimentRation} ; lot pour le reste.
+\correctif Utiliser les équations du référentiel, indexées par nutriment une fois ; supprimer
+\code{quantitesTotales} ; calculer l'analyse une fois dans le ViewModel ; faire passer la
+réévaluation des scénarios par le cache des teneurs ; table des référentiels en mémoire pendant une
+analyse croisée, calcul sur \code{AppDispatchers.Default}.
+
+\subsection{Constats moyens}\label{c:moyens}
+
+\begin{enumerate}
+  \item \textbf{Requêtes en boucle dans les dépôts.} \path{Repository/DatabaseAnimalRepository.kt}
+        l.~57--70 : une requête de pesées par animal à chaque affichage de la liste, et tous les
+        animaux lus pour un simple compte (l.~643). \path{DatabaseConsultationRepository.kt}
+        l.~98--137 : deux requêtes par consultation et deux par ration, rejouées en entier après
+        chaque enregistrement. \path{DatabaseReferenceEvRepository.kt} l.~597--800 : 80 à 90
+        requêtes par référentiel, environ 2\,000 pour la liste. \emph{Correctif} : lectures
+        groupées par \code{IN}, liste des référentiels gardée en mémoire.
+  \item \textbf{Version web : chaque écriture relit et redécode tout.} \path{AppPrincipale.kt}
+        l.~303--319 et \path{EnLigne/BaseEnLigne.kt} l.~158--176 : le cache décodé de chaque table
+        dépend de la version globale du magasin ; après un enregistrement quelconque, les 11\,000
+        aliments sont remappés et chaque table relue est redécodée. \emph{Correctif} : une version
+        par table.
+  \item \textbf{Version web : coût quadratique d'une écriture groupée.}
+        \path{EnLigne/BaseEnLigne.kt} l.~267--268, \path{CodecLigne.kt} l.~107--119 : la clé et le
+        parent d'une ligne se lisent en ré-encodant l'entité entière, pour chaque ligne déjà dans
+        l'écriture. Une fiche de 700 lignes de ration fait environ 250\,000 encodages.
+        \emph{Correctif} : accès direct aux propriétés, écart indexé par parent.
+  \item \textbf{Abonnements jamais retirés.} \path{ViewModel/AnimalDetailViewModel.kt} l.~325--352,
+        appelé par \path{View/AddAlimentView.kt} l.~85 : chaque ouverture de l'ajout d'aliment
+        ajoute un abonnement permanent, qui recopie 11\,000 aliments sur le fil principal à chaque
+        émission (toutes les dix minutes avec \ref{c:sauvegarde}, à chaque écriture en web).
+        \emph{Correctif} : un seul abonnement, sans copie.
+  \item \textbf{Démarrage.} \path{localMain/…/DataBase/DatabaseGuard.kt} l.~20--30 et
+        \path{AppDatabase.kt} l.~230--241 : copie intégrale de la base (60 à 100~Mo) et
+        \code{PRAGMA integrity\_check} complet à chaque lancement. \emph{Correctif} : copier
+        seulement avant une migration ; \code{quick\_check}.
+  \item \textbf{Appareil associé : 29 parcours de tables après chaque modification.}
+        \path{localMain/…/DataBase/RoomSyncLocalStore.kt} l.~312--323, appelé par
+        \path{Sync/SyncManager.kt} l.~627--659. \emph{Correctif} : compter dans
+        \code{SYNC\_ROW\_META}, seulement après un changement d'espace.
+  \item \textbf{Index.} \code{NUTRIENT\_VALUES} porte un index sur \code{refAliment} seul, doublon
+        du début de sa clé primaire (506\,000 entrées de trop) ; même doublon sur six autres
+        tables ; aucun index par \code{nutrientLabel}, alors que
+        \code{SELECT DISTINCT nutrientLabel} parcourt la table à chaque ouverture de l'édition
+        d'un aliment (\path{DataBase/CommonDao.kt} l.~434).
+\end{enumerate}
+
+\paragraph{Faibles.} Import d'aliments sans transaction par lot, suppressions unitaires ; import
+initial entièrement en mémoire (chaîne complète sur iOS) ; envoi de synchronisation à 8--15 lectures
+unitaires par ligne ; \code{IN} à 11\,161 paramètres (limite de SQLite vers 32\,000) ; filtre de la
+liste des animaux sur le fil principal à chaque frappe ; \code{searchFoodsOptimized} et son cache
+LRU sans appelant (le cache décrit dans le guide ne sert plus) ; cache de configuration Gradle non
+activé.
+
+\paragraph{Déjà efficace.} Liste des aliments (index normalisé, anti-rebond, flux sans valeurs) ;
+tri et filtre par colonne d'un nutriment ; instantané allégé du catalogue web, index compacts,
+envoi groupé ; résolveur de nutriments par table ; aucune interrogation périodique du réseau ;
+synchronisation par pages de 500 dans une transaction ; données initiales décodées en flux sur
+Android et bureau.
+
+\paragraph{Non couvert.} Recomposition des grands écrans Compose, construction HTML et PDF, import
+et export Excel, durée de l'intégration continue.
+
+\paragraph{Remarque.} \path{wasmJsMain/resources/polices/Roboto-Regular.ttf} est suivi par Git LFS.
+L'intégration continue le récupère (\code{lfs: true}), mais \code{siteWeb} lancé depuis une copie
+sans LFS publierait un pointeur de 131 octets à la place de la police, sans erreur : un contrôle de
+taille dans la tâche l'éviterait.
+
+\section{Ordre de traitement proposé}
+
+\begin{enumerate}
+  \item \textbf{Avant d'enregistrer un domaine validé pour une école} : \ref{s:domaine}. D'ici là,
+        ne rattacher une école qu'avec le rôle vide (étudiants seulement).
+  \item \textbf{Avant d'activer la connexion Google ou Apple en production} : \ref{s:jwks}
+        (vérifier le dossier temporaire de l'hébergement, ou fixer \code{jwks\_cache\_dir}),
+        \ref{s:google}, \ref{s:handoff}, \ref{s:delier}.
+  \item \textbf{Sans attendre} : \ref{s:coordonnees} et \ref{s:courriels} (a), quelques lignes
+        chacun.
+  \item \textbf{Efficacité, gain immédiat} : \ref{e:pull} (une ligne), \ref{e:cas} (liste de
+        colonnes), \ref{e:prepare}, puis l'écriture de \code{last\_seen\_at} (\ref{e:fixe}).
+  \item \textbf{Client, gain immédiat} : \ref{c:export} (identifiants d'aliments, filtre avant
+        chargement), \ref{c:sauvegarde} (ne sauvegarder que si la base a changé), puis
+        \ref{c:analyse}.
+  \item \textbf{Ensuite} : \ref{s:copies}, \ref{s:parseur}, le reste de \ref{s:courriels}, les
+        constats faibles, \ref{e:citations}, \ref{e:push}, les constats moyens d'efficacité du serveur et du client.
+\end{enumerate}
+
+\section{Corrections apportées}\label{sec:corrections}
+
+Les constats ont été corrigés sur la branche de l'audit, après sa rédaction. Le serveur a été
+vérifié ici : la suite PHPUnit passe en entier sur MariaDB (456 tests, dont
+\path{server/tests/Integration/DurcissementAuditTest.php}, ajouté pour ces corrections). Le client
+ne se compile pas dans l'environnement de l'audit : ses corrections sont vérifiées par
+l'intégration continue du dépôt (tests JVM et Android), à l'exception du parseur d'équations,
+compilé et exécuté à part. Rien n'a été essayé sur iOS ni sur un serveur déployé.
+
+\subsection{Sécurité}
+
+\begin{longtable}{@{}p{0.09\textwidth}p{0.13\textwidth}p{0.72\textwidth}@{}}
+\toprule
+Constat & État & Ce qui a été fait \\
+\midrule
+\endhead
+\ref{s:domaine} & corrigé & Un compte non étudiant d'un domaine rattaché à une école avec un rôle
+  de membre n'est plus activé seul : il attend un administrateur, et n'est rattaché qu'à cette
+  validation. \\
+\ref{s:jwks} & corrigé & Clés gardées dans \path{server/var/jwks}, fichier vérifié (propriétaire,
+  droits, pas de lien), écriture atomique en 0600. \\
+\ref{s:google} & corrigé & Rapprochement par adresse seulement pour une adresse que Google
+  garantit (\code{gmail.com}, ou domaine \code{hd} égal à celui de l'adresse). \\
+\ref{s:handoff} & corrigé & La page de confirmation fait saisir le code montré par l'application
+  (5 essais), au lieu de l'afficher. \\
+\ref{s:delier} & corrigé côté serveur & \code{GET /account/identities},
+  \code{POST /account/identities/unlink} (mot de passe) ; identités déliées à la réinitialisation
+  du mot de passe. \textbf{Reste} : l'écran correspondant dans l'application. \\
+\ref{s:coordonnees} & corrigé & Coordonnées : objet plat de textes, 30 clés au plus ; des
+  coordonnées illisibles ne bloquent plus la liste des espaces. \\
+\ref{s:courriels} & corrigé & Un seul courriel \og avis rendu\fg{} par cas et par destinataire ;
+  5 cas par jour vers un même destinataire, 40 cas adressés par jour ; nom de l'expéditeur hors du
+  sujet et écarté s'il porte une adresse ; une invitation par adresse et par jour ; limites
+  réservées avant l'envoi. \\
+\ref{s:copies} & corrigé en partie & Les copies par fichier, par lien et d'un dossier de notation
+  s'importent sans réécrire une fiche connue (aliment, référentiel, équation, bibliographie) ;
+  conseils, recettes et rations isolées ne sont plus repris. \textbf{Reste} : l'animal et ses
+  consultations gardent leurs identifiants (pas de préfixe propre au lot), les coefficients d'un
+  référentiel inconnu aussi. \\
+\ref{s:parseur} & corrigé & 2\,000 caractères et 64 niveaux au plus ; au-delà,
+  \code{MathParserException}. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Constats faibles corrigés.} Compte à l'adresse non confirmée (\code{email\_verified\_at}
+exigé) ; \code{otherRecipients} ; second facteur d'une session durable borné à 12~h par une
+constante ; limites d'inscription réservées avant le travail ; relecture des clés au plus une fois
+par minute ; annuaire mis à jour ou retiré au changement de type de compte ; place totale des cas
+par compte (64~Mo) et plafond quotidien des demandes d'organisation ; export du compte complété
+(cas, commentaires, boîtes de dépôt, demandes) et nombre de cas effacés annoncé avant la
+suppression ; espace des cas reçus oublié quand le compte le quitte ou n'y écrit plus ; noms
+effacés aussi des noms de ration d'un cas anonymisé ; lien \code{\#cas=} ou \code{\#depot=} retiré
+de l'adresse de la page ; dossier de la base du bureau réservé au compte.
+
+\paragraph{Restent ouverts.} Jeton de session en clair sur le poste (iOS et Windows : non modifié,
+faute de pouvoir le compiler et l'essayer) ; fiches jointes à un cas anonymisé (aliments,
+référentiels) envoyées telles quelles ; contenu d'un cas clos jamais purgé ; points divers
+(co-auteurs déclarés sans vérification, plafond de 500 commentaires hors transaction, suffixes
+publics d'un domaine validé, clés jsonbin dans l'APK de l'intégration continue).
+
+\subsection{Efficacité du serveur}
+
+\begin{longtable}{@{}p{0.09\textwidth}p{0.13\textwidth}p{0.72\textwidth}@{}}
+\toprule
+Constat & État & Ce qui a été fait \\
+\midrule
+\endhead
+\ref{e:pull} & corrigé & Aucune table n'est lue quand rien n'a changé ; sinon seules les tables
+  qui ont des lignes dans la tranche rendue. \\
+\ref{e:cas} & corrigé & La liste ne lit plus le contenu chiffré ; compteurs de commentaires
+  regroupés ; noms mémorisés. \\
+\ref{e:prepare} & corrigé & Requêtes préparées gardées par connexion (256 au plus). \\
+\ref{e:fixe} & corrigé & Un seul \code{SET} à l'ouverture ; dernière activité notée au plus une
+  fois par minute ; plafond de requêtes en une instruction. \\
+\ref{e:push} & en partie & Seul le gain de \ref{e:prepare} s'applique. Le regroupement des
+  lectures par fiche n'est pas fait : il touche le c\oe{}ur de la synchronisation et demande une
+  campagne d'essais propre. \\
+\ref{e:citations} & corrigé & Deux requêtes indexables : l'espace de la fiche, puis les autres
+  espaces seulement si la fiche leur a été partagée. Plan non vérifié par \code{EXPLAIN} sur une
+  base de production. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Constats moyens.} Corrigés : rattrapage des lignes supprimées une fois par jour ;
+agrégats du pilotage gardés dix minutes (files d'attente toujours relues) ; \code{ETag} sur la
+colonne d'un nutriment. \textbf{Restent ouverts} : export du compte et extraction pour la recherche
+en mémoire, courriels envoyés dans la requête, fiches de groupe partagées une à une, instantané
+écrit dans la requête de publication, pages des copies d'examen.
+
+\subsection{Efficacité du client}
+
+\begin{longtable}{@{}p{0.09\textwidth}p{0.13\textwidth}p{0.72\textwidth}@{}}
+\toprule
+Constat & État & Ce qui a été fait \\
+\midrule
+\endhead
+\ref{c:sauvegarde} & corrigé en partie & La sauvegarde périodique ne repasse que si la base a
+  changé (écritures suivies par Room). \textbf{Reste} : le catalogue fait toujours partie de chaque
+  sauvegarde. \\
+\ref{c:export} & corrigé & Animaux filtrés avant le chargement des consultations ; aliments d'une
+  sélection lus par lots ; identifiants d'aliments lus sans leur contenu. \\
+\ref{c:analyse} & corrigé en partie & Équations complémentaires prises dans le référentiel ;
+  calcul inutilisé supprimé. \textbf{Reste} : analyse faite deux fois par l'écran, exploration
+  multiration, analyses croisées. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Constats moyens du client.} Aucun n'est corrigé (requêtes en boucle des dépôts, version
+par table en web, coût quadratique d'une écriture groupée, abonnements, copie de la base au
+démarrage, comptages après chaque modification, index) : ce sont des changements de structure qui
+demandent des mesures sur un appareil.
+
+\end{document}

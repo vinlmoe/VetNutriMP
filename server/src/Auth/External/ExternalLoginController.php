@@ -86,23 +86,36 @@ final class ExternalLoginController
         if ($resultat['mode'] === 'web') {
             return (new Response(303))->withHeader('Location', $site . '/#externe=' . $resultat['token']);
         }
+        return self::pageDeConfirmation($app, (string) $resultat['token'], false);
+    }
+
+    /** Page où la personne saisit le code affiché par son application. */
+    private static function pageDeConfirmation(App $app, string $jeton, bool $codeFaux): Response
+    {
         $action = self::h(rtrim($app->config()->string('api_prefix', '/api/v1'), '/') . '/auth/external/confirm');
         return self::page(
             'Connecter l\'application',
-            '<p>Vérifiez que l\'application VetNutri affiche ce code :</p>'
-            . '<p class="code">' . self::h((string) $resultat['code']) . '</p>'
-            . '<form method="post" action="' . $action . '"><input type="hidden" name="token" value="' . self::h($resultat['token']) . '">'
-            . '<button type="submit">Oui, connecter cette application</button></form>'
-            . '<p class="petit">Si vous n\'avez pas demandé cette connexion depuis l\'application, ou si le code est différent, fermez cette page : personne ne sera connecté à votre compte.</p>'
+            ($codeFaux ? '<p class="erreur">Ce code n\'est pas celui de l\'application. Vérifiez-le et recommencez.</p>' : '')
+            . '<p>Saisissez le code affiché par l\'application VetNutri sur votre appareil :</p>'
+            . '<form method="post" action="' . $action . '"><input type="hidden" name="token" value="' . self::h($jeton) . '">'
+            . '<input class="code" type="text" name="code" required autofocus autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="XXXX-XXXX">'
+            . '<button type="submit">Connecter cette application</button></form>'
+            . '<p class="petit">Vous n\'avez pas d\'application VetNutri ouverte qui affiche un code ? Fermez cette page : quelqu\'un d\'autre essaie peut-être de se connecter à votre compte, et personne ne le sera sans ce code.</p>',
+            $codeFaux ? 422 : 200
         );
     }
 
-    /** POST /auth/external/confirm (bouton de la page de confirmation, champ token). */
+    /** POST /auth/external/confirm (page de confirmation : champs token et code). */
     public static function confirm(Request $req, App $app): Response
     {
         $jeton = $req->form()['token'] ?? '';
-        if ($jeton === '' || strlen($jeton) > 100 || !$app->externalLogins()->confirmApp($jeton)) {
-            return self::page('Connexion expirée', '<p>Cette connexion a expiré ou a déjà été confirmée. Recommencez depuis l\'application.</p>', 410);
+        $code = $req->form()['code'] ?? '';
+        $resultat = $jeton === '' || strlen($jeton) > 100 || strlen($code) > 40 ? 'expire' : $app->externalLogins()->confirmApp($jeton, $code);
+        if ($resultat === 'code') {
+            return self::pageDeConfirmation($app, $jeton, true);
+        }
+        if ($resultat !== 'ok') {
+            return self::page('Connexion expirée', '<p>Cette connexion a expiré, a déjà été confirmée, ou le code a été faux trop de fois. Recommencez depuis l\'application.</p>', 410);
         }
         return self::page('Connexion confirmée', '<p>C\'est fait : revenez dans l\'application VetNutri, la connexion s\'y termine.</p><p class="petit">Vous pouvez fermer cette page.</p>');
     }
@@ -225,7 +238,9 @@ final class ExternalLoginController
             'registrationsFromNetwork' => $limiteur->count('register_ip', $req->ip(), self::HEURE),
             'siteBusy' => $app->registrationChallenge()->isSiteBusy(),
         ]));
-        $limiteur->hit('register_ip', $req->ip());
+        if (!$limiteur->reserve('register_ip', $req->ip(), self::REGISTER_MAX_PAR_IP, self::HEURE)) {
+            throw ApiException::tooManyRequests(self::HEURE, 'Trop d\'inscriptions depuis cette adresse réseau. Réessayez plus tard.');
+        }
         $app->registrationChallenge()->recordRegistration();
 
         // Mot de passe aléatoire, jamais montré : la connexion passe par le fournisseur.
@@ -296,7 +311,7 @@ final class ExternalLoginController
             . '<title>' . self::h($titre) . ' — VetNutri</title><style>'
             . 'body{font-family:system-ui,sans-serif;background:#F5F5F5;margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center}'
             . 'main{background:#fff;border-radius:6px;padding:24px;max-width:420px;box-shadow:0 1px 4px rgba(0,0,0,.2)}'
-            . 'h1{color:#008B8B;font-weight:400;font-size:22px;margin-top:0}.code{font-size:28px;letter-spacing:.1em;font-family:monospace;text-align:center}'
+            . 'h1{color:#008B8B;font-weight:400;font-size:22px;margin-top:0}.code{font-size:28px;letter-spacing:.1em;font-family:monospace;text-align:center}input.code{box-sizing:border-box;width:100%;padding:8px;margin-bottom:12px;border:1px solid #999;border-radius:4px;text-transform:uppercase}.erreur{color:#B00020}'
             . 'button{border:0;padding:12px;width:100%;background:#008B8B;color:#fff;font-size:15px;border-radius:4px;cursor:pointer}.petit{font-size:13px;color:#555}a{color:#008B8B}'
             . '</style></head><body><main><h1>' . self::h($titre) . '</h1>' . $corps . '</main></body></html>';
         return (new Response($statut, $html, ['Content-Type' => 'text/html; charset=utf-8']))

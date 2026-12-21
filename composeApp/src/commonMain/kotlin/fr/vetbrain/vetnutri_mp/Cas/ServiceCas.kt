@@ -253,6 +253,25 @@ fun lienDeDepot(site: String, jeton: String): String = "${site.trimEnd('/')}/#de
 /** Vrai pour un lien de dépôt (et non le lien d'un cas). */
 fun estLienDeDepot(lien: String): Boolean = lien.contains("depot=")
 
+/**
+ * Lien d'un cas ou d'une boîte de dépôt arrivé par l'adresse de la page (version web) : il vaut
+ * accès, il est donc retiré de l'adresse (historique, rechargement, capture d'écran) dès la
+ * lecture et gardé ici le temps que l'écran des cas le propose, une seule fois ([prendre]).
+ */
+object LienRecuParLAdresse {
+    private var lien: String? = null
+
+    fun retenir(valeur: String) {
+        lien = valeur.takeIf { it.isNotBlank() }
+    }
+
+    fun prendre(): String? = lien.also { lien = null }
+
+    fun oublier() {
+        lien = null
+    }
+}
+
 class ClientCas(private val api: AppelApi) : ServiceCas {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
 

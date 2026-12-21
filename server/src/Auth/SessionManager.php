@@ -28,6 +28,11 @@ final class SessionManager
 {
     public const COOKIE_NAME = '__Host-vn_session';
 
+    /** Secondes pendant lesquelles la double authentification d'une session durable vaut (12 h). */
+    public const TOTP_DURABLE = 43200;
+    /** Secondes entre deux écritures de la dernière activité d'une session. */
+    private const PAS_ACTIVITE = 60;
+
     public function __construct(
         private readonly Database $db,
         private readonly Clock $clock,
@@ -95,7 +100,12 @@ final class SessionManager
             $this->db->execute('DELETE FROM sessions WHERE id = ?', [$id]);
             return null;
         }
-        $this->db->execute('UPDATE sessions SET last_seen_at = ? WHERE id = ?', [Dates::toDb($maintenant), $id]);
+        // La dernière activité se note au plus une fois par minute : une écriture (et son
+        // verrou de ligne) de moins sur presque toutes les requêtes, sans effet sur les délais
+        // d'inactivité, comptés en dizaines de minutes au moins.
+        if ($maintenant->getTimestamp() - $session->lastSeenAt->getTimestamp() >= self::PAS_ACTIVITE) {
+            $this->db->execute('UPDATE sessions SET last_seen_at = ? WHERE id = ?', [Dates::toDb($maintenant), $id]);
+        }
         return new Session(
             $session->id,
             $session->userId,
@@ -118,7 +128,9 @@ final class SessionManager
         if (!$session->totpVerified || !$session->persistent) {
             return $session->totpVerified;
         }
-        return $maintenant->getTimestamp() - $session->createdAt->getTimestamp() < $this->dureeMax;
+        // Durée propre, indépendante de session.absolute_timeout : une configuration qui
+        // allonge les sessions web n'allonge pas la validité du second facteur.
+        return $maintenant->getTimestamp() - $session->createdAt->getTimestamp() < min($this->dureeMax, self::TOTP_DURABLE);
     }
 
     /** Vérifie le jeton CSRF envoyé (comparaison à temps constant). */

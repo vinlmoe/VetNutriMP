@@ -222,7 +222,7 @@ final class App
                 $this->httpFetcher(),
                 $this->clock(),
                 ($dossier = $this->config->get('external_login.jwks_cache_dir', '')) === null ? null
-                    : ($dossier === '' ? sys_get_temp_dir() . '/vetnutri-jwks' : (string) $dossier),
+                    : ($dossier === '' ? dirname(__DIR__) . '/var/jwks' : (string) $dossier),
             ),
             $this->clock(),
             [
@@ -587,7 +587,12 @@ final class App
     /** Pilotage et statistiques du site (nombres seulement). */
     public function siteStatistics(): SiteStatistics
     {
-        return $this->service('siteStatistics', fn (): SiteStatistics => new SiteStatistics($this->db(), $this->clock()));
+        return $this->service('siteStatistics', fn (): SiteStatistics => new SiteStatistics(
+            $this->db(),
+            $this->clock(),
+            dirname(__DIR__) . '/var/cache',
+            $this->config->int('admin.stats_cache_seconds', 600),
+        ));
     }
 
     public function mailer(): Mailer
@@ -622,6 +627,8 @@ final class App
             $this->requestThrottle(),
             $this->sharedCases(),
             $this->externalLogins(),
+            ($heures = $this->config->int('maintenance.scrub_interval_hours', 24)) > 0 ? dirname(__DIR__) . '/var/cache/scrub.stamp' : null,
+            $heures * 3600,
         ));
     }
 

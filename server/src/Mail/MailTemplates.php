@@ -107,11 +107,21 @@ final class MailTemplates
         ) . self::SIGNATURE);
     }
 
+    /** Nom d'un expéditeur pour un courriel envoyé à un tiers sans compte (voir caseInvitation). */
+    private static function nomSansMessage(string $nom): string
+    {
+        $nom = trim((string) preg_replace('/\s+/u', ' ', $nom));
+        if ($nom === '' || mb_strlen($nom) > 60 || preg_match('~://|www\.|@|\.[a-z]{2,}(/|$|\s)~iu', $nom) === 1) {
+            return 'Un confrère';
+        }
+        return $nom;
+    }
+
     /** Courriel d'information : un compte Google ou Apple est désormais lié au compte. */
     public function externalIdentityLinked(string $to, ?string $nom, string $fournisseur): Message
     {
         return new Message($to, 'Connexion avec ' . $fournisseur . ' activée — VetNutri', sprintf(
-            "%s\n\nVotre compte VetNutri vient d'être relié à votre compte %s, qui utilise la même adresse : vous pouvez désormais vous connecter avec « Continuer avec %s ». Votre mot de passe et votre double authentification restent valables.\n\nSi vous n'êtes pas à l'origine de cette connexion, sécurisez votre compte %s et changez votre mot de passe VetNutri (« Mot de passe oublié ») :\n\n%s",
+            "%s\n\nVotre compte VetNutri vient d'être relié à votre compte %s, qui utilise la même adresse : vous pouvez désormais vous connecter avec « Continuer avec %s ». Votre mot de passe et votre double authentification restent valables.\n\nSi vous n'êtes pas à l'origine de cette connexion, sécurisez votre compte %s et changez votre mot de passe VetNutri (« Mot de passe oublié ») : ce changement retire la liaison et ferme toutes les sessions. Vous pouvez aussi la retirer dans « Mon compte ».\n\n%s",
             self::salutation($nom),
             $fournisseur,
             $fournisseur,
@@ -289,9 +299,11 @@ final class MailTemplates
             'soon' => ' Une réponse est souhaitée sous 48 heures.',
             default => '',
         };
-        // Le nom (saisi par l'expéditeur) ne doit pas casser l'en-tête du sujet
-        $sujet = trim((string) preg_replace('/[\r\n]+/', ' ', $auteur));
-        return new Message($to, $sujet . ' vous adresse un cas pour avis — VetNutri', sprintf(
+        // Ce courriel part du domaine du site vers une adresse sans compte : le nom, saisi
+        // librement par l'expéditeur, n'y entre ni dans le sujet ni sous la forme d'un message
+        // (adresse web, courriel, phrase longue), sinon il servirait à de l'hameçonnage.
+        $auteur = self::nomSansMessage($auteur);
+        return new Message($to, 'Un cas vous est adressé pour avis — VetNutri', sprintf(
             "Bonjour,\n\n%s souhaite vous adresser un cas pour avis par VetNutri, logiciel de nutrition vétérinaire.%s\n\nPour le recevoir, créez votre compte avec cette adresse (%s) dans les %d jours, depuis ce lien qui ouvre directement l'inscription :\n\n%s\n\nSelon votre adresse, le compte est actif dès la confirmation de l'adresse, ou après la validation d'un administrateur (souvent dans la journée). Le cas apparaîtra alors dans votre boîte de réception, sans autre démarche.\n\nSi vous ne connaissez pas %s, ignorez ce message : votre adresse sera effacée à l'échéance.",
             $auteur,
             $delai,

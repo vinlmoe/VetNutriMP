@@ -20,8 +20,19 @@ final class Database
     public const REPEATABLE_READ = 'REPEATABLE READ';
     private const NIVEAUX_ISOLATION = [self::READ_COMMITTED, self::REPEATABLE_READ];
 
+    /** Nombre de requêtes préparées gardées par connexion. */
+    private const CACHE_MAX = 256;
+
     private ?PDO $pdo = null;
     private int $profondeur = 0;
+
+    /**
+     * Requêtes préparées gardées pour la durée de la connexion : un passage de synchronisation
+     * rejoue les mêmes textes des centaines de fois, et chaque préparation est un aller-retour.
+     *
+     * @var array<string, PDOStatement>
+     */
+    private array $preparees = [];
 
     /** @var list<callable(): void> */
     private array $surAnnulation = [];
@@ -63,7 +74,42 @@ final class Database
      */
     public function run(string $sql, array $params = []): PDOStatement
     {
-        $stmt = $this->pdo()->prepare($sql);
+        return $this->lancer($this->pdo()->prepare($sql), $params);
+    }
+
+    /**
+     * Comme run(), avec une requête préparée réutilisée : réservé aux appels qui lisent tout le
+     * résultat avant de rendre la main (fetchOne, fetchAll, fetchValue, execute). run() et
+     * stream() rendent un curseur que l'appelant parcourt : relancer le même texte pendant ce
+     * parcours le fermerait, ils préparent donc toujours une requête à eux.
+     *
+     * @param array<int|string, mixed> $params
+     */
+    private function lancerGardee(string $sql, array $params): PDOStatement
+    {
+        $stmt = $this->preparees[$sql] ?? null;
+        if ($stmt === null) {
+            $stmt = $this->pdo()->prepare($sql);
+            // Seules les lectures et écritures de lignes se gardent (pas les changements de schéma).
+            if (preg_match('/^\s*(SELECT|INSERT|UPDATE|DELETE)\b/i', $sql) === 1) {
+                if (count($this->preparees) >= self::CACHE_MAX) {
+                    array_shift($this->preparees);
+                }
+                $this->preparees[$sql] = $stmt;
+            }
+        }
+        try {
+            return $this->lancer($stmt, $params);
+        } catch (\PDOException $e) {
+            // Requête à préparer de nouveau (schéma changé depuis) : une requête neuve la prochaine fois.
+            unset($this->preparees[$sql]);
+            throw $e;
+        }
+    }
+
+    /** @param array<int|string, mixed> $params */
+    private function lancer(PDOStatement $stmt, array $params): PDOStatement
+    {
         foreach ($params as $cle => $valeur) {
             $nom = is_int($cle) ? $cle + 1 : (str_starts_with($cle, ':') ? $cle : ':' . $cle);
             $type = match (true) {
@@ -95,7 +141,9 @@ final class Database
      */
     public function fetchOne(string $sql, array $params = []): ?array
     {
-        $ligne = $this->run($sql, $params)->fetch();
+        $stmt = $this->lancerGardee($sql, $params);
+        $ligne = $stmt->fetch();
+        $stmt->closeCursor();
         return $ligne === false ? null : $ligne;
     }
 
@@ -105,7 +153,7 @@ final class Database
      */
     public function fetchAll(string $sql, array $params = []): array
     {
-        return $this->run($sql, $params)->fetchAll();
+        return $this->lancerGardee($sql, $params)->fetchAll();
     }
 
     /**
@@ -144,7 +192,9 @@ final class Database
      */
     public function fetchValue(string $sql, array $params = []): mixed
     {
-        $valeur = $this->run($sql, $params)->fetchColumn();
+        $stmt = $this->lancerGardee($sql, $params);
+        $valeur = $stmt->fetchColumn();
+        $stmt->closeCursor();
         return $valeur === false ? null : $valeur;
     }
 
@@ -155,7 +205,7 @@ final class Database
      */
     public function execute(string $sql, array $params = []): int
     {
-        return $this->run($sql, $params)->rowCount();
+        return $this->lancerGardee($sql, $params)->rowCount();
     }
 
     /**
@@ -176,7 +226,7 @@ final class Database
             implode('`, `', $colonnes),
             implode(', ', array_fill(0, count($colonnes), '?'))
         );
-        $this->run($sql, array_values($valeurs));
+        $this->lancerGardee($sql, array_values($valeurs));
     }
 
     public function lastInsertId(): string
@@ -312,9 +362,11 @@ final class Database
 
     private static function configurer(PDO $pdo): void
     {
-        $pdo->exec("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci");
-        $pdo->exec("SET time_zone = '+00:00'");
-        $pdo->exec("SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'");
+        // Une seule instruction : trois allers-retours de moins à chaque requête HTTP.
+        $pdo->exec(
+            "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci, time_zone = '+00:00', "
+            . "SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'"
+        );
     }
 
     /** Attribut « requêtes tamponnées » du pilote MySQL (nom de PHP 8.4+ si disponible). */

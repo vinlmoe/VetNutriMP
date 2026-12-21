@@ -170,6 +170,9 @@ abstract class IntegrationTestCase extends TestCase
             // LimiteRequetesTest créent une application qui les exige.
             'registration' => ['challenge' => false],
             'http' => ['rate_account_max' => 0, 'rate_ip_max' => 0],
+            // Ni statistiques gardées ni rattrapage espacé : chaque test repart de zéro.
+            'admin' => ['stats_cache_seconds' => 0],
+            'maintenance' => ['scrub_interval_hours' => 0],
             'security' => [
                 // Argon2id au coût minimal : les tests hachent beaucoup.
                 'password_options' => defined('PASSWORD_ARGON2ID')

@@ -96,6 +96,12 @@ fun main() {
         if (ancre.startsWith("#externe=")) conteneur.ticketConnexionExterne = ancre.removePrefix("#externe=").takeIf { it.isNotBlank() }
         if (ancre.startsWith("#externe-erreur=")) conteneur.erreurConnexionExterne = ancre.removePrefix("#externe-erreur=")
         if (ancre.startsWith("#externe")) effacerAncreDeLaPage()
+        // Lien d'un cas ou d'une boîte de dépôt : il vaut accès, il ne reste ni dans l'adresse ni
+        // dans l'historique ; l'écran des cas le propose après la connexion.
+        if (ancre.startsWith("#cas=") || ancre.startsWith("#depot=")) {
+            fr.vetbrain.vetnutri_mp.Cas.LienRecuParLAdresse.retenir(origineDuSite().trimEnd('/') + "/" + ancre)
+            effacerAncreDeLaPage()
+        }
         // Connexion en vrais champs de la page (gestionnaire de mots de passe du navigateur)
         if (!fr.vetbrain.vetnutri_mp.Essai.galerieDemandee()) {
             fr.vetbrain.vetnutri_mp.Components.ConnexionNavigateur.formulaire = fr.vetbrain.vetnutri_mp.Utils.formulaireConnexionDeLaPage()

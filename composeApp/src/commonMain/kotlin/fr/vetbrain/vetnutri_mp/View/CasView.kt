@@ -206,7 +206,8 @@ private fun BoiteDeReception(
         duplicatas: Map<String, String>, onOuvrirDuplicata: (String) -> Unit,
         onRetirer: (CasEnvoye) -> Unit
 ) {
-    var lien by remember { mutableStateOf("") }
+    // Lien arrivé par l'adresse de la page (retiré de l'adresse à l'ouverture) : proposé une fois
+    var lien by remember { mutableStateOf(fr.vetbrain.vetnutri_mp.Cas.LienRecuParLAdresse.prendre().orEmpty()) }
     Text(translate("cas.aide"), style = MaterialTheme.typography.body2)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
         OutlinedTextField(
