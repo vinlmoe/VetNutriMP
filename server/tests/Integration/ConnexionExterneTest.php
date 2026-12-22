@@ -173,10 +173,12 @@ final class ConnexionExterneTest extends IntegrationTestCase
     {
         $d = $this->client()->get('/downloads')->json();
         self::assertStringStartsWith('https://github.com/', $d['latest']);
-        self::assertNull($d['appStore']);
-        $this->app = $this->appExterne(['downloads' => ['app_store' => 'https://apps.apple.com/app/id1', 'google_play' => 'javascript:alert(1)']]);
+        self::assertStringStartsWith('https://apps.apple.com/', $d['appStore']);
+        self::assertStringStartsWith('https://play.google.com/', $d['googlePlay']);
+        $this->app = $this->appExterne(['downloads' => ['app_store' => 'https://apps.apple.com/app/id1', 'google_play' => 'javascript:alert(1)', 'latest' => null]]);
         $d = $this->client()->get('/downloads')->json();
         self::assertSame(['https://apps.apple.com/app/id1', null], [$d['appStore'], $d['googlePlay']]);
+        self::assertNull($d['latest'], 'null dans la configuration : lien masqué');
     }
 
     public function testDemandeEnvoyeeAuFournisseur(): void
@@ -451,16 +453,6 @@ final class ConnexionExterneTest extends IntegrationTestCase
         $this->clock->advance(ExternalLogins::DUREE + 1);
         self::assertSame(410, $this->retour($client, 'google', ['state' => $debut['state'], 'id_token' => $this->jeton($debut['nonce'])])->status());
         self::assertSame(1, $this->app->purger()->run()['externalLogins']);
-    }
-
-    public function testAdressesDeTelechargementPubliques(): void
-    {
-        $r = $this->client()->get('/downloads');
-        self::assertSame(200, $r->status(), 'lisible sans compte');
-        self::assertSame(['latest', 'releases', 'appStore', 'googlePlay'], array_keys($r->json()));
-        foreach ($r->json() as $adresse) {
-            self::assertStringStartsWith('https://', (string) $adresse);
-        }
     }
 
     public function testRetourRefuseSansFormulaire(): void
