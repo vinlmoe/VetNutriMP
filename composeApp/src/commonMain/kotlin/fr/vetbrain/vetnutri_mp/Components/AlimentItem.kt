@@ -3,20 +3,28 @@ package fr.vetbrain.vetnutri_mp.Components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Data.AlimentRation
 import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
+import fr.vetbrain.vetnutri_mp.Data.quantiteVoisine
 import fr.vetbrain.vetnutri_mp.Enumer.ContEnum
 import fr.vetbrain.vetnutri_mp.Enumer.FoodKind
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
@@ -88,6 +96,8 @@ fun genererTexteRationPressePapier(ration: fr.vetbrain.vetnutri_mp.Data.Ration):
  * @param onDelete Action à exécuter pour supprimer l'aliment
  * @param onQuantitySaisie Quantité en cours de frappe (null : champ vide ou valeur inchangée)
  * @param isReadOnly Masque les actions d'édition et de suppression (ex. ration virtuelle agrégée)
+ * @param onAlimentSuivant Entrée validée : passe à l'aliment suivant (par défaut, ferme la saisie)
+ * @param tactile Petit écran : cibles de 48 dp
  * @param modifier Modificateur optionnel
  */
 @Composable
@@ -102,6 +112,8 @@ fun AlimentItem(
         referenceEv: ReferenceEv? = null,
         isReadOnly: Boolean = false,
         onQuantitySaisie: (Double?) -> Unit = {},
+        onAlimentSuivant: () -> Unit = onFinishEditing,
+        tactile: Boolean = false,
         modifier: Modifier = Modifier
 ) {
         // En lecture seule, aucune édition de quantité n'est possible
@@ -223,51 +235,45 @@ fun AlimentItem(
                                         }
                                 }
 
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                // Composition et suppression, loin de la quantité que l'on modifie sans cesse
+                                if (tactile) {
+                                        MenuActions(
+                                                buildList {
+                                                        add(
+                                                                ActionMenu(
+                                                                        translate("alimentItem.viewComposition"), AppIcons.Search,
+                                                                        { showCompositionDialog = true }, active = aliment.aliment != null
+                                                                )
+                                                        )
+                                                        if (!isReadOnly) add(
+                                                                ActionMenu(
+                                                                        translate("alimentItem.remove"), Icons.Filled.Delete,
+                                                                        onDelete, danger = true
+                                                                )
+                                                        )
+                                                }
+                                        )
+                                } else {
                                         IconButton(
                                                 onClick = { showCompositionDialog = true },
                                                 enabled = aliment.aliment != null,
-                                                modifier = Modifier.size(16.dp) // icône plus petite
+                                                modifier = Modifier.size(28.dp)
                                         ) {
                                                 Icon(
                                                         imageVector = AppIcons.Search,
                                                         contentDescription = translate("alimentItem.viewComposition"),
                                                         tint = VetNutriColors.Primary,
-                                                        modifier =
-                                                                Modifier.size(
-                                                                        16.dp
-                                                                ) // icône plus petite
+                                                        modifier = Modifier.size(18.dp)
                                                 )
                                         }
-
                                         if (!isReadOnly) {
-                                                IconButton(
-                                                        onClick = onStartEditing,
-                                                        modifier = Modifier.size(16.dp) // icône plus petite
-                                                ) {
-                                                        Icon(
-                                                                imageVector = Icons.Filled.Edit,
-                                                                contentDescription = translate("alimentItem.editQuantity"),
-                                                                tint = VetNutriColors.Secondary,
-                                                                modifier =
-                                                                        Modifier.size(
-                                                                                16.dp
-                                                                        ) // icône plus petite
-                                                        )
-                                                }
-
-                                                IconButton(
-                                                        onClick = onDelete,
-                                                        modifier = Modifier.size(16.dp) // icône plus petite
-                                                ) {
+                                                Spacer(Modifier.width(AppSizes.paddingSmall))
+                                                IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
                                                         Icon(
                                                                 imageVector = Icons.Filled.Delete,
                                                                 contentDescription = translate(LocalizationKeys.General.DELETE),
                                                                 tint = VetNutriColors.Error,
-                                                                modifier =
-                                                                        Modifier.size(
-                                                                                16.dp
-                                                                        ) // icône plus petite
+                                                                modifier = Modifier.size(18.dp)
                                                         )
                                                 }
                                         }
@@ -290,18 +296,14 @@ fun AlimentItem(
                                         ) // texte réduit
 
                                         if (isEditing) {
-                                                val onValidate = {
-                                                        // Normaliser la virgule en point pour la conversion
-                                                        val texteNormalise: String =
-                                                                quantityText.replace(
-                                                                        ',',
-                                                                        '.'
-                                                                )
-                                                        val nouvelleQuantite: Double =
-                                                                texteNormalise.toDoubleOrNull()
-                                                                        ?: aliment.quantite
-                                                        onQuantityChange(nouvelleQuantite.coerceAtLeast(0.0))
-                                                        onFinishEditing()
+                                                val valider = {
+                                                        // La virgule vaut un point ; champ vide : quantité inchangée
+                                                        val nouvelle = quantityText.replace(',', '.').toDoubleOrNull() ?: aliment.quantite
+                                                        onQuantityChange(nouvelle.coerceAtLeast(0.0))
+                                                }
+                                                val validerEtContinuer = {
+                                                        valider()
+                                                        onAlimentSuivant()
                                                 }
 
                                                 // Mode édition avec le composant
@@ -342,7 +344,7 @@ fun AlimentItem(
                                                                 Modifier.weight(1f).height(40.dp)
                                                                         .onPreviewKeyEvent {
                                                                                 if (it.key == Key.Enter && it.type == KeyEventType.KeyDown) {
-                                                                                        onValidate()
+                                                                                        validerEtContinuer()
                                                                                         true
                                                                                 } else if (it.key == Key.Escape && it.type == KeyEventType.KeyDown) {
                                                                                         // Seule façon d'abandonner la quantité tapée
@@ -354,11 +356,16 @@ fun AlimentItem(
                                                                         },
                                                         singleLine = true,
                                                         focusRequester = focusRequester,
-                                                        selectAllOnFocus = true
+                                                        selectAllOnFocus = true,
+                                                        imeAction = ImeAction.Next,
+                                                        keyboardActions = KeyboardActions(onNext = { validerEtContinuer() })
                                                 )
 
                                                 Button(
-                                                        onClick = onValidate,
+                                                        onClick = {
+                                                                valider()
+                                                                onFinishEditing()
+                                                        },
                                                         colors =
                                                                 ButtonDefaults.buttonColors(
                                                                         backgroundColor =
@@ -383,13 +390,18 @@ fun AlimentItem(
                                                 }
                                         } else {
                                                 // Mode affichage
-                                                Text(
-                                                        text = "${NumberUtils.format(aliment.quantite.coerceAtLeast(0.0), 1)} g",
-                                                        style =
-                                                                MaterialTheme.typography
-                                                                        .caption.copy(fontSize = MaterialTheme.typography.caption.fontSize * 0.9f), // texte réduit
-                                                        fontWeight = FontWeight.Medium,
-                                                        modifier = Modifier.clickable { onStartEditing() }
+                                                val texteQuantite = "${NumberUtils.format(aliment.quantite.coerceAtLeast(0.0), 1)} g"
+                                                if (isReadOnly) Text(
+                                                        text = texteQuantite,
+                                                        style = MaterialTheme.typography.body2,
+                                                        fontWeight = FontWeight.Medium
+                                                ) else ReglageQuantite(
+                                                        texteQuantite = texteQuantite,
+                                                        quantite = aliment.quantite,
+                                                        nomAliment = aliment.aliment?.nom.orEmpty(),
+                                                        tactile = tactile,
+                                                        onQuantite = onQuantityChange,
+                                                        onSaisir = onStartEditing
                                                 )
                                         }
                                 }
@@ -416,6 +428,57 @@ fun AlimentItem(
                                 aliment = alim,
                                 referenceEv = referenceEv,
                                 onDismiss = { showCompositionDialog = false }
+                        )
+                }
+        }
+}
+
+/** « − 120 g + » : les boutons règlent la quantité par pas, le milieu l'ouvre à la saisie. */
+@Composable
+private fun ReglageQuantite(
+        texteQuantite: String,
+        quantite: Double,
+        nomAliment: String,
+        tactile: Boolean,
+        onQuantite: (Double) -> Unit,
+        onSaisir: () -> Unit
+) {
+        val cible = if (tactile) 48.dp else 28.dp
+        val icone = if (tactile) 24.dp else 18.dp
+        Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                        onClick = { onQuantite(quantiteVoisine(quantite, augmenter = false)) },
+                        enabled = quantite > 0.0,
+                        modifier = Modifier.size(cible)
+                ) {
+                        Icon(
+                                Icons.Filled.Remove, contentDescription = translate("alimentItem.decrease", nomAliment),
+                                tint = VetNutriColors.Primary.copy(alpha = if (quantite > 0.0) 1f else 0.4f),
+                                modifier = Modifier.size(icone)
+                        )
+                }
+                val description = translate("alimentItem.editQuantity")
+                Row(
+                        modifier = Modifier.heightIn(min = cible)
+                                .semantics { contentDescription = description }
+                                .clickable(role = Role.Button, onClick = onSaisir)
+                                .padding(horizontal = AppSizes.paddingXSmall),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                        Text(text = texteQuantite, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium)
+                        Icon(
+                                Icons.Filled.Edit, contentDescription = null,
+                                tint = VetNutriColors.Secondary, modifier = Modifier.size(14.dp)
+                        )
+                }
+                IconButton(
+                        onClick = { onQuantite(quantiteVoisine(quantite, augmenter = true)) },
+                        modifier = Modifier.size(cible)
+                ) {
+                        Icon(
+                                Icons.Filled.Add, contentDescription = translate("alimentItem.increase", nomAliment),
+                                tint = VetNutriColors.Primary, modifier = Modifier.size(icone)
                         )
                 }
         }

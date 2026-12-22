@@ -43,7 +43,11 @@ internal fun RationsExplorationView(
     val enregistrement by viewModel.enregistrementCorrections.collectAsState()
     val erreur by viewModel.erreur.collectAsState()
     val preferences by viewModel.preferences.collectAsState()
+    // Un même clic peut enregistrer deux quantités (la saisie en cours, puis le bouton d'une autre ligne) :
+    // la seconde part du résultat de la première, pas de la ration affichée
+    val courants = remember(ration) { mutableStateOf<List<AlimentRation>>(ration.alimentMutableList) }
     fun modifierAliments(aliments: List<AlimentRation>) {
+        courants.value = aliments
         viewModel.modifierRationExploration(scenario.id, aliments)
     }
     Column(modifier.fillMaxSize()) {
@@ -94,11 +98,11 @@ internal fun RationsExplorationView(
                         isCompact = true, isReadOnly = enregistrement,
                         onUpdateAliments = { _, aliments -> modifierAliments(aliments) },
                         onUpdateQuantite = { id, quantite ->
-                            modifierAliments(ration.alimentMutableList.map {
+                            modifierAliments(courants.value.map {
                                 if (it.uuid == id) it.copy(quantite = quantite) else it
                             })
                         },
-                        onRemoveAliment = { id -> modifierAliments(ration.alimentMutableList.filterNot { it.uuid == id }) }
+                        onRemoveAliment = { id -> modifierAliments(courants.value.filterNot { it.uuid == id }) }
                 )
             }
             Text(translate("explorationRations.analyseAide"), style = MaterialTheme.typography.caption,

@@ -19,7 +19,10 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import fr.vetbrain.vetnutri_mp.Components.ActionMenu
 import fr.vetbrain.vetnutri_mp.Components.AlimentItem
+import fr.vetbrain.vetnutri_mp.Components.MenuActions
 import fr.vetbrain.vetnutri_mp.Components.CenteredMessage
 import fr.vetbrain.vetnutri_mp.Components.IconWithTooltip
 import fr.vetbrain.vetnutri_mp.Data.AlimentRation
@@ -106,6 +109,144 @@ fun SectionAlimentsRation(
                 }
         }
 
+        val tactile = isCompact
+        val avecAliments = selectedRation?.alimentMutableList?.isNotEmpty() == true
+
+        val ajusterRapidement: () -> Unit = {
+                val ration = rationApresSaisie()
+                if (ration != null && referenceUtilisee != null) coroutineScope.launch {
+                        try {
+                                val resultat = calculerAjustement(
+                                        ration = ration,
+                                        // Objectif proposé d'après la composition de chaque aliment
+                                        adjustmentData = ration.alimentMutableList.map {
+                                                AlimentAdjustmentData(
+                                                        alimentRation = it,
+                                                        selectedNutrient = suggestDefaultTargetNutrient(it, referenceUtilisee),
+                                                        isLocked = false,
+                                                        isEnergyAdjustable = true
+                                                )
+                                        },
+                                        referenceUtilisee = referenceUtilisee,
+                                        besoinEnergetiqueTotal = besoinEnergetiqueTotal ?: 0.0,
+                                        besoinEnergetiqueStandard = besoinEnergetiqueStandard ?: 0.0,
+                                        poidsAnimal = null,
+                                        poidsMetabolique = null,
+                                        equationRepository = equationRepository
+                                )
+                                val ajustes = resultat.adjustedAliments
+                                if (!resultat.success) showSnackbar(translate(LocalizationKeys.AnalNut.ADJUST_ERROR, resultat.message))
+                                else if (ajustes != null) {
+                                        onUpdateAliments(ration, ajustes)
+                                        // Dans une fiche, le message qui propose d'annuler le dit déjà
+                                        if (viewModel == null) showSnackbar(translate(LocalizationKeys.AnalNut.QUICK_ADJUST_SUCCESS, resultat.message))
+                                }
+                        } catch (e: Exception) {
+                                e.rethrowIfCancellation()
+                                showSnackbar(
+                                        translate(LocalizationKeys.AnalNut.ADJUST_ERROR, e.message ?: translate(LocalizationKeys.General.UNKNOWN_ERROR))
+                                )
+                        }
+                }
+        }
+
+        val actions = buildList {
+                if (!isExamMode && !isReadOnly && autoriserRecettes) add(
+                        ActionSection(
+                                ActionMenu(
+                                        translate(LocalizationKeys.AnalNut.SAVE_AS_RECIPE), Icons.Filled.Save,
+                                        { rationApresSaisie(); onSaveRecipe() }, active = avecAliments
+                                )
+                        )
+                )
+                if (!isExamMode) add(
+                        ActionSection(
+                                ActionMenu(
+                                        translate(LocalizationKeys.General.COPY), Icons.Filled.Assignment,
+                                        {
+                                                rationApresSaisie()?.let { ration ->
+                                                        clipboardManager.setText(AnnotatedString(genererTexteRationPressePapier(ration)))
+                                                        showSnackbar(translate(LocalizationKeys.Ration.COPIED_TO_CLIPBOARD))
+                                                }
+                                        },
+                                        active = avecAliments
+                                )
+                        )
+                )
+                if (!isReadOnly) {
+                        add(
+                                ActionSection(
+                                        ActionMenu(
+                                                translate(LocalizationKeys.AnalNut.MULTI_NUTRIENT_ADJUSTMENT), Icons.Filled.Tune,
+                                                { rationApresSaisie(); onMultiNutrientAdjustment() }, active = avecAliments
+                                        )
+                                )
+                        )
+                        add(
+                                ActionSection(
+                                        ActionMenu(
+                                                translate(LocalizationKeys.AnalNut.QUICK_MULTI_NUTRIENT_ADJUSTMENT), Icons.Filled.Balance,
+                                                ajusterRapidement, active = avecAliments && referenceUtilisee != null
+                                        ),
+                                        principale = true
+                                )
+                        )
+                        if (!isExamMode && autoriserRecettes) add(
+                                ActionSection(
+                                        ActionMenu(
+                                                translate(LocalizationKeys.AnalNut.OPEN_RECIPES), Icons.AutoMirrored.Filled.MenuBook,
+                                                { rationApresSaisie(); onOpenRecipeDialog() }
+                                        )
+                                )
+                        )
+                        add(
+                                ActionSection(
+                                        ActionMenu(
+                                                translate(LocalizationKeys.AnalNut.ADD_ALIMENT), Icons.Filled.Add,
+                                                { rationApresSaisie(); onAddAliment() }
+                                        ),
+                                        principale = true
+                                )
+                        )
+                }
+        }
+
+        val ligneAliment: @Composable (Int, AlimentRation) -> Unit = { index, aliment ->
+                AlimentItem(
+                        aliment = aliment,
+                        feedColor = VetNutriColors.getFeedColor(index),
+                        referenceEv = referenceUtilisee,
+                        isReadOnly = isReadOnly,
+                        tactile = tactile,
+                        isEditing = editingAlimentId == aliment.uuid,
+                        onStartEditing = {
+                                saisie.valider()
+                                editingAlimentId = aliment.uuid
+                        },
+                        onQuantityChange = { quantite ->
+                                // Boutons − et + d'une autre ligne : la quantité en cours de frappe est gardée
+                                if (editingAlimentId == aliment.uuid) saisie.oublier()
+                                else if (saisie.valider() != null) editingAlimentId = null
+                                onUpdateQuantite(aliment.uuid, quantite)
+                        },
+                        onFinishEditing = {
+                                saisie.oublier()
+                                editingAlimentId = null
+                        },
+                        onAlimentSuivant = {
+                                saisie.oublier()
+                                editingAlimentId = selectedRation?.alimentMutableList?.getOrNull(index + 1)?.uuid
+                        },
+                        onQuantitySaisie = { valeur ->
+                                saisie.noter(selectedRation?.uuid, aliment.uuid, valeur, onUpdateQuantite)
+                        },
+                        onDelete = {
+                                if (editingAlimentId == aliment.uuid) saisie.oublier()
+                                onRemoveAliment(aliment.uuid)
+                        }
+                )
+        }
+
         Card(
                 modifier = modifier.fillMaxWidth(),
                 elevation = AppSizes.elevationMedium,
@@ -124,219 +265,32 @@ fun SectionAlimentsRation(
                                 Text(
                                         text = translate(LocalizationKeys.AnalNut.RATION_ALIMENTS_TITLE),
                                         style = MaterialTheme.typography.subtitle2,
-                                        color = VetNutriColors.Primary
+                                        color = VetNutriColors.Primary,
+                                        modifier = Modifier.weight(1f)
                                 )
-                                Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement =
-                                                Arrangement.spacedBy(AppSizes.paddingXSmall)
-                                ) {
-                                        if (!isExamMode && !isReadOnly && autoriserRecettes) {
-                                                // Sauvegarder la ration comme recette
-                                                IconWithTooltip(
-                                                        imageVector = Icons.Filled.Save,
-                                                        contentDescription = translate(LocalizationKeys.AnalNut.SAVE_AS_RECIPE),
-                                                        tint =
-                                                                if (selectedRation?.alimentMutableList
-                                                                                ?.isNotEmpty() == true
-                                                                )
-                                                                        VetNutriColors.Primary
-                                                                else
-                                                                        VetNutriColors.Primary.copy(
-                                                                                alpha = 0.5f
-                                                                        ),
-                                                        modifier = Modifier.size(AppSizes.iconSizeXSmall),
-                                                        tooltip = translate(LocalizationKeys.AnalNut.SAVE_AS_RECIPE),
-                                                        enabled =
-                                                                selectedRation
-                                                                        ?.alimentMutableList
-                                                                        ?.isNotEmpty() ==
-                                                                        true,
-                                                        onClick = { rationApresSaisie(); onSaveRecipe() }
-                                                )
-                                        }
-
-                                        if (!isExamMode) {
-                                                IconWithTooltip(
-                                                        imageVector = Icons.Filled.Assignment,
-                                                        contentDescription = translate(LocalizationKeys.General.COPY),
-                                                        tint = if (selectedRation?.alimentMutableList?.isNotEmpty() == true)
-                                                                        VetNutriColors.Primary
-                                                                else
-                                                                        VetNutriColors.Primary.copy(alpha = 0.5f),
-                                                        modifier = Modifier.size(AppSizes.iconSizeXSmall),
-                                                        tooltip = translate(LocalizationKeys.General.COPY),
-                                                        enabled = selectedRation?.alimentMutableList?.isNotEmpty() == true,
-                                                        onClick = {
-                                                                rationApresSaisie()?.let { ration ->
-                                                                        val text = genererTexteRationPressePapier(ration)
-                                                                        clipboardManager.setText(AnnotatedString(text))
-                                                                        showSnackbar(translate(LocalizationKeys.Ration.COPIED_TO_CLIPBOARD))
-                                                                }
-                                                        }
-                                                )
-                                        }
-
-                                        if (!isReadOnly) {
-                                                // Bouton pour l'ajustement multi-nutriments
-                                                IconWithTooltip(
-                                                        imageVector = Icons.Filled.Tune,
-                                                        contentDescription = translate(LocalizationKeys.AnalNut.MULTI_NUTRIENT_ADJUSTMENT),
-                                                        tint =
-                                                                if (selectedRation?.alimentMutableList
-                                                                                ?.isNotEmpty() == true
-                                                                )
-                                                                        VetNutriColors.Primary
-                                                                else
-                                                                        VetNutriColors.Primary.copy(
-                                                                                alpha = 0.5f
-                                                                        ),
-                                                        modifier = Modifier.size(AppSizes.iconSizeXSmall),
-                                                        tooltip = translate(LocalizationKeys.AnalNut.MULTI_NUTRIENT_ADJUSTMENT),
-                                                        enabled =
-                                                                selectedRation
-                                                                        ?.alimentMutableList
-                                                                        ?.isNotEmpty() ==
-                                                                        true,
-                                                        onClick = { rationApresSaisie(); onMultiNutrientAdjustment() }
-                                                )
-
-                                                // Bouton pour ajustement rapide multi-nutriments
-                                                IconWithTooltip(
-                                                        imageVector = Icons.Filled.Balance,
-                                                        contentDescription =
-                                                                translate(LocalizationKeys.AnalNut.QUICK_MULTI_NUTRIENT_ADJUSTMENT),
-                                                        tint =
-                                                                if (selectedRation != null &&
-                                                                                referenceUtilisee != null &&
-                                                                                (selectedRation
-                                                                                        .alimentMutableList
-                                                                                        .isNotEmpty())
-                                                                )
-                                                                        VetNutriColors.Primary
-                                                                else
-                                                                        VetNutriColors.Primary.copy(
-                                                                                alpha = 0.5f
-                                                                        ),
-                                                        modifier = Modifier.size(AppSizes.iconSizeXSmall),
-                                                        tooltip = translate(LocalizationKeys.AnalNut.QUICK_MULTI_NUTRIENT_ADJUSTMENT),
-                                                        enabled =
-                                                                selectedRation !=
-                                                                        null &&
-                                                                        referenceUtilisee !=
-                                                                                null &&
-                                                                        (selectedRation
-                                                                                .alimentMutableList
-                                                                                .isNotEmpty()),
-                                                        onClick = {
-                                                                                        @Suppress("NAME_SHADOWING") val selectedRation = rationApresSaisie()
-                                                                                        if (selectedRation !=
-                                                                                                        null &&
-                                                                                                        referenceUtilisee !=
-                                                                                                                null
-                                                                                        ) {
-                                                                                                coroutineScope
-                                                                                                        .launch {
-                                                                                                                try {
-                                                                                                                        // Créer les données d'ajustement par défaut
-                                                                                                                        val adjustmentData =
-                                                                                                                                selectedRation
-                                                                                                                                        .alimentMutableList
-                                                                                                                                        .map {
-                                                                                                                                                alimentRation
-                                                                                                                                                ->
-                                                                                                                                                val suggestion =
-                                                                                                                                                        suggestDefaultTargetNutrient(
-                                                                                                                                                                alimentRation,
-                                                                                                                                                                referenceUtilisee
-                                                                                                                                                        )
-                                                                                                                                                AlimentAdjustmentData(
-                                                                                                                                                        alimentRation =
-                                                                                                                                                                alimentRation,
-                                                                                                                                                        selectedNutrient =
-                                                                                                                                                                suggestion,
-                                                                                                                                                        isLocked =
-                                                                                                                                                                false,
-                                                                                                                                                        isEnergyAdjustable =
-                                                                                                                                                                true
-                                                                                                                                                )
-                                                                                                                                        }
-
-                                                                                                                        // Calculer l'ajustement avec les valeurs par défaut
-                                                                                                                        val result =
-                                                                                                                                calculerAjustement(
-                                                                                                                                        ration =
-                                                                                                                                                selectedRation,
-                                                                                                                                        adjustmentData =
-                                                                                                                                                adjustmentData,
-                                                                                                                                        referenceUtilisee =
-                                                                                                                                                referenceUtilisee,
-                                                                                                                                        besoinEnergetiqueTotal =
-                                                                                                                                                besoinEnergetiqueTotal
-                                                                                                                                                        ?: 0.0,
-                                                                                                                                        besoinEnergetiqueStandard =
-                                                                                                                                                besoinEnergetiqueStandard
-                                                                                                                                                        ?: 0.0,
-                                                                                                                                        poidsAnimal =
-                                                                                                                                                null, // Valeur par défaut
-                                                                                                                                        poidsMetabolique =
-                                                                                                                                                null, // Valeur par défaut
-                                                                                                                                        equationRepository =
-                                                                                                                                                equationRepository
-                                                                                                                                )
-
-                                                                                                                        if (result.success
-                                                                                                                        ) {
-                                                                                                                                result.adjustedAliments
-                                                                                                                                        ?.let {
-                                                                                                                                                adjustedAliments
-                                                                                                                                                ->
-                                                                                                                                                onUpdateAliments(
-                                                                                                                                                                selectedRation,
-                                                                                                                                                                adjustedAliments
-                                                                                                                                                        )
-                                                                                                                                                showSnackbar(
-                                                                                                                                                        translate(LocalizationKeys.AnalNut.QUICK_ADJUST_SUCCESS, result.message)
-                                                                                                                                                )
-                                                                                                                                        }
-                                                                                                                        } else {
-                                                                                                                                showSnackbar(
-                                                                                                                                        translate(LocalizationKeys.AnalNut.ADJUST_ERROR, result.message)
-                                                                                                                                )
-                                                                                                                        }
-                                                                                                                } catch (
-                                                                                                                        e:
-                                                                                                                                Exception) {
-                                                                                                                        e.rethrowIfCancellation()
-                                                                                                                        showSnackbar(
-                                                                                                                                translate(LocalizationKeys.AnalNut.ADJUST_ERROR, e.message ?: translate(LocalizationKeys.General.UNKNOWN_ERROR))
-                                                                                                                        )
-                                                                                                                }
-                                                                                                        }
-                                                                                        }
-                                                                                }
-                                                )
-
-                                                if (!isExamMode && autoriserRecettes) {
-                                                        // Ouvrir le gestionnaire de recettes
-                                                        IconWithTooltip(
-                                                                imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                                                                contentDescription = translate(LocalizationKeys.AnalNut.OPEN_RECIPES),
-                                                                tint = VetNutriColors.Primary,
-                                                                modifier = Modifier.size(AppSizes.iconSizeXSmall),
-                                                                tooltip = translate(LocalizationKeys.AnalNut.OPEN_RECIPES),
-                                                                onClick = { rationApresSaisie(); onOpenRecipeDialog() }
+                                if (tactile) {
+                                        // Les deux gestes courants, puis le reste écrit en toutes lettres
+                                        val (visibles, autres) = actions.partition { it.principale }
+                                        visibles.forEach { a ->
+                                                IconButton(onClick = a.menu.action, enabled = a.menu.active) {
+                                                        Icon(
+                                                                a.menu.icone, contentDescription = a.menu.libelle,
+                                                                tint = VetNutriColors.Primary.copy(alpha = if (a.menu.active) 1f else 0.5f)
                                                         )
                                                 }
-
-                                                // Bouton pour ajouter un aliment
+                                        }
+                                        MenuActions(autres.map { it.menu })
+                                } else Row(verticalAlignment = Alignment.CenterVertically) {
+                                        actions.forEach { a ->
                                                 IconWithTooltip(
-                                                        imageVector = Icons.Filled.Add,
-                                                        contentDescription = translate(LocalizationKeys.AnalNut.ADD_ALIMENT),
-                                                        tint = VetNutriColors.Primary,
-                                                        modifier = Modifier.size(AppSizes.iconSizeXSmall),
-                                                        tooltip = translate(LocalizationKeys.AnalNut.ADD_ALIMENT),
-                                                        onClick = { rationApresSaisie(); onAddAliment() }
+                                                        imageVector = a.menu.icone,
+                                                        contentDescription = a.menu.libelle,
+                                                        tooltip = a.menu.libelle,
+                                                        tint = VetNutriColors.Primary.copy(alpha = if (a.menu.active) 1f else 0.5f),
+                                                        enabled = a.menu.active,
+                                                        onClick = a.menu.action,
+                                                        modifier = Modifier.size(32.dp),
+                                                        iconModifier = Modifier.size(AppSizes.iconSizeSmall)
                                                 )
                                         }
                                 }
@@ -372,37 +326,8 @@ fun SectionAlimentsRation(
                                                         Arrangement.spacedBy(AppSizes.paddingSmall)
                                         ) {
                                                 selectedRation.alimentMutableList.forEachIndexed { index, aliment ->
-                                                        key("${aliment.uuid}-${aliment.quantite}") {
-                                                                AlimentItem(
-                                                                        aliment = aliment,
-                                                                        feedColor = VetNutriColors.getFeedColor(index),
-                                                                        referenceEv = referenceUtilisee,
-                                                                        isReadOnly = isReadOnly,
-                                                                        isEditing =
-                                                                                editingAlimentId ==
-                                                                                        aliment.uuid,
-                                                                        onStartEditing = {
-                                                                                saisie.valider()
-                                                                                editingAlimentId = aliment.uuid
-                                                                        },
-                                                                        onQuantityChange = { newQuantity ->
-                                                                                saisie.oublier()
-                                                                                onUpdateQuantite(aliment.uuid, newQuantity)
-                                                                        },
-                                                                        onFinishEditing = {
-                                                                                saisie.oublier()
-                                                                                editingAlimentId = null
-                                                                        },
-                                                                        onQuantitySaisie = { valeur ->
-                                                                                saisie.noter(selectedRation.uuid, aliment.uuid, valeur, onUpdateQuantite)
-                                                                        },
-                                                                        onDelete = {
-                                                                                if (editingAlimentId == aliment.uuid) saisie.oublier()
-                                                                                onRemoveAliment(
-                                                                                                aliment.uuid
-                                                                                        )
-                                                                        }
-                                                                )
+                                                        key(aliment.uuid) {
+                                                                ligneAliment(index, aliment)
                                                         }
                                                 }
                                         }
@@ -415,38 +340,9 @@ fun SectionAlimentsRation(
                                         ) {
                                                 itemsIndexed(
                                                         selectedRation.alimentMutableList,
-                                                        key = { _, it -> "${it.uuid}-${it.quantite}" }
+                                                        key = { _, it -> it.uuid }
                                                 ) { index, aliment ->
-                                                        AlimentItem(
-                                                                aliment = aliment,
-                                                                feedColor = VetNutriColors.getFeedColor(index),
-                                                                referenceEv = referenceUtilisee,
-                                                                isReadOnly = isReadOnly,
-                                                                isEditing =
-                                                                        editingAlimentId ==
-                                                                                aliment.uuid,
-                                                                onStartEditing = {
-                                                                        saisie.valider()
-                                                                        editingAlimentId = aliment.uuid
-                                                                },
-                                                                onQuantityChange = { newQuantity ->
-                                                                        saisie.oublier()
-                                                                        onUpdateQuantite(aliment.uuid, newQuantity)
-                                                                },
-                                                                onFinishEditing = {
-                                                                        saisie.oublier()
-                                                                        editingAlimentId = null
-                                                                },
-                                                                onQuantitySaisie = { valeur ->
-                                                                        saisie.noter(selectedRation.uuid, aliment.uuid, valeur, onUpdateQuantite)
-                                                                },
-                                                                onDelete = {
-                                                                        if (editingAlimentId == aliment.uuid) saisie.oublier()
-                                                                        onRemoveAliment(
-                                                                                        aliment.uuid
-                                                                                )
-                                                                }
-                                                        )
+                                                        ligneAliment(index, aliment)
                                                 }
                                         }
                                 }
@@ -454,6 +350,9 @@ fun SectionAlimentsRation(
                 }
         }
 }
+
+/** Action de l'en-tête de la section ; [principale] : reste visible sur un petit écran. */
+private class ActionSection(val menu: ActionMenu, val principale: Boolean = false)
 
 /**
  * Calcule la densité énergétique d'un aliment selon les formules de la référence

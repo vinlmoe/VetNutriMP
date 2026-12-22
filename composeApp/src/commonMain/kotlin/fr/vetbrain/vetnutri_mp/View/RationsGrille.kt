@@ -53,7 +53,10 @@ import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import fr.vetbrain.vetnutri_mp.Repository.RecipeRepository
 import fr.vetbrain.vetnutri_mp.Theme.AppSizes
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
+import fr.vetbrain.vetnutri_mp.Data.energieLoinDuBesoin
 import fr.vetbrain.vetnutri_mp.View.AnalNut.AnalyseNutritionnelleCard
+import fr.vetbrain.vetnutri_mp.View.AnalNut.BandeauEnergie
+import fr.vetbrain.vetnutri_mp.View.AnalNut.SansReferentiel
 import fr.vetbrain.vetnutri_mp.View.AnalNut.MultiNutrientAdjustmentView
 import fr.vetbrain.vetnutri_mp.View.AnalNut.NutrientDetailDialog
 import fr.vetbrain.vetnutri_mp.View.AnalNut.SectionAlimentsRation
@@ -85,6 +88,7 @@ internal fun ColumnScope.GrilleRations(
         nutrimentsSelectionnesPreferences: List<String>,
         poidsEffectif: Double?,
         poidsMetabolique: Double?,
+        pourcentageCouverture: Double,
         preferencesApplication: PreferencesApplication?,
         rationAnalysisScope: RationAnalysisScope,
         rationsActuelles: List<Ration>,
@@ -199,11 +203,12 @@ internal fun ColumnScope.GrilleRations(
                                                                 IconWithTooltip(
                                                                     imageVector = Icons.Filled.ContentCopy,
                                                                     contentDescription = translate("copieRation.reprendre"),
-                                                                    tooltip = "Reprendre une ration d’une autre consultation",
+                                                                    tooltip = translate("copieRation.reprendre"),
                                                                     onClick = { showCopyRationDialog = true },
                                                                     enabled = selectedConsultation != null,
                                                                     tint = VetNutriColors.Primary,
-                                                                    modifier = Modifier.size(AppSizes.iconSizeXSmall)
+                                                                    modifier = Modifier.size(32.dp),
+                        iconModifier = Modifier.size(AppSizes.iconSizeSmall)
                                                                 )
                                                             }
                                                             if (!lectureSeuleFiche) IconWithTooltip(
@@ -215,7 +220,8 @@ internal fun ColumnScope.GrilleRations(
                                                                     showRationEditDialog = true
                                                                 },
                                                                 tint = VetNutriColors.Primary,
-                                                                modifier = Modifier.size(AppSizes.iconSizeXSmall)
+                                                                modifier = Modifier.size(32.dp),
+                        iconModifier = Modifier.size(AppSizes.iconSizeSmall)
                                                             )
                                                         }
                                                 }
@@ -407,7 +413,12 @@ internal fun ColumnScope.GrilleRations(
                                                         defilementVertical = true
                                                 )
                                         } else if (referenceUtilisee != null) {
-                                                AnalyseNutritionnelleCard(
+                                                if (energieLoinDuBesoin(energieApportee, pourcentageCouverture)) BandeauEnergie(
+                                pourcentageCouverture = pourcentageCouverture,
+                                onAjuster = if (analyseGroupee || lectureSeuleFiche) null
+                                else ({ viewModel.ajusterEnergie(besoinEnergetiqueTotal, equationRepository) })
+                        )
+                        AnalyseNutritionnelleCard(
                                                         ration = selectedRation!!,
                                                         poidsMetabolique = poidsMetabolique,
                                                         referenceUtilisee =
@@ -459,8 +470,9 @@ internal fun ColumnScope.GrilleRations(
                                                         showDisplayModeText = false,
                                                         isLargeView = true,
                                                         referencesMaladies =
-                                                                referencesMaladiesResolues
-                                                )
+                                                                referencesMaladiesResolues,
+                                alertesAttenuees = energieLoinDuBesoin(energieApportee, pourcentageCouverture)
+                        )
                                         } else {
                                                 Card(
                                                         modifier = Modifier.fillMaxSize(),
@@ -472,11 +484,7 @@ internal fun ColumnScope.GrilleRations(
                                                                 contentAlignment =
                                                                         Alignment.Center
                                                         ) {
-                                                                Text(
-                                                                        translate(AnalNut.SELECT_REFERENCE_FOR_ANALYSIS),
-                                                                        style = MaterialTheme.typography.body1,
-                                                                        color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f)
-                                                                )
+                                                                SansReferentiel(selectedConsultation?.referenceGeneraleId)
                                                         }
                                                 }
                                         }

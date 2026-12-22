@@ -20,7 +20,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.text.font.FontWeight
+import fr.vetbrain.vetnutri_mp.Components.ActionMenu
 import fr.vetbrain.vetnutri_mp.Components.IconButtonWithTooltip
+import fr.vetbrain.vetnutri_mp.Components.MenuActions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,7 +93,11 @@ fun ConsultationCard(
         /** « Créée par … · modifiée par … » (compte connecté) ; null : rien. */
         auteurs: String? = null,
         /** Fiche en lecture seule (cas reçu, copie) : ni modifier, ni dupliquer, ni supprimer. */
-        lectureSeule: Boolean = false
+        lectureSeule: Boolean = false,
+        /** Ouvre une consultation de suivi tirée de celle-ci. */
+        onSuivi: () -> Unit = {},
+        /** Ce qui manque pour calculer les besoins (« À compléter : … ») ; vide : rien. */
+        aCompleter: List<String> = emptyList()
 ) {
         Card(
                 modifier =
@@ -170,6 +176,17 @@ fun ConsultationCard(
                                                         color = Color.Gray
                                                 )
                                         }
+                                }
+
+                                if (aCompleter.isNotEmpty()) {
+                                        Text(
+                                                text = translate("consultation.aCompleter", aCompleter.joinToString()),
+                                                style = MaterialTheme.typography.caption,
+                                                color = VetNutriColors.OnSecondary,
+                                                modifier =
+                                                        Modifier.background(VetNutriColors.Secondary, MaterialTheme.shapes.small)
+                                                                .padding(horizontal = AppSizes.paddingSmall, vertical = 2.dp)
+                                        )
                                 }
 
                                 auteurs?.let {
@@ -265,40 +282,28 @@ fun ConsultationCard(
                                         ),
                                 verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
                         ) {
-                                // Bouton d'édition
                                 IconButtonWithTooltip(
                                         onClick = onEdit,
-                                        modifier = Modifier.size(AppSizes.iconSizeMedium),
                                         imageVector = AppIcons.Edit,
                                         contentDescription = translate(LocalizationKeys.Consultation.EDIT_CONSULTATION),
                                         tooltip = translate(LocalizationKeys.Consultation.EDIT_CONSULTATION),
                                         tint = VetNutriColors.Primary,
-                                        iconModifier = Modifier.size(AppSizes.iconSizeSmall)
+                                        iconModifier = Modifier.size(AppSizes.iconSizeMedium)
                                 )
 
-                                // Bouton de duplication
-                                IconButtonWithTooltip(
-                                        onClick = onDuplicate,
-                                        modifier = Modifier.size(AppSizes.iconSizeMedium),
-                                        imageVector = AppIcons.ContentCopy,
-                                        contentDescription = translate(LocalizationKeys.Consultation.DUPLICATE_CONSULTATION),
-                                        tooltip = translate(LocalizationKeys.Consultation.DUPLICATE_CONSULTATION),
-                                        tint = VetNutriColors.Primary,
-                                        iconModifier = Modifier.size(AppSizes.iconSizeSmall)
-                                )
-
-                                // Bouton de suppression
-                                IconButtonWithTooltip(
-                                        onClick = onDelete,
-                                        enabled = isDeleteEnabled,
-                                        modifier = Modifier.size(AppSizes.iconSizeMedium),
-                                        imageVector = AppIcons.Delete,
-                                        contentDescription = translate(LocalizationKeys.Consultation.DELETE_CONSULTATION),
-                                        tooltip = translate(LocalizationKeys.Consultation.DELETE_CONSULTATION),
-                                        tint =
-                                                if (isDeleteEnabled) VetNutriColors.Error
-                                                else Color.Gray.copy(alpha = 0.5f),
-                                        iconModifier = Modifier.size(AppSizes.iconSizeSmall)
+                                // Le reste dans un menu : la suppression n'est plus à côté du crayon
+                                MenuActions(
+                                        listOf(
+                                                ActionMenu(translate("consultation.suivi"), AppIcons.Add, onSuivi),
+                                                ActionMenu(
+                                                        translate(LocalizationKeys.Consultation.DUPLICATE_CONSULTATION),
+                                                        AppIcons.ContentCopy, onDuplicate
+                                                ),
+                                                ActionMenu(
+                                                        translate(LocalizationKeys.Consultation.DELETE_CONSULTATION),
+                                                        AppIcons.Delete, onDelete, active = isDeleteEnabled, danger = true
+                                                )
+                                        )
                                 )
                         }
                 }

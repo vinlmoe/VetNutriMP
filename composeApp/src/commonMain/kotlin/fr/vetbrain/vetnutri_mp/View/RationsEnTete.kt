@@ -55,7 +55,10 @@ import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import fr.vetbrain.vetnutri_mp.Repository.RecipeRepository
 import fr.vetbrain.vetnutri_mp.Theme.AppSizes
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
+import fr.vetbrain.vetnutri_mp.Data.energieLoinDuBesoin
 import fr.vetbrain.vetnutri_mp.View.AnalNut.AnalyseNutritionnelleCard
+import fr.vetbrain.vetnutri_mp.View.AnalNut.BandeauEnergie
+import fr.vetbrain.vetnutri_mp.View.AnalNut.SansReferentiel
 import fr.vetbrain.vetnutri_mp.View.AnalNut.MultiNutrientAdjustmentView
 import fr.vetbrain.vetnutri_mp.View.AnalNut.NutrientDetailDialog
 import fr.vetbrain.vetnutri_mp.View.AnalNut.SectionAlimentsRation
@@ -326,7 +329,7 @@ internal fun ColumnScope.EnTeteRations(
                                                                         IconWithTooltip(
                                                                             imageVector = Icons.Filled.ContentCopy,
                                                                             contentDescription = translate("copieRation.reprendre"),
-                                                                            tooltip = "Reprendre une ration d’une autre consultation",
+                                                                            tooltip = translate("copieRation.reprendre"),
                                                                             onClick = { showCopyRationDialog = true },
                                                                             enabled = selectedConsultation != null,
                                                                             tint = VetNutriColors.Primary,
@@ -528,7 +531,12 @@ internal fun ColumnScope.EnTeteRations(
                                                 } else if (referenceUtilisee != null) {
                                                         // Utiliser la version existante de
                                                         // AnalyseNutritionnelleCard
-                                                        AnalyseNutritionnelleCard(
+                                                        if (energieLoinDuBesoin(energieApportee, pourcentageCouverture)) BandeauEnergie(
+                                pourcentageCouverture = pourcentageCouverture,
+                                onAjuster = if (analyseGroupee || lectureSeuleFiche) null
+                                else ({ viewModel.ajusterEnergie(besoinEnergetiqueTotal, equationRepository) })
+                        )
+                        AnalyseNutritionnelleCard(
                                                                 ration = selectedRation!!,
                                                                 poidsMetabolique =
                                                                         poidsMetabolique,
@@ -592,8 +600,9 @@ internal fun ColumnScope.EnTeteRations(
                                                         showDisplayModeText = false,
                                                         isLargeView = !isCompact,
                                                         referencesMaladies =
-                                                                referencesMaladiesResolues
-                                                )
+                                                                referencesMaladiesResolues,
+                                alertesAttenuees = energieLoinDuBesoin(energieApportee, pourcentageCouverture)
+                        )
                                                 } else {
                                                         Card(
                                                                 modifier = Modifier.fillMaxWidth(),
@@ -603,11 +612,7 @@ internal fun ColumnScope.EnTeteRations(
                                                                         modifier = Modifier.fillMaxWidth().padding(AppSizes.paddingMedium),
                                                                         contentAlignment = Alignment.Center
                                                                 ) {
-                                                                        Text(
-                                                                                translate(AnalNut.SELECT_REFERENCE_FOR_ANALYSIS),
-                                                                                style = MaterialTheme.typography.body1,
-                                                                                color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f)
-                                                                        )
+                                                                        SansReferentiel(selectedConsultation?.referenceGeneraleId)
                                                                 }
                                                         }
                                                 }

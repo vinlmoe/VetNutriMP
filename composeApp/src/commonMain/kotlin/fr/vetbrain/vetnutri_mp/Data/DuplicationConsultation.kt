@@ -46,3 +46,21 @@ fun ConsultationEv.dupliquer(dateCopie: LocalDate): ConsultationEv {
                     }.toMutableList()
     )
 }
+
+/**
+ * Consultation de suivi tirée de celle-ci : même référentiel, même poids idéal, mêmes coefficients et
+ * rations ; ce qui se mesure ou s'observe le jour même (poids, notes d'état, eau, masse grasse,
+ * observation, compte rendu, examen) est à ressaisir.
+ */
+fun ConsultationEv.consultationDeSuivi(dateSuivi: LocalDate): ConsultationEv =
+        dupliquer(dateSuivi).copy(
+                weight = null,
+                BCS = null,
+                MCS = null,
+                water = null,
+                bodyFat = null,
+                observation = "",
+                cRendu = "",
+                prescriptionAnamnese = "",
+                prescriptionExamenClinique = ""
+        )

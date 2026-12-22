@@ -1,8 +1,5 @@
 package fr.vetbrain.vetnutri_mp.View
 
-import kotlinx.coroutines.CoroutineScope
-import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
-import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -12,19 +9,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.vetbrain.vetnutri_mp.ViewModel.StartupViewModel
 import fr.vetbrain.vetnutri_mp.Repository.ExportImportRepository
 import fr.vetbrain.vetnutri_mp.Service.BackupService
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
-import fr.vetbrain.vetnutri_mp.Utils.createPreferencesStorage
 import fr.vetbrain.vetnutri_mp.Utils.DatabaseChangeNotifier
 import fr.vetbrain.vetnutri_mp.Utils.DatabaseVersionManager
 import fr.vetbrain.vetnutri_mp.Utils.AppLogo
@@ -40,14 +34,12 @@ import fr.vetbrain.vetnutri_mp.Data.ExamSession
 import fr.vetbrain.vetnutri_mp.getPlatform
 import fr.vetbrain.vetnutri_mp.performDatabaseFactoryReset
 import fr.vetbrain.vetnutri_mp.View.SettingsComponents.ConfirmationDialog
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.MutableState
 
 /** Écran de démarrage : état de la base, versions des données, sauvegardes, CGU et bouton Continuer */
 @Composable
 internal fun ColumnScope.EtatBaseDemarrage(
         launchDatabaseUpdateAutomatically: () -> Unit,
-        coroutineScope: CoroutineScope,
         currentJsonVersion: String?,
         databaseStatus: DatabaseStatus?,
         databaseVersionManager: DatabaseVersionManager,
@@ -57,17 +49,12 @@ internal fun ColumnScope.EtatBaseDemarrage(
         jsonUpdateAvailable: Boolean,
         catalogueDuServeur: Boolean,
         modifier: Modifier,
-        onDatabaseReady: () -> Unit,
         onShowBackupDialog: () -> Unit,
         showExamDialogState: MutableState<Boolean>,
-        showStartupScreenState: MutableState<Boolean>,
-        showTermsDialogState: MutableState<Boolean>,
         showUpdateButtonByDefaultState: MutableState<Boolean>,
         showUpdateDialogState: MutableState<Boolean>
 ) {
         var showExamDialog by showExamDialogState
-        var showStartupScreen by showStartupScreenState
-        var showTermsDialog by showTermsDialogState
         var showUpdateButtonByDefault by showUpdateButtonByDefaultState
         var showUpdateDialog by showUpdateDialogState
         databaseStatus?.let { status ->
@@ -279,121 +266,18 @@ internal fun ColumnScope.EtatBaseDemarrage(
                                 )
                                 Text(
                                         text =
-                                                                                                                                if (jsonUpdateAvailable) translate(LocalizationKeys.Startup.UPDATE_DATA) else translate(LocalizationKeys.Startup.UPDATE_DB),
+                                                                                                                                translate(
+                                                                when {
+                                                                        status.foodCount == 0 -> "startup.installDb"
+                                                                        jsonUpdateAvailable -> LocalizationKeys.Startup.UPDATE_DATA
+                                                                        else -> LocalizationKeys.Startup.UPDATE_DB
+                                                                }
+                                                        ),
                                         fontSize = 16.sp
                                 )
                         }
 
                         Spacer(modifier = Modifier.height(16.dp))
-
-                        // ⚠️ IMPORTANT : Le bouton "Continuer"
-                        // n'est affiché que si les CGU
-                        // sont acceptées
-                        if (hasAcceptedTerms) {
-                                OutlinedButton(
-                                        onClick = {
-                                                coroutineScope.launch {
-                                                    try { createPreferencesStorage().saveString("startup_complete", "true") } catch (ignored: Exception) { ignored.rethrowIfCancellation(); AppLog.d("StartupScreen", "Exception ignorée : ${ignored.message}") }
-                                                }
-                                                showStartupScreen =
-                                                        false
-                                                // Désactiver
-                                                // l'affichage par
-                                                // défaut quand
-                                                // l'utilisateur
-                                                // choisit de
-                                                // continuer
-                                                showUpdateButtonByDefault =
-                                                        false
-                                                onDatabaseReady()
-                                        },
-                                        modifier =
-                                                Modifier.fillMaxWidth()
-                                                        .height(
-                                                                48.dp
-                                                        )
-                                ) {
-                                        Text(
-                                                                                                                                 if (isUpdatingDatabase) translate(LocalizationKeys.Startup.CONTINUE_BG) else translate(LocalizationKeys.Startup.CONTINUE_NO_UPDATE)
-                                        )
-                                }
-
-                                Spacer(
-                                        modifier =
-                                                Modifier.height(
-                                                        8.dp
-                                                )
-                                )
-
-                                // Bouton pour restaurer une
-                                // sauvegarde
-                                OutlinedButton(
-                                        onClick =
-                                                onShowBackupDialog,
-                                        modifier =
-                                                Modifier.fillMaxWidth()
-                                                        .height(
-                                                                48.dp
-                                                        ),
-                                        colors =
-                                                ButtonDefaults
-                                                        .outlinedButtonColors(
-                                                                contentColor =
-                                                                        VetNutriColors
-                                                                                .Secondary
-                                                        )
-                                ) {
-                                        Icon(
-                                                imageVector =
-                                                        Icons.Default
-                                                                .Download,
-                                                contentDescription =
-                                                        null,
-                                                modifier =
-                                                        Modifier.size(
-                                                                18.dp
-                                                        )
-                                        )
-                                        Spacer(
-                                                modifier =
-                                                        Modifier.width(
-                                                                8.dp
-                                                        )
-                                        )
-                                        Text(
-                                                                                         translate(LocalizationKeys.Startup.RESTORE_BACKUP)
-                                        )
-                                }
-
-                                Spacer(
-                                        modifier =
-                                                Modifier.height(
-                                                        8.dp
-                                                )
-                                )
-
-                                Button(
-                                        onClick = {
-                                                showExamDialog = true
-                                        },
-                                        modifier =
-                                                Modifier.fillMaxWidth()
-                                                        .height(
-                                                                48.dp
-                                                        ),
-                                        colors =
-                                                ButtonDefaults.buttonColors(
-                                                        backgroundColor =
-                                                                VetNutriColors.Secondary,
-                                                        contentColor =
-                                                                VetNutriColors.OnSecondary
-                                                )
-                                ) {
-                                        Text(
-                                                translate(LocalizationKeys.Startup.EXAM_MODE)
-                                        )
-                                }
-                        }
                 } else {
                         if (catalogueDuServeur) {
                                 Text(
@@ -402,240 +286,31 @@ internal fun ColumnScope.EtatBaseDemarrage(
                                         modifier = Modifier.padding(bottom = 8.dp)
                                 )
                         }
-                        // Base complète : le bouton "Continuer"
-                        // n'est affiché que si les CGU
-                        // sont acceptées
-                        if (hasAcceptedTerms) {
-                                Button(
-                                        onClick = {
-                                                coroutineScope.launch {
-                                                    try { createPreferencesStorage().saveString("startup_complete", "true") } catch (ignored: Exception) { ignored.rethrowIfCancellation(); AppLog.d("StartupScreen", "Exception ignorée : ${ignored.message}") }
-                                                }
-                                                showStartupScreen =
-                                                        false
-                                                // Désactiver
-                                                // l'affichage par
-                                                // défaut quand
-                                                // l'utilisateur
-                                                // choisit de
-                                                // continuer
-                                                showUpdateButtonByDefault =
-                                                        false
-                                                onDatabaseReady()
-                                        },
-                                        modifier =
-                                                Modifier.fillMaxWidth()
-                                                        .height(
-                                                                56.dp
-                                                        ),
-                                        colors =
-                                                ButtonDefaults
-                                                        .buttonColors(
-                                                                backgroundColor =
-                                                                        VetNutriColors
-                                                                                .Primary
-                                                        )
-                                ) {
-                                        Text(
-                                                                                                                                 text = translate(LocalizationKeys.Startup.CONTINUE),
-                                                fontSize = 16.sp
-                                        )
-                                }
+                        }
 
-                                Spacer(
-                                        modifier =
-                                                Modifier.height(
-                                                        8.dp
-                                                )
-                                )
-
-                                // Bouton pour restaurer une
-                                // sauvegarde
+                        // Continuer et l'acceptation des conditions sont dans la barre fixe du bas (StartupScreen)
+                        if (hasAcceptedTerms && !isUpdatingDatabase) {
+                                Spacer(modifier = Modifier.height(8.dp))
                                 OutlinedButton(
-                                        onClick =
-                                                onShowBackupDialog,
-                                        modifier =
-                                                Modifier.fillMaxWidth()
-                                                        .height(
-                                                                48.dp
-                                                        ),
-                                        colors =
-                                                ButtonDefaults
-                                                        .outlinedButtonColors(
-                                                                contentColor =
-                                                                        VetNutriColors
-                                                                                .Secondary
-                                                        )
+                                        onClick = onShowBackupDialog,
+                                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = VetNutriColors.Secondary)
                                 ) {
-                                        Icon(
-                                                imageVector =
-                                                        Icons.Default
-                                                                .Download,
-                                                contentDescription =
-                                                        null,
-                                                modifier =
-                                                        Modifier.size(
-                                                                18.dp
-                                                        )
-                                        )
-                                        Spacer(
-                                                modifier =
-                                                        Modifier.width(
-                                                                8.dp
-                                                        )
-                                        )
-                                        Text(
-                                                translate(LocalizationKeys.Startup.RESTORE_BACKUP)
-                                        )
+                                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(translate(LocalizationKeys.Startup.RESTORE_BACKUP))
                                 }
-
-                                Spacer(
-                                        modifier =
-                                                Modifier.height(
-                                                        8.dp
-                                                )
-                                )
-
-                                Button(
-                                        onClick = {
-                                                showExamDialog = true
-                                        },
-                                        modifier =
-                                                Modifier.fillMaxWidth()
-                                                        .height(
-                                                                48.dp
-                                                        ),
-                                        colors =
-                                                ButtonDefaults.buttonColors(
-                                                        backgroundColor =
-                                                                VetNutriColors.Secondary,
-                                                        contentColor =
-                                                                VetNutriColors.OnSecondary
-                                                )
-                                ) {
-                                        Text(
-                                                translate(LocalizationKeys.Startup.EXAM_MODE)
-                                        )
-                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedButton(
+                                        onClick = { showExamDialog = true },
+                                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = VetNutriColors.Secondary)
+                                ) { Text(translate(LocalizationKeys.Startup.EXAM_MODE)) }
                         }
-                }
 
-                // ⚠️ IMPORTANT : Validation des CGU obligatoire à
-                // chaque démarrage
-                Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
 
-                if (!hasAcceptedTerms) {
-                        Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                elevation = 2.dp,
-                                backgroundColor =
-                                        MaterialTheme.colors.error
-                                                .copy(alpha = 0.1f)
-                        ) {
-                                Column(
-                                        modifier =
-                                                Modifier.padding(
-                                                        16.dp
-                                                ),
-                                        horizontalAlignment =
-                                                Alignment
-                                                        .CenterHorizontally
-                                ) {
-                                        Icon(
-                                                imageVector =
-                                                        Icons.Default
-                                                                .Warning,
-                                                contentDescription =
-                                                        null,
-                                                tint =
-                                                        MaterialTheme
-                                                                .colors
-                                                                .error,
-                                                modifier =
-                                                        Modifier.size(
-                                                                24.dp
-                                                        )
-                                        )
-
-                                        Spacer(
-                                                modifier =
-                                                        Modifier.height(
-                                                                8.dp
-                                                        )
-                                        )
-
-                                        Text(
-                                                text =
-                                                        translate("terms.acceptance_required"),
-                                                style =
-                                                        MaterialTheme
-                                                                .typography
-                                                                .subtitle2,
-                                                fontWeight =
-                                                        FontWeight
-                                                                .Bold,
-                                                color =
-                                                        MaterialTheme
-                                                                .colors
-                                                                .error,
-                                                textAlign =
-                                                        TextAlign
-                                                                .Center
-                                        )
-
-                                        Text(
-                                                text =
-                                                        translate("terms.required_message"),
-                                                style =
-                                                        MaterialTheme
-                                                                .typography
-                                                                .caption,
-                                                color =
-                                                        MaterialTheme
-                                                                .colors
-                                                                .onSurface
-                                                                .copy(
-                                                                        alpha =
-                                                                                0.7f
-                                                                ),
-                                                textAlign =
-                                                        TextAlign
-                                                                .Center
-                                        )
-
-                                        Spacer(
-                                                modifier =
-                                                        Modifier.height(
-                                                                12.dp
-                                                        )
-                                        )
-
-                                        Button(
-                                                onClick = {
-                                                        showTermsDialog =
-                                                                true
-                                                },
-                                                modifier =
-                                                        Modifier.fillMaxWidth()
-                                                                .height(
-                                                                        40.dp
-                                                                ),
-                                                colors =
-                                                        ButtonDefaults
-                                                                .buttonColors(
-                                                                        backgroundColor =
-                                                                                MaterialTheme
-                                                                                        .colors
-                                                                                        .error
-                                                                )
-                                        ) {
-                                                Text(
-                                                        translate("terms.read_accept")
-                                                )
-                                        }
-                                }
-                        }
-                } else {
+                        if (hasAcceptedTerms) {
                         // CGU acceptées
                         Card(
                                 modifier = Modifier.fillMaxWidth(),

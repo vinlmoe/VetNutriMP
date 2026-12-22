@@ -12,9 +12,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +53,8 @@ fun AddAlimentView(
         onNavigateBack: () -> Unit,
         onAddAliment: (AlimentEv, Double) -> Unit,
         equationRepository: EquationRepository? = null,
+        /** Besoin énergétique total (kcal/j), pour dire où en est la ration ; null : pas de pourcentage. */
+        besoinEnergetiqueTotal: Double? = null,
         modifier: Modifier = Modifier
 ) {
         var showFoodEditView by remember { mutableStateOf(false) }
@@ -73,24 +72,25 @@ fun AddAlimentView(
         var isLoadingCompleteFood by remember { mutableStateOf(false) }
         
         // État pour le message de confirmation
-        var showConfirmation by remember { mutableStateOf(false) }
-        
-        // Compteur d'aliments ajoutés
-        var alimentsAdded by remember { mutableStateOf(0) }
-        
+        var confirmation by remember { mutableStateOf<String?>(null) }
+                
         // CoroutineScope pour les opérations asynchrones
         val coroutineScope = rememberCoroutineScope()
 
         // Charger les aliments au premier affichage
-        LaunchedEffect(Unit) { viewModel.loadAvailableFoods() }
+        LaunchedEffect(Unit) {
+                // Le message « Annuler » de la ration recouvrirait la barre d'ajout
+                viewModel.annulationRation.value?.let(viewModel::oublierAnnulation)
+                viewModel.loadAvailableFoods()
+        }
 
         LaunchedEffect(filtersFromViewModel) { filters = filtersFromViewModel }
         
         // Faire disparaître le message de confirmation après 3 secondes
-        LaunchedEffect(showConfirmation) {
-                if (showConfirmation) {
+        LaunchedEffect(confirmation) {
+                if (confirmation != null) {
                         kotlinx.coroutines.delay(3000)
-                        showConfirmation = false
+                        confirmation = null
                 }
         }
 
@@ -207,7 +207,7 @@ fun AddAlimentView(
                 )
                 
                 // Message de confirmation d'ajout d'aliment
-                if (showConfirmation) {
+                confirmation?.let { message ->
                         Card(
                                 modifier = Modifier.fillMaxWidth().padding(AppSizes.paddingMedium),
                                 backgroundColor = VetNutriColors.Primary.copy(alpha = 0.1f),
@@ -225,7 +225,7 @@ fun AddAlimentView(
                                                 modifier = Modifier.size(20.dp)
                                         )
                                         Text(
-                                                text = translate("addAliment.addedSuccess"),
+                                                text = message,
                                                 style = MaterialTheme.typography.body2,
                                                 color = VetNutriColors.Primary
                                         )
@@ -234,14 +234,11 @@ fun AddAlimentView(
                 }
 
                 // Contenu principal et bouton d'action superposés
-                Box(modifier = Modifier.fillMaxSize()) {
-                        // Quand un aliment est choisi, une bande vide en bas reçoit les boutons « + » et
-                        // « +R » : ils ne couvrent plus le détail de l'aliment (graphique, valeurs)
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         Row(
                                 modifier =
                                         Modifier.fillMaxSize()
-                                                .padding(AppSizes.paddingMedium)
-                                                .padding(bottom = if (selectedFood != null) 72.dp else 0.dp),
+                                                .padding(AppSizes.paddingMedium),
                                 horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingMedium)
                         ) {
                                 // Colonne gauche - Filtres et liste (60% de l'espace)
@@ -289,99 +286,43 @@ fun AddAlimentView(
                                                         // Colonne droite - Détails de l'aliment sélectionné (40% de l'espace)
                         // FoodSearchComponent gère déjà l'affichage des détails via FoodDetailsPanel
                         }
+                }
 
-                        if (selectedFood != null) Row(
-                                modifier = Modifier.align(Alignment.BottomEnd).padding(AppSizes.paddingMedium),
-                                horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingMedium)
-                        ) {
-                                // Bouton + (ajouter à la ration existante)
-                                FloatingActionButton(
-                                        onClick = {
-                                                selectedFood?.let { aliment ->
-                                                        // Ajouter l'aliment à la ration avec une quantité par défaut de 100g
-                                                        onAddAliment(aliment, 100.0)
-                                                        // L'aliment reste sélectionné pour permettre d'ajouter plusieurs fois le même aliment
-                                                        // selectedFood = null // Supprimé pour garder l'aliment sélectionné
-                                                        // Incrémenter le compteur d'aliments ajoutés
-                                                        alimentsAdded++
-                                                        // Afficher le message de confirmation
-                                                        showConfirmation = true
-                                                }
-                                        },
-                                        backgroundColor = VetNutriColors.Primary,
-                                        contentColor = VetNutriColors.OnPrimary
-                                ) {
-                                        Icon(
-                                                imageVector = Icons.Default.Add,
-                                                contentDescription = translate("addAliment.addFood"),
-                                                modifier = Modifier.size(24.dp)
-                                        )
+                selectedFood?.let { aliment ->
+                        BarreAjoutAliment(
+                                aliment = aliment,
+                                ration = ration,
+                                reference = referenceUtilisee,
+                                besoin = besoinEnergetiqueTotal,
+                                equationRepository = equationRepository,
+                                // L'aliment reste choisi : on peut en ajouter d'autres à la suite
+                                onAjouter = { quantite ->
+                                        onAddAliment(aliment, quantite)
+                                        confirmation = translate("addAliment.ajoute", formaterGrammes(quantite), aliment.nom.orEmpty(), ration.name)
+                                },
+                                onNouvelleRation = { quantite ->
+                                        coroutineScope.launch {
+                                                val complet = viewModel.getAlimentComplet(aliment.uuid) ?: return@launch
+                                                val consultation = viewModel.selectedConsultation.value ?: return@launch
+                                                val nom = complet.brand ?: complet.nom ?: translate(LocalizationKeys.Ration.NEW_NAME)
+                                                val nouvelle = Ration(
+                                                        idConsult = consultation.uuid, name = nom, actual = false,
+                                                        alimentMutableList = mutableListOf()
+                                                )
+                                                nouvelle.alimentMutableList.add(
+                                                        AlimentRation(
+                                                                refAlimUnif = complet.uuid, refRation = nouvelle.uuid,
+                                                                aliment = complet, quantite = quantite, weight = 0.0
+                                                        )
+                                                )
+                                                viewModel.addRationToConsultation(nouvelle)
+                                                viewModel.selectRation(nouvelle)
+                                                confirmation = translate("addAliment.rationCreee", nom, formaterGrammes(quantite))
+                                        }
                                 }
-                                
-                                // Bouton +R (créer nouvelle ration)
-                                FloatingActionButton(
-                                        onClick = {
-                                                selectedFood?.let { aliment ->
-                                                        // Utiliser la même logique que dans AnalyseGraphiqueAlimentsView.kt
-                                                        coroutineScope.launch {
-                                                                val alimentComplet = viewModel.getAlimentComplet(aliment.uuid)
-                                                                if (alimentComplet != null) {
-                                                                        val selectedConsultation =
-                                                                                viewModel.selectedConsultation.value
-                                                                                        ?: return@launch
-
-                                                                        // Créer une nouvelle ration avec le nom de la marque de l'aliment
-                                                                        val nomRation = alimentComplet.brand ?: alimentComplet.nom ?: translate(LocalizationKeys.Ration.NEW_NAME)
-                                                                        val nouvelleRation = Ration(
-                                                                                idConsult = selectedConsultation.uuid,
-                                                                                name = nomRation,
-                                                                                actual = false,
-                                                                                alimentMutableList = mutableListOf()
-                                                                        )
-                                                                        
-                                                                        // Ajouter l'aliment à la nouvelle ration
-                                                                        val alimentRation = AlimentRation(
-                                                                                refAlimUnif = alimentComplet.uuid,
-                                                                                refRation = nouvelleRation.uuid,
-                                                                                aliment = alimentComplet,
-                                                                                quantite = 100.0,
-                                                                                proportion = 0.0, // Sera calculé par le ViewModel
-                                                                                weight = 0.0, // Sera calculé par le ViewModel
-                                                                                densiteEnergetique = 0.0 // Sera calculé par le ViewModel
-                                                                        )
-                                                                        nouvelleRation.alimentMutableList.add(alimentRation)
-                                                                        
-                                                                        // Ajouter la ration à la consultation et la sélectionner
-                                                                        viewModel.addRationToConsultation(nouvelleRation)
-                                                                        viewModel.selectRation(nouvelleRation)
-                                                                        
-                                                                        // L'aliment reste sélectionné pour permettre d'ajouter plusieurs fois le même aliment
-                                                                        // selectedFood = null // Supprimé pour garder l'aliment sélectionné
-                                                                        // Incrémenter le compteur d'aliments ajoutés
-                                                                        alimentsAdded++
-                                                                        // Afficher le message de confirmation
-                                                                        showConfirmation = true
-                                                                }
-                                                        }
-                                                }
-                                        },
-                                        backgroundColor = VetNutriColors.Secondary,
-                                        contentColor = Color.White
-                                ) {
-                                        Text(
-                                                text = "+R",
-                                                color = Color.White,
-                                                fontSize = 18.sp,
-                                                fontWeight = FontWeight.Bold
-                                        )
-                                }
-                        }
+                        )
                 }
         }
 }
 
-// Le composant AlimentListItem est maintenant fourni par FoodSearchComponent
-
-// Le panneau de détails est maintenant géré par FoodSearchComponent
-
-// Le composant DetailRow n'est plus utilisé
+private fun formaterGrammes(quantite: Double): String = fr.vetbrain.vetnutri_mp.Utils.NumberUtils.format(quantite, 1)

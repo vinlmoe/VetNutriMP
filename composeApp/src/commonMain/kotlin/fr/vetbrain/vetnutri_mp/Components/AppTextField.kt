@@ -25,6 +25,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
@@ -508,7 +509,8 @@ fun BasicNumberTextField(
         allowNegative: Boolean = false,
         keyboardActions: KeyboardActions = KeyboardActions.Default,
         focusRequester: FocusRequester? = null,
-        selectAllOnFocus: Boolean = false
+        selectAllOnFocus: Boolean = false,
+        imeAction: ImeAction = ImeAction.Default
 ) {
         val validationRegex =
                 when {
@@ -534,7 +536,7 @@ fun BasicNumberTextField(
                 onTrailingIconClick = onTrailingIconClick,
                 isError = isError,
                 errorMessage = errorMessage,
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
                 keyboardActions = keyboardActions,
                 singleLine = singleLine,
                 readOnly = readOnly,

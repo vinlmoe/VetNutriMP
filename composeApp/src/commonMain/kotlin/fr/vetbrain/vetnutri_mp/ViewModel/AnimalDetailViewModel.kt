@@ -683,6 +683,7 @@ class AnimalDetailViewModel(
     }
 
     fun selectConsultation(consultation: ConsultationEv, rationPreferee: String? = null) {
+        _annulationRation.update { if (it?.consultationId == consultation.uuid) it else null }
         viewModelScope.launch {
             // Assurer que les références sont disponibles avant d'effectuer des calculs dépendants
             if (references.availableReferences.value.isEmpty()) {
@@ -1154,6 +1155,79 @@ class AnimalDetailViewModel(
         }
     }
 
+    /**
+     * Consultation de suivi tirée de [source], ouverte aussitôt dans l'éditeur. Elle n'est enregistrée
+     * qu'en quittant l'éditeur, comme toute nouvelle consultation.
+     */
+    fun creerConsultationDeSuivi(source: ConsultationEv) {
+        if (!ecritureAutorisee()) return
+        consultationAvantBrouillon = _selectedConsultation.value?.uuid
+        val aujourdhui = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val suivi = source.consultationDeSuivi(aujourdhui)
+        _consultationSuivie.value = suivi.uuid
+        _selectedConsultation.value = suivi
+        suivi.rations.firstOrNull()?.let { selectRation(it) } ?: run { _selectedRation.value = null }
+        startEditingConsultation()
+        openFullScreenEdit()
+    }
+
+    private val _consultationSuivie = MutableStateFlow<String?>(null)
+    /** Brouillon de consultation de suivi en cours de saisie (son identifiant). */
+    val consultationSuivie: StateFlow<String?> = _consultationSuivie.asStateFlow()
+
+    private val _annulationRation = MutableStateFlow<AnnulationRation?>(null)
+    /** Dernière suppression ou dernier ajustement encore annulable, proposé dans un message. */
+    val annulationRation: StateFlow<AnnulationRation?> = _annulationRation.asStateFlow()
+
+    private fun proposerAnnulation(avant: Ration, apres: Ration, alimentRetire: String? = null) {
+        val consultation = _selectedConsultation.value ?: return
+        _annulationRation.value =
+                AnnulationRation(consultation.uuid, avant.uuid, avant.alimentMutableList.toList(), apres.alimentMutableList.toList(), alimentRetire)
+    }
+
+    /** Le message a disparu, ou la modification ne peut plus être annulée. */
+    fun oublierAnnulation(annulation: AnnulationRation) {
+        _annulationRation.update { if (it?.id == annulation.id) null else it }
+    }
+
+    /** Annule [annulation] dans la ration telle qu'elle est maintenant (les changements faits depuis sont gardés). */
+    fun annulerModification(annulation: AnnulationRation) {
+        oublierAnnulation(annulation)
+        if (!ecritureAutorisee()) return
+        val consultation = _selectedConsultation.value?.takeIf { it.uuid == annulation.consultationId } ?: return
+        val ration = consultation.rations.firstOrNull { it.uuid == annulation.rationId } ?: return
+        val aliments = annulerModificationRation(annulation.avant, annulation.apres, ration.alimentMutableList)
+        val retablie = ration.copy(alimentMutableList = aliments.toMutableList())
+        updateRationInConsultation(retablie)
+        if (_selectedRation.value?.uuid == retablie.uuid) {
+            _selectedRation.value = copieProfonde(retablie)
+            analyserRationSelectionnee()
+        }
+        rafraichirRationGroupee()
+        rafraichirTroupeau()
+    }
+
+    /**
+     * Multiplie les quantités de la ration sélectionnée pour qu'elle couvre [besoin] kcal par jour
+     * (proportions gardées). L'énergie est relue sur la ration du moment : une quantité vient peut-être
+     * d'être saisie.
+     */
+    fun ajusterEnergie(besoin: Double?, equationRepository: fr.vetbrain.vetnutri_mp.Repository.EquationRepository) {
+        if (!ecritureAutorisee() || estAnalyseGroupee()) return
+        viewModelScope.launch {
+            try {
+                val ration = _selectedRation.value ?: return@launch
+                val energie = ration.getDensiteEnergetiqueMoyenne(referenceUtilisee.value, equationRepository) * ration.getQuantiteTotale()
+                val aliments = quantitesCouvrantLeBesoin(ration, energie, besoin) ?: return@launch
+                // Modifiée ou quittée pendant le calcul : ne rien écraser
+                if (_selectedRation.value === ration) updateRationAliments(ration, aliments)
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                AppLog.e("AnimalDetailViewModel", e.message ?: "Erreur", e)
+            }
+        }
+    }
+
     fun updateAnimal(updatedAnimal: AnimalEv) {
         if (!ecritureAutorisee()) return
         viewModelScope.launch {
@@ -1318,6 +1392,9 @@ class AnimalDetailViewModel(
 
         // Mettre à jour la ration dans la consultation
         updateRationInConsultation(updatedRation)
+        currentRation.alimentMutableList.firstOrNull { it.uuid == alimentUuid }?.let {
+            proposerAnnulation(currentRation, updatedRation, it.aliment?.nom ?: translate("alimentItem.noNameLabel"))
+        }
 
         // Relancer l'analyse pour tenir compte des modifications
         analyserRationSelectionnee()
@@ -1348,7 +1425,7 @@ class AnimalDetailViewModel(
                             if (nouvel == null) ligne else ligne.copy(refAlimUnif = nouvel.uuid, aliment = nouvel)
                     )
                 }
-                updateRationAliments(courante, aliments)
+                updateRationAliments(courante, aliments, annulable = false)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 AppLog.e("AnimalDetailViewModel", "Mise à jour des versions impossible : ${e.message}", e)
@@ -1456,7 +1533,7 @@ class AnimalDetailViewModel(
      * @param ration Ration à mettre à jour
      * @param aliments Nouvelle liste d'aliments
      */
-    fun updateRationAliments(ration: Ration, aliments: List<AlimentRation>) {
+    fun updateRationAliments(ration: Ration, aliments: List<AlimentRation>, annulable: Boolean = true) {
         if (!ecritureAutorisee()) return
         if (RationAggregator.estRationGroupee(ration.uuid) || estAnalyseGroupee()) return
         // Créer une nouvelle liste avec de nouveaux objets pour forcer la recomposition
@@ -1470,6 +1547,7 @@ class AnimalDetailViewModel(
 
         // Mettre à jour la ration dans la consultation
         updateRationInConsultation(updatedRation)
+        if (annulable) proposerAnnulation(ration, updatedRation)
 
         // Relancer l'analyse pour garantir la recomposition complète des sections dépendantes
         analyserRationSelectionnee()
@@ -2224,7 +2302,9 @@ class AnimalDetailViewModel(
         if (analyse.rationId != ration.uuid) return false
         val facteur = analyse.facteurAjustementEnergie ?: return false
         if (!facteur.isFinite() || facteur <= 0.0) return false
-        updateRation(rationAjusteeTroupeau(ration, facteur))
+        val ajustee = rationAjusteeTroupeau(ration, facteur)
+        updateRation(ajustee)
+        proposerAnnulation(ration, ajustee)
         return true
     }
 

@@ -2,14 +2,19 @@ package fr.vetbrain.vetnutri_mp.View
 
 import fr.vetbrain.vetnutri_mp.Enumer.VariableKind
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -17,6 +22,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Components.AppDatePicker
 import fr.vetbrain.vetnutri_mp.Components.AppTextField
+import fr.vetbrain.vetnutri_mp.Components.ChampListe
 import fr.vetbrain.vetnutri_mp.Components.IconButtonWithTooltip
 import fr.vetbrain.vetnutri_mp.Data.ConsultationEv
 import fr.vetbrain.vetnutri_mp.Data.ConsultationKeyword
@@ -43,6 +49,7 @@ internal fun ColumnScope.CarteCoefficientsConsultation(
         referenceGeneraleSelectionnee: ReferenceEv?
 ) {
         var editedConsultation by editedConsultationState
+        var deplie by remember { mutableStateOf(false) }
         if (availableReferences.isNotEmpty()) {
                 Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -54,13 +61,32 @@ internal fun ColumnScope.CarteCoefficientsConsultation(
                                 verticalArrangement =
                                         Arrangement.spacedBy(AppSizes.paddingMedium)
                         ) {
-                                Text(
-                                        text =
-                                                ConsultationEdit.ADJUST_COEF_TITLE.translate(),
-                                        style = MaterialTheme.typography.h6,
-                                        color = VetNutriColors.Primary
-                                )
+                                // Replié : on y vient rarement, le produit suffit
+                                Row(
+                                        modifier = Modifier.fillMaxWidth().clickable { deplie = !deplie },
+                                        verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                        Column(Modifier.weight(1f)) {
+                                                Text(
+                                                        text = ConsultationEdit.ADJUST_COEF_TITLE.translate(),
+                                                        style = MaterialTheme.typography.h6,
+                                                        color = VetNutriColors.Primary
+                                                )
+                                                Text(
+                                                        text = "K = " + fr.vetbrain.vetnutri_mp.Utils.TextUtils.formatDecimal(
+                                                                fr.vetbrain.vetnutri_mp.Data.RationAnalysisCalculations.calculerCoefficientGlobal(editedConsultation), 2
+                                                        ),
+                                                        style = MaterialTheme.typography.body2
+                                                )
+                                        }
+                                        Icon(
+                                                imageVector = if (deplie) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                                contentDescription = translate(if (deplie) "consultation.edit.coefHide" else "consultation.edit.coefShow"),
+                                                modifier = Modifier.padding(AppSizes.paddingSmall)
+                                        )
+                                }
 
+                                if (deplie) {
                                 Divider(
                                         color =
                                                 VetNutriColors.Primary.copy(
@@ -215,6 +241,7 @@ internal fun ColumnScope.CarteCoefficientsConsultation(
                                                 }
                                         )
                                 }
+                                }
                         }
                 }
         }
@@ -224,7 +251,8 @@ internal fun ColumnScope.CarteCoefficientsConsultation(
 @Composable
 internal fun ColumnScope.VariablesSupplementairesConsultation(
         editedConsultationState: MutableState<ConsultationEv>,
-        variablesRequises: List<VariableKind>
+        variablesRequises: List<VariableKind>,
+        focusPremiere: FocusRequester = remember { FocusRequester() }
 ) {
         var editedConsultation by editedConsultationState
         if (variablesRequises.isNotEmpty()) {
@@ -256,9 +284,12 @@ internal fun ColumnScope.VariablesSupplementairesConsultation(
                                                 )
                                 )
 
+                                val premiereManquante =
+                                        variablesRequises.firstOrNull { v -> editedConsultation.suppVarp.none { it.variable == v } }
                                 variablesRequises.forEach { variableKind ->
                                         VariableSupplementaireField(
                                                 variable = variableKind,
+                                                focusRequester = focusPremiere.takeIf { variableKind == premiereManquante },
                                                 valeurActuelle =
                                                         editedConsultation.suppVarp
                                                                 .find {
@@ -325,13 +356,14 @@ internal fun ColumnScope.CarteReferencesConsultation(
         referenceGeneraleSelectionnee: ReferenceEv?,
         referencesMaladies: List<ReferenceEv>,
         showReferenceGeneraleDialogState: MutableState<Boolean>,
-        showReferenceMaladieDialogState: MutableState<Boolean>
+        showReferenceMaladieDialogState: MutableState<Boolean>,
+        modifier: Modifier = Modifier
 ) {
         var editedConsultation by editedConsultationState
         var showReferenceGeneraleDialog by showReferenceGeneraleDialogState
         var showReferenceMaladieDialog by showReferenceMaladieDialogState
         Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = modifier.fillMaxWidth(),
                 elevation = AppSizes.elevationSmall,
                 backgroundColor = VetNutriColors.Surface
         ) {
@@ -355,25 +387,14 @@ internal fun ColumnScope.CarteReferencesConsultation(
                                 fontWeight = FontWeight.Bold
                         )
 
-                        OutlinedTextField(
-                                value = referenceGeneraleSelectionnee?.nom
-                                                ?: ConsultationEdit.REF_GENERAL_NONE.translate(),
-                                onValueChange = {},
-                                label = { Text(ConsultationEdit.REF_GENERAL_SUBTITLE.translate()) },
-                                readOnly = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                trailingIcon = {
-                                        IconButtonWithTooltip(
-                                                onClick = {
-                                                        showReferenceGeneraleDialog =
-                                                                true
-                                                },
-                                                imageVector = AppIcons.ArrowDropDown,
-                                                contentDescription = ConsultationEdit.REF_SELECT_TOOLTIP.translate(),
-                                                tooltip = ConsultationEdit.REF_SELECT_TOOLTIP.translate()
-                                        )
-                                }
-                        )
+                        ChampListe(
+                                        valeur = referenceGeneraleSelectionnee?.nom
+                                                        ?: ConsultationEdit.REF_GENERAL_NONE.translate(),
+                                        libelle = ConsultationEdit.REF_GENERAL_SUBTITLE.translate() + " *",
+                                        action = ConsultationEdit.REF_SELECT_TOOLTIP.translate(),
+                                        onOuvrir = { showReferenceGeneraleDialog = true },
+                                        modifier = Modifier.fillMaxWidth()
+                                )
 
                         Spacer(modifier = Modifier.height(AppSizes.paddingMedium))
 
@@ -734,11 +755,23 @@ internal fun ColumnScope.LignePoidsIdealConsultation(
                                 modifier = Modifier.fillMaxWidth(),
                                 keyboardOptions =
                                         KeyboardOptions(
-                                                keyboardType = KeyboardType.Text,
+                                                keyboardType = KeyboardType.Decimal,
                                                 imeAction = ImeAction.Done
                                         ),
                                 singleLine = true
                         )
+                                // NEC hors de l'idéal et champ vide : les besoins suivent le poids actuel
+                                val nec = editedConsultation.BCS
+                                if (editedConsultation.idealWeight == null && editedConsultation.weight != null &&
+                                                nec != null && nec !in 4..5
+                                ) {
+                                        Text(
+                                                text = translate("consultation.edit.idealUnused"),
+                                                color = VetNutriColors.Secondary,
+                                                style = MaterialTheme.typography.caption,
+                                                modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                                        )
+                                }
                         val currentIdealWeightErrorMessage = idealWeightErrorMessage
                         if (showIdealWeightError && currentIdealWeightErrorMessage != null) {
                                 Text(

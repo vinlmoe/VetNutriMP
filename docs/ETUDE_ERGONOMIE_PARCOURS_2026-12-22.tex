@@ -52,8 +52,8 @@ passer une erreur, ou perd une saisie, sans le dire. Sept constats sont à trait
         (\ref{h:corbeille}).
 \end{enumerate}
 
-Les constats décrivent l'application avant correction ; les numéros de ligne aussi. Le premier lot du plan
-d'action est corrigé depuis : voir la section~\ref{s:suivi}.
+Les constats décrivent l'application avant correction ; les numéros de ligne aussi. Les trois lots du plan
+d'action sont réalisés depuis : voir la section~\ref{s:suivi}.
 
 \section{Méthode et limites}
 
@@ -306,7 +306,7 @@ Lot & Action & Effort & Constat \\
 1 & Bouton \lib{Utiliser} l'estimation du poids idéal & S & \ref{h:ideal} \\
 1 & Filtre d'espèce prérempli à l'ajout d'un aliment & S & sec.~5.4 \\
 1 & Retour des Paramètres à l'écran d'origine, roue inactive retirée & S & sec.~5.4, 5.6 \\
-\multicolumn{4}{@{}l}{\emph{Lot 1 corrigé le 22 décembre 2026 (section~\ref{s:suivi}).}} \\
+\multicolumn{4}{@{}l}{\emph{Lots 1 à 3 réalisés le 22 décembre 2026 (section~\ref{s:suivi}).}} \\
 \midrule
 2 & \lib{Annuler} après une suppression ou un ajustement rapide & M & \ref{h:corbeille} \\
 2 & Consultation : obligatoires en tête, coefficients repliés, alerte menant au champ & M & sec.~5.3 \\
@@ -321,10 +321,12 @@ Lot & Action & Effort & Constat \\
 \end{longtable}
 
 Le lot~1 supprime les erreurs silencieuses et précède toute retouche visuelle. Il serait utile de faire suivre
-le lot~2 d'un essai avec trois ou quatre praticiens sur le cas de Filou, en relevant la durée, les retours en
+les corrections d'un essai avec trois ou quatre praticiens sur le cas de Filou, en relevant la durée, les retours en
 arrière et les demandes d'aide, sans leur montrer le guide.
 
-\section{Suivi : premier lot corrigé}\label{s:suivi}
+\section{Suivi des corrections}\label{s:suivi}
+
+\subsection{Lot 1 : saisies perdues et erreurs silencieuses}
 
 \begin{itemize}
   \item \textbf{Consultation} (\ref{h:perte}). Un enregistrement refusé laisse la sauvegarde de sortie active. Le
@@ -339,14 +341,57 @@ arrière et les demandes d'aide, sans leur montrer le guide.
         autre ration ou à un autre écran, et par les boutons de la liste ; Échap l'abandonne. La simple perte du
         focus ne l'enregistre pas : refermer le champ pendant un clic décalait la liste sous le pointeur.
   \item \textbf{Poids idéal} (\ref{h:ideal}). Bouton \lib{Utiliser ce poids} sous l'estimation : pour Filou, le besoin
-        passe de 2009 à 1752~kcal/j. L'avertissement quand le champ reste vide n'est pas fait.
+        passe de 2009 à 1752~kcal/j. Champ laissé vide : le formulaire rappelle que les calculs portent sur le
+        poids actuel (lot~2).
   \item \textbf{Ajout d'un aliment}. Filtre sur l'espèce de l'animal, retiré par \lib{Toutes les espèces} ; les aliments
         sans espèce restent proposés, et un troupeau de plusieurs espèces n'est pas filtré.
   \item \textbf{Paramètres}. Retour à l'écran d'origine, saisie d'un nouvel animal conservée, roue inactive retirée.
         Une fiche d'aliment en cours de modification perd toujours sa saisie en ouvrant Paramètres.
 \end{itemize}
 
-Chaque correction a été rejouée dans l'application (desktop) avec le scénario qui avait révélé le défaut. Restent
-ouverts les constats~\ref{h:regles} et~\ref{h:corbeille}, ainsi que les lots~2 et~3.
+\subsection{Lot 2 : consultation, ajout, analyse, démarrage}
+
+\begin{itemize}
+  \item \textbf{Annuler} (\ref{h:corbeille}). Après le retrait d'un aliment ou un ajustement des quantités, un message
+        propose \lib{Annuler}. Seul ce geste est défait : une quantité corrigée ou un aliment ajouté depuis sont gardés.
+  \item \textbf{Consultation}. Poids, référentiel et variables passent en tête, avec un astérisque. Les coefficients
+        sont repliés sur leur produit (\lib{K = 1,00}). \lib{Compléter maintenant} conduit au premier champ manquant,
+        et une liste s'ouvre en cliquant n'importe où dans son champ.
+  \item \textbf{Ajout d'un aliment}. Une barre en bas de l'écran demande la quantité et montre la ration avant et
+        après l'ajout (énergie, part du besoin). Les boutons sont nommés \lib{Ajouter à la ration} et
+        \lib{Nouvelle ration}.
+  \item \textbf{Énergie d'abord}. Entre 80 et 120~\% du besoin, rien ne change. En dehors, un bandeau propose
+        \lib{Ajuster l'énergie} et les écarts au référentiel sont estompés, sans être masqués. L'unité se lit
+        \lib{pour 1000 kcal de besoin}.
+  \item \textbf{Démarrage}. Le bouton \lib{Continuer} reste en bas de l'écran. Une recherche de mise à jour impossible
+        tient en une ligne, sans dialogue. La présentation de l'application est repliée.
+\end{itemize}
+
+\subsection{Lot 3 : brouillon, toucher, suivi}
+
+\begin{itemize}
+  \item \textbf{Une seule règle d'enregistrement} (\ref{h:regles}). Coche, flèche et menu enregistrent tous la saisie,
+        même incomplète ; la liste affiche alors \lib{À compléter} et ce qui manque. \lib{Abandonner}, confirmé, est
+        la seule façon de perdre la saisie. Une nouvelle consultation sans aucune saisie n'est pas créée.
+  \item \textbf{Aliments au doigt} (\ref{h:corbeille}). Boutons moins et plus de part et d'autre de la quantité ; Entrée
+        valide et passe à l'aliment suivant. Sous 600~dp, les commandes font 48~dp, la suppression va dans un
+        menu, et l'écran d'ajout passe en une colonne avec des filtres repliés.
+  \item \textbf{Consultation de suivi}. Le menu d'une consultation en crée une nouvelle à la date du jour, avec
+        objectif, référentiel, coefficients et rations. Les mesures du jour sont vides et le dernier poids est
+        rappelé sous le champ.
+\end{itemize}
+
+\subsection{Vérification et limites}
+
+Ces parcours ont été rejoués dans l'application desktop, en 1400~$\times$~900 et 400~$\times$~800 ; les règles
+d'enregistrement, d'annulation, de quantité et de suivi ont leurs
+tests. Le toucher réel, Android, iOS et la version web n'ont pas été essayés. Restent à faire :
+\begin{itemize}
+  \item l'essai avec trois ou quatre praticiens, seul à même de dire si le parcours est devenu plus simple ;
+  \item la fiche d'un aliment en cours de modification, qui perd sa saisie en ouvrant Paramètres ;
+  \item sur téléphone, la composition de l'aliment avant son ajout : elle ne se lit qu'une fois l'aliment dans la
+        ration ;
+  \item le guide d'utilisation, dont le texte et les captures décrivent encore les anciens écrans.
+\end{itemize}
 
 \end{document}

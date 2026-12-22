@@ -255,6 +255,18 @@ enregistrer aussi `selectedConsultation` depuis la fiche, elle écraserait la sa
 consultation : `ConsultationEv.dupliquer` (`Data/DuplicationConsultation.kt`) ; un champ ajouté qui cite une ration y
 est traduit. Création d'un animal : validation dans `CreateAnimalViewModel` (nom obligatoire, date facultative).
 Paramètres s'ouvre par `AppNavController.ouvrirParametres()` (son retour ramène à l'écran d'origine).
+- **Brouillon** : une consultation incomplète s'enregistre toujours (coche, flèche, menu : `enregistrerEtQuitter`) ;
+  seul « Abandonner », confirmé, perd la saisie ; une nouvelle consultation sans saisie n'est pas créée. Ce qui
+  manque : `ConsultationEv.manques` (`Data/EtatConsultation.kt`, calcul pur), montré « À compléter » dans la liste.
+- **Annuler** : tout geste qui retire ou recalcule des aliments passe par `AnimalDetailViewModel.proposerAnnulation`
+  (`Data/AnnulationRation.kt` : ne défait que ce geste, garde les changements faits depuis).
+- **Consultation de suivi** : `ConsultationEv.consultationDeSuivi` (reprend objectif, référentiels, K et rations ; vide
+  les mesures du jour). Un champ de mesure ajouté à la consultation s'y vide aussi.
+- **Énergie d'abord** : hors de 80 à 120 % du besoin (`energieLoinDuBesoin`), `BandeauEnergie` et alertes estompées
+  (`alertesAttenuees`), jamais masquées.
+- Champ qui ouvre une liste : `Components/ChampListe` ; actions rares ou dangereuses d'une ligne :
+  `Components/MenuActions`. Sous 600 dp, commandes de 48 dp. Tests : `SaisieConsultationRationTest`,
+  `EtatConsultationTest`, `AnnulationRationTest`.
 
 ### Races (catalogue hors ligne)
 `Data/CatalogueRaces.kt` + `Data/CatalogueRacesDonnees.kt` (une ligne `fr|en|zh|synonymes;…` par race,

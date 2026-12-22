@@ -5,11 +5,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -19,10 +22,13 @@ import fr.vetbrain.vetnutri_mp.Components.AppTextField
 import fr.vetbrain.vetnutri_mp.Components.IconButtonWithTooltip
 import fr.vetbrain.vetnutri_mp.Data.ConsultationEv
 import fr.vetbrain.vetnutri_mp.Data.ConsultationKeyword
+import fr.vetbrain.vetnutri_mp.Data.ManquesConsultation
+import fr.vetbrain.vetnutri_mp.Data.manques
+import fr.vetbrain.vetnutri_mp.Utils.enTexte
+import kotlinx.coroutines.delay
 import fr.vetbrain.vetnutri_mp.Data.avecParametresType
 import fr.vetbrain.vetnutri_mp.Data.SupplementalvariableP
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys
-import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.Animal
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.ConsultationEdit
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.Ration
 import fr.vetbrain.vetnutri_mp.Localization.translate
@@ -47,7 +53,13 @@ fun ConsultationFullScreenEditView(
         onCreateKeyword: (ConsultationKeyword) -> Unit = {},
         // Troupeau : groupes d'individus (null = individu). L'état du troupeau (effectif, poids,
         // NEC, référentiel, K de chaque groupe) remplace les champs de l'individu.
-        typesTroupeau: List<fr.vetbrain.vetnutri_mp.Data.TypeAnimalTroupeau>? = null
+        typesTroupeau: List<fr.vetbrain.vetnutri_mp.Data.TypeAnimalTroupeau>? = null,
+        // Consultation jamais enregistrée : quittée sans rien saisir, elle n'est pas créée
+        nouvelle: Boolean = consultation == null || consultation.uuid.isEmpty(),
+        // Consultation de suivi : créée à la demande de l'utilisateur, donc gardée même sans saisie
+        suivi: Boolean = false,
+        // Dernier poids mesuré et sa date, rappelés sous le champ du poids
+        poidsPrecedent: Pair<Double, LocalDate>? = null
 ) {
         val editedConsultationState =
                 remember(consultation) {
@@ -70,6 +82,10 @@ fun ConsultationFullScreenEditView(
                         mutableStateOf(newConsultation)
                 }
         var editedConsultation by editedConsultationState
+        // État à l'ouverture (toute saisie remplace la consultation par une copie)
+        val consultationInitiale = remember(consultation) { editedConsultation }
+        // Lu une fois : la liste des consultations change pendant l'enregistrement
+        val estNouvelle = remember(consultation?.uuid) { nouvelle }
         var weightText by
                 remember(consultation) { mutableStateOf(consultation?.weight?.toString() ?: "") }
         var showDateError by remember(consultation) { mutableStateOf(false) }
@@ -77,14 +93,15 @@ fun ConsultationFullScreenEditView(
         var dateErrorMessage by remember(consultation) { mutableStateOf<String?>(null) }
         var weightErrorMessage by remember(consultation) { mutableStateOf<String?>(null) }
 
-        // États pour les dialogues de validation
-        var showMissingVariablesDialog by remember { mutableStateOf(false) }
-        var missingVariables by remember { mutableStateOf<List<String>>(emptyList()) }
+        // Ce qui manque, annoncé à la validation (null : pas de dialogue)
+        var manquesAnnonces by remember { mutableStateOf<ManquesConsultation?>(null) }
+        // Champ où l'alerte doit conduire
+        var champDemande by remember { mutableStateOf<ManquesConsultation?>(null) }
+        val focusPoids = remember { FocusRequester() }
+        val focusVariable = remember { FocusRequester() }
+        val vueReferences = remember { BringIntoViewRequester() }
 
-        // États pour la confirmation de sortie et les avertissements de données manquantes
         var showExitConfirmationDialog by remember { mutableStateOf(false) }
-        var showMissingDataDialog by remember { mutableStateOf(false) }
-        var missingDataMessage by remember { mutableStateOf("") }
 
         // États pour les dialogues de sélection de références
         val showReferenceGeneraleDialogState = remember(consultation) { mutableStateOf(false) }
@@ -93,13 +110,6 @@ fun ConsultationFullScreenEditView(
         var showReferenceMaladieDialog by showReferenceMaladieDialogState
         val showKeywordDialogState = remember(consultation) { mutableStateOf(false) }
         var showKeywordDialog by showKeywordDialogState
-
-        // États pour les dialogues de coefficients
-        var showK1Dialog by remember { mutableStateOf(false) }
-        var showK2Dialog by remember { mutableStateOf(false) }
-        var showK3Dialog by remember { mutableStateOf(false) }
-        var showK4Dialog by remember { mutableStateOf(false) }
-        var showK5Dialog by remember { mutableStateOf(false) }
 
         // Filtrer les références générales par espèce
         val referencesGeneralesFiltrees =
@@ -146,82 +156,60 @@ fun ConsultationFullScreenEditView(
         // refusé (variable manquante…) laisse la sauvegarde automatique active
         var shouldAutoSave by remember { mutableStateOf(true) }
 
-        // Fonction pour sauvegarder et retourner
-        val saveAndGoBack = {
-                // Extraire les variables requises (inclure ENERCOMP des maladies sélectionnées)
-                val selectedDiseaseRefs = referencesMaladies.filter { maladieRef ->
-                        editedConsultation.referencesMaladies.contains(maladieRef.uuid)
-                }
-                val variablesRequises =
-                        fr.vetbrain.vetnutri_mp.Utils.VariablesEnergie.variablesRequises(
-                                reference = referenceGeneraleSelectionnee,
-                                referencesComplementaires = selectedDiseaseRefs
-                        )
-
-                // Vérifier les variables supplémentaires manquantes
-                // Consultation évolutive : une variable renseignée dans toutes les étapes du plan
-                // n'est pas manquante
-                val variablesManquantes =
-                        variablesRequises.filter { variableKind ->
-                                editedConsultation.suppVarp.none { it.variable == variableKind } &&
-                                        !fr.vetbrain.vetnutri_mp.Data.PlanEvolutif
-                                                .variableDansToutesLesEtapes(
-                                                        editedConsultation,
-                                                        variableKind
-                                                )
-                        }
-
-                if (!showDateError &&
-                                !showWeightError &&
-                                editedConsultation.date != null &&
-                                variablesManquantes.isEmpty()
-                ) {
-                        // S'assurer que l'UUID est généré si c'est une nouvelle consultation
-                        if (editedConsultation.uuid.isEmpty()) {
-                                // Générer un UUID unique avec timestamp pour éviter les conflits
-                                editedConsultation =
-                                        editedConsultation.copy(
-                                                uuid = fr.vetbrain.vetnutri_mp.Utils.genUniqueUUID()
-                                        )
-                        }
-                        shouldAutoSave = false
-                        onBackPressed(editedConsultation)
-                } else {
-                        if (editedConsultation.date == null) {
-                                showDateError = true
-                                dateErrorMessage = ConsultationEdit.DATE_REQUIRED.translate()
-                        }
-                        if (variablesManquantes.isNotEmpty()) {
-                                missingVariables = variablesManquantes.map { it.label }
-                                showMissingVariablesDialog = true
-                        }
-                }
-        }
-
-        // Fonction pour sauvegarder automatiquement (sans validation stricte)
-        val autoSave = {
-                // S'assurer que l'UUID est généré si c'est une nouvelle consultation
-                val consultationToSave =
-                        if (editedConsultation.uuid.isEmpty()) {
-                                editedConsultation.copy(
-                                        uuid = fr.vetbrain.vetnutri_mp.Utils.genUniqueUUID()
+        fun manquesActuels(): ManquesConsultation =
+                editedConsultation.manques(
+                        availableReferences,
+                        typesTroupeau?.let {
+                                groupesIncompletsTroupeau(
+                                        it, editedConsultation,
+                                        availableReferences.takeIf { r -> r.isNotEmpty() }?.map { r -> r.uuid }?.toSet()
                                 )
-                        } else {
-                                editedConsultation
                         }
+                )
 
-                // Sauvegarder même si la date est null (sauvegarde automatique)
-                onBackPressed(consultationToSave)
+        // Une seule règle, quelle que soit la façon de quitter l'écran (coche, retour, menu) : ce qui a
+        // été saisi est enregistré, complet ou non. Rien de saisi : rien n'est écrit, et une nouvelle
+        // consultation n'est pas créée.
+        val enregistrerEtQuitter = {
+                shouldAutoSave = false
+                if (suivi || editedConsultation != consultationInitiale) {
+                        onBackPressed(
+                                if (editedConsultation.uuid.isEmpty())
+                                        editedConsultation.copy(uuid = fr.vetbrain.vetnutri_mp.Utils.genUniqueUUID())
+                                else editedConsultation
+                        )
+                } else onCancel()
         }
 
+        val quitterEnEnregistrant by rememberUpdatedState(enregistrerEtQuitter)
         // Effet pour sauvegarder automatiquement quand le composant est détruit
         DisposableEffect(Unit) {
                 onDispose {
-                        // Sauvegarder automatiquement les modifications en cours sauf si l'utilisateur a validé ou annulé explicitement
                         if (shouldAutoSave) {
-                                autoSave()
+                                quitterEnEnregistrant()
                         }
                 }
+        }
+
+        // « Compléter » : ouvre ou active le premier champ manquant, une fois l'alerte refermée
+        LaunchedEffect(champDemande) {
+                val manques = champDemande ?: return@LaunchedEffect
+                delay(150)
+                try {
+                        when {
+                                manques.poids -> focusPoids.requestFocus()
+                                manques.referentiel -> {
+                                        vueReferences.bringIntoView()
+                                        showReferenceGeneraleDialog = true
+                                }
+                                manques.variables.isNotEmpty() -> focusVariable.requestFocus()
+                        }
+                } catch (e: IllegalStateException) {
+                        // Champ pas encore à l'écran : l'utilisateur garde la main
+                        e.rethrowIfCancellation()
+                        fr.vetbrain.vetnutri_mp.Utils.AppLog.d("ConsultationFullScreenEditView", "Champ non atteint : ${e.message}")
+                }
+                champDemande = null
         }
 
         Scaffold(
@@ -231,14 +219,15 @@ fun ConsultationFullScreenEditView(
                                 title = {
                                         Column {
                                                 Text(
-                                                        text =
-                                                                if (consultation == null ||
-                                                                                consultation.uuid
-                                                                                        .isEmpty()
-                                                                )
-                                                                        ConsultationEdit.NEW_TITLE.translate()
-                                                                else ConsultationEdit.EDIT_TITLE.translate(),
+                                                text =
+                                                        when {
+                                                                suivi -> translate("consultation.edit.followUpTitle")
+                                                                estNouvelle -> ConsultationEdit.NEW_TITLE.translate()
+                                                                else -> ConsultationEdit.EDIT_TITLE.translate()
+                                                        },
                                                         style = MaterialTheme.typography.h6,
+                                                        maxLines = 1,
+                                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                                         color = MaterialTheme.colors.onSurface
                                                 )
                                                 if (animalName.isNotEmpty()) {
@@ -257,8 +246,7 @@ fun ConsultationFullScreenEditView(
                                 navigationIcon = {
                                         IconButtonWithTooltip(
                                                 onClick = {
-                                                        // Demander confirmation avant d'annuler la saisie
-                                                        showExitConfirmationDialog = true
+                                                        enregistrerEtQuitter()
                                                 },
                                                 imageVector = AppIcons.ArrowBack,
                                                 contentDescription = LocalizationKeys.AnimalDetail.BACK.translate(),
@@ -266,7 +254,12 @@ fun ConsultationFullScreenEditView(
                                                 tint = MaterialTheme.colors.onSurface
                                         )
                                 },
-                                actions = {},
+                                actions = {
+                                        // Seule façon de perdre la saisie : le demander
+                                        if (suivi || editedConsultation != consultationInitiale) TextButton(
+                                                onClick = { showExitConfirmationDialog = true }
+                                        ) { Text(translate("consultation.edit.abandon")) }
+                                },
                                 // Barre claire, comme les autres écrans
                                 backgroundColor = MaterialTheme.colors.surface,
                                 contentColor = MaterialTheme.colors.onSurface,
@@ -276,43 +269,8 @@ fun ConsultationFullScreenEditView(
                 floatingActionButton = {
                         FloatingActionButton(
                                 onClick = {
-                                        // Troupeau : chaque groupe nourri doit avoir un référentiel et un poids
-                                        if (typesTroupeau != null) {
-                                                val referencesConnues =
-                                                        availableReferences.takeIf { it.isNotEmpty() }?.map { it.uuid }?.toSet()
-                                                val incomplets =
-                                                        fr.vetbrain.vetnutri_mp.View.groupesIncompletsTroupeau(
-                                                                typesTroupeau, editedConsultation, referencesConnues
-                                                        )
-                                                if (incomplets.isNotEmpty()) {
-                                                        missingDataMessage =
-                                                                "Compléter le référentiel (existant), le poids moyen et un K positif de : ${incomplets.joinToString()}."
-                                                        showMissingDataDialog = true
-                                                        return@FloatingActionButton
-                                                }
-                                                saveAndGoBack()
-                                                return@FloatingActionButton
-                                        }
-                                        // Empêcher la sauvegarde si aucune référence générale n'est
-                                        // sélectionnée et si aucun poids n'est saisi
-                                        val hasGeneralRef =
-                                                !editedConsultation.referenceGeneraleId
-                                                        .isNullOrBlank()
-                                        val hasWeight = editedConsultation.weight != null
-                                        if (!hasGeneralRef || !hasWeight) {
-                                                missingDataMessage =
-                                                        when {
-                                                                !hasGeneralRef && !hasWeight ->
-                                                                        ConsultationEdit.VALIDATION_ERROR.translate()
-                                                                !hasGeneralRef ->
-                                                                        ConsultationEdit.VALIDATION_ERROR_REF.translate()
-                                                                else ->
-                                                                        ConsultationEdit.VALIDATION_ERROR_WEIGHT.translate()
-                                                        }
-                                                showMissingDataDialog = true
-                                                return@FloatingActionButton
-                                        }
-                                        saveAndGoBack()
+                                        val manques = manquesActuels()
+                                        if (manques.complete) enregistrerEtQuitter() else manquesAnnonces = manques
                                 },
                                 backgroundColor = VetNutriColors.Primary
                         ) {
@@ -332,8 +290,6 @@ fun ConsultationFullScreenEditView(
                                         .padding(AppSizes.paddingLarge),
                         verticalArrangement = Arrangement.spacedBy(AppSizes.paddingMedium)
                 ) {
-                        // Dialog d'avertissement au clic sur Valider si référence manquante
-                        // (désactivé dans cette version pour éviter des conflits de portée)
                         // Date
                         AppDatePicker(
                                 selectedDate = editedConsultation.date,
@@ -409,7 +365,7 @@ fun ConsultationFullScreenEditView(
                                                         }
                                                 }
                                         },
-                                        label = { Text(Animal.WEIGHT.translate()) },
+                                        label = { Text(translate("consultation.edit.weightLabel")) },
                                         leadingIcon = {
                                                 Icon(
                                                         imageVector = AppIcons.Weight,
@@ -417,14 +373,25 @@ fun ConsultationFullScreenEditView(
                                                 )
                                         },
                                         isError = showWeightError,
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier.fillMaxWidth().focusRequester(focusPoids),
                                         keyboardOptions =
                                                 KeyboardOptions(
-                                                        keyboardType = KeyboardType.Text,
+                                                        keyboardType = KeyboardType.Decimal,
                                                         imeAction = ImeAction.Done
                                                 ),
                                         singleLine = true
                                 )
+                                poidsPrecedent?.let { (poids, date) ->
+                                        Text(
+                                                text = translate(
+                                                        "consultation.edit.previousWeight",
+                                                        fr.vetbrain.vetnutri_mp.Utils.TextUtils.formatDecimal(poids, 2), date.enTexte()
+                                                ),
+                                                style = MaterialTheme.typography.caption,
+                                                color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
+                                                modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                                        )
+                                }
                                 val currentWeightErrorMessage = weightErrorMessage
                                 if (showWeightError && currentWeightErrorMessage != null) {
                                         Text(
@@ -435,6 +402,36 @@ fun ConsultationFullScreenEditView(
                                         )
                                 }
                         }
+
+                        // Section Références Nutritionnelles
+                        CarteReferencesConsultation(
+                                availableReferences = availableReferences,
+                                editedConsultationState = editedConsultationState,
+                                referenceGeneraleSelectionnee = referenceGeneraleSelectionnee,
+                                referencesMaladies = referencesMaladies,
+                                showReferenceGeneraleDialogState = showReferenceGeneraleDialogState,
+                                showReferenceMaladieDialogState = showReferenceMaladieDialogState,
+                                modifier = Modifier.bringIntoViewRequester(vueReferences)
+                        )
+
+                        // Section Variables Supplémentaires
+        val variablesRequises =
+                remember(referenceGeneraleSelectionnee, editedConsultation.referencesMaladies, referencesMaladies) {
+                        val selectedDiseaseRefs = referencesMaladies.filter { maladieRef ->
+                                editedConsultation.referencesMaladies.contains(maladieRef.uuid)
+                        }
+                        fr.vetbrain.vetnutri_mp.Utils.VariablesEnergie.variablesRequises(
+                                reference = referenceGeneraleSelectionnee,
+                                referencesComplementaires = selectedDiseaseRefs
+                        )
+                }
+
+                        // Section Variables Supplémentaires
+                        VariablesSupplementairesConsultation(
+                                editedConsultationState = editedConsultationState,
+                                variablesRequises = variablesRequises,
+                                focusPremiere = focusVariable
+                        )
 
                         // Section Note d'État Corporel
                         Card(
@@ -562,44 +559,8 @@ fun ConsultationFullScreenEditView(
                                 singleLine = false
                         )
 
-                        // Référentiel, variables et coefficients : ceux de l'individu (pour un
-                        // troupeau, définis par groupe dans l'état du troupeau)
+                        // Coefficients de l'individu (pour un troupeau, définis par groupe)
                         if (typesTroupeau == null) {
-                        // Section Références Nutritionnelles
-                        CarteReferencesConsultation(
-                                availableReferences = availableReferences,
-                                editedConsultationState = editedConsultationState,
-                                referenceGeneraleSelectionnee = referenceGeneraleSelectionnee,
-                                referencesMaladies = referencesMaladies,
-                                showReferenceGeneraleDialogState = showReferenceGeneraleDialogState,
-                                showReferenceMaladieDialogState = showReferenceMaladieDialogState
-                        )
-
-                        // Section Variables Supplémentaires
-        val variablesRequises =
-                remember(referenceGeneraleSelectionnee, editedConsultation.referencesMaladies, referencesMaladies) {
-                        val selectedDiseaseRefs = referencesMaladies.filter { maladieRef ->
-                                editedConsultation.referencesMaladies.contains(maladieRef.uuid)
-                        }
-                        fr.vetbrain.vetnutri_mp.Utils.VariablesEnergie.variablesRequises(
-                                reference = referenceGeneraleSelectionnee,
-                                referencesComplementaires = selectedDiseaseRefs
-                        )
-                }
-
-                        // Debug des équations disponibles
-                        LaunchedEffect(referenceGeneraleSelectionnee) {
-                                referenceGeneraleSelectionnee?.let { ref ->
-                                        ref.equationsNut.forEachIndexed { index, eq -> }
-                                }
-                        }
-
-                        // Section Variables Supplémentaires
-                        VariablesSupplementairesConsultation(
-                                editedConsultationState = editedConsultationState,
-                                variablesRequises = variablesRequises
-                        )
-
                         // Section Coefficients
                         CarteCoefficientsConsultation(
                                 availableReferences = availableReferences,
@@ -671,36 +632,34 @@ fun ConsultationFullScreenEditView(
                 )
         }
 
-        // Dialogue pour les variables supplémentaires manquantes
-        if (showMissingVariablesDialog) {
+        // Il manque de quoi calculer les besoins : y aller, ou enregistrer et compléter plus tard
+        manquesAnnonces?.let { manques ->
                 AlertDialog(
-                        onDismissRequest = { showMissingVariablesDialog = false },
-                        title = { Text(ConsultationEdit.MISSING_VARS_TITLE.translate()) },
+                        onDismissRequest = { manquesAnnonces = null },
+                        title = { Text(translate("consultation.edit.incompleteTitle")) },
                         text = {
-                                Column {
-                                        Text(
-                                                ConsultationEdit.MISSING_VARS_DESC.translate()
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        missingVariables.forEach { variableName ->
-                                                Text(
-                                                        text = "• $variableName",
-                                                        style = MaterialTheme.typography.body2,
-                                                        color = MaterialTheme.colors.primary
-                                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(AppSizes.paddingXSmall)) {
+                                        Text(translate("consultation.edit.incompleteDesc"))
+                                        manques.enTexte().forEach {
+                                                Text("• $it", fontWeight = FontWeight.Medium, color = VetNutriColors.Primary)
                                         }
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Text(
-                                                ConsultationEdit.MISSING_VARS_FOOTER.translate(),
-                                                style = MaterialTheme.typography.body2,
-                                                color = Color.Gray
-                                        )
                                 }
                         },
                         confirmButton = {
-                                TextButton(onClick = { showMissingVariablesDialog = false }) {
-                                        Text(LocalizationKeys.General.CONFIRM.translate())
-                                }
+                                TextButton(
+                                        onClick = {
+                                                manquesAnnonces = null
+                                                champDemande = manques
+                                        }
+                                ) { Text(translate("consultation.edit.completeNow")) }
+                        },
+                        dismissButton = {
+                                TextButton(
+                                        onClick = {
+                                                manquesAnnonces = null
+                                                enregistrerEtQuitter()
+                                        }
+                                ) { Text(translate("consultation.edit.completeLater")) }
                         }
                 )
         }
@@ -712,7 +671,7 @@ fun ConsultationFullScreenEditView(
                         title = { Text(ConsultationEdit.CANCEL_DIALOG_TITLE.translate()) },
                         text = {
                                 Text(
-                                        ConsultationEdit.CANCEL_DIALOG_DESC.translate()
+                                        translate("consultation.edit.abandonDesc")
                                 )
                         },
                         confirmButton = {
@@ -732,19 +691,5 @@ fun ConsultationFullScreenEditView(
                                 }
                         }
                 )
-        }
-
-        // Dialogue d'avertissement pour référence ou poids manquants à la validation
-        if (showMissingDataDialog) {
-            AlertDialog(
-                    onDismissRequest = { showMissingDataDialog = false },
-                    title = { Text(ConsultationEdit.MISSING_DATA_TITLE.translate()) },
-                    text = { Text(missingDataMessage) },
-                    confirmButton = {
-                            TextButton(onClick = { showMissingDataDialog = false }) {
-                                    Text(LocalizationKeys.General.CONFIRM.translate())
-                            }
-                    }
-            )
         }
 }

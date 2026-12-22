@@ -357,6 +357,30 @@ private fun AnimalDetailLayout(
         // État pour les messages Snackbar
         val snackbarHostState = remember { SnackbarHostState() }
         
+        // Un message remplace le précédent, sans toucher à celui qui propose d'annuler
+        var messageEnCours by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+        val afficherMessage: (String) -> Unit = { message ->
+                messageEnCours?.cancel()
+                messageEnCours = scope.launch { snackbarHostState.showSnackbar(message) }
+        }
+        val annulation by viewModel.annulationRation.collectAsState()
+        LaunchedEffect(annulation, currentSection) {
+                val modification = annulation ?: return@LaunchedEffect
+                if (currentSection != AnimalDetailSection.RATIONS) {
+                        viewModel.oublierAnnulation(modification)
+                        return@LaunchedEffect
+                }
+                messageEnCours?.cancel()
+                val resultat = snackbarHostState.showSnackbar(
+                        message = modification.alimentRetire?.let { translate("rations.alimentRetire", it) }
+                                ?: translate("rations.quantitesAjustees"),
+                        actionLabel = translate(fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.General.CANCEL),
+                        duration = SnackbarDuration.Long
+                )
+                if (resultat == SnackbarResult.ActionPerformed) viewModel.annulerModification(modification)
+                else viewModel.oublierAnnulation(modification)
+        }
+
         // État pour le partage en ligne
         var shareLink by remember { mutableStateOf<fr.vetbrain.vetnutri_mp.Service.ShareLink?>(null) }
         var showShareDialog by remember { mutableStateOf(false) }
@@ -723,8 +747,6 @@ private fun AnimalDetailLayout(
 
         // Contenu de la section courante, dialogues et messages
         val contenu: @Composable BoxScope.() -> Unit = {
-                SnackbarHost(hostState = snackbarHostState)
-
                 if (showEnvoyerCas && casViewModel != null) {
                         DialogueEnvoyerCas(
                                 viewModel = casViewModel,
@@ -836,7 +858,7 @@ private fun AnimalDetailLayout(
                         AnimalDetailSection.RATIONS -> {
                                 RationsView(
                                         viewModel = viewModel,
-                                        showSnackbar = { message -> },
+                                        showSnackbar = afficherMessage,
                                         equationRepository = equationRepository,
                                         isExamMode = isExamMode
                                 )
@@ -1496,6 +1518,8 @@ private fun AnimalDetailLayout(
                                 onDismiss = { showSearchDialog = false }
                         )
                 }
+                // En dernier : au-dessus du contenu, en bas
+                SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
         }
 
         val examBorderModifier =

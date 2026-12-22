@@ -11,12 +11,14 @@ import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import fr.vetbrain.vetnutri_mp.Components.IconButtonWithTooltip
+import fr.vetbrain.vetnutri_mp.Components.ChampListe
 import fr.vetbrain.vetnutri_mp.Data.ConsultationKeyword
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.ConsultationEdit
@@ -49,36 +51,19 @@ internal fun ScoreSelector(
                 )
 
                 // Champ de sélection
-                OutlinedTextField(
-                        value =
+                ChampListe(
+                        valeur =
                                 if (valeurSelectionnee != null) {
-                                        "$valeurSelectionnee/9 - ${descriptions[valeurSelectionnee.toInt()] ?: ConsultationEdit.REF_DESCRIPTION_NONE.translate()}"
+                                        "${valeurSelectionnee.toInt()}/9 - ${descriptions[valeurSelectionnee.toInt()] ?: ConsultationEdit.REF_DESCRIPTION_NONE.translate()}"
                                 } else {
                                         ConsultationEdit.BCS_NONE_SELECTED.translate()
                                 },
-                        onValueChange = {},
-                        label = { Text(ConsultationEdit.BCS_FIELD_LABEL.translate()) },
-                        readOnly = true,
+                        libelle = ConsultationEdit.BCS_FIELD_LABEL.translate(),
+                        action = ConsultationEdit.BCS_SELECT_TOOLTIP.translate(),
+                        onOuvrir = { showDialog = true },
                         modifier = Modifier.fillMaxWidth(),
-                        trailingIcon = {
-                                Row {
-                                        if (valeurSelectionnee != null) {
-                                                IconButtonWithTooltip(
-                                                        onClick = { onScoreSelected(null) },
-                                                        imageVector = AppIcons.Close,
-                                                        contentDescription = ConsultationEdit.BCS_CLEAR_TOOLTIP.translate(),
-                                                        tooltip = ConsultationEdit.BCS_CLEAR_TOOLTIP.translate(),
-                                                        tint = Color.Gray
-                                                )
-                                        }
-                                        IconButtonWithTooltip(
-                                                onClick = { showDialog = true },
-                                                imageVector = AppIcons.ArrowDropDown,
-                                                contentDescription = ConsultationEdit.BCS_SELECT_TOOLTIP.translate(),
-                                                tooltip = ConsultationEdit.BCS_SELECT_TOOLTIP.translate()
-                                        )
-                                }
-                        }
+                        onEffacer = if (valeurSelectionnee != null) ({ onScoreSelected(null) }) else null,
+                        actionEffacer = ConsultationEdit.BCS_CLEAR_TOOLTIP.translate()
                 )
         }
 
@@ -179,25 +164,17 @@ internal fun CoefficientSelector(
                 )
 
                 // Champ de sélection
-                OutlinedTextField(
-                        value =
+                ChampListe(
+                        valeur =
                                 if (valeurSelectionnee != null && descriptionSelectionnee != null) {
                                         "$descriptionSelectionnee (${fr.vetbrain.vetnutri_mp.Utils.TextUtils.formatDecimal(valeurSelectionnee.toDouble(), 2)})"
                                 } else {
                                         ConsultationEdit.COEF_SELECTOR_NONE.translate()
                                 },
-                        onValueChange = {},
-                        label = { Text(ConsultationEdit.COEF_SELECTOR_LABEL.translate()) },
-                        readOnly = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        trailingIcon = {
-                                IconButtonWithTooltip(
-                                        onClick = { showDialog = true },
-                                        imageVector = AppIcons.ArrowDropDown,
-                                        contentDescription = ConsultationEdit.COEF_SELECTOR_NONE.translate(),
-                                        tooltip = ConsultationEdit.COEF_SELECTOR_NONE.translate()
-                                )
-                        }
+                        libelle = ConsultationEdit.COEF_SELECTOR_LABEL.translate(),
+                        action = ConsultationEdit.COEF_SELECTOR_NONE.translate(),
+                        onOuvrir = { showDialog = true },
+                        modifier = Modifier.fillMaxWidth()
                 )
         }
 
@@ -757,7 +734,8 @@ internal fun VariableSupplementaireField(
         variable: fr.vetbrain.vetnutri_mp.Enumer.VariableKind,
         valeurActuelle: Double?,
         onValeurChange: (Double?) -> Unit,
-        modifier: Modifier = Modifier
+        modifier: Modifier = Modifier,
+        focusRequester: FocusRequester? = null
 ) {
         var textValue by
                 remember(valeurActuelle) { mutableStateOf(valeurActuelle?.toString() ?: "") }
@@ -776,13 +754,14 @@ internal fun VariableSupplementaireField(
                                 verticalAlignment = Alignment.CenterVertically
                         ) {
                                 Text(
-                                        text = variable.label,
+                                        text = nomVariable(variable) + " *",
+                                        modifier = Modifier.weight(1f),
                                         style = MaterialTheme.typography.subtitle1,
                                         fontWeight = FontWeight.Medium,
                                         color = VetNutriColors.Primary
                                 )
                                 Text(
-                                        text = "(${variable.variable})",
+                                        text = variable.label,
                                         style = MaterialTheme.typography.caption,
                                         color = Color.Gray
                                 )
@@ -851,7 +830,7 @@ internal fun VariableSupplementaireField(
                                         )
                                 },
                                 isError = isError,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().let { m -> focusRequester?.let { m.focusRequester(it) } ?: m },
                                 colors =
                                         TextFieldDefaults.outlinedTextFieldColors(
                                                 focusedBorderColor = VetNutriColors.Primary,
@@ -859,7 +838,7 @@ internal fun VariableSupplementaireField(
                                         ),
                                 keyboardOptions =
                                         KeyboardOptions(
-                                                keyboardType = KeyboardType.Text,
+                                                keyboardType = KeyboardType.Decimal,
                                                 imeAction = ImeAction.Done
                                         ),
                                 singleLine = true
