@@ -24,6 +24,9 @@ final class ServerStatus
     /** La purge tourne chaque heure : au-delà, la tâche planifiée est considérée comme arrêtée. */
     public const PURGE_EN_RETARD_HEURES = 48;
 
+    /** Au-delà (ou jamais fait), un essai de restauration de la sauvegarde est rappelé. */
+    public const ESSAI_RESTAURATION_JOURS = 180;
+
     private const PASSAGES_GARDES_JOURS = 90;
     private const DISQUE_BAS_OCTETS = 500_000_000;
 
@@ -56,11 +59,27 @@ final class ServerStatus
             'diskFreeBytes' => $disque,
             'migrations' => ['applied' => count($appliquees), 'last' => $appliquees === [] ? null : end($appliquees), 'pending' => $enAttente],
             'purge' => $purge,
+            'restoreTest' => $this->essaiRestauration(),
             'mail' => ['transport' => $transport, 'from' => $this->config->string('mail.from')],
             'accountValidation' => $this->config->bool('accounts.require_validation', true),
             'workspaceValidation' => $this->config->bool('workspaces.require_validation', true),
             'alerts' => $this->alertes($enAttente, $purge, $transport, $disque),
         ];
+    }
+
+    /**
+     * Ce qui demande une intervention, sans le reste de l'état (résumé quotidien).
+     *
+     * @return list<array{code: string, count: int|null}>
+     */
+    public function alerts(): array
+    {
+        return $this->alertes(
+            array_map('strval', array_keys($this->migrator->pending())),
+            $this->dernierePurge(),
+            $this->config->string('mail.transport', 'mail'),
+            $this->disqueLibre(),
+        );
     }
 
     /**
@@ -125,10 +144,56 @@ final class ServerStatus
         if ($sansResponsable > 0) {
             $ajouter('organisations_without_manager', $sansResponsable);
         }
+        // Colonne de la migration 0031 : absente tant que les migrations attendent.
+        $fermeturesBloquees = $migrations !== [] ? 0 : (int) $this->db->fetchValue(
+            'SELECT COUNT(*) FROM workspaces WHERE closing_at < ?',
+            [Dates::toDb($this->clock->now()->modify('-1 day'))]
+        );
+        $fermeturesAVenir = $migrations !== [] ? 0 : (int) $this->db->fetchValue(
+            'SELECT COUNT(*) FROM workspaces WHERE closing_at >= ?',
+            [Dates::toDb($this->clock->now()->modify('-1 day'))]
+        );
+        if ($fermeturesAVenir > 0) {
+            $ajouter('closure_requested', $fermeturesAVenir);
+        }
+        if ($fermeturesBloquees > 0) {
+            $ajouter('closure_blocked', $fermeturesBloquees);
+        }
+        $essai = $this->essaiRestauration();
+        if ($essai !== null && $essai['due']) {
+            $ajouter('restore_test_due', $essai['days']);
+        }
         if ($disque !== null && $disque < self::DISQUE_BAS_OCTETS) {
             $ajouter('disk_low', (int) round($disque / 1_000_000));
         }
         return $alertes;
+    }
+
+    /** Note qu'un administrateur vient de restaurer une sauvegarde pour l'essayer. */
+    public function recordRestoreTest(string $adminId): void
+    {
+        $this->db->insert('restore_tests', ['tested_by' => $adminId, 'created_at' => Dates::toDb($this->clock->now())]);
+    }
+
+    /**
+     * Dernier essai de restauration (days : son ancienneté) ; null avant la migration 0033.
+     *
+     * @return array{lastAt: string|null, days: int|null, due: bool, everyDays: int}|null
+     */
+    private function essaiRestauration(): ?array
+    {
+        if (!$this->db->tableExists('restore_tests')) {
+            return null;
+        }
+        $dernier = $this->db->fetchValue('SELECT MAX(created_at) FROM restore_tests');
+        $jours = $dernier === null ? null
+            : intdiv($this->clock->now()->getTimestamp() - Dates::fromDb((string) $dernier)->getTimestamp(), 86400);
+        return [
+            'lastAt' => Dates::dbToIso($dernier === null ? null : (string) $dernier),
+            'days' => $jours,
+            'due' => $jours === null || $jours >= self::ESSAI_RESTAURATION_JOURS,
+            'everyDays' => self::ESSAI_RESTAURATION_JOURS,
+        ];
     }
 
     /** @return array{at: string|null, origin: string, result: mixed, lastCronAt: string|null}|null */

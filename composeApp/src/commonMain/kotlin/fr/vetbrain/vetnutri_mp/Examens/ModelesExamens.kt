@@ -33,7 +33,10 @@ data class ExamenEnLigne(
         val gradesPublishedAt: String? = null,
         val submissions: Int = 0,
         val results: Int = 0,
-        val rowVersion: Int = 1
+        val rowVersion: Int = 1,
+        /** Réservé aux étudiants de [groupIds] ; vide avec la réservation : les groupes ont été supprimés. */
+        val groupRestricted: Boolean = false,
+        val groupIds: List<String> = emptyList()
 )
 
 /** Saisie d'un examen (création, modification ; [rowVersion] : version lue, contrôle des modifications). */
@@ -46,8 +49,24 @@ data class SaisieExamen(
         val opensAt: String,
         val closesAt: String,
         val status: String = EtatExamen.BROUILLON,
-        val rowVersion: Int? = null
+        val rowVersion: Int? = null,
+        /** Groupes à qui l'examen est réservé ; vide : toute l'école ; null : inchangé (non envoyé). */
+        val groupIds: List<String>? = null
 )
+
+/** Groupe d'étudiants d'une école (année, TD). */
+@Serializable
+data class GroupeEtudiants(val id: String, val name: String = "", val students: Int = 0)
+
+/**
+ * [SaisieExamen.groupIds] d'après le formulaire : null si la réservation n'a pas changé, vide pour
+ * ouvrir l'examen à toute l'école.
+ */
+fun groupesAEnvoyer(existant: ExamenEnLigne?, reserve: Boolean, choisis: Set<String>): List<String>? = when {
+    !reserve -> if (existant?.groupRestricted == true) emptyList() else null
+    existant?.groupRestricted == true && choisis == existant.groupIds.toSet() -> null
+    else -> choisis.toList()
+}
 
 /** Remise de l'étudiant (dernière copie rendue). */
 @Serializable
@@ -97,7 +116,14 @@ data class ExamenEtudiant(
 
 /** École où le compte est inscrit comme étudiant. */
 @Serializable
-data class EcoleEtudiant(val workspaceId: String, val name: String, val studentNumber: String? = null, val enrolledAt: String? = null)
+data class EcoleEtudiant(
+        val workspaceId: String,
+        val name: String,
+        val studentNumber: String? = null,
+        val enrolledAt: String? = null,
+        /** L'école ferme : examens, copies et notes sont effacés à cette date. */
+        val closingAt: String? = null
+)
 
 /** Copie rendue, vue par l'enseignant (identité déchiffrée par le serveur ; [copy] : export JSON). */
 @Serializable
@@ -124,7 +150,8 @@ data class EtudiantInscrit(
         val displayName: String,
         val email: String,
         val studentNumber: String? = null,
-        val enrolledAt: String? = null
+        val enrolledAt: String? = null,
+        val groupIds: List<String> = emptyList()
 )
 
 /**
@@ -150,6 +177,7 @@ data class CleInvitationEtudiants(val key: String, val expiresAt: String? = null
 @Serializable internal data class ReponseEcolesEtudiant(val schools: List<EcoleEtudiant> = emptyList())
 @Serializable internal data class ReponseCopiesRemises(val submissions: List<CopieRemise> = emptyList(), val nextOffset: Int? = null)
 @Serializable internal data class ReponseEtudiants(val students: List<EtudiantInscrit> = emptyList())
+@Serializable internal data class ReponseGroupes(val groups: List<GroupeEtudiants> = emptyList())
 @Serializable internal data class CorpsNotes(val results: List<NoteAEnvoyer>)
 /** Notes enregistrées : nombre, dont [outdated] portent sur une remise précédente, et l'examen à jour. */
 @Serializable data class NotesEnregistrees(val saved: Int = 0, val outdated: Int = 0, val exam: ExamenEnLigne)

@@ -156,6 +156,7 @@ private fun DialogueCompteApplication(service: SynchronisationService, onFermer:
                         if (etat.reconnexionRequise) {
                             Text(translate("sync.connexion.reconnexion"), color = VetNutriColors.Error, style = MaterialTheme.typography.body2)
                         }
+                        fr.vetbrain.vetnutri_mp.View.ConnexionExterneApplication(viewModel, serveur, enabled = !ecran.actionEnCours)
                         OutlinedTextField(
                                 value = email, onValueChange = { email = it }, singleLine = true,
                                 label = { Text(translate("sync.connexion.email")) },
@@ -177,7 +178,6 @@ private fun DialogueCompteApplication(service: SynchronisationService, onFermer:
                                     modifier = Modifier.fillMaxWidth()
                             )
                         }
-                        fr.vetbrain.vetnutri_mp.View.ConnexionExterneApplication(viewModel, serveur, enabled = !ecran.actionEnCours)
                         TextButton(onClick = { uri.openUri(serveur) }) { Text(translate("compte.rapide.creer")) }
                     }
                     ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }

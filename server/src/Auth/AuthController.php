@@ -206,6 +206,24 @@ final class AuthController
         return ['status' => $user->status, 'message' => $message];
     }
 
+    /**
+     * POST /auth/confirm-email-change {token} : l'adresse de connexion devient celle qui a reçu le
+     * lien. Toutes les sessions sont fermées ; l'ancienne adresse est prévenue.
+     */
+    public static function confirmEmailChange(Request $req, App $app): array
+    {
+        $change = $app->emailChanges()->confirm((string) $req->string('token', true, 128)) ?? throw self::jetonInvalide();
+        $user = $change['after'];
+        $app->sessions()->destroyAllForUser($user->id);
+        // Identité recopiée dans les écoles où le compte est inscrit.
+        foreach (array_column($app->schoolStudents()->schoolsOf($user->id), 'workspaceId') as $ecole) {
+            $app->schoolStudents()->refresh($ecole, $user->id);
+        }
+        $app->adminLog()->record(null, 'user_email_change', 'user', $user->id);
+        self::envoyer($app, $app->mailTemplates()->emailChanged($change['before']->email, self::nomPourCourriel($change['before'])));
+        return ['status' => 'email_changed', 'message' => 'Adresse modifiée. Reconnectez-vous avec votre nouvelle adresse.'];
+    }
+
     // --- Connexion ---------------------------------------------------------
 
     /**
@@ -379,6 +397,8 @@ final class AuthController
             // Comptes Google ou Apple liés : retirés aussi, sinon une liaison abusive
             // survivrait au changement de mot de passe.
             $app->externalLogins()->unlink($user->id);
+            // Changement d'adresse demandé avec l'ancien mot de passe : annulé.
+            $app->emailChanges()->cancel($user->id);
         });
         $app->rateLimiter()->resetAccount($user->email);
         self::envoyer($app, $app->mailTemplates()->passwordChanged($user->email, self::nomPourCourriel($user)));
@@ -484,7 +504,7 @@ final class AuthController
         ];
     }
 
-    private static function emailValide(Request $req): string
+    public static function emailValide(Request $req): string
     {
         $email = (string) $req->string('email', true, 254);
         if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
@@ -564,7 +584,7 @@ final class AuthController
     }
 
     /** Envoie un courriel ; un échec est journalisé (sans adresse) et n'interrompt pas la requête. */
-    private static function envoyer(App $app, Message $message): void
+    public static function envoyer(App $app, Message $message): void
     {
         try {
             $app->mailer()->send($message);

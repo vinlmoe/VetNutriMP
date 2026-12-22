@@ -167,6 +167,9 @@ interface SynchronisationService {
 
     /** Coordonnées et logo des espaces (en-tête des comptes rendus et ordonnances) ; null sans session. */
     suspend fun identiteEspaces(): fr.vetbrain.vetnutri_mp.Compte.ServiceIdentiteEspace? = null
+
+    /** Annonces du site (maintenance, nouveauté) ; null sans session : une application sans compte n'appelle jamais le serveur. */
+    suspend fun annonces(): fr.vetbrain.vetnutri_mp.Compte.ServiceAnnonces? = null
 }
 
 /** Lignes de l'appareil par table synchronisée (seulement les tables non vides). */

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<!--
+  Page ouverte par le lien du courriel de changement d'adresse (/confirmer-changement#jeton=…,
+  MailTemplates::emailChangeConfirm) : appelle POST /api/v1/auth/confirm-email-change.
+  Script dans un fichier à part (CSP du site : script-src 'self').
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Confirmer ma nouvelle adresse — VetNutri</title>
+<link rel="stylesheet" href="/liens-courriel.css">
+</head>
+<body data-page="changement">
+<main>
+<h1>VetNutri</h1>
+<h2 data-en="Confirm my new email address">Confirmer ma nouvelle adresse</h2>
+<form id="formulaire">
+<p data-en="Press the button to sign in to VetNutri with this address from now on. All open sessions will be closed.">Appuyez sur le bouton pour vous connecter désormais à VetNutri avec cette adresse. Toutes les sessions ouvertes seront fermées.</p>
+<button id="valider" type="submit" class="bouton" data-en="Confirm my address">Confirmer mon adresse</button>
+<p class="aide" data-en="This extra step stops email software that opens links in advance from confirming the address in your place.">Cette étape évite qu'une messagerie qui ouvre les liens à l'avance confirme l'adresse à votre place.</p>
+</form>
+<p id="etat" role="status"></p>
+<noscript><p class="erreur">Cette page a besoin de JavaScript. / This page requires JavaScript.</p></noscript>
+</main>
+<script src="/liens-courriel.js"></script>
+</body>
+</html>

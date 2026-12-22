@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!--
+  Page ouverte par une application installée (« Se connecter avec le navigateur ») :
+  /connecter-application#h=<empreinte du secret de l'application>. La personne se connecte ici (ou
+  l'est déjà), saisit le code affiché par l'application : POST /api/v1/auth/app-link.
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Connecter l'application — VetNutri</title>
+<link rel="stylesheet" href="/liens-courriel.css">
+</head>
+<body data-page="connecter-application">
+<main>
+<h1>VetNutri</h1>
+<h2 data-en="Connect the application" data-zh="连接应用程序">Connecter l'application</h2>
+<form id="connexion" method="post" hidden>
+<p data-en="1. Sign in to your VetNutri account." data-zh="1. 登录您的 VetNutri 账户。">1. Connectez-vous à votre compte VetNutri.</p>
+<label><span data-en="Email address" data-zh="电子邮箱">Adresse électronique</span>
+<input id="email" name="username" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+<label><span data-en="Password" data-zh="密码">Mot de passe</span>
+<input id="mdp" name="password" type="password" autocomplete="current-password" required></label>
+<label id="totp-bloc" hidden><span data-en="Two-factor code" data-zh="双重身份验证码">Code de double authentification</span>
+<input id="totp" name="totp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="64"></label>
+<button id="entrer" type="submit" class="bouton" data-en="Sign in" data-zh="登录">Se connecter</button>
+<p class="aide" data-en="Account created with Google or Apple: use that button in the application instead. No account yet: create one on the web version." data-zh="使用 Google 或 Apple 创建的账户：请在应用程序中使用相应按钮。还没有账户：请在网页版注册。">Compte créé avec Google ou Apple : utilisez plutôt ce bouton dans l'application. Pas encore de compte : créez-le dans la version web.</p>
+</form>
+<form id="lier" method="post" hidden>
+<p><span data-en="Signed in as" data-zh="当前账户：">Connecté avec le compte</span> <strong id="compte"></strong></p>
+<label><span data-en="Code shown by the VetNutri application on your device" data-zh="您设备上 VetNutri 应用程序显示的代码">Code affiché par l'application VetNutri sur votre appareil</span>
+<input id="code" class="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="XXXX-XXXX" required></label>
+<button id="valider" type="submit" class="bouton" data-en="Connect this application" data-zh="连接此应用程序">Connecter cette application</button>
+<button id="autre" type="button" class="bouton secondaire" data-en="Use another account" data-zh="使用其他账户">Utiliser un autre compte</button>
+<p class="aide" data-en="No VetNutri application open in front of you showing a code? Close this page: someone else may be trying to reach your account, and nobody can without this code. Never type a code someone sent you." data-zh="您面前没有显示代码的 VetNutri 应用程序？请关闭此页面：可能有人试图访问您的账户；没有此代码无人能做到。切勿输入他人发给您的代码。">Aucune application VetNutri ouverte devant vous n'affiche de code ? Fermez cette page : quelqu'un essaie peut-être d'atteindre votre compte, et personne ne le peut sans ce code. Ne saisissez jamais un code qu'on vous a envoyé.</p>
+</form>
+<p id="etat" role="status"></p>
+<noscript><p class="erreur">Cette page a besoin de JavaScript. / This page requires JavaScript.</p></noscript>
+</main>
+<script src="/connecter-application.js"></script>
+</body>
+</html>

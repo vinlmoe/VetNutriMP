@@ -499,6 +499,11 @@ class SyncManager(
         return if (client.aUneSession()) fr.vetbrain.vetnutri_mp.Compte.ClientIdentiteEspace(client) else null
     }
 
+    override suspend fun annonces(): fr.vetbrain.vetnutri_mp.Compte.ServiceAnnonces? {
+        val client = api ?: store.lireEtat().serverUrl?.let { client(it) } ?: return null
+        return if (client.aUneSession()) fr.vetbrain.vetnutri_mp.Compte.ClientAnnonces(client) else null
+    }
+
     override suspend fun compte(): fr.vetbrain.vetnutri_mp.Compte.ServiceCompte? {
         val client = api ?: store.lireEtat().serverUrl?.let { client(it) } ?: return null
         return if (client.aUneSession()) fr.vetbrain.vetnutri_mp.Compte.ClientCompte(client) else null

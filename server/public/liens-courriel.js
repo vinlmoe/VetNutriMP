@@ -1,6 +1,6 @@
 /*
  * Pages ouvertes par les liens des courriels (MailTemplates::lien) :
- * /confirmer-adresse#jeton=… et /nouveau-mot-de-passe#jeton=…
+ * /confirmer-adresse#jeton=…, /confirmer-changement#jeton=… et /nouveau-mot-de-passe#jeton=…
  * Le jeton est dans le fragment : il n'est jamais envoyé au serveur dans l'adresse.
  * Rien n'est fait au chargement (un antivirus de messagerie qui ouvre le lien ne
  * consomme pas le jeton) : la personne appuie sur le bouton.
@@ -28,6 +28,8 @@
         invalid_token: 'This link is invalid or has expired. Make the request again.',
         validation_error: 'The password must be at least 12 characters long.',
         too_many_requests: 'Too many attempts. Try again later.',
+        email_taken: 'Another account already uses this address.',
+        email_changed: 'Address changed. Sign in again with your new address.',
         active: 'Address confirmed: your account is active.',
         pending_validation: 'Address confirmed: your registration is awaiting validation by an administrator.'
     };
@@ -79,6 +81,9 @@
             }
             chemin = '/api/v1/auth/password/reset';
             corps = { token: jeton, newPassword: nouveau };
+        } else if (page === 'changement') {
+            chemin = '/api/v1/auth/confirm-email-change';
+            corps = { token: jeton };
         } else {
             chemin = '/api/v1/auth/verify-email';
             corps = { token: jeton };

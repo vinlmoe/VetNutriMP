@@ -9,7 +9,7 @@
 % modification, avec la même date de version) :
 %   server/public/confidentialite.html, server/public/cgu.html   (français)
 %   server/public/privacy.html,         server/public/terms.html (anglais)
-% Version : 2026-12-21 (VetNutri\Legal\Terms::VERSION côté serveur,
+% Version : 2026-12-22 (VetNutri\Legal\Terms::VERSION côté serveur,
 % VERSION_CONDITIONS côté application) : changer les trois ensemble.
 % =============================================================================
 \documentclass[11pt,a4paper]{article}
@@ -79,7 +79,8 @@ Contact pour la protection des données : [adresse électronique dédiée].
         clé sert à cet envoi et n'est pas enregistrée en clair.
   \item[Journal d'un espace] actions de gestion d'un cabinet, d'une école ou d'un espace
         personnel : entrées, départs et changements de rôle des membres, étudiants désinscrits,
-        clés d'invitation créées ou révoquées, modification du nom, des coordonnées ou du logo ;
+        clés d'invitation créées ou révoquées, modification du nom, des coordonnées ou du logo,
+        export des données, demande de fermeture, double authentification exigée ;
         avec la date, l'auteur de l'action et la personne concernée. Ni les animaux, ni les
         consultations, ni les rations n'y figurent.
   \item[Clients et animaux] nom du propriétaire, nom, espèce, race, sexe, date de naissance de
@@ -88,7 +89,7 @@ Contact pour la protection des données : [adresse électronique dédiée].
   \item[Base d'aliments et référentiels] fiches personnelles, propositions envoyées pour la
         base partagée (justification, source, réponse de l'administrateur).
   \item[Écoles] identité de l'étudiant inscrit (nom, adresse, numéro d'étudiant déclaré),
-        copies d'examen remises, notes publiées.
+        groupes où l'école le range (année, TD), copies d'examen remises, notes publiées.
   \item[Recherche] accord ou retrait de l'accord d'un espace, oppositions des clients pour leur
         animal.
 \end{description}
@@ -124,6 +125,12 @@ copies et ses notes publiées ; les enseignants de l'école voient les copies re
 administrateurs de l'éditeur n'accèdent aux données d'un espace que pour une demande
 d'assistance que vous formulez ou pour une obligation légale ; ils valident les inscriptions et
 examinent les propositions pour la base partagée.
+
+Les responsables d'un cabinet ou d'une école voient aussi quels membres ont activé la double
+authentification et peuvent l'exiger ; un membre qui ne l'active pas dans le délai annoncé
+n'accède plus à cet espace. Ils peuvent exporter dans un fichier toutes les données de l'espace
+(dossiers, membres, journal et, pour une école, étudiants, groupes, examens et notes) : ce
+fichier est alors sous leur responsabilité.
 
 Le journal d'un espace n'est lu que par ses responsables. Pour gérer le site, les administrateurs
 de l'éditeur voient les comptes (identité, dates de connexion, sessions ouvertes) et, pour chaque
@@ -177,7 +184,14 @@ recherche » sur la fiche de l'animal).
   \item Compte et données des espaces : tant que le compte est ouvert ; effacement immédiat à
         la suppression du compte (section~\ref{art:droits}), puis effacement des sauvegardes au
         fil de leur rotation ([30 jours] glissants).
+  \item Cabinet ou école fermés par un responsable : effacement définitif de l'espace et de tout
+        son contenu (examens, copies et notes compris) au moins 30 jours après la demande, que les membres
+        reçoivent par courriel ; un responsable peut l'annuler jusque-là. Puis effacement des
+        sauvegardes au fil de leur rotation.
   \item Inscription non validée : supprimée après 30 jours.
+  \item Changement d'adresse électronique demandé : la nouvelle adresse est gardée chiffrée
+        jusqu'à sa confirmation, 24 heures au plus ; l'ancienne adresse est prévenue, puis n'est
+        plus conservée une fois le changement confirmé.
   \item Liaison avec un compte Google ou Apple : tant que le compte est ouvert, effacée avec
         lui ; connexion en cours : 10 minutes.
   \item Sessions : 30 minutes sans activité et 12 heures au plus ; application installée restée
@@ -188,7 +202,7 @@ recherche » sur la fiche de l'animal).
   \item Journal d'un espace : deux ans, ou jusqu'à la suppression de l'espace. À la suppression
         d'un compte, son nom disparaît du journal ; l'action et sa date y restent.
   \item Copies d'examen et notes : tant que l'école les conserve dans son espace, ou jusqu'à la
-        suppression du compte de l'étudiant.
+        suppression du compte de l'étudiant ou la fermeture de l'école.
 \end{itemize}
 
 \section{Vos droits}\label{art:droits}
@@ -280,7 +294,10 @@ continuent de fonctionner hors ligne. Il vous appartient d'exporter les données
 souhaitez conserver.
 
 \section{Suspension et fin}
-Vous pouvez supprimer votre compte à tout moment (« Mon compte »). L'éditeur peut suspendre ou
+Vous pouvez supprimer votre compte à tout moment (« Mon compte »). Un responsable peut fermer son
+cabinet ou son école : les membres en sont prévenus, et l'espace est effacé définitivement
+30 jours plus tard, sauf annulation. Il lui appartient d'exporter auparavant les données à
+conserver, en particulier celles que la loi lui impose de garder. L'éditeur peut suspendre ou
 désactiver un compte en cas de manquement grave aux présentes conditions, après avoir, sauf
 urgence, invité son titulaire à s'expliquer.
 

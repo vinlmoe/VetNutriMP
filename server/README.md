@@ -151,6 +151,12 @@ server/
   type de compte est une demande, décidée par `POST /admin/accounts/{id}/profession` `{accept}` (liste :
   `GET /admin/profession-requests` ; 409 `no_profession_request`). Inscription d'un enseignant : `school`
   obligatoire. Migration 0014. Tests : `ProfilTest`.
+- **Adresse de connexion** (migration 0033, `User/EmailChanges`) : `POST /account/email` `{email, password, totp?}` → 202,
+  même réponse si l'adresse a déjà un compte (sa boîte est prévenue) ; 5 demandes par jour et par compte, 3 par
+  adresse visée. Un lien de 24 h part à la nouvelle adresse (page `/confirmer-changement`), un avis à l'actuelle.
+  `POST /auth/confirm-email-change` `{token}` change l'adresse et ferme toutes les sessions ; 409 `email_taken`.
+  `DELETE /account/email` annule ; une réinitialisation du mot de passe aussi. `GET /account/profile` rend
+  `emailChange`. Tests : `ChangementAdresseTest`.
 - **Organisations, comptes et serveur depuis l'administration** (migration 0028 ; administrateur validé par
   TOTP) :
   - `GET /admin/workspaces` (cabinets et écoles : membres, responsables actifs, étudiants, clés valides ;
@@ -165,12 +171,25 @@ server/
   - `GET /admin/server` : versions, taille de la base, migrations en attente, dernière purge, courriels et
     `alerts` (`{code, count}`, voir `Admin/ServerStatus`) ; `POST /admin/server/purge`,
     `POST /admin/server/mail-test`, `POST /admin/server/migrate` `{code}` (code TOTP frais, 5 essais par
-    15 min ; sauvegarder la base avant). Table `maintenance_runs` : passages de la purge, 90 jours.
+    15 min ; sauvegarder la base avant), `POST /admin/server/restore-test` (note un essai de restauration réussi ;
+    `restoreTest` dans l'état, alerte `restore_test_due` après 180 jours ; migration 0033). Table `maintenance_runs` : passages de la purge, 90 jours.
 - **Gestion d'un cabinet ou d'une école par ses responsables** : `GET /workspaces/{id}/overview` (nombres),
   `GET /workspaces/{id}/log?before=` (table `workspace_log` : entrées, départs, rôles, clés, étudiants,
   réglages ; identifiants seulement, 730 jours) ; `POST /workspaces/{id}/invitations` avec `email` envoie la
   clé, alors d'une seule utilisation, à cette adresse, qui n'est pas conservée (`emailed` dans la réponse ;
   50 par jour et par compte, 3 par adresse).
+- **Invitation d'une promotion** (migration 0029 ; responsable d'une école) : `POST
+  /workspaces/{id}/invitations/batch` `{emails, expiresAt, batchId?}`, 20 adresses par appel (nombre annoncé par
+  `classInviteSize` de la vue d'ensemble) → `{batchId, results: [{email, status}]}`, `status` : `sent`,
+  `enrolled` (déjà inscrite dans cette école), `invalid`, `limited`, `failed`. Chaque adresse reçoit une clé
+  `etudiant` personnelle ; aucune n'est conservée, et rien ne dit si elle a un compte. Les clés d'un envoi
+  (`invitation_keys.batch_id`) comptent pour une seule entrée dans les listes et se révoquent d'un bloc.
+  Plafond : `invitations.class_daily_max` (300 courriels par responsable et par jour), 3 par adresse ; vérifier
+  aussi la limite d'envoi de l'hébergement avant une grande promotion. Tests : `ClassInvitationsTest`.
+- **Résumé quotidien des administrateurs** (migration 0029, `Admin/AdminDigest`) : la tâche planifiée envoie à
+  chaque administrateur actif, au premier passage après 7 h (heure de Paris), les files d'attente et les alertes
+  du serveur ; rien s'il n'y a rien à faire. Des nombres et des anciennetés, aucun nom. Réglage par compte :
+  `POST /admin/server/digest` `{mail: daily|none}` (`digest` de `GET /admin/server`). Tests : `AdminDigestTest`.
 - **Pilotage et statistiques** : `GET /admin/stats?months=12` (administrateur validé par TOTP ; 1 à 36 mois)
   rend les files d'attente de l'administration (`pending` : nombre et date du plus ancien élément) et des
   statistiques d'usage (`accounts`, `workspaces`, `data`, `catalog`, `teaching`, `research`, `sessions`, et
@@ -213,6 +232,36 @@ server/
   rétrogradations ou désactivations simultanées (comptage par lecture verrouillante,
   verrous toujours pris dans l'ordre administrateurs puis cible).
 - **Espaces** : jamais zéro responsable dont le compte est actif.
+
+### Groupes, sécurité et fermeture d'une organisation, annonces
+
+- **Groupes d'étudiants** (migration 0030, `Exam/StudentGroups`) : `/workspaces/{id}/student-groups` (lecture :
+  vétérinaire et responsable ; écriture : responsable), `…/{groupId}/students {add?, remove?}`,
+  `POST …/students/remove {userIds}` pour désinscrire une promotion. `groupId` dans une clé ou une invitation de
+  promotion inscrit directement dans le groupe. `groupIds` d'un examen le réserve (absent : inchangé ; vide : toute
+  l'école) : un étudiant d'un autre groupe ne le voit pas et ne peut pas y remettre de copie (sorti du groupe après avoir rendu : il garde sa remise, sans pouvoir la remplacer). Un groupe auquel un examen
+  non terminé est réservé ne se supprime pas (409). Tests : `StudentGroupsTest`.
+- **Double authentification exigée** (migration 0031) : `PUT /workspaces/{id}/security {requireTotp, password?, totp?}`
+  (responsable). L'exiger demande de l'avoir soi-même (409 `totp_own_required`) et prend effet 7 jours plus tard
+  (courriel aux membres qui ne l'ont pas) ; ensuite 403 `workspace_totp_required`, sauf pour quitter l'espace. La
+  lever redemande le mot de passe et le code.
+- **Export** : `POST /workspaces/{id}/export {password, totp?}` rend un JSON déchiffré de l'espace (sans le contenu
+  des copies d'examen) ; inscrit au journal de l'espace.
+- **Fermeture** : `POST /workspaces/{id}/closure {password, totp?}` puis effacement définitif après 30 jours par
+  `bin/cron.php` (rappel 7 jours avant) ; `DELETE …/closure` l'annule. Sans tâche planifiée, rien n'est effacé. Un
+  espace retenu (fiches citées ailleurs, groupe de partage sans autre responsable) reste en place et lève l'alerte
+  `closure_blocked` de l'onglet Serveur (`closure_requested` : fermetures à venir). Jamais d'effacement sans un rappel
+  vieux d'au moins 6 jours : l'échéance est repoussée si la tâche planifiée était arrêtée. Responsables retirés ou
+  rétrogradés depuis 30 jours prévenus aussi ; 5 demandes par jour. Une organisation dont des membres ou des étudiants
+  ont été retirés depuis moins de 30 jours ne s'efface pas avec le compte de son responsable (409
+  `organisation_to_close`). Tests : `WorkspaceClosureTest`.
+- **Transmission** : `POST /workspaces/{id}/transfer` `{userId, myRole, password, totp?}` (`myRole` : `veterinaire`,
+  `assistant`, `lecture` ou `leave`) : le membre devient responsable, le compte prend `myRole` ou part. 409
+  `transfer_totp_missing` si l'organisation exige la double authentification et que le membre ne l'a pas. Journal
+  `workspace_transfer`, courriels aux responsables. Tests : `WorkspaceClosureTest`.
+- **Annonces** (migration 0032, `Admin/SiteNotices`) : `GET /notices` est **public** (page de connexion) et ne rend que
+  les annonces en cours ; `/admin/notices` les liste, les publie (`kind` `info` ou `maintenance`, `fr` obligatoire,
+  `en`, `zh`, `startsAt`, `endsAt`) et les retire. Ne rien y écrire de confidentiel. Tests : `SiteNoticesTest`.
 
 ### Défi anti-robot de l'inscription
 
@@ -273,6 +322,16 @@ connexions échues sont purgées (`Purger`, `externalLogins`). Adresses de retou
 `<base_url>/api/v1/auth/external/google/callback` (ID client OAuth « Application Web » de Google) et
 `…/apple/callback` (Services ID « Sign in with Apple », domaine du site déclaré). Tests :
 `tests/Integration/ConnexionExterneTest.php` (faux fournisseur `tests/Support/FauxFournisseurIdentite`).
+
+### Téléchargement et connexion d'une application par le navigateur
+
+- `/telecharger` (page publique) : liens de `GET /downloads`, configuration `downloads` (`latest`, `releases` : GitHub ;
+  `app_store`, `google_play` : fiches des boutiques) ; `null` masque un lien.
+- « Se connecter avec le navigateur » : l'application ouvre `GET /auth/external/vetnutri/start?mode=app&handoff=<empreinte>`,
+  renvoyé vers `/connecter-application`. La personne s'y connecte, saisit le code affiché par l'application :
+  `POST /auth/app-link {handoff, code}` (422 `invalid_code`, 410 après 5 essais ou 10 minutes ; courriel au titulaire).
+  L'application termine par `POST /auth/external/complete`. Rien à configurer ; les deux pages sont servies par
+  `public/.htaccess`. Tests : `ConnexionExterneTest`.
 
 ### Plafond du nombre de requêtes
 
@@ -703,7 +762,7 @@ jour, voir « Mise à jour » plus bas.
    localement avec `php bin/genkey.php` puis envoyée par SFTP), droits 0600. Copier le
    fichier **hors ligne** (coffre, support chiffré) avant toute mise en service : sans
    elle, les données chiffrées de la base sont perdues.
-7. **Migrations** (voir ci-dessous) : `0001` à `0028` ; `php bin/migrate.php --status`
+7. **Migrations** (voir ci-dessous) : `0001` à `0033` ; `php bin/migrate.php --status`
    doit les montrer toutes appliquées.
 8. **Premier administrateur** (voir ci-dessous) : sans lui, personne ne peut valider
    les inscriptions.
@@ -711,7 +770,7 @@ jour, voir « Mise à jour » plus bas.
    `vetnutri/bin/cron.php`, langage PHP 8.x, toutes les heures, journal activé. Purge
    les sessions expirées, les jetons, les anciennes tentatives de connexion, les comptes
    non validés depuis 30 jours et l'historique ancien du catalogue ; vide le contenu des
-   anciennes lignes supprimées (`deletedRows`). Vérifier son journal
+   anciennes lignes supprimées (`deletedRows`) ; envoie le résumé quotidien des administrateurs. Vérifier son journal
    après le premier passage (« Purge : … »).
 10. **Base partagée** : premier import du catalogue (voir « Catalogue partagé : import et
     instantané ») : `exportCatalogRows` sur un poste, envoi du fichier, puis
@@ -734,8 +793,8 @@ jour, voir « Mise à jour » plus bas.
     - `var/catalog/` n'a pas besoin de sauvegarde (un nouvel import le reconstruit) ;
       `var/research/` contient des jeux de données transmis : les garder selon
       l'engagement signé, puis les supprimer ;
-    - essai de restauration sur une base de test avant l'ouverture, puis une fois par
-      an.
+    - essai de restauration sur une base de test avant l'ouverture, puis tous les
+      six mois ; le noter dans l'onglet Serveur de l'administration (alerte sinon).
 
 ### Mise à jour
 
@@ -1199,6 +1258,8 @@ Corps de création :
 | `POST /api/v1/admin/catalog/proposals/{id}/accept` `{rowVersion, content?, response?}` | accepte (avec retouche si `content`) → changement en attente |
 | `POST /api/v1/admin/catalog/proposals/{id}/refuse` `{rowVersion, response}` | refuse (réponse obligatoire) |
 | `POST /api/v1/admin/catalog/proposals/{id}/request-info` `{rowVersion, response}` | demande un complément (`needs_info`) |
+| `GET /api/v1/admin/catalog/fiches?table=&q=&limit=` | recherche dans la base partagée → `{fiches, more}` |
+| `GET /api/v1/admin/catalog/fiches/{table}/{rowId}` | fiche entière → `{content, version, pending}` |
 | `POST /api/v1/admin/catalog/fiches` `{table, content}` | nouvelle fiche partagée → 201 `{pendingChange}` |
 | `POST /api/v1/admin/catalog/fiches/{table}/{rowId}/new-version` `{content}` | nouvelle version directe → 201 |
 | `POST /api/v1/admin/catalog/fiches/{table}/{rowId}/deprecate` `{reason?}` | retrait du marché → 201 |
@@ -1621,7 +1682,7 @@ Code : `src/User/AccountService.php`, `src/Legal/Terms.php`, `src/Routes/account
 `0011_conditions_utilisation.sql` (`users.terms_version`, `users.terms_accepted_at`) ; tests :
 `tests/Integration/CompteRgpdTest.php`. Textes : source `docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex`,
 pages `public/cgu.html`, `public/confidentialite.html` (français), `public/terms.html`,
-`public/privacy.html` (anglais), toutes en version **2026-12-21**. Elles commencent par un commentaire
+`public/privacy.html` (anglais), toutes en version **2026-12-22**. Elles commencent par un commentaire
 HTML invisible rappelant de les faire relire par un juriste ou un DPO : le retirer après relecture.
 
 **Changer de version** : modifier le texte (source LaTeX et les quatre pages), puis la même date dans

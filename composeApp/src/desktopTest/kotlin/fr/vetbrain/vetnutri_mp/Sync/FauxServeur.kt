@@ -252,7 +252,7 @@ class FauxServeur(val espace: String = "ws-1") {
             return repondre(201, """{"status": "pending_email", "message": "Courriel de confirmation envoyé."}""")
         }
         // Connexion par Google ou Apple (ExternalLoginController du serveur, simplifié)
-        if (chemin == "/auth/external/providers") return repondre(200, """{"providers": ["google", "apple"]}""")
+        if (chemin == "/auth/external/providers") return repondre(200, """{"providers": ["google", "apple"], "appLink": true}""")
         if (chemin == "/auth/external/complete" && r.method == HttpMethod.Post) {
             val o = json.parseToJsonElement(corps!!).jsonObject
             connexionsExternes += o

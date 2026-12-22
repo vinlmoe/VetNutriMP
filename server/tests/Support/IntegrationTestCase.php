@@ -74,12 +74,12 @@ abstract class IntegrationTestCase extends TestCase
     protected function createApp(array $config = [], ?Database $db = null, array $services = []): App
     {
         self::$cleMaitresse ??= sodium_crypto_secretbox_keygen();
-        return new App(new Config(array_replace_recursive(self::testConfig(), $config)), [
+        return new App(new Config(array_replace_recursive(self::testConfig(), $config)), $services + [
             'db' => $db ?? self::database(),
             'clock' => $this->clock,
             'mailer' => $this->mailer,
             'masterKeys' => [1 => self::$cleMaitresse],
-        ] + $services);
+        ]);
     }
 
     protected function client(?App $app = null): HttpClient

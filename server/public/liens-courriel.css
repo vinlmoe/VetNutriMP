@@ -11,3 +11,15 @@ input { box-sizing: border-box; width: 100%; padding: .6rem; font-size: 1rem; bo
 .erreur { color: #b3261e; }
 .succes { color: #00777a; font-weight: 600; }
 .aide { color: #52606d; font-size: .9rem; margin-top: 1rem; }
+/* telecharger.html, connecter-application.html */
+main.large { max-width: 34rem; }
+h3 { font-size: 1rem; margin: 1.5rem 0 .25rem; }
+section { border-top: 1px solid #e4e7eb; margin-top: 1rem; }
+section h3 { margin-top: 1rem; }
+section p { margin: .25rem 0; }
+section .bouton { margin-top: .5rem; }
+a { color: #00777a; }
+a.bouton { color: #fff; }
+.secondaire, a.secondaire { color: #00777a; background: #fff; box-shadow: inset 0 0 0 1px #00777a; }
+.code { font-family: monospace; font-size: 1.5rem; letter-spacing: .1em; text-align: center; text-transform: uppercase; }
+[hidden] { display: none !important; }

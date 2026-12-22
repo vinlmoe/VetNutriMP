@@ -46,7 +46,7 @@ final class WorkspaceOverview
             ),
             'students' => $this->nombre('SELECT COUNT(*) FROM school_students WHERE workspace_id = ?', [$workspaceId]),
             'activeKeys' => $this->nombre(
-                'SELECT COUNT(*) FROM invitation_keys WHERE workspace_id = ? AND revoked_at IS NULL AND expires_at > ? AND uses < max_uses',
+                'SELECT COUNT(DISTINCT COALESCE(batch_id, id)) FROM invitation_keys WHERE workspace_id = ? AND revoked_at IS NULL AND expires_at > ? AND uses < max_uses',
                 [$workspaceId, Dates::toDb($maintenant)]
             ),
             'animals' => $this->nombre('SELECT COUNT(*) FROM `ANIMALS` WHERE workspace_id = ? AND deleted = 0', [$workspaceId]),
@@ -55,6 +55,19 @@ final class WorkspaceOverview
                 'SELECT COUNT(*) FROM `CONSULTATIONS` WHERE workspace_id = ? AND deleted = 0 AND created_at >= ?',
                 [$workspaceId, $depuis30]
             ),
+            // Adresses acceptées par appel de …/invitations/batch (école) ; absent : serveur antérieur.
+            'classInviteSize' => ClassInvitations::PAR_APPEL,
+            // Membres sans double authentification, et délai laissé quand elle devient exigée ;
+            // absents : serveur antérieur, sans ce réglage ni la fermeture d'une organisation.
+            'withoutTotp' => $this->nombre(
+                "SELECT COUNT(*) FROM workspace_members m JOIN users u ON u.id = m.user_id
+                 WHERE m.workspace_id = ? AND u.status = 'active' AND u.totp_enabled = 0",
+                [$workspaceId]
+            ),
+            'totpGraceDays' => WorkspaceService::DELAI_TOTP_JOURS,
+            'closureDelayDays' => WorkspaceClosure::DELAI_JOURS,
+            // Groupes d'étudiants de l'école ; absent : serveur antérieur.
+            'studentGroups' => $this->nombre('SELECT COUNT(*) FROM student_groups WHERE workspace_id = ?', [$workspaceId]),
             'exams' => $this->nombre('SELECT COUNT(*) FROM exams WHERE workspace_id = ?', [$workspaceId]),
             'lastActivityAt' => str_starts_with($derniere, '1970') ? null : Dates::dbToIso($derniere),
         ];

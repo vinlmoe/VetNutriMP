@@ -14,6 +14,8 @@ final class Membership
         public readonly string $workspaceType,
         public readonly string $userId,
         public readonly string $role,
+        /** L'espace exige la double authentification, que ce compte n'a pas activée (Access). */
+        public readonly bool $totpMissing = false,
     ) {
     }
 

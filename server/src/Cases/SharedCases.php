@@ -317,8 +317,9 @@ final class SharedCases
             $commun = $this->db->fetchValue(
                 "SELECT 1 FROM workspace_members a JOIN workspace_members b ON b.workspace_id = a.workspace_id
                  JOIN workspaces w ON w.id = a.workspace_id JOIN users u ON u.id = b.user_id
-                 WHERE a.user_id = ? AND b.user_id = ? AND w.type IN ('cabinet', 'ecole') AND u.status = 'active' LIMIT 1",
-                [$userId, $c]
+                 WHERE a.user_id = ? AND b.user_id = ? AND w.type IN ('cabinet', 'ecole') AND u.status = 'active'
+                   AND (w.totp_required_from IS NULL OR w.totp_required_from > ? OR u.totp_enabled = 1) LIMIT 1",
+                [$userId, $c, Dates::toDb($this->clock->now())]
             );
             if ($commun === null) {
                 continue;
@@ -357,7 +358,11 @@ final class SharedCases
     public function setImportWorkspace(string $userId, ?string $espace): ?string
     {
         if ($espace !== null) {
-            $role = $this->db->fetchValue('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [$espace, $userId]);
+            $role = $this->db->fetchValue(
+                'SELECT m.role FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id JOIN users u ON u.id = m.user_id
+                 WHERE m.workspace_id = ? AND m.user_id = ? AND (w.totp_required_from IS NULL OR w.totp_required_from > ? OR u.totp_enabled = 1)',
+                [$espace, $userId, Dates::toDb($this->clock->now())]
+            );
             if (!is_string($role) || $role === 'lecture') {
                 throw ApiException::validation('Espace inconnu, ou en lecture seule.', 'importWorkspaceId');
             }

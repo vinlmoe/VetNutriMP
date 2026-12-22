@@ -511,6 +511,56 @@ final class Fiches
         return ['tables' => $tables, 'summary' => $total];
     }
 
+    /** Colonnes lues par la recherche : la première non vide nomme la fiche. */
+    private const COLONNES_RECHERCHE = [
+        'FOOD' => ['nameDef', 'name', 'brand', 'gamme'],
+        'REFERENCE_EV' => ['nom'],
+        'EQUATIONS' => ['name', 'description'],
+        'BIBLIO_REFS' => ['completeRef', 'firstAuthor'],
+        'CUSTOM_NUTRIENTS' => ['displayName', 'label'],
+    ];
+
+    /**
+     * Fiches en vigueur de la base partagée dont le nom (ou la marque, l'auteur…) contient chaque
+     * mot cherché, sans tenir compte de la casse ni des accents. $texte vide : les premières.
+     *
+     * @return array{fiches: list<array<string, mixed>>, more: bool}
+     */
+    public function searchShared(string $table, string $texte, int $limite): array
+    {
+        $colonnes = self::COLONNES_RECHERCHE[$table];
+        $id = self::q(self::idColumn($table));
+        $champ = "CONVERT(CONCAT_WS(' ', " . implode(', ', array_map(self::q(...), $colonnes)) . ') USING utf8mb4) COLLATE utf8mb4_unicode_ci';
+        $conditions = ["f.`workspace_scope` = ''", 'f.`deleted` = 0', 'f.`deprecated` = 0'];
+        $parametres = [];
+        foreach (array_slice(preg_split('/\s+/u', trim($texte), -1, PREG_SPLIT_NO_EMPTY) ?: [], 0, 8) as $mot) {
+            $conditions[] = $champ . ' LIKE ?';
+            $parametres[] = '%' . addcslashes(mb_substr($mot, 0, 100), '\\%_') . '%';
+        }
+        $lignes = $this->db->fetchAll(
+            'SELECT f.*, (SELECT COUNT(*) FROM catalog_pending_changes p WHERE p.target_table = ? AND p.fiche_key = f.' . $id . ') AS en_attente
+             FROM ' . self::q($table) . ' f WHERE ' . implode(' AND ', $conditions)
+            . ' ORDER BY ' . self::q($colonnes[0]) . ', ' . $id . ' LIMIT ' . ($limite + 1),
+            [$table, ...$parametres]
+        );
+        $fiches = array_map(static function (array $l) use ($table, $colonnes): array {
+            $textes = array_values(array_unique(array_filter(
+                array_map(static fn (string $c): string => trim((string) ($l[$c] ?? '')), $colonnes),
+                static fn (string $t): bool => $t !== ''
+            )));
+            $rowId = (string) $l[self::idColumn($table)];
+            return [
+                'table' => $table,
+                'rowId' => $rowId,
+                'label' => self::extrait($textes[0] ?? $rowId),
+                'detail' => count($textes) < 2 ? null : self::extrait(implode(' · ', array_slice($textes, 1))),
+                'version' => (int) $l['version'],
+                'pending' => (int) $l['en_attente'] > 0,
+            ];
+        }, array_slice($lignes, 0, $limite));
+        return ['fiches' => $fiches, 'more' => count($lignes) > $limite];
+    }
+
     // --- Outils ---------------------------------------------------------------
 
     /**

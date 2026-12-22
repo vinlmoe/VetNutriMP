@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -40,10 +41,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
 import fr.vetbrain.vetnutri_mp.Compte.CleInvitation
+import fr.vetbrain.vetnutri_mp.Compte.EtatInvitation
 import fr.vetbrain.vetnutri_mp.Compte.MembreEspace
 import fr.vetbrain.vetnutri_mp.Compte.RoleEspace
 import fr.vetbrain.vetnutri_mp.Compte.TypeOrganisation
-import fr.vetbrain.vetnutri_mp.Examens.EtudiantInscrit
+import fr.vetbrain.vetnutri_mp.ExcelPlatform.openCsvFileForImport
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Sync.EspaceApi
 import fr.vetbrain.vetnutri_mp.Sync.SynchronisationService
@@ -55,6 +57,7 @@ import fr.vetbrain.vetnutri_mp.ViewModel.EcranMembresEspace
 import fr.vetbrain.vetnutri_mp.ViewModel.MembresEspaceViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.SectionEspace
 import fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel
+import fr.vetbrain.vetnutri_mp.exportJsonToFile
 
 private fun libelleRole(role: String, typeEspace: String): String = translate(RoleEspace.cleLibelle(role, typeEspace))
 
@@ -66,7 +69,7 @@ private fun libelleRole(role: String, typeEspace: String): String = translate(Ro
 fun SectionMembresEspaces(synchronisation: SynchronisationService) {
     val etatSync by synchronisation.etat.collectAsState()
     val viewModel = rememberViewModel(synchronisation, etatSync.sessionOuverte, etatSync.compte?.id) {
-        MembresEspaceViewModel({ synchronisation.membres() }, { synchronisation.rechargerEspaces() })
+        MembresEspaceViewModel({ synchronisation.membres() }, { synchronisation.rechargerEspaces() }, enregistrer = ::exportJsonToFile)
     }
     val ecran by viewModel.ecran.collectAsState()
     LaunchedEffect(viewModel) { viewModel.charger() }
@@ -111,7 +114,7 @@ fun SectionMembresEspaces(synchronisation: SynchronisationService) {
 fun OrganisationsEnPage(synchronisation: SynchronisationService, types: Set<String>, modifier: Modifier = Modifier) {
     val etatSync by synchronisation.etat.collectAsState()
     val viewModel = rememberViewModel(synchronisation, etatSync.sessionOuverte, etatSync.compte?.id, "page") {
-        MembresEspaceViewModel({ synchronisation.membres() }, { synchronisation.rechargerEspaces() })
+        MembresEspaceViewModel({ synchronisation.membres() }, { synchronisation.rechargerEspaces() }, enregistrer = ::exportJsonToFile)
     }
     val ecran by viewModel.ecran.collectAsState()
     LaunchedEffect(viewModel) { viewModel.charger() }
@@ -200,13 +203,16 @@ fun GestionEspace(
             }
         }
         ecran.message?.let { Text(it, color = VetNutriColors.Primary, style = MaterialTheme.typography.body2) }
-        ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
+        // Dans le dialogue du mot de passe, l'erreur s'affiche là-bas
+        if (ecran.actionProtegee == null) ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
+        AvisFermeture(espace, ecran, viewModel)
         when (ecran.section) {
             SectionEspace.APERCU -> SectionApercu(espace, ecran, viewModel)
             SectionEspace.MEMBRES -> SectionMembres(espace, ecran, viewModel, monId, espaceUtiliseId)
             SectionEspace.INVITATIONS -> SectionInvitations(espace, ecran, viewModel)
             SectionEspace.ETUDIANTS -> SectionEtudiants(espace, ecran, viewModel)
             SectionEspace.IDENTITE -> SectionIdentite(espace, ecran, viewModel)
+            SectionEspace.SECURITE -> SectionSecurite(espace, ecran, viewModel, monId, espaceUtiliseId)
             SectionEspace.JOURNAL -> SectionJournal(espace, ecran, viewModel)
         }
     }
@@ -272,7 +278,7 @@ private fun SectionIdentite(espace: EspaceApi, ecran: EcranMembresEspace, viewMo
 
 /** Recherche dans une liste assez longue pour en avoir besoin. */
 @Composable
-private fun ChampRechercheListe(total: Int, valeur: String, onChange: (String) -> Unit) {
+internal fun ChampRechercheListe(total: Int, valeur: String, onChange: (String) -> Unit) {
     if (total < RECHERCHE_A_PARTIR_DE) return
     OutlinedTextField(
             value = valeur, onValueChange = { onChange(it.take(200)) }, singleLine = true,
@@ -318,7 +324,7 @@ private fun SectionMembres(
 
 /** Confirmation d'une action destructive ; [cleTitre] nomme aussi le bouton. */
 @Composable
-private fun Confirmation(cleTitre: String, message: String, onFermer: () -> Unit, onConfirmer: () -> Unit) {
+internal fun Confirmation(cleTitre: String, message: String, onFermer: () -> Unit, onConfirmer: () -> Unit) {
     ConfirmDialog(
             title = translate(cleTitre), message = message,
             onConfirm = { onConfirmer(); onFermer() }, onDismiss = onFermer,
@@ -340,12 +346,13 @@ private fun SectionInvitations(espace: EspaceApi, ecran: EcranMembresEspace, vie
         }
     }
     FormulaireCle(espace, ecran, viewModel)
+    if (ecran.promotionPossible) FormulairePromotion(espace, ecran, viewModel)
     if (ecran.cles.isNotEmpty()) Text(translate("membres.cle.titre"), style = MaterialTheme.typography.subtitle2, fontWeight = FontWeight.Bold)
     ecran.cles.forEach { cle ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                     listOfNotNull(
-                            libelleRole(cle.role, espace.type),
+                            if (cle.batch) translate("membres.promotion.cles", dateHeureIsoLisible(cle.createdAt)) else libelleRole(cle.role, espace.type),
                             translate("membres.cle.utilisations", cle.uses.toString(), cle.maxUses.toString()),
                             when {
                                 cle.revoquee -> translate("membres.cle.etat.revoquee")
@@ -363,44 +370,7 @@ private fun SectionInvitations(espace: EspaceApi, ecran: EcranMembresEspace, vie
         }
     }
     aRevoquer?.let { cle ->
-        Confirmation("membres.cle.revoquer", translate("membres.cle.revoquer.confirmer"), { aRevoquer = null }) { viewModel.revoquerCle(cle) }
-    }
-}
-
-/** Étudiants inscrits d'une école : recherche et désinscription. */
-@Composable
-private fun SectionEtudiants(espace: EspaceApi, ecran: EcranMembresEspace, viewModel: MembresEspaceViewModel) {
-    var recherche by remember(espace.id) { mutableStateOf("") }
-    var aRetirer by remember(espace.id) { mutableStateOf<EtudiantInscrit?>(null) }
-    val inscrits = ecran.etudiants ?: return
-    Text(translate("membres.etudiants.aide"), style = MaterialTheme.typography.caption)
-    if (inscrits.isEmpty()) Text(translate("membres.etudiants.aucun"), style = MaterialTheme.typography.body2)
-    ChampRechercheListe(inscrits.size, recherche) { recherche = it }
-    val trouves = inscrits.filter { Recherche.correspond(recherche, it.displayName, it.email, it.studentNumber) }
-    CompteRecherche(trouves.size, inscrits.size)
-    trouves.forEach { etudiant ->
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(etudiant.displayName, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Bold)
-                Text(
-                        listOfNotNull(
-                                etudiant.studentNumber?.takeIf { it.isNotBlank() }?.let { translate("membres.etudiant.numero", it) },
-                                etudiant.email,
-                                etudiant.enrolledAt?.let { translate("membres.etudiant.inscrit", dateHeureIsoLisible(it)) }
-                        ).joinToString(" · "),
-                        style = MaterialTheme.typography.caption
-                )
-            }
-            TextButton(onClick = { aRetirer = etudiant }, enabled = !ecran.chargement) {
-                Text(translate("membres.etudiant.retirer"), color = VetNutriColors.Error)
-            }
-        }
-        Divider()
-    }
-    aRetirer?.let { etudiant ->
-        Confirmation("membres.etudiant.retirer", translate("membres.etudiant.retirer.confirmer", etudiant.displayName, espace.name), { aRetirer = null }) {
-            viewModel.retirerEtudiant(etudiant)
-        }
+        Confirmation("membres.cle.revoquer", translate(if (cle.batch) "membres.promotion.revoquer" else "membres.cle.revoquer.confirmer"), { aRevoquer = null }) { viewModel.revoquerCle(cle) }
     }
 }
 
@@ -416,7 +386,8 @@ private fun SectionJournal(espace: EspaceApi, ecran: EcranMembresEspace, viewMod
                     listOfNotNull(
                             libelle("membres.journal.action", entree.action),
                             entree.targetName,
-                            entree.role?.let { libelleRole(it, espace.type) }
+                            entree.role?.let { libelleRole(it, espace.type) },
+                            entree.nombre?.let { translate(if (entree.action.startsWith("student_")) "membres.etudiants.nombre" else "membres.promotion.adresses", it.toString()) }
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.body2
             )
@@ -478,7 +449,8 @@ private fun LigneMembre(
                     listOfNotNull(
                             libelleRole(membre.role, espace.type),
                             membre.profession.takeIf { it.isNotBlank() }
-                                    ?.let { translate("membres.typeCompte", translate("web.inscription.profession.$it")) }
+                                    ?.let { translate("membres.typeCompte", translate("web.inscription.profession.$it")) },
+                            membre.totpEnabled?.let { translate(if (it) "membres.totp.active" else "membres.totp.absente") }
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.caption
             )
@@ -504,6 +476,76 @@ private fun LigneMembre(
     }
 }
 
+/** Invitation d'une promotion : liste collée ou lue dans un CSV, vérifiée avant l'envoi, puis bilan. */
+@Composable
+private fun FormulairePromotion(espace: EspaceApi, ecran: EcranMembresEspace, viewModel: MembresEspaceViewModel) {
+    val promotion = ecran.promotion
+    var ouvert by remember(espace.id) { mutableStateOf(false) }
+    var jours by remember(espace.id) { mutableStateOf("60") }
+    var aConfirmer by remember(espace.id) { mutableStateOf(false) }
+    var groupeId by remember(espace.id) { mutableStateOf<String?>(null) }
+    if (!ouvert) {
+        OutlinedButton(onClick = { ouvert = true }) { Text(translate("membres.promotion.titre")) }
+        return
+    }
+    val libre = !ecran.chargement
+    val nombre = promotion.liste.valides.size
+    Card(elevation = 0.dp, border = BorderStroke(1.dp, VetNutriColors.Primary.copy(alpha = 0.4f)), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(AppSizes.paddingSmall), verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+            Text(translate("membres.promotion.titre"), style = MaterialTheme.typography.subtitle2, fontWeight = FontWeight.Bold)
+            Text(translate("membres.promotion.aide"), style = MaterialTheme.typography.caption)
+            OutlinedTextField(
+                    value = promotion.texte, onValueChange = viewModel::saisirPromotion, enabled = libre,
+                    label = { Text(translate("membres.promotion.liste")) }, modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp, max = 220.dp)
+            )
+            FlowRow(
+                    Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall),
+                    itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(onClick = { viewModel.lirePromotion { openCsvFileForImport() } }, enabled = libre) {
+                    Text(translate("membres.promotion.fichier"))
+                }
+                OutlinedTextField(
+                        value = jours, onValueChange = { jours = it.filter(Char::isDigit).take(3) }, singleLine = true,
+                        label = { Text(translate("membres.cle.jours")) }, modifier = Modifier.width(110.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+                ChoixGroupe(ecran, groupeId) { groupeId = it }
+                Button(
+                        onClick = { aConfirmer = true }, enabled = libre && nombre > 0,
+                        colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
+                ) { Text(translate("membres.promotion.envoyer", nombre.toString())) }
+            }
+            promotion.liste.invalides.takeIf { it.isNotEmpty() }?.let { invalides ->
+                Text(
+                        translate("membres.promotion.aCorriger", invalides.take(5).joinToString(", ") + if (invalides.size > 5) "…" else ""),
+                        style = MaterialTheme.typography.caption, color = VetNutriColors.Error
+                )
+            }
+            promotion.avancement?.let { (faites, total) ->
+                LinearProgressIndicator(faites / total.toFloat(), Modifier.fillMaxWidth(), color = VetNutriColors.Primary)
+                Text(translate("membres.promotion.avancement", faites.toString(), total.toString()), style = MaterialTheme.typography.caption)
+            }
+            if (promotion.avancement == null) {
+                promotion.bilan.forEach { (etat, n) ->
+                    Text(
+                            translate("membres.promotion.bilan.$etat", n.toString()), style = MaterialTheme.typography.body2,
+                            color = if (etat in EtatInvitation.A_REPRENDRE) VetNutriColors.Error else MaterialTheme.colors.onSurface
+                    )
+                }
+                if (promotion.bilan.isNotEmpty() && promotion.texte.isNotBlank()) {
+                    Text(translate("membres.promotion.reste"), style = MaterialTheme.typography.caption)
+                }
+            }
+        }
+    }
+    if (aConfirmer) {
+        Confirmation("membres.promotion.titre", translate("membres.promotion.confirmer", nombre.toString(), espace.name), { aConfirmer = false }) {
+            viewModel.inviterPromotion(jours.toIntOrNull() ?: 0, groupeId)
+        }
+    }
+}
+
 /** Nouvelle clé d'invitation : rôle donné, durée de validité, nombre d'utilisations, ou envoi à une adresse. */
 @Composable
 private fun FormulaireCle(espace: EspaceApi, ecran: EcranMembresEspace, viewModel: MembresEspaceViewModel) {
@@ -511,6 +553,7 @@ private fun FormulaireCle(espace: EspaceApi, ecran: EcranMembresEspace, viewMode
     var jours by remember(espace.id) { mutableStateOf("30") }
     var utilisations by remember(espace.id) { mutableStateOf("1") }
     var courriel by remember(espace.id) { mutableStateOf("") }
+    var groupeId by remember(espace.id) { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
     val parCourriel = courriel.isNotBlank()
     OutlinedTextField(
@@ -536,6 +579,7 @@ private fun FormulaireCle(espace: EspaceApi, ecran: EcranMembresEspace, viewMode
                 label = { Text(translate("membres.cle.jours")) }, modifier = Modifier.width(110.dp),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
         )
+        if (role == RoleEspace.ETUDIANT) ChoixGroupe(ecran, groupeId) { groupeId = it }
         // Envoyée à une adresse, la clé ne sert qu'une fois
         if (!parCourriel) OutlinedTextField(
                 value = utilisations, onValueChange = { utilisations = it.filter(Char::isDigit).take(5) }, singleLine = true,
@@ -545,10 +589,18 @@ private fun FormulaireCle(espace: EspaceApi, ecran: EcranMembresEspace, viewMode
     }
     Button(
             onClick = {
-                viewModel.creerCle(role, jours.toIntOrNull() ?: 0, if (parCourriel) 1 else utilisations.toIntOrNull() ?: 0, courriel)
+                viewModel.creerCle(role, jours.toIntOrNull() ?: 0, if (parCourriel) 1 else utilisations.toIntOrNull() ?: 0, courriel, groupeId)
                 courriel = ""
             },
             enabled = !ecran.chargement,
             colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
     ) { Text(translate(if (parCourriel) "membres.cle.inviter" else "membres.cle.creer")) }
+}
+
+/** Groupe où entrent les étudiants invités ; rien sans groupe dans l'école. */
+@Composable
+private fun ChoixGroupe(ecran: EcranMembresEspace, groupeId: String?, onChoisir: (String?) -> Unit) {
+    if (ecran.groupes.isEmpty()) return
+    val aucun = translate("membres.groupe.aucun")
+    MenuGroupes(ecran.groupes.firstOrNull { it.id == groupeId }?.name ?: aucun, ecran.groupes, !ecran.chargement, aucun) { onChoisir(it?.id) }
 }

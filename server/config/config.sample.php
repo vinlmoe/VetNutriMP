@@ -114,6 +114,12 @@ return [
         'max_row_bytes' => 8388608,
     ],
 
+    'invitations' => [
+        // Courriels d'invitation d'une promotion par responsable et par jour
+        // (l'hébergeur peut limiter les envois d'un site : voir son offre).
+        'class_daily_max' => 300,
+    ],
+
     'admin' => [
         // Secondes pendant lesquelles les agrégats du pilotage (nombres de tout le
         // site) sont gardés dans var/cache ; les files d'attente se relisent
@@ -178,6 +184,14 @@ return [
         // Cache des clés publiques des fournisseurs ('' : dossier var/jwks du serveur, hors racine web ;
         // null : aucun). Jamais un dossier que d'autres comptes peuvent écrire.
         'jwks_cache_dir' => '',
+    ],
+
+    // Page publique /telecharger. Un lien à null n'est pas proposé.
+    'downloads' => [
+        'latest' => 'https://github.com/vinlmoe/VetNutriMP/releases/latest',
+        'releases' => 'https://github.com/vinlmoe/VetNutriMP/releases',
+        'app_store' => 'https://apps.apple.com/app/id6751589592',
+        'google_play' => 'https://play.google.com/store/apps/details?id=fr.vetbrain.vetnutri_mp',
     ],
 
     'maintenance' => [

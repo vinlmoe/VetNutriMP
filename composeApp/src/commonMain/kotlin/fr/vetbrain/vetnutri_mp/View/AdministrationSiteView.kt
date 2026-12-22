@@ -113,10 +113,13 @@ fun AdministrationSiteView(viewModel: AdministrationSiteViewModel, onNavigateBac
     LaunchedEffect(onglet) {
         // Retour au pilotage : les décisions prises dans les autres onglets ont changé les files.
         if (onglet == ONGLET_PILOTAGE && ecran.statistiques != null) viewModel.chargerStatistiques()
+        if (onglet == ONGLET_CATALOGUE && ecran.fichesPartagees == null) viewModel.chercherFiches(ecran.tableFiches, ecran.texteFiches)
         if (onglet == ONGLET_RECHERCHE) viewModel.chargerRecherche()
         if (onglet == ONGLET_JOURNAL && ecran.journal.isEmpty()) viewModel.chargerJournal()
         if (onglet == ONGLET_CLES && ecran.invitations.isEmpty()) viewModel.chargerInvitations()
         if (onglet == ONGLET_ORGANISATIONS && ecran.organisations == null) viewModel.chargerOrganisations()
+        // Ouvert depuis le pilotage, l'état du serveur est déjà lu, mais pas les annonces.
+        if (onglet == ONGLET_SERVEUR && ecran.annonces == null) viewModel.chargerServeur()
     }
     // Onglet Organisations : les demandes de création, ou les organisations existantes
     var demandesAffichees by remember { mutableStateOf(false) }
@@ -126,6 +129,10 @@ fun AdministrationSiteView(viewModel: AdministrationSiteViewModel, onNavigateBac
     // Proposition ouverte : sa revue occupe tout l'écran, le retour ramène à la liste.
     ecran.comparaison?.let {
         RevuePropositionView(it, ecran, viewModel)
+        return
+    }
+    ecran.ficheOuverte?.let {
+        FichePartageeView(it, ecran, viewModel)
         return
     }
 
@@ -790,6 +797,8 @@ private fun OngletCatalogue(viewModel: AdministrationSiteViewModel, ecran: Ecran
             )
         }
     }
+
+    ecran.fichesPartagees?.let { CarteFichesPartagees(it, ecran, viewModel) }
 
     if (aPublier) {
         ConfirmDialog(

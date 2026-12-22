@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Administration
 
+import fr.vetbrain.vetnutri_mp.Compte.AnnonceSite
+import fr.vetbrain.vetnutri_mp.Compte.ReponseAnnonces
 import fr.vetbrain.vetnutri_mp.Compte.DemandeOrganisation
 import fr.vetbrain.vetnutri_mp.Examens.AppelApi
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
@@ -16,6 +18,8 @@ import fr.vetbrain.vetnutri_mp.Data.NatureChangement
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * Administration du site par un compte administrateur dont la session est validée par la double
@@ -80,6 +84,18 @@ interface ServiceAdministration {
     suspend fun refuserProposition(propositionId: String, versionLue: Int, reponse: String)
 
     suspend fun demanderComplement(propositionId: String, versionLue: Int, reponse: String)
+
+    /** Fiches en vigueur de la base partagée dont le nom contient [texte] (vide : les premières). 404 : serveur antérieur. */
+    suspend fun fichesPartagees(table: String, texte: String): FichesPartagees
+
+    /** Fiche partagée entière, pour la corriger. */
+    suspend fun fichePartagee(table: String, rowId: String): ContenuFichePartagee
+
+    /** Nouvelle version d'une fiche partagée ([contenu] : `{table, rowId, rows}`), en attente de publication. */
+    suspend fun nouvelleVersionFiche(table: String, rowId: String, contenu: JsonObject)
+
+    /** Retrait d'une fiche partagée, sans remplaçante, en attente de publication ; [motif] facultatif. */
+    suspend fun retirerFiche(table: String, rowId: String, motif: String)
 
     /** Changements décidés mais pas encore publiés. */
     suspend fun changementsEnAttente(): List<ChangementEnAttente>
@@ -161,6 +177,13 @@ interface ServiceAdministration {
 
     suspend fun retirerMembre(organisationId: String, compteId: String): DetailOrganisation
 
+    /** Annonces du site, passées comprises, les plus récentes d'abord. 404 : serveur antérieur. */
+    suspend fun annonces(): List<AnnonceSite>
+
+    /** Publie une annonce ; [debut] null : tout de suite. Dates ISO 8601. */
+    suspend fun publierAnnonce(nature: String, fr: String, en: String, zh: String, debut: String?, fin: String): AnnonceSite
+    suspend fun retirerAnnonce(annonceId: String)
+
     /** État technique et alertes. 404 : serveur antérieur. */
     suspend fun etatServeur(): EtatServeur
 
@@ -169,6 +192,12 @@ interface ServiceAdministration {
 
     /** Envoie un courriel d'essai à l'administrateur ; faux si l'envoi a échoué. */
     suspend fun essayerCourriel(): Boolean
+
+    /** Note qu'une sauvegarde vient d'être restaurée avec succès sur une base d'essai. */
+    suspend fun noterEssaiRestauration(): EssaiRestauration?
+
+    /** Active ou coupe le résumé quotidien de l'administrateur connecté. */
+    suspend fun reglerResume(actif: Boolean): ResumeQuotidien?
 
     /** Applique les migrations en attente ; [code] : code de double authentification frais (403 `totp_invalid`). */
     suspend fun appliquerMigrations(code: String): List<String>
@@ -412,6 +441,24 @@ data class ChangementEnAttente(
         val createdAt: String? = null
 )
 
+/** Fiche de la base partagée trouvée par une recherche ; [pending] : un changement attend la publication. */
+@Serializable
+data class FichePartageeResume(
+        val table: String,
+        val rowId: String,
+        val label: String = "",
+        val detail: String? = null,
+        val version: Int = 0,
+        val pending: Boolean = false
+)
+
+/** [more] : d'autres fiches correspondent, la recherche est à préciser. */
+@Serializable
+data class FichesPartagees(val fiches: List<FichePartageeResume> = emptyList(), val more: Boolean = false)
+
+@Serializable
+data class ContenuFichePartagee(val content: JsonObject, val version: Int = 0, val pending: Boolean = false)
+
 @Serializable
 data class Publication(val version: Int = 0, val publishedAt: String? = null, val changes: Int = 0)
 
@@ -517,6 +564,23 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
     override suspend fun changementsEnAttente(): List<ChangementEnAttente> =
             lire("GET", "/admin/catalog/pending", ReponseChangements.serializer()).changes
 
+    override suspend fun fichesPartagees(table: String, texte: String): FichesPartagees =
+            lire("GET", "/admin/catalog/fiches?table=${table.encodeURLParameter()}&q=${texte.trim().encodeURLParameter()}&limit=50", FichesPartagees.serializer())
+
+    private fun cheminFiche(table: String, rowId: String) = "/admin/catalog/fiches/${id(table)}/${id(rowId)}"
+
+    override suspend fun fichePartagee(table: String, rowId: String): ContenuFichePartagee =
+            lire("GET", cheminFiche(table, rowId), ContenuFichePartagee.serializer())
+
+    override suspend fun nouvelleVersionFiche(table: String, rowId: String, contenu: JsonObject) {
+        api.appelJson("POST", cheminFiche(table, rowId) + "/new-version", buildJsonObject { put("content", contenu) }.toString())
+    }
+
+    override suspend fun retirerFiche(table: String, rowId: String, motif: String) {
+        api.appelJson("POST", cheminFiche(table, rowId) + "/deprecate",
+                buildJsonObject { motif.trim().takeIf { it.isNotEmpty() }?.let { put("reason", it) } }.toString())
+    }
+
     override suspend fun annulerChangement(changementId: Long) {
         api.appelJson("DELETE", "/admin/catalog/pending/$changementId", null)
     }
@@ -578,6 +642,22 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
     override suspend fun retirerMembre(organisationId: String, compteId: String): DetailOrganisation =
             lire("DELETE", "/admin/workspaces/${id(organisationId)}/members/${id(compteId)}", DetailOrganisation.serializer())
 
+    override suspend fun annonces(): List<AnnonceSite> =
+            lire("GET", "/admin/notices", ReponseAnnonces.serializer()).notices
+
+    override suspend fun publierAnnonce(nature: String, fr: String, en: String, zh: String, debut: String?, fin: String): AnnonceSite = lire(
+            "POST", "/admin/notices", AnnonceSite.serializer(),
+            buildJsonObject {
+                put("kind", nature); put("fr", fr); put("en", en); put("zh", zh)
+                debut?.let { put("startsAt", it) }
+                put("endsAt", fin)
+            }.toString()
+    )
+
+    override suspend fun retirerAnnonce(annonceId: String) {
+        api.appelJson("DELETE", "/admin/notices/${annonceId.encodeURLPathPart()}", null)
+    }
+
     override suspend fun etatServeur(): EtatServeur = lire("GET", "/admin/server", EtatServeur.serializer())
 
     override suspend fun purger(): Map<String, Int> =
@@ -585,6 +665,13 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
 
     override suspend fun essayerCourriel(): Boolean =
             lire("POST", "/admin/server/mail-test", ReponseCourriel.serializer(), "{}").sent
+
+    override suspend fun noterEssaiRestauration(): EssaiRestauration? =
+            lire("POST", "/admin/server/restore-test", ReponseEssai.serializer(), "{}").restoreTest
+
+    override suspend fun reglerResume(actif: Boolean): ResumeQuotidien? =
+            lire("POST", "/admin/server/digest", ReponseResume.serializer(),
+                    corps(CorpsResume.serializer(), CorpsResume(if (actif) ResumeQuotidien.QUOTIDIEN else ResumeQuotidien.AUCUN))).digest
 
     override suspend fun appliquerMigrations(code: String): List<String> =
             lire("POST", "/admin/server/migrate", ReponseMigrations.serializer(), corps(CorpsCode.serializer(), CorpsCode(code.trim()))).applied
@@ -603,6 +690,15 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
 
     @Serializable
     private data class ReponseCourriel(val sent: Boolean = false)
+
+    @Serializable
+    private data class ReponseEssai(val restoreTest: EssaiRestauration? = null)
+
+    @Serializable
+    private data class CorpsResume(val mail: String)
+
+    @Serializable
+    private data class ReponseResume(val digest: ResumeQuotidien? = null)
 
     @Serializable
     private data class ReponseMigrations(val applied: List<String> = emptyList())

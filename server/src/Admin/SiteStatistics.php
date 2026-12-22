@@ -60,7 +60,7 @@ final class SiteStatistics
         return [
             'generatedAt' => Dates::toIso($maintenant),
             'months' => $mois,
-            'pending' => $this->enAttente(),
+            'pending' => $this->pending(),
         ] + $this->agregats($maintenant, $mois);
     }
 
@@ -106,7 +106,7 @@ final class SiteStatistics
      *
      * @return array<string, array{count: int, oldestAt: string|null}>
      */
-    private function enAttente(): array
+    public function pending(): array
     {
         return [
             'accounts' => $this->file("SELECT COUNT(*) AS n, MIN(created_at) AS d FROM users WHERE status = 'pending_admin'"),

@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Compte.AnnonceSite
+import fr.vetbrain.vetnutri_mp.Compte.NatureAnnonce
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,9 +10,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.Button
 import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Card
+import androidx.compose.material.Checkbox
 import androidx.compose.material.Divider
 import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
@@ -28,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Administration.AlerteServeur
@@ -106,6 +111,7 @@ internal fun OngletServeur(viewModel: AdministrationSiteViewModel, ecran: EcranA
     val etat = ecran.serveur ?: return
     val libre = !ecran.chargement
     var codeDemande by remember { mutableStateOf(false) }
+    var essaiFait by remember { mutableStateOf(false) }
 
     Text(translate("admin.pilotage.releveDu", dateHeureIsoLisible(etat.generatedAt)), style = MaterialTheme.typography.caption, color = discretAdmin())
     CarteAlertes(etat.alerts)
@@ -145,7 +151,27 @@ internal fun OngletServeur(viewModel: AdministrationSiteViewModel, ecran: EcranA
         LigneEtat("admin.serveur.courriel.expediteur", etat.mail.from)
         LigneEtat("admin.serveur.courriel.envoi", libelle("admin.serveur.courriel.transport", etat.mail.transport))
         OutlinedButton(onClick = { viewModel.essayerCourriel() }, enabled = libre) { Text(translate("admin.serveur.courriel.essayer")) }
+        etat.digest?.let { resume ->
+            Row(
+                    Modifier.fillMaxWidth().toggleable(resume.actif, enabled = libre, role = Role.Checkbox) { viewModel.reglerResume(it) },
+                    verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(resume.actif, onCheckedChange = null, enabled = libre, modifier = Modifier.padding(AppSizes.paddingSmall))
+                Text(translate("admin.serveur.resume"), style = MaterialTheme.typography.body2)
+            }
+            Text(translate("admin.serveur.resume.aide"), style = MaterialTheme.typography.caption, color = discretAdmin())
+            if (resume.actif) LigneEtat("admin.serveur.resume.dernier", dateOuJamais(resume.lastSentAt))
+        }
     }
+
+    etat.restoreTest?.let { essai ->
+        CarteAdmin(translate("admin.serveur.restauration"), translate("admin.serveur.restauration.aide", essai.everyDays.toString())) {
+            LigneEtat("admin.serveur.restauration.dernier", dateOuJamais(essai.lastAt))
+            OutlinedButton(onClick = { essaiFait = true }, enabled = libre) { Text(translate("admin.serveur.restauration.noter")) }
+        }
+    }
+
+    ecran.annonces?.let { CarteAnnonces(it, viewModel, libre) }
 
     CarteAdmin(translate("admin.serveur.technique")) {
         LigneEtat("admin.serveur.environnement", etat.environment)
@@ -157,6 +183,13 @@ internal fun OngletServeur(viewModel: AdministrationSiteViewModel, ecran: EcranA
         LigneEtat("admin.serveur.validation.organisations", translate(if (etat.workspaceValidation) "admin.serveur.validation.oui" else "admin.serveur.validation.non"))
     }
 
+    if (essaiFait) {
+        ConfirmDialog(
+                title = translate("admin.serveur.restauration.noter"), message = translate("admin.serveur.restauration.confirmer"),
+                onConfirm = { viewModel.noterEssaiRestauration(); essaiFait = false }, onDismiss = { essaiFait = false },
+                confirmText = translate("admin.serveur.restauration.noter"), dismissText = translate("general.cancel")
+        )
+    }
     if (codeDemande) {
         DialogueCodeRecherche(
                 titre = translate("admin.serveur.migrations.appliquer"),
@@ -166,6 +199,59 @@ internal fun OngletServeur(viewModel: AdministrationSiteViewModel, ecran: EcranA
         ) { code ->
             viewModel.appliquerMigrations(code)
             codeDemande = false
+        }
+    }
+}
+
+/** Annonces en bandeau : celles du serveur, et une nouvelle (texte français obligatoire). */
+@Composable
+private fun CarteAnnonces(annonces: List<AnnonceSite>, viewModel: AdministrationSiteViewModel, libre: Boolean) {
+    var nature by remember { mutableStateOf(NatureAnnonce.INFO) }
+    // Une annonce publiée vide le formulaire ; une annonce refusée y laisse la saisie
+    val nouvelle = annonces.map { it.id }
+    var fr by remember(nouvelle) { mutableStateOf("") }
+    var en by remember(nouvelle) { mutableStateOf("") }
+    var zh by remember(nouvelle) { mutableStateOf("") }
+    var debut by remember(nouvelle) { mutableStateOf("") }
+    var fin by remember(nouvelle) { mutableStateOf("") }
+    CarteAdmin(translate("admin.annonce.titre"), translate("admin.annonce.aide")) {
+        val maintenant = kotlin.time.Clock.System.now().toString()
+        annonces.forEach { annonce ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(annonce.fr, style = MaterialTheme.typography.body2)
+                    val etat = when {
+                        annonce.endsAt.orEmpty() <= maintenant -> "admin.annonce.passee"
+                        annonce.startsAt.orEmpty() > maintenant -> "admin.annonce.aVenir"
+                        else -> "admin.annonce.enCours"
+                    }
+                    Text(
+                            listOf(
+                                    translate(etat), libelle("annonce.nature", annonce.kind),
+                                    translate("examens.periode", dateHeureIsoLisible(annonce.startsAt), dateHeureIsoLisible(annonce.endsAt))
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.caption, color = discretAdmin()
+                    )
+                }
+                TextButton(onClick = { viewModel.retirerAnnonce(annonce) }, enabled = libre) { Text(translate("admin.annonce.retirer"), color = VetNutriColors.Error) }
+            }
+            Divider()
+        }
+        FiltreStatut(NatureAnnonce.TOUTES, nature, "annonce.nature") { nature = it }
+        listOf(
+                Triple("admin.annonce.fr", fr) { v: String -> fr = v },
+                Triple("admin.annonce.en", en) { v: String -> en = v },
+                Triple("admin.annonce.zh", zh) { v: String -> zh = v }
+        ).forEach { (cle, valeur, changer) ->
+            OutlinedTextField(value = valeur, onValueChange = { changer(it.take(500)) }, label = { Text(translate(cle)) }, modifier = Modifier.fillMaxWidth())
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall), itemVerticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(value = debut, onValueChange = { debut = it.take(16) }, singleLine = true, label = { Text(translate("admin.annonce.debut")) }, placeholder = { Text("2026-12-22 20:00") })
+            OutlinedTextField(value = fin, onValueChange = { fin = it.take(16) }, singleLine = true, label = { Text(translate("admin.annonce.fin")) }, placeholder = { Text("2026-12-22 22:00") })
+            Button(
+                    onClick = { viewModel.publierAnnonce(nature, fr, en, zh, debut, fin) }, enabled = libre && fr.isNotBlank() && fin.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
+            ) { Text(translate("admin.annonce.publier")) }
         }
     }
 }
@@ -189,6 +275,9 @@ private fun CarteOrganisation(organisation: OrganisationAdmin, libre: Boolean, o
     CarteAdmin("${organisation.name} · ${libelle("organisation.type", organisation.type)}") {
         if (organisation.sansResponsable) {
             Text(translate("admin.organisations.sansResponsable"), color = VetNutriColors.Error, style = MaterialTheme.typography.body2)
+        }
+        organisation.closingAt?.let {
+            Text(translate("membres.fermeture.avis", dateHeureIsoLisible(it)), color = VetNutriColors.Error, style = MaterialTheme.typography.body2)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(

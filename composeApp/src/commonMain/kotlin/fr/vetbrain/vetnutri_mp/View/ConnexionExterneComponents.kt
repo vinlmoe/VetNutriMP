@@ -32,22 +32,24 @@ import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 
 /** « Continuer avec Google », « Continuer avec Apple » : un bouton par fournisseur proposé par le serveur. */
 @Composable
-fun BoutonsConnexionExterne(fournisseurs: List<String>, enabled: Boolean, onChoisir: (String) -> Unit) {
+fun BoutonsConnexionExterne(fournisseurs: List<String>, enabled: Boolean, avantLeFormulaire: Boolean = false, onChoisir: (String) -> Unit) {
     if (fournisseurs.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall), modifier = Modifier.fillMaxWidth()) {
-        Text(translate("externe.ou"), style = MaterialTheme.typography.caption, modifier = Modifier.align(Alignment.CenterHorizontally))
+        if (!avantLeFormulaire) Text(translate("externe.ou"), style = MaterialTheme.typography.caption, modifier = Modifier.align(Alignment.CenterHorizontally))
         fournisseurs.forEach { f ->
             OutlinedButton(onClick = { onChoisir(f) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-                Text(translate("externe.continuerAvec", FournisseursIdentite.nom(f)))
+                Text(if (f == FournisseursIdentite.NAVIGATEUR) translate("externe.navigateur") else translate("externe.continuerAvec", FournisseursIdentite.nom(f)))
             }
+            if (f == FournisseursIdentite.NAVIGATEUR) Text(translate("externe.navigateur.aide"), style = MaterialTheme.typography.caption)
         }
+        if (avantLeFormulaire) Text(translate("externe.ou"), style = MaterialTheme.typography.caption, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
 /** Code de contrôle montré par l'application pendant la connexion dans le navigateur. */
 @Composable
 fun CodeControleConnexionExterne(fournisseur: String, code: String) {
-    Text(translate("externe.app.attente", FournisseursIdentite.nom(fournisseur)), style = MaterialTheme.typography.body2)
+    Text(if (fournisseur == FournisseursIdentite.NAVIGATEUR) translate("externe.app.attenteNavigateur") else translate("externe.app.attente", FournisseursIdentite.nom(fournisseur)), style = MaterialTheme.typography.body2)
     Text(code, fontFamily = FontFamily.Monospace, fontSize = 26.sp, color = VetNutriColors.Primary)
     Text(translate("externe.app.verifierCode"), style = MaterialTheme.typography.caption)
 }
@@ -107,7 +109,8 @@ fun FormulaireInscriptionExterne(
 }
 
 /**
- * Connexion par Google ou Apple dans une application installée : boutons, puis, pendant la
+ * Connexion par le navigateur (compte VetNutri, Google ou Apple) dans une application installée,
+ * au-dessus du formulaire : boutons, puis, pendant la
  * connexion dans le navigateur du système, code de contrôle et attente ; enfin code de double
  * authentification ou formulaire d'inscription si le serveur les demande.
  */
@@ -119,7 +122,7 @@ fun ConnexionExterneApplication(viewModel: fr.vetbrain.vetnutri_mp.ViewModel.Syn
     androidx.compose.runtime.LaunchedEffect(viewModel) { viewModel.chargerFournisseurs() }
     val enCours = externe
     if (enCours == null) {
-        BoutonsConnexionExterne(fournisseurs, enabled) { f -> viewModel.commencerConnexionExterne(f) { uri.openUri(it) } }
+        BoutonsConnexionExterne(fournisseurs, enabled, avantLeFormulaire = true) { f -> viewModel.commencerConnexionExterne(f) { uri.openUri(it) } }
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall), modifier = Modifier.fillMaxWidth()) {

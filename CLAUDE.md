@@ -339,7 +339,12 @@ avant / après (`Data/RevueProposition`, moteur pur, construit de la comparaison
 `accepter` envoie la fiche décidée (`content`) dès qu'elle diffère de la proposition ; contenu illisible :
 comparaison seule, décision d'un bloc. Noms des colonnes : `fiche.colonne.<colonne>` (à défaut, le nom brut).
 Le serveur refuse (403) un compte non administrateur ou une session sans TOTP : `accesRefuse`, expliqué à
-l'écran. Non porté : création, nouvelle version directe et retrait d'une fiche partagée (`/admin/catalog/fiches`). Accès : bouton de « Mon compte » (`SectionMonCompte`), montré aux administrateurs,
+l'écran. **Correction directe d'une fiche partagée** : carte « Fiches de la base partagée » (`View/FichePartageeView.kt` ;
+`fichesPartagees` = `GET /admin/catalog/fiches?table=&q=`, 404 : carte masquée), fiche en pleine page dont chaque valeur se
+corrige (`RevueProposition.edition`, `CelluleRevue.editable` ; saisie au type de la colonne par `CodecLigne.saisie`) ;
+`enregistrerFiche` crée une nouvelle version, `retirerFiche` un retrait, publiés avec les changements en attente ; un
+changement déjà en attente : lecture seule. Non porté : création directe et ajout ou retrait d'une ligne enfant (passer par
+sa propre fiche, puis la proposition). Accès : bouton de « Mon compte » (`SectionMonCompte`), montré aux administrateurs,
 par `LocalOuvrirAdministrationSite` (fourni par `AppNavHost` autour de Paramètres). Double authentification :
 `ServiceCompte.securite()` (`EtatSecurite` : rôle, TOTP actif, session validée), `preparerTotp` (mot de passe →
 secret), `confirmerTotp` (code → codes de secours, montrés une seule fois ; `DialogueActivationTotp`). Le premier
@@ -364,7 +369,16 @@ Migration 0028 (`workspace_log`, `maintenance_runs` ; aucune table Room). Serveu
 `Administration/AdministrationServeur.kt` (modèles), vues `View/AdministrationServeurView.kt`.
 - **Onglet Serveur** (`OngletServeur`) : versions, migrations en attente (application avec un code TOTP frais),
   tâche planifiée et purge, essai de courriel. Alertes `AlerteServeur` (`CODES` = `ServerStatus::alertes`, à changer
-  ensemble avec `admin.serveur.alerte.<code>`), aussi en tête du Pilotage. Ni secret, ni chemin, ni nom d'hôte.
+  ensemble avec `admin.serveur.alerte.<code>` et `MailTemplates::ALERTES`), aussi en tête du Pilotage. Ni secret,
+  ni chemin, ni nom d'hôte.
+- **Essai de restauration** (migration 0033, `restore_tests`) : noté par un administrateur (`POST
+  /admin/server/restore-test`, `noterEssaiRestauration`, carte de l'onglet Serveur) ; alerte `restore_test_due` après
+  180 jours ou jamais fait, jointe au résumé quotidien sans le déclencher. Le site ne teste rien lui-même.
+- **Résumé quotidien** (migration 0029, `Admin/AdminDigest`, appelé par `bin/cron.php` après la purge) : un courriel
+  par jour et par administrateur, après 7 h à Paris, seulement si une décision attend ou si le serveur alerte
+  (`single_admin` et les changements à publier ne suffisent pas) ; des nombres et des anciennetés, jamais un nom.
+  Réglage du compte (`users.admin_digest`) dans la carte « Courriels » : `EtatServeur.digest`, null sur un serveur
+  antérieur. Tests : `server/tests/Integration/AdminDigestTest.php`.
 - **Onglet Organisations** : organisations existantes (`OrganisationsExistantes`, celles sans responsable actif en
   tête) ou demandes de création. Ajouter un compte par son adresse, changer un rôle, retirer : jamais soi-même,
   jamais un espace personnel, aucune donnée de l'espace lue ; journalisé des deux côtés, courriel aux responsables.
@@ -425,6 +439,39 @@ puis oublié. Textes `admin.extraction.…` (`admin.recherche.…` = champ de re
   tout membre peut le quitter, sauf l'espace utilisé (ouvert dans la page ou associé à l'appareil : refus sur le
   poste) ; le serveur refuse le départ du dernier responsable. Après l'un ou l'autre : `rechargerEspaces()`. Tests : `Compte/MembresEspaceTest`,
   `server/tests/Integration/GestionEspaceTest.php`.
+- **Inviter une promotion** (école, responsable ; migration 0029, `Workspace/ClassInvitations`) : liste collée ou CSV
+  (`Compte/ListeCourriels`, tout séparateur, noms ignorés), envoyée par parties de `ApercuEspace.classInviteSize`
+  adresses (0 : serveur antérieur, bouton masqué) ; clé `etudiant` personnelle par adresse, jamais un autre rôle,
+  adresses jamais conservées, bilan par état (`EtatInvitation`, libellés `membres.promotion.bilan.<état>`), ce qui
+  reste à faire gardé dans la liste. Les clés d'un envoi (`invitation_keys.batch_id`) sont **une seule** entrée
+  partout (`InvitationService::LISTE`, `CleInvitation.batch`), révoquée d'un bloc. Tests : `MembresEspaceTest`,
+  `server/tests/Integration/ClassInvitationsTest.php`.
+- **Groupes d'étudiants** (école ; migration 0030, `Exam/StudentGroups`) : une année, un TD. Le responsable les gère dans
+  la section « Étudiants » (`View/EspaceSecuriteEtudiants.kt`, `SectionEtudiants` : filtre par groupe, sélection de ce
+  qui est affiché, désinscription d'une promotion en une fois). Une clé `etudiant` peut inscrire dans un groupe
+  (`groupId`). Examen réservé : `groupRestricted` / `groupIds` ; `SaisieExamen.groupIds` null = inchangé, vide = toute
+  l'école (`groupesAEnvoyer`) ; un groupe supprimé ne rouvre jamais l'examen aux autres.
+- **Sécurité et fermeture d'une organisation** (responsable ; migration 0031, `Workspace/WorkspaceClosure`,
+  `WorkspaceExport`) : section `SectionEspace.SECURITE`. Double authentification exigée des membres après 7 jours
+  (`totpRequiredFrom`, 403 `workspace_totp_required` ; toujours possible de partir ; les étudiants ne sont pas
+  concernés), export JSON de tout l'espace (sans les copies), fermeture : effacement 30 jours après la demande par la
+  tâche planifiée, annulable, jamais sans un rappel d'au moins 6 jours (échéance repoussée), responsables retirés depuis
+  30 jours prévenus, 5 demandes par jour ; une organisation dont on a retiré des membres ou des étudiants depuis moins de
+  30 jours ne part pas avec le compte de son responsable (409 `organisation_to_close`) ; mêmes garanties que la suppression d'un compte ; un obstacle garde l'espace (alerte
+  `closure_blocked`). Exporter, fermer et lever l'exigence redemandent le mot de passe (`ActionProtegee`,
+  `confirmerIdentite` ; code seulement si le serveur répond `totp_required`). `closingAt` est montré à tous les membres,
+  dans le bandeau et aux étudiants. Serveur antérieur : `totpGraceDays` absent, section masquée. Tests :
+  `MembresEspaceTest`, `WorkspaceClosureTest`, `StudentGroupsTest`.
+- **Transmettre une organisation** (`WorkspaceService::transfer`, `POST /workspaces/{id}/transfer`, même section) : un
+  membre devient responsable et le compte prend un autre rôle ou part (`RoleEspace.DEPART`), en une transaction, mot de
+  passe redemandé (`ActionProtegee.TRANSMETTRE`, `demanderTransmission`) ; partir de l'espace utilisé est refusé sur le
+  poste. Journal `workspace_transfer`, courriel au nouveau responsable et aux autres responsables.
+- **Archive des copies** (`Examens/ArchiveCopies`, sans route nouvelle) : « Télécharger les copies » d'un examen
+  (`ExamensEnLigneViewModel.telechargerCopies`) : un JSON par copie et `copies.csv` (`Utils/Csv`) dans un ZIP.
+- **Annonces du site** (migration 0032, `Admin/SiteNotices`) : écrites dans l'onglet Serveur (`CarteAnnonces`), servies
+  **publiquement** par `GET /notices` pendant leur période ; texte brut, français obligatoire. Client :
+  `Compte/AnnoncesSite.kt`, `AnnoncesViewModel` (relu toutes les 15 min), `View/BandeauAnnonces.kt` en tête
+  d'`AppPrincipale` et texte d'information de la connexion web. Tests : `SiteNoticesTest`, `MembresEspaceTest`.
 - **Recherche** : `ChampRechercheAdmin` filtre la liste chargée de chaque onglet de l'administration (sauf Pilotage et Serveur) par
   `Recherche.correspond` (aucun appel au serveur).
 - **Bouton de compte** (`Components/BoutonCompte`, barre du haut de la liste des animaux) : icône discrète qui
@@ -467,6 +514,20 @@ Client : `Compte/ConnexionExterne.kt` (corps de `complete`, `resultat(ApiExcepti
 fait **saisir** le code de contrôle montré par l'application (5 essais, `external_logins.code_attempts`) : un
 lien reçu d'un tiers ne suffit pas à lui ouvrir une session. Tests :
 `Compte/ConnexionExterneTest`, `server/tests/Integration/ConnexionExterneTest.php`.
+
+### Téléchargement des applications et connexion par le navigateur
+- **Téléchargement** : page publique `/telecharger` (`server/public/telecharger.html` et `.js`, sans compte, fr/en/zh,
+  appareil du visiteur en premier), liée depuis le formulaire de connexion web et `LiensLegaux` (version web :
+  `LocalModeEnLigne`), adresse `PagesLegales.telechargement`. Adresses par `GET /downloads` (configuration
+  `downloads.*`) : GitHub, App Store et Google Play par défaut ; `null` dans la configuration masque un lien.
+- **« Se connecter avec le navigateur »** (applications installées, sans migration) : fournisseur `vetnutri`
+  (`ExternalLogins::SITE`, `FournisseursIdentite.NAVIGATEUR`) dans la table `external_logins`, même mécanisme que
+  Google / Apple (secret « handoff », code de contrôle, 10 minutes, 5 essais, usage unique). L'application ouvre
+  `/connecter-application#h=<empreinte>` ; la personne s'y connecte (gestionnaire de mots de passe du navigateur),
+  **saisit** le code affiché par l'application (`POST /auth/app-link`, session et CSRF) et reçoit un courriel. Second
+  facteur : repris de la session du navigateur, redemandé à un administrateur. Serveur antérieur (`appLink` absent) :
+  bouton masqué. `BoutonsConnexionExterne(avantLeFormulaire = true)` : au-dessus du formulaire dans une application.
+  Tests : `ConnexionExterneTest` (serveur et client).
 
 ### Défi anti-robot de l'inscription et plafond de requêtes
 - **Défi de l'inscription** (pas d'énigme visuelle : un programme les résout mieux qu'une personne) : preuve de
@@ -526,7 +587,11 @@ dans `SignupScreening::POIDS`, cas dans `SignupScreeningTest`, libellé dans les
   administrateur décide (`/admin/profession-requests`, `POST /admin/accounts/{id}/profession {accept}`, courriel,
   journal `profession_accept` / `profession_refuse`). Un enseignant déclare son école : obligatoire à
   l'inscription (`school`, 422 sinon) et pour demander ce type ; il ne peut pas l'effacer. L'adresse de connexion
-  ne se modifie pas. Client : `ProfilCompte`, `ServiceCompte.profil` / `modifierProfil`, `DialogueProfil` dans
+  se change par confirmation (migration 0033, `User/EmailChanges` : `POST` / `DELETE /account/email`, lien de 24 h vers
+  `public/confirmer-changement.html`, `POST /auth/confirm-email-change` ; mot de passe et code redemandés, même réponse si
+  l'adresse est prise, ancienne adresse prévenue, toutes les sessions fermées). Client : `ServiceCompte.changerAdresse`,
+  `ProfilCompte.emailChange` / `emailModifiable` (clé `emailChange` absente : serveur antérieur, bouton masqué),
+  `DialogueAdresse`. Client du profil : `ProfilCompte`, `ServiceCompte.profil` / `modifierProfil`, `DialogueProfil` dans
   « Mon compte », cartes en tête de l'onglet Comptes de l'administration. Tests : `AdministrationTest`,
   `server/tests/Integration/ProfilTest.php`.
 - **Auteur d'une consultation** : le serveur pose `created_by` / `updated_by` à chaque écriture synchronisée ;
@@ -804,7 +869,9 @@ compilé en wasmJs : `compileTestKotlinWasmJs`).
   identique (import d'une copie qui cite l'aliment) ne part pas, une valeur différente est refusée sur le
   poste. Navigateur (`wasmJsMain/Utils/Navigateur.kt`, appelés par `main`) : `corrigerSelectionDesChamps`
   (Compose suppose un seul nœud texte dans le champ caché : « There is no child at offset » bloquait la
-  saisie) et `noterErreursDejaSignalees` (refus déjà montrés par `UserErrorDialog` : avertissement en console,
+  saisie), `garderLaFrappeRapide` (appareil lent : Compose réécrivait le champ caché avec un état en retard, une lettre
+  tapée entre-temps finissait en bout de champ, mot de passe compris ; réécriture différée tant qu'une touche attend, à
+  revérifier à chaque mise à jour de Compose en ralentissant le processeur) et `noterErreursDejaSignalees` (refus déjà montrés par `UserErrorDialog` : avertissement en console,
   pas d'erreur non interceptée). Écrans masqués en ligne (`LocalModeEnLigne`) : import par DOI, CSV Moodle.
 - Réponse perdue : le renvoi porte les mêmes identifiants, le serveur répond « inchangé » (pas de doublon)
   et le magasin relit l'espace avant l'envoi suivant.

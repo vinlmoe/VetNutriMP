@@ -148,12 +148,12 @@ final class Organisations
     private function lire(string $condition, array $parametres, int $limite, int $decalage): array
     {
         $lignes = $this->db->fetchAll(
-            "SELECT w.id, w.type, w.name_enc, w.created_at,
+            "SELECT w.id, w.type, w.name_enc, w.created_at, w.closing_at,
                     (SELECT COUNT(*) FROM workspace_members m WHERE m.workspace_id = w.id) AS members,
                     (SELECT COUNT(*) FROM workspace_members m JOIN users u ON u.id = m.user_id
                      WHERE m.workspace_id = w.id AND m.role = 'responsable' AND u.status = 'active') AS managers,
                     (SELECT COUNT(*) FROM school_students s WHERE s.workspace_id = w.id) AS students,
-                    (SELECT COUNT(*) FROM invitation_keys k WHERE k.workspace_id = w.id AND k.revoked_at IS NULL
+                    (SELECT COUNT(DISTINCT COALESCE(k.batch_id, k.id)) FROM invitation_keys k WHERE k.workspace_id = w.id AND k.revoked_at IS NULL
                      AND k.expires_at > ? AND k.uses < k.max_uses) AS active_keys,
                     (SELECT MAX(u.last_login_at) FROM workspace_members m JOIN users u ON u.id = m.user_id
                      WHERE m.workspace_id = w.id) AS last_login
@@ -170,6 +170,7 @@ final class Organisations
             'activeManagers' => (int) $l['managers'],
             'students' => (int) $l['students'],
             'activeKeys' => (int) $l['active_keys'],
+            'closingAt' => Dates::dbToIso($l['closing_at'] === null ? null : (string) $l['closing_at']),
             'lastLoginAt' => Dates::dbToIso($l['last_login'] === null ? null : (string) $l['last_login']),
         ], $lignes);
     }

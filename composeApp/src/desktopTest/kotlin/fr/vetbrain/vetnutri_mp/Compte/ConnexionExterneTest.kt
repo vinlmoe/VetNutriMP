@@ -93,6 +93,13 @@ class ConnexionExterneTest {
     }
 
     @Test
+    fun connexionParLeNavigateurProposeeAuxApplicationsSeulement() {
+        assertEquals(listOf("vetnutri", "google"), ReponseFournisseurs(listOf("google"), appLink = true).pourApplication())
+        assertEquals(listOf("google"), ReponseFournisseurs(listOf("google")).pourApplication(), "serveur antérieur")
+        assertEquals("https://vetnutri.fr/telecharger", PagesLegales.telechargement(null))
+    }
+
+    @Test
     fun retourEnErreurAfficheSurLaConnexion() = runBlocking {
         val c = ConteneurWeb(serveur.client(), "http://serveur.test")
         val session = SessionWebViewModel(c.api, c.magasin, Dispatchers.Unconfined)
@@ -113,7 +120,7 @@ class ConnexionExterneTest {
         fermetures += { vm.annulerConnexionExterne() }
 
         vm.chargerFournisseurs()
-        attendre("fournisseurs") { vm.fournisseurs.value == listOf("google", "apple") }
+        attendre("fournisseurs") { vm.fournisseurs.value == listOf(FournisseursIdentite.NAVIGATEUR, "google", "apple") }
 
         serveur.externePret = false
         val ouvertes = mutableListOf<String>()
@@ -132,7 +139,8 @@ class ConnexionExterneTest {
         assertNotNull(vm.connexionExterne.value?.erreur, "établissement requis pour un enseignant")
         vm.inscrireExterne(InscriptionExterne("Dr Camille Martin", "enseignant", ecole = "École vétérinaire", conditionsAcceptees = true))
         attendre("connecté") { manager.etat.value.sessionOuverte }
-        assertNull(vm.connexionExterne.value)
+        // L'écran se ferme juste après l'ouverture de la session, sur un autre fil
+        attendre("écran refermé") { vm.connexionExterne.value == null }
         assertEquals("École vétérinaire", serveur.connexionsExternes.last()["school"]!!.jsonPrimitive.content)
     }
 }

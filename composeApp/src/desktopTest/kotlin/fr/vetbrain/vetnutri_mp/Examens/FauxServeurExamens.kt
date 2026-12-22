@@ -58,6 +58,9 @@ class FauxServeurExamens {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
     private val csrf = "csrf-examens"
 
+    /** null : serveur antérieur, sans groupes d'étudiants (404). */
+    var groupes: List<GroupeEtudiants>? = null
+
     val requetes = mutableListOf<String>()
 
     private val engine = MockEngine { requete -> traiter(this, requete) }
@@ -175,6 +178,7 @@ class FauxServeurExamens {
                             comptes.entries.first { c -> c.value == it.key.second }.key, it.value))
                 }}]}"""
             }
+            p == listOf("student-groups") && groupes != null -> 200 to """{"groups": [${groupes!!.joinToString { json.encodeToString(GroupeEtudiants.serializer(), it) }}]}"""
             p == listOf("exams") && m == "GET" -> 200 to """{"exams": [${examens.filter { it.ecole == ecoleId }.joinToString { examenEnseignant(it) }}]}"""
             p == listOf("exams") && m == "POST" -> {
                 ecrire()
@@ -187,7 +191,8 @@ class FauxServeurExamens {
                 val x = examen(p[1])
                 val saisie = json.decodeFromJsonElement(SaisieExamen.serializer(), o)
                 if (saisie.rowVersion != x.version) throw Refus(409, "exam_version_mismatch")
-                x.saisie = saisie
+                // Champ absent : réservation inchangée
+                x.saisie = if (saisie.groupIds == null) saisie.copy(groupIds = x.saisie.groupIds) else saisie
                 x.version++
                 200 to examenEnseignant(x)
             }
@@ -241,7 +246,7 @@ class FauxServeurExamens {
             title = x.saisie.title, instructions = x.saisie.instructions, opensAt = x.saisie.opensAt, closesAt = x.saisie.closesAt,
             status = x.saisie.status, open = ouvert(x), gradesPublished = x.notesPubliees != null, gradesPublishedAt = x.notesPubliees,
             submissions = remises.count { it.examen == x.id }, results = remises.count { it.examen == x.id && it.id in notes },
-            rowVersion = x.version
+            rowVersion = x.version, groupRestricted = x.saisie.groupIds.orEmpty().isNotEmpty(), groupIds = x.saisie.groupIds.orEmpty()
     ))
 
     private fun examenEtudiant(x: Examen, compte: String): String {

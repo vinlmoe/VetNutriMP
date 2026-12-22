@@ -29,10 +29,17 @@ object FournisseursIdentite {
     const val GOOGLE = "google"
     const val APPLE = "apple"
 
+    /**
+     * Le site lui-même : l'application se connecte avec la session du navigateur (mots de passe
+     * enregistrés compris), page `/connecter-application`. Applications installées seulement.
+     */
+    const val NAVIGATEUR = "vetnutri"
+
     /** Nom affiché du fournisseur (marque, non traduite). */
     fun nom(fournisseur: String): String = when (fournisseur) {
         GOOGLE -> "Google"
         APPLE -> "Apple"
+        NAVIGATEUR -> "VetNutri"
         else -> fournisseur
     }
 
@@ -43,7 +50,14 @@ object FournisseursIdentite {
 }
 
 @Serializable
-data class ReponseFournisseurs(val providers: List<String> = emptyList())
+data class ReponseFournisseurs(
+        val providers: List<String> = emptyList(),
+        /** Connexion d'une application par le navigateur ; absent : serveur antérieur. */
+        val appLink: Boolean = false
+) {
+    /** Modes proposés à une application installée, le navigateur d'abord. */
+    fun pourApplication(): List<String> = (if (appLink) listOf(FournisseursIdentite.NAVIGATEUR) else emptyList()) + providers
+}
 
 /** Formulaire d'inscription d'un compte créé par un fournisseur d'identité (adresse déjà vérifiée). */
 data class InscriptionExterne(

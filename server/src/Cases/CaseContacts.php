@@ -6,6 +6,7 @@ namespace VetNutri\Cases;
 
 use VetNutri\Crypto\FieldCipher;
 use VetNutri\Db\Database;
+use VetNutri\Support\Clock;
 use VetNutri\Support\Dates;
 
 /**
@@ -27,6 +28,7 @@ final class CaseContacts
     public function __construct(
         private readonly Database $db,
         private readonly FieldCipher $cipher,
+        private readonly Clock $clock,
     ) {
     }
 
@@ -103,11 +105,13 @@ final class CaseContacts
         // Espaces partagés (clinique, école) dont je suis membre, et écoles où je suis étudiant
         $espaces = $this->db->fetchAll(
             "SELECT w.id, w.type, w.name_enc FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+             JOIN users u ON u.id = m.user_id
              WHERE m.user_id = ? AND w.type IN ('cabinet', 'ecole')
+               AND (w.totp_required_from IS NULL OR w.totp_required_from > ? OR u.totp_enabled = 1)
              UNION
              SELECT w.id, w.type, w.name_enc FROM school_students s JOIN workspaces w ON w.id = s.workspace_id
              WHERE s.user_id = ? AND w.type = 'ecole'",
-            [$userId, $userId]
+            [$userId, Dates::toDb($this->clock->now()), $userId]
         );
         $resultats = [];
         foreach ($espaces as $w) {

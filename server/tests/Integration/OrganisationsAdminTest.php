@@ -39,7 +39,7 @@ final class OrganisationsAdminTest extends IntegrationTestCase
             ['DELETE', "/admin/workspaces/{$this->clinique}/members/{$this->chef->id}"],
             ['GET', "/admin/accounts/{$this->chef->id}"], ['POST', "/admin/users/{$this->chef->id}/sessions/close"],
             ['POST', "/admin/invitations/{$this->chef->id}/revoke"],
-            ['GET', '/admin/server'], ['POST', '/admin/server/purge'], ['POST', '/admin/server/mail-test'], ['POST', '/admin/server/migrate'],
+            ['GET', '/admin/server'], ['POST', '/admin/server/purge'], ['POST', '/admin/server/mail-test'], ['POST', '/admin/server/migrate'], ['POST', '/admin/server/restore-test'],
         ];
         $chef = $this->client()->actingAs($this->chef);
         $sansTotp = $this->client()->actingAs($this->admin);
@@ -95,6 +95,20 @@ final class OrganisationsAdminTest extends IntegrationTestCase
         self::assertTrue($entrees[0]['bySite']);
         self::assertNull($entrees[0]['actorName'], 'l\'administrateur n\'est pas nommé');
         self::assertSame('Dr Chef', $entrees[0]['targetName']);
+    }
+
+    public function testEssaiDeRestaurationNoteEtRappele(): void
+    {
+        $etat = $this->http->get('/admin/server')->json();
+        self::assertSame(['lastAt' => null, 'days' => null, 'due' => true, 'everyDays' => 180], $etat['restoreTest']);
+        self::assertContains('restore_test_due', array_column($etat['alerts'], 'code'));
+        $r = $this->http->post('/admin/server/restore-test', []);
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertFalse($r->json()['restoreTest']['due']);
+        self::assertNotContains('restore_test_due', array_column($this->http->get('/admin/server')->json()['alerts'], 'code'));
+        self::assertSame('server_restore_test', $this->http->get('/admin/log')->json()['entries'][0]['action']);
+        $this->clock->advance(181 * 86400);
+        self::assertContains(['code' => 'restore_test_due', 'count' => 181], $this->app->serverStatus()->alerts());
     }
 
     public function testUnAdministrateurNEntrePasLuiMemeNiDansUnEspacePersonnel(): void

@@ -39,10 +39,11 @@ final class SchoolStudents
     /**
      * Inscrit un compte actif dans l'école (appelé sous la transaction de la clé). 409
      * already_enrolled s'il y est déjà (la clé n'est alors pas décomptée : l'appelant annule).
+     * $groupId : groupe de l'école que la clé donne aussi.
      */
-    public function enroll(string $workspaceId, string $userId, ?string $invitationId): Membership
+    public function enroll(string $workspaceId, string $userId, ?string $invitationId, ?string $groupId = null): Membership
     {
-        return $this->db->transaction(function () use ($workspaceId, $userId, $invitationId): Membership {
+        return $this->db->transaction(function () use ($workspaceId, $userId, $invitationId, $groupId): Membership {
             $type = $this->db->fetchValue('SELECT type FROM workspaces WHERE id = ? FOR UPDATE', [$workspaceId]);
             if ($type !== WorkspaceType::ECOLE) {
                 throw ApiException::forbidden('not_a_school', 'Seule une école inscrit des étudiants.');
@@ -66,6 +67,9 @@ final class SchoolStudents
                 'created_at' => $maintenant,
                 'updated_at' => $maintenant,
             ]);
+            if ($groupId !== null) {
+                $this->db->insert('student_group_members', ['group_id' => $groupId, 'workspace_id' => $workspaceId, 'user_id' => $userId]);
+            }
             return new Membership($workspaceId, WorkspaceType::ECOLE, $userId, Role::STUDENT);
         });
     }
@@ -92,12 +96,12 @@ final class SchoolStudents
     /**
      * Écoles où le compte est inscrit (vue de l'étudiant : nom de l'école, son numéro).
      *
-     * @return list<array{workspaceId: string, name: string, studentNumber: string|null, enrolledAt: string|null}>
+     * @return list<array{workspaceId: string, name: string, studentNumber: string|null, enrolledAt: string|null, closingAt: string|null}>
      */
     public function schoolsOf(string $userId): array
     {
         $lignes = $this->db->fetchAll(
-            'SELECT s.workspace_id, s.student_number_enc, s.created_at, w.name_enc
+            'SELECT s.workspace_id, s.student_number_enc, s.created_at, w.name_enc, w.closing_at
              FROM school_students s JOIN workspaces w ON w.id = s.workspace_id
              WHERE s.user_id = ? ORDER BY s.created_at, s.workspace_id',
             [$userId]
@@ -110,6 +114,8 @@ final class SchoolStudents
                 'studentNumber' => $this->cipher->decryptNullable($ecole, 'school_students', 'student_number_enc',
                     self::idLigne($ecole, $userId), $l['student_number_enc'] === null ? null : (string) $l['student_number_enc']),
                 'enrolledAt' => Dates::dbToIso((string) $l['created_at']),
+                // École fermée à cette date : copies et notes effacées avec elle.
+                'closingAt' => Dates::dbToIso($l['closing_at'] === null ? null : (string) $l['closing_at']),
             ];
         }, $lignes);
     }
@@ -186,6 +192,25 @@ final class SchoolStudents
         if ($n === 0) {
             throw ApiException::notFound('student_not_found', 'Cet étudiant n\'est pas inscrit dans cette école.');
         }
+    }
+
+    /**
+     * Désinscrit une promotion : mêmes effets que remove() pour chaque compte (un compte qui
+     * n'est plus inscrit est ignoré).
+     *
+     * @param mixed $comptes liste d'identifiants reçue
+     * @return int inscriptions retirées
+     */
+    public function removeMany(string $workspaceId, mixed $comptes): int
+    {
+        $n = 0;
+        foreach (array_chunk(StudentGroups::identifiants($comptes, 'userIds'), 500) as $lot) {
+            $n += $this->db->execute(
+                'DELETE FROM school_students WHERE workspace_id = ? AND user_id IN (' . StudentGroups::marques($lot) . ')',
+                [$workspaceId, ...$lot]
+            );
+        }
+        return $n;
     }
 
     public static function validerNumero(string $numero): string

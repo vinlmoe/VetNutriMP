@@ -33,6 +33,12 @@ final class ExternalLogins
 
     public const COOKIE_NAME = '__Host-vn_external';
 
+    /**
+     * « Fournisseur » du site lui-même : l'application se connecte avec la session ouverte dans le
+     * navigateur (page /connecter-application), sans Google ni Apple. Jamais lié à un compte.
+     */
+    public const SITE = 'vetnutri';
+
     /** @var array<string, Provider> */
     private array $fournisseurs = [];
 
@@ -72,7 +78,7 @@ final class ExternalLogins
      */
     public function start(string $nom, string $mode, ?string $empreinteSecret, string $redirectUri): array
     {
-        $fournisseur = $this->provider($nom);
+        $fournisseur = $nom === self::SITE && $mode === 'app' ? null : $this->provider($nom);
         $cookie = null;
         if ($mode === 'web') {
             $cookie = self::aleatoire();
@@ -103,7 +109,8 @@ final class ExternalLogins
             }
             throw $e;
         }
-        return ['url' => $fournisseur->authorizationUrl($redirectUri, $state, $nonce), 'cookie' => $cookie];
+        // Page du site : l'empreinte du secret est dans l'ancre (jamais dans les journaux)
+        return ['url' => $fournisseur === null ? $redirectUri . '#h=' . $lien : $fournisseur->authorizationUrl($redirectUri, $state, $nonce), 'cookie' => $cookie];
     }
 
     /**
@@ -202,20 +209,65 @@ final class ExternalLogins
         if ($ligne === null) {
             return 'expire';
         }
-        $saisi = strtoupper((string) preg_replace('/[^0-9A-Za-z]/', '', $code));
-        $attendu = str_replace('-', '', self::codeDeControle((string) $ligne['binding_hash']));
-        if (!hash_equals($attendu, $saisi)) {
-            $this->db->execute('UPDATE external_logins SET code_attempts = code_attempts + 1 WHERE id = ?', [(string) $ligne['id']]);
-            if ((int) $ligne['code_attempts'] + 1 >= self::ESSAIS_CODE) {
-                $this->db->execute("UPDATE external_logins SET status = 'used' WHERE id = ? AND status = 'unconfirmed'", [(string) $ligne['id']]);
-                return 'expire';
-            }
-            return 'code';
+        $refus = $this->codeRefuse($ligne, $code);
+        if ($refus !== null) {
+            return $refus;
         }
         return $this->db->execute(
             "UPDATE external_logins SET status = 'authenticated' WHERE id = ? AND status = 'unconfirmed' AND expires_at > ?",
             [(string) $ligne['id'], $maintenant]
         ) === 1 ? 'ok' : 'expire';
+    }
+
+    /**
+     * Connexion de l'application par la session ouverte dans le navigateur : le titulaire du
+     * compte SAISIT le code affiché par son application, comme pour confirmApp.
+     *
+     * @param bool $totpVerifie la session du navigateur a passé la double authentification
+     * @return string 'ok', 'code' (code faux, on peut réessayer) ou 'expire'
+     */
+    public function approveApp(string $empreinteSecret, string $code, string $userId, bool $totpVerifie): string
+    {
+        $maintenant = Dates::toDb($this->clock->now());
+        $ligne = $this->db->fetchOne(
+            "SELECT id, binding_hash, code_attempts FROM external_logins
+             WHERE binding_hash = ? AND provider = ? AND mode = 'app' AND status = 'started' AND expires_at > ?",
+            [$empreinteSecret, self::SITE, $maintenant]
+        );
+        if ($ligne === null) {
+            return 'expire';
+        }
+        $refus = $this->codeRefuse($ligne, $code);
+        if ($refus !== null) {
+            return $refus;
+        }
+        $id = (string) $ligne['id'];
+        $identite = json_encode(['userId' => $userId, 'totpVerified' => $totpVerifie], JSON_THROW_ON_ERROR);
+        return $this->db->execute(
+            "UPDATE external_logins SET status = 'authenticated', subject_bidx = ?, identity_enc = ? WHERE id = ? AND status = 'started' AND expires_at > ?",
+            [$this->sujet(self::SITE, $userId), $this->cipher->encrypt(null, 'external_logins', 'identity_enc', $id, $identite), $id, $maintenant]
+        ) === 1 ? 'ok' : 'expire';
+    }
+
+    /**
+     * Null si le code saisi est celui de l'application ; sinon 'code', ou 'expire' après
+     * ESSAIS_CODE essais (la demande est alors close).
+     *
+     * @param array<string, mixed> $ligne
+     */
+    private function codeRefuse(array $ligne, string $code): ?string
+    {
+        $saisi = strtoupper((string) preg_replace('/[^0-9A-Za-z]/', '', $code));
+        $attendu = str_replace('-', '', self::codeDeControle((string) $ligne['binding_hash']));
+        if (hash_equals($attendu, $saisi)) {
+            return null;
+        }
+        $this->db->execute('UPDATE external_logins SET code_attempts = code_attempts + 1 WHERE id = ?', [(string) $ligne['id']]);
+        if ((int) $ligne['code_attempts'] + 1 >= self::ESSAIS_CODE) {
+            $this->db->execute("UPDATE external_logins SET status = 'used' WHERE id = ? AND status IN ('started', 'unconfirmed')", [(string) $ligne['id']]);
+            return 'expire';
+        }
+        return 'code';
     }
 
     /**
@@ -235,6 +287,10 @@ final class ExternalLogins
     /** Retire les identités liées à un compte (une seule si $provider est donné) ; leur nombre. */
     public function unlink(string $userId, ?string $provider = null): int
     {
+        if ($provider === null) {
+            // Mot de passe réinitialisé : une application approuvée mais pas encore connectée ne l'est plus
+            $this->db->execute('DELETE FROM external_logins WHERE provider = ? AND subject_bidx = ?', [self::SITE, $this->sujet(self::SITE, $userId)]);
+        }
         return $provider === null
             ? $this->db->execute('DELETE FROM user_identities WHERE user_id = ?', [$userId])
             : $this->db->execute('DELETE FROM user_identities WHERE user_id = ? AND provider = ?', [$userId, $provider]);
@@ -245,7 +301,7 @@ final class ExternalLogins
      * l'application (secret). 409 external_login_pending tant que l'application attend le retour
      * du fournisseur ou la confirmation ; 410 si elle a expiré ou déjà servi.
      *
-     * @return array{id: string, provider: string, mode: string, subject: string, email: string|null, emailVerified: bool, name: string|null}
+     * @return array{id: string, provider: string, mode: string, subject: string, email: string|null, emailVerified: bool, name: string|null, userId: string|null, totpVerified: bool}
      */
     public function authenticated(?string $ticket, ?string $cookie, ?string $secret): array
     {
@@ -276,6 +332,9 @@ final class ExternalLogins
             'email' => is_array($identite) && is_string($identite['email'] ?? null) ? $identite['email'] : null,
             'emailVerified' => is_array($identite) && ($identite['emailVerified'] ?? false) === true,
             'name' => is_array($identite) && is_string($identite['name'] ?? null) ? $identite['name'] : null,
+            // Seulement une connexion par le site (approveApp)
+            'userId' => $ligne['provider'] === self::SITE && is_array($identite) && is_string($identite['userId'] ?? null) ? $identite['userId'] : null,
+            'totpVerified' => $ligne['provider'] === self::SITE && is_array($identite) && ($identite['totpVerified'] ?? false) === true,
         ];
     }
 
