@@ -516,7 +516,7 @@ class AnimalDetailViewModel(
             isEditingAnimal = false
             _showFullScreenEdit.value = false
             _typeExpressionBesoinOverride.value = null
-            _addAlimentFilters.value = FoodSearchFilters()
+            _addAlimentFilters.value = filtresAjoutAliment(animal)
             _addAlimentSelectedFoodId.value = null
             _analyseSelectionFilters.value = FoodSearchFilters()
 
@@ -599,6 +599,39 @@ class AnimalDetailViewModel(
                 e.rethrowIfCancellation()
                 // Gérer les erreurs potentielles lors du chargement des consultations
                 AppLog.e("AnimalDetailViewModel", e.message ?: "Erreur", e)
+            }
+        }
+    }
+
+    /**
+     * Ajout d'un aliment : les aliments de l'espèce de l'animal d'abord (retirable à l'écran). Un
+     * troupeau de plusieurs espèces ne filtre rien.
+     */
+    private fun filtresAjoutAliment(animal: AnimalEv): FoodSearchFilters {
+        val especes = if (animal.estTroupeau) animal.especesTroupeau() else listOf(animal.getEspece())
+        return FoodSearchFilters(selectedEspece = especes.singleOrNull()?.takeIf { it != Espece.CH })
+    }
+
+    /**
+     * Retour sur la fiche depuis un écran qui a pu changer les données (Paramètres : préférences,
+     * restauration, retrait de fiches) : l'animal est relu, dans le même mode et sur la même
+     * consultation ; [onAbsent] s'il n'est plus dans la base.
+     */
+    fun relireAnimal(onAbsent: () -> Unit, onPret: () -> Unit) {
+        viewModelScope.launch {
+            val animal =
+                    try {
+                        _animal.value?.uuid?.let { animalRepository.getAnimalById(it) }
+                    } catch (e: Exception) {
+                        e.rethrowIfCancellation()
+                        AppLog.e("AnimalDetailViewModel", e.message ?: "Erreur", e)
+                        null
+                    }
+            if (animal == null) {
+                onAbsent()
+            } else {
+                setAnimal(animal)
+                onPret()
             }
         }
     }
@@ -1110,27 +1143,7 @@ class AnimalDetailViewModel(
                 // Date d'aujourd'hui
                 val today = kotlin.time.Clock.System.now().toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault()).date
                 
-                // Nouvel UUID pour la consultation
-                val newConsultationUuid = fr.vetbrain.vetnutri_mp.Utils.genUUID()
-
-                // Copie profonde de la consultation avec la date d'aujourd'hui
-                val duplicatedConsultation = consultation.copy(
-                    uuid = newConsultationUuid,
-                    date = today,
-                    rations = consultation.rations.map { ration ->
-                        val newRationUuid = fr.vetbrain.vetnutri_mp.Utils.genUUID()
-                        ration.copy(
-                            uuid = newRationUuid,
-                            idConsult = newConsultationUuid,
-                            alimentMutableList = ration.alimentMutableList.map { aliment ->
-                                aliment.copy(
-                                    uuid = fr.vetbrain.vetnutri_mp.Utils.genUUID(),
-                                    refRation = newRationUuid
-                                )
-                            }.toMutableList()
-                        )
-                    }.toMutableList()
-                )
+                val duplicatedConsultation = consultation.dupliquer(today)
 
                 // Ajouter la consultation dupliquée
                 addConsultation(duplicatedConsultation)
@@ -1157,6 +1170,12 @@ class AnimalDetailViewModel(
                             ?: updatedAnimal // Si pas d'animal original, utiliser directement updatedAnimal
 
             animalRepository.updateAnimal(animalToUpdate)
+
+            // Espèce changée : les aliments proposés à l'ajout suivent la nouvelle
+            val filtreEspece = filtresAjoutAliment(animalToUpdate).selectedEspece
+            if (_animal.value?.let { filtresAjoutAliment(it).selectedEspece } != filtreEspece) {
+                _addAlimentFilters.update { it.copy(selectedEspece = filtreEspece) }
+            }
 
             // Mettre à jour l'animal dans le ViewModel
             _animal.value = animalToUpdate
@@ -1229,8 +1248,23 @@ class AnimalDetailViewModel(
      * @param alimentUuid UUID de l'aliment à mettre à jour
      * @param newQuantity Nouvelle quantité de l'aliment
      */
-    fun updateAlimentQuantity(alimentUuid: String, newQuantity: Double) {
+    fun updateAlimentQuantity(alimentUuid: String, newQuantity: Double, rationUuid: String? = null) {
         if (!ecritureAutorisee()) return
+        if (rationUuid != null && rationUuid != _selectedRation.value?.uuid) {
+            // Saisie validée en quittant la ration : elle va à la ration où elle a été tapée
+            val ration = _selectedConsultation.value?.rations?.firstOrNull { it.uuid == rationUuid } ?: return
+            updateRationInConsultation(
+                    ration.copy(
+                            alimentMutableList =
+                                    ration.alimentMutableList
+                                            .map { if (it.uuid == alimentUuid) it.copy(quantite = newQuantity) else it }
+                                            .toMutableList()
+                    )
+            )
+            rafraichirRationGroupee()
+            rafraichirTroupeau()
+            return
+        }
         // La ration virtuelle du mode groupé n'existe pas en base : aucune modification possible
         if (estAnalyseGroupee()) return
         val currentRation = _selectedRation.value?.copy() ?: return

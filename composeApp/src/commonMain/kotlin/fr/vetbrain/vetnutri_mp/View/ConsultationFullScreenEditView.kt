@@ -142,6 +142,10 @@ fun ConsultationFullScreenEditView(
                 onLoadKeywords()
         }
 
+        // Faux seulement quand la saisie est réellement enregistrée ou abandonnée : un enregistrement
+        // refusé (variable manquante…) laisse la sauvegarde automatique active
+        var shouldAutoSave by remember { mutableStateOf(true) }
+
         // Fonction pour sauvegarder et retourner
         val saveAndGoBack = {
                 // Extraire les variables requises (inclure ENERCOMP des maladies sélectionnées)
@@ -180,6 +184,7 @@ fun ConsultationFullScreenEditView(
                                                 uuid = fr.vetbrain.vetnutri_mp.Utils.genUniqueUUID()
                                         )
                         }
+                        shouldAutoSave = false
                         onBackPressed(editedConsultation)
                 } else {
                         if (editedConsultation.date == null) {
@@ -210,7 +215,6 @@ fun ConsultationFullScreenEditView(
         }
 
         // Effet pour sauvegarder automatiquement quand le composant est détruit
-        var shouldAutoSave by remember { mutableStateOf(true) }
         DisposableEffect(Unit) {
                 onDispose {
                         // Sauvegarder automatiquement les modifications en cours sauf si l'utilisateur a validé ou annulé explicitement
@@ -286,7 +290,6 @@ fun ConsultationFullScreenEditView(
                                                         showMissingDataDialog = true
                                                         return@FloatingActionButton
                                                 }
-                                                shouldAutoSave = false
                                                 saveAndGoBack()
                                                 return@FloatingActionButton
                                         }
@@ -309,7 +312,6 @@ fun ConsultationFullScreenEditView(
                                                 showMissingDataDialog = true
                                                 return@FloatingActionButton
                                         }
-                                        shouldAutoSave = false
                                         saveAndGoBack()
                                 },
                                 backgroundColor = VetNutriColors.Primary

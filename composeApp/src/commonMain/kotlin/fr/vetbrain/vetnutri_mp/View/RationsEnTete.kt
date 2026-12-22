@@ -454,7 +454,7 @@ internal fun ColumnScope.EnTeteRations(
                                                         equationRepository = equationRepository,
                                                         onAddAliment = {
                                                                 rationForAddAliment =
-                                                                        selectedRation
+                                                                        viewModel.selectedRation.value
                                                                 showAddAlimentView =
                                                                         true
                                                         },

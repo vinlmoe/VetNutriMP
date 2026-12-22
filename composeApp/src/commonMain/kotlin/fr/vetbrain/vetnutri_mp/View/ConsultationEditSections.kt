@@ -782,6 +782,28 @@ internal fun ColumnScope.LignePoidsIdealConsultation(
                                                 fontWeight = FontWeight.Bold,
                                                 color = VetNutriColors.Primary
                                         )
+                                        // L'estimation ne sert aux calculs que si elle est reprise comme
+                                        // poids idéal : même valeur que celle affichée
+                                        val estimationArrondie =
+                                                kotlin.math.round(estimatedIdealWeight * 100) / 100
+                                        if (editedConsultation.idealWeight != estimationArrondie) {
+                                                TextButton(
+                                                        onClick = {
+                                                                idealWeightText = estimationArrondie.toString()
+                                                                editedConsultation =
+                                                                        editedConsultation.copy(
+                                                                                idealWeight = estimationArrondie
+                                                                        )
+                                                                showIdealWeightError = false
+                                                                idealWeightErrorMessage = null
+                                                        }
+                                                ) {
+                                                        Text(
+                                                                ConsultationEdit.USE_ESTIMATION.translate(),
+                                                                style = MaterialTheme.typography.caption
+                                                        )
+                                                }
+                                        }
                                 }
                         }
                 } else {

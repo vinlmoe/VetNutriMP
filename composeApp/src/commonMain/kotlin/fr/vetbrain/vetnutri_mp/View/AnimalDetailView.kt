@@ -108,19 +108,6 @@ fun AnimalDetailView(
         // État pour les messages Snackbar
         val snackbarHostState = remember { SnackbarHostState() }
 
-        // Effet pour détecter les changements de section et sauvegarder automatiquement
-        LaunchedEffect(currentSection) {
-                // Si on quitte la section consultation et qu'une édition plein écran est en cours
-                val currentConsultation = selectedConsultation
-                if (currentSection != AnimalDetailSection.CONSULTATIONS &&
-                                showFullScreenEdit &&
-                                currentConsultation != null
-                ) {
-                        // Sauvegarder automatiquement la consultation en cours d'édition
-                        viewModel.saveFromFullScreen(currentConsultation)
-                }
-        }
-
         // Cas vivants tirés de cette fiche : elle leur est renvoyée telle qu'elle est maintenant
         val synchronisationCas = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
         val actualiserCasVivants: () -> Unit = {
@@ -132,34 +119,12 @@ fun AnimalDetailView(
                 }
         }
 
-        // Fonction pour gérer la navigation avec sauvegarde automatique
+        // Une consultation en cours d'édition s'enregistre d'elle-même quand son éditeur est quitté
+        // (ConsultationFullScreenEditView) : l'enregistrer aussi d'ici écraserait la saisie par la
+        // consultation telle qu'elle était à l'ouverture
         val handleNavigateBack: () -> Unit = {
-                val currentConsultation = selectedConsultation
-                if (showFullScreenEdit && currentConsultation != null) {
-                        // Sauvegarder avant de naviguer
-                        scope.launch {
-                                viewModel.saveFromFullScreen(currentConsultation)
-                                actualiserCasVivants()
-                                onNavigateBack()
-                        }
-                } else {
-                        actualiserCasVivants()
-                        onNavigateBack()
-                }
-        }
-
-        // Fonction pour gérer l'ouverture des paramètres avec sauvegarde automatique
-        val handleOpenSettings: () -> Unit = {
-                val currentConsultation = selectedConsultation
-                if (showFullScreenEdit && currentConsultation != null) {
-                        // Sauvegarder avant d'ouvrir les paramètres
-                        scope.launch {
-                                viewModel.saveFromFullScreen(currentConsultation)
-                                onOpenSettings()
-                        }
-                } else {
-                        onOpenSettings()
-                }
+                actualiserCasVivants()
+                onNavigateBack()
         }
 
         // Options du menu
@@ -256,7 +221,7 @@ fun AnimalDetailView(
                                 currentSection = currentSection,
                                 menuOptions = menuOptions,
                                 onNavigateBack = handleNavigateBack,
-                                onOpenSettings = handleOpenSettings,
+                                onOpenSettings = onOpenSettings,
                                 viewModel = viewModel,
                                 settingsViewModel = settingsViewModel,
                                 isEditing = isEditing,

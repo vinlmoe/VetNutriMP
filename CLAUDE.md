@@ -247,6 +247,15 @@ virtuelle et en lecture seule) et la consultation d'analyse `consultationAnalyse
 poids, référentiel, K du groupe), pour réutiliser l'analyse de ration existante. Moteur pur dans
 `Data/Troupeau.kt` (`facteursRepartitionTroupeau`, `AnalyseurTroupeau`).
 
+### Saisies jamais perdues en silence
+Étude et suivi : `docs/ETUDE_ERGONOMIE_PARCOURS_2026-12-22.tex`. L'éditeur de consultation s'enregistre lui-même
+en quittant l'écran (`shouldAutoSave`, faux seulement après un enregistrement réel ou un abandon confirmé) : ne pas
+enregistrer aussi `selectedConsultation` depuis la fiche, elle écraserait la saisie. Quantité tapée d'un aliment :
+`View/AnalNut/SaisieQuantite`, validée quand on passe à autre chose (pas à la perte du focus). Duplication d'une
+consultation : `ConsultationEv.dupliquer` (`Data/DuplicationConsultation.kt`) ; un champ ajouté qui cite une ration y
+est traduit. Création d'un animal : validation dans `CreateAnimalViewModel` (nom obligatoire, date facultative).
+Paramètres s'ouvre par `AppNavController.ouvrirParametres()` (son retour ramène à l'écran d'origine).
+
 ### Races (catalogue hors ligne)
 `Data/CatalogueRaces.kt` + `Data/CatalogueRacesDonnees.kt` (une ligne `fr|en|zh|synonymes;…` par race,
 chiens FCI et chats LOOF) : suggestions du champ race via `Components/ChampRace` (création, modification,

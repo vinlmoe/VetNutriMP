@@ -2,7 +2,6 @@ package fr.vetbrain.vetnutri_mp.View
 
 import fr.vetbrain.vetnutri_mp.Localization.traduireRace
 import fr.vetbrain.vetnutri_mp.Utils.enTexte
-import fr.vetbrain.vetnutri_mp.Utils.lireDate
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -56,9 +55,9 @@ fun CreateAnimalView(
         val animal = viewModel.animal.collectAsState().value
         val isSaving = viewModel.isSaving.collectAsState().value
         val saveSuccess = viewModel.saveSuccess.collectAsState().value
-        // Relu si la fiche change (version web : version du serveur reprise après un conflit).
-        var dateText by remember(animal.uuid, animal.versionEnLigne) { mutableStateOf(animal.birthdate?.enTexte() ?: "") }
-        var showDateError by remember { mutableStateOf(false) }
+        val dateText = viewModel.texteDateNaissance.collectAsState().value
+        val showDateError = viewModel.dateInvalide.collectAsState().value
+        val nomManquant = viewModel.nomManquant.collectAsState().value
         var isDatePickerVisible by remember { mutableStateOf(false) }
         var availableRaces by remember { mutableStateOf<List<String>>(emptyList()) }
         var showExamExerciseError by remember { mutableStateOf(false) }
@@ -208,8 +207,16 @@ fun CreateAnimalView(
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                                 keyboardActions = KeyboardActions(onNext = { focusProprietaire.requestFocus() }),
-                                modifier = Modifier.fillMaxWidth().focusRequester(focusNom)
+                                modifier = Modifier.fillMaxWidth().focusRequester(focusNom),
+                                isError = nomManquant
                         )
+                        if (nomManquant) {
+                                Text(
+                                        text = AnimalKeys.NAME_REQUIRED.translate(),
+                                        color = MaterialTheme.colors.error,
+                                        style = MaterialTheme.typography.caption
+                                )
+                        }
 
                         OutlinedTextField(
                                 value = animal.ownerName,
@@ -271,13 +278,8 @@ fun CreateAnimalView(
 
                         OutlinedTextField(
                                 value = dateText,
-                                onValueChange = { newDate: String ->
-                                        dateText = newDate
-                                        val date = lireDate(newDate)
-                                        if (date != null) viewModel.updateAnimal(animal.copy(birthdate = date))
-                                        showDateError = date == null && newDate.isNotBlank()
-                                },
-                                label = { Text(AnimalKeys.BIRTH_DATE.translate()) },
+                                onValueChange = { viewModel.saisirDateNaissance(it) },
+                                label = { Text(AnimalKeys.BIRTH_DATE_OPTIONAL.translate()) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                 modifier = Modifier.fillMaxWidth().focusRequester(focusDate),
@@ -286,7 +288,7 @@ fun CreateAnimalView(
 
                         if (showDateError) {
                                 Text(
-                                        text = "error.invalidValue".translate(),
+                                        text = AnimalKeys.INVALID_DATE_FORMAT.translate(),
                                         color = MaterialTheme.colors.error,
                                         style = MaterialTheme.typography.caption
                                 )
@@ -310,9 +312,7 @@ fun CreateAnimalView(
                                                                                 .currentSystemDefault()
                                                                 )
                                                                 .date
-                                                dateText = today.enTexte()
-                                                viewModel.updateAnimal(animal.copy(birthdate = today))
-                                                showDateError = false
+                                                viewModel.saisirDateNaissance(today.enTexte())
                                         }
                                 ) { Text("general.today".translate()) }
                         }
@@ -343,9 +343,7 @@ fun CreateAnimalView(
                                                                                 val date = Instant.fromEpochMilliseconds(selected)
                                                                                         .toLocalDateTime(TimeZone.currentSystemDefault())
                                                                                         .date
-                                                                                dateText = date.enTexte()
-                                                                                viewModel.updateAnimal(animal.copy(birthdate = date))
-                                                                                showDateError = false
+                                                                                viewModel.saisirDateNaissance(date.enTexte())
                                                                         }
                                                                         isDatePickerVisible = false
                                                                 }

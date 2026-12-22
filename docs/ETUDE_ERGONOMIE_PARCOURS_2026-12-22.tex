@@ -52,7 +52,8 @@ passer une erreur, ou perd une saisie, sans le dire. Sept constats sont à trait
         (\ref{h:corbeille}).
 \end{enumerate}
 
-Aucun code n'a été modifié : ce document constate et propose.
+Les constats décrivent l'application avant correction ; les numéros de ligne aussi. Le premier lot du plan
+d'action est corrigé depuis : voir la section~\ref{s:suivi}.
 
 \section{Méthode et limites}
 
@@ -301,10 +302,11 @@ Lot & Action & Effort & Constat \\
 1 & Ne plus perdre la consultation après l'alerte & S & \ref{h:perte} \\
 1 & Traduire les références à la duplication & S & \ref{h:plan} \\
 1 & Date vide par défaut, enregistrement bloqué en cas d'erreur, nom obligatoire & S & \ref{h:date} \\
-1 & Valider la quantité à la perte du focus & S & \ref{h:quantite} \\
+1 & Valider la quantité quand on passe à autre chose & S & \ref{h:quantite} \\
 1 & Bouton \lib{Utiliser} l'estimation du poids idéal & S & \ref{h:ideal} \\
 1 & Filtre d'espèce prérempli à l'ajout d'un aliment & S & sec.~5.4 \\
 1 & Retour des Paramètres à l'écran d'origine, roue inactive retirée & S & sec.~5.4, 5.6 \\
+\multicolumn{4}{@{}l}{\emph{Lot 1 corrigé le 22 décembre 2026 (section~\ref{s:suivi}).}} \\
 \midrule
 2 & \lib{Annuler} après une suppression ou un ajustement rapide & M & \ref{h:corbeille} \\
 2 & Consultation : obligatoires en tête, coefficients repliés, alerte menant au champ & M & sec.~5.3 \\
@@ -321,5 +323,30 @@ Lot & Action & Effort & Constat \\
 Le lot~1 supprime les erreurs silencieuses et précède toute retouche visuelle. Il serait utile de faire suivre
 le lot~2 d'un essai avec trois ou quatre praticiens sur le cas de Filou, en relevant la durée, les retours en
 arrière et les demandes d'aide, sans leur montrer le guide.
+
+\section{Suivi : premier lot corrigé}\label{s:suivi}
+
+\begin{itemize}
+  \item \textbf{Consultation} (\ref{h:perte}). Un enregistrement refusé laisse la sauvegarde de sortie active. Le
+        nouvel essai a révélé une seconde cause : en changeant d'onglet, la fiche réenregistrait la consultation
+        telle qu'à l'ouverture, par-dessus la saisie. Les deux sont corrigées.
+  \item \textbf{Duplication} (\ref{h:plan}). Étapes, rations de l'ordonnance et rations de la prévision du poids
+        désignent celles de la copie. Les copies faites avant la correction ne sont pas réparées.
+  \item \textbf{Création} (\ref{h:date}). Date vide et facultative, date illisible ou nom manquant : enregistrement
+        refusé, avec l'erreur sous le champ. Le bouton reste actif, pour que l'appui montre ce qui manque. L'âge
+        approximatif n'est pas traité.
+  \item \textbf{Quantité} (\ref{h:quantite}). La valeur tapée est enregistrée en passant à un autre aliment, à une
+        autre ration ou à un autre écran, et par les boutons de la liste ; Échap l'abandonne. La simple perte du
+        focus ne l'enregistre pas : refermer le champ pendant un clic décalait la liste sous le pointeur.
+  \item \textbf{Poids idéal} (\ref{h:ideal}). Bouton \lib{Utiliser ce poids} sous l'estimation : pour Filou, le besoin
+        passe de 2009 à 1752~kcal/j. L'avertissement quand le champ reste vide n'est pas fait.
+  \item \textbf{Ajout d'un aliment}. Filtre sur l'espèce de l'animal, retiré par \lib{Toutes les espèces} ; les aliments
+        sans espèce restent proposés, et un troupeau de plusieurs espèces n'est pas filtré.
+  \item \textbf{Paramètres}. Retour à l'écran d'origine, saisie d'un nouvel animal conservée, roue inactive retirée.
+        Une fiche d'aliment en cours de modification perd toujours sa saisie en ouvrant Paramètres.
+\end{itemize}
+
+Chaque correction a été rejouée dans l'application (desktop) avec le scénario qui avait révélé le défaut. Restent
+ouverts les constats~\ref{h:regles} et~\ref{h:corbeille}, ainsi que les lots~2 et~3.
 
 \end{document}

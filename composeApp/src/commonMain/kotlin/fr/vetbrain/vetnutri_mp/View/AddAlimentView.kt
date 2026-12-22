@@ -20,7 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-import fr.vetbrain.vetnutri_mp.Components.TopBar
+import fr.vetbrain.vetnutri_mp.Components.TopBarSimple
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Data.AlimentRation
 import fr.vetbrain.vetnutri_mp.Data.Ration
@@ -175,7 +175,7 @@ fun AddAlimentView(
                                 showFoodEditView = false
                                 foodEditViewModel = null
                         },
-                        onNavigateToSettings = {},
+                        onNavigateToSettings = null,
                         onFoodSaved = { savedFood ->
                                 viewModel.setAddAlimentSelectedFoodId(savedFood.uuid)
                         },
@@ -185,11 +185,9 @@ fun AddAlimentView(
         }
 
         Column(modifier = modifier.fillMaxSize()) {
-                // Barre de navigation avec signature correcte et taille réduite
-                TopBar(
+                TopBarSimple(
                         title = ration.name,
-                        onBackClick = onNavigateBack,
-                        onSettingsClick = { /* Pas de settings pour cette vue */ },
+                        onNavigateBack = onNavigateBack,
                         actions = {
                                 IconButtonWithTooltip(
                                         imageVector = Icons.Default.Add,
@@ -251,6 +249,27 @@ fun AddAlimentView(
                                         modifier = Modifier.weight(0.6f).fillMaxHeight(),
                                         verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
                                 ) {
+                                // Espèce de l'animal présélectionnée : dite en clair et retirée d'un geste
+                                filters.selectedEspece?.takeIf { it != fr.vetbrain.vetnutri_mp.Enumer.Espece.CH }?.let { espece ->
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                        text = translate("addAliment.especeFiltree", espece.translateEnum()),
+                                                        style = MaterialTheme.typography.caption,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                TextButton(
+                                                        onClick = {
+                                                                filters = filters.copy(selectedEspece = null)
+                                                                viewModel.setAddAlimentFilters(filters)
+                                                        }
+                                                ) {
+                                                        Text(
+                                                                translate("addAliment.toutesEspeces"),
+                                                                style = MaterialTheme.typography.caption
+                                                        )
+                                                }
+                                        }
+                                }
                                 // Composant principal de recherche (le bouton Ac. Aminé est dans FoodSearchComponent)
                                 FoodSearchComponent(
                                     foods = displayedFoods,

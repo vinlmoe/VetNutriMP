@@ -73,13 +73,38 @@ fun SectionAlimentsRation(
         onUpdateAliments: (fr.vetbrain.vetnutri_mp.Data.Ration, List<AlimentRation>) -> Unit =
                 { ration, aliments -> requireNotNull(viewModel).updateRationAliments(ration, aliments) },
         onUpdateQuantite: (String, Double) -> Unit =
-                { id, quantite -> requireNotNull(viewModel).updateAlimentQuantity(id, quantite) },
+                { id, quantite -> requireNotNull(viewModel).updateAlimentQuantity(id, quantite, selectedRation?.uuid) },
         onRemoveAliment: (String) -> Unit =
                 { id -> requireNotNull(viewModel).removeAlimentFromRation(id) }
 ) {
         var editingAlimentId by remember { mutableStateOf<String?>(null) }
         val coroutineScope = rememberCoroutineScope()
         val clipboardManager = LocalClipboardManager.current
+
+        // Quantité tapée et pas encore validée : enregistrée quand on passe à autre chose.
+        // Pas à la perte du focus : refermer le champ pendant un clic décalerait la liste sous le pointeur
+        val saisie = remember { SaisieQuantite() }
+        SideEffect { saisie.suivre(selectedRation?.uuid, onUpdateQuantite) }
+        DisposableEffect(selectedRation?.uuid) {
+                onDispose {
+                        saisie.valider()
+                        editingAlimentId = null
+                }
+        }
+        /** Ration affichée, avec la saisie en attente qui vient d'être enregistrée. */
+        val rationApresSaisie: () -> Ration? = {
+                val validee = saisie.valider()
+                if (validee == null) selectedRation
+                else {
+                        editingAlimentId = null
+                        selectedRation?.copy(
+                                alimentMutableList =
+                                        selectedRation.alimentMutableList
+                                                .map { if (it.uuid == validee.first) it.copy(quantite = validee.second) else it }
+                                                .toMutableList()
+                        )
+                }
+        }
 
         Card(
                 modifier = modifier.fillMaxWidth(),
@@ -127,7 +152,7 @@ fun SectionAlimentsRation(
                                                                         ?.alimentMutableList
                                                                         ?.isNotEmpty() ==
                                                                         true,
-                                                        onClick = onSaveRecipe
+                                                        onClick = { rationApresSaisie(); onSaveRecipe() }
                                                 )
                                         }
 
@@ -143,7 +168,7 @@ fun SectionAlimentsRation(
                                                         tooltip = translate(LocalizationKeys.General.COPY),
                                                         enabled = selectedRation?.alimentMutableList?.isNotEmpty() == true,
                                                         onClick = {
-                                                                selectedRation?.let { ration ->
+                                                                rationApresSaisie()?.let { ration ->
                                                                         val text = genererTexteRationPressePapier(ration)
                                                                         clipboardManager.setText(AnnotatedString(text))
                                                                         showSnackbar(translate(LocalizationKeys.Ration.COPIED_TO_CLIPBOARD))
@@ -173,7 +198,7 @@ fun SectionAlimentsRation(
                                                                         ?.alimentMutableList
                                                                         ?.isNotEmpty() ==
                                                                         true,
-                                                        onClick = onMultiNutrientAdjustment
+                                                        onClick = { rationApresSaisie(); onMultiNutrientAdjustment() }
                                                 )
 
                                                 // Bouton pour ajustement rapide multi-nutriments
@@ -204,6 +229,7 @@ fun SectionAlimentsRation(
                                                                                 .alimentMutableList
                                                                                 .isNotEmpty()),
                                                         onClick = {
+                                                                                        @Suppress("NAME_SHADOWING") val selectedRation = rationApresSaisie()
                                                                                         if (selectedRation !=
                                                                                                         null &&
                                                                                                         referenceUtilisee !=
@@ -299,7 +325,7 @@ fun SectionAlimentsRation(
                                                                 tint = VetNutriColors.Primary,
                                                                 modifier = Modifier.size(AppSizes.iconSizeXSmall),
                                                                 tooltip = translate(LocalizationKeys.AnalNut.OPEN_RECIPES),
-                                                                onClick = onOpenRecipeDialog
+                                                                onClick = { rationApresSaisie(); onOpenRecipeDialog() }
                                                         )
                                                 }
 
@@ -310,7 +336,7 @@ fun SectionAlimentsRation(
                                                         tint = VetNutriColors.Primary,
                                                         modifier = Modifier.size(AppSizes.iconSizeXSmall),
                                                         tooltip = translate(LocalizationKeys.AnalNut.ADD_ALIMENT),
-                                                        onClick = onAddAliment
+                                                        onClick = { rationApresSaisie(); onAddAliment() }
                                                 )
                                         }
                                 }
@@ -356,27 +382,22 @@ fun SectionAlimentsRation(
                                                                                 editingAlimentId ==
                                                                                         aliment.uuid,
                                                                         onStartEditing = {
-                                                                                if (editingAlimentId !=
-                                                                                                null &&
-                                                                                                editingAlimentId !=
-                                                                                                        aliment.uuid
-                                                                                ) {
-                                                                                        editingAlimentId =
-                                                                                                null
-                                                                                }
-                                                                                editingAlimentId =
-                                                                                        aliment.uuid
+                                                                                saisie.valider()
+                                                                                editingAlimentId = aliment.uuid
                                                                         },
                                                                         onQuantityChange = { newQuantity ->
-                                                                                onUpdateQuantite(
-                                                                                                aliment.uuid,
-                                                                                                newQuantity
-                                                                                        )
+                                                                                saisie.oublier()
+                                                                                onUpdateQuantite(aliment.uuid, newQuantity)
                                                                         },
                                                                         onFinishEditing = {
+                                                                                saisie.oublier()
                                                                                 editingAlimentId = null
                                                                         },
+                                                                        onQuantitySaisie = { valeur ->
+                                                                                saisie.noter(selectedRation.uuid, aliment.uuid, valeur, onUpdateQuantite)
+                                                                        },
                                                                         onDelete = {
+                                                                                if (editingAlimentId == aliment.uuid) saisie.oublier()
                                                                                 onRemoveAliment(
                                                                                                 aliment.uuid
                                                                                         )
@@ -405,27 +426,22 @@ fun SectionAlimentsRation(
                                                                         editingAlimentId ==
                                                                                 aliment.uuid,
                                                                 onStartEditing = {
-                                                                        if (editingAlimentId !=
-                                                                                        null &&
-                                                                                        editingAlimentId !=
-                                                                                                aliment.uuid
-                                                                        ) {
-                                                                                editingAlimentId =
-                                                                                        null
-                                                                        }
-                                                                        editingAlimentId =
-                                                                                aliment.uuid
+                                                                        saisie.valider()
+                                                                        editingAlimentId = aliment.uuid
                                                                 },
                                                                 onQuantityChange = { newQuantity ->
-                                                                        onUpdateQuantite(
-                                                                                        aliment.uuid,
-                                                                                        newQuantity
-                                                                                )
+                                                                        saisie.oublier()
+                                                                        onUpdateQuantite(aliment.uuid, newQuantity)
                                                                 },
                                                                 onFinishEditing = {
+                                                                        saisie.oublier()
                                                                         editingAlimentId = null
                                                                 },
+                                                                onQuantitySaisie = { valeur ->
+                                                                        saisie.noter(selectedRation.uuid, aliment.uuid, valeur, onUpdateQuantite)
+                                                                },
                                                                 onDelete = {
+                                                                        if (editingAlimentId == aliment.uuid) saisie.oublier()
                                                                         onRemoveAliment(
                                                                                         aliment.uuid
                                                                                 )

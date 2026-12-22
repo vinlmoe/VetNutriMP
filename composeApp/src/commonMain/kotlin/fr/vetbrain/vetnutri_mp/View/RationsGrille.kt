@@ -333,7 +333,7 @@ internal fun ColumnScope.GrilleRations(
                                                 equationRepository = equationRepository,
                                                 onAddAliment = {
                                                         rationForAddAliment =
-                                                                selectedRation
+                                                                viewModel.selectedRation.value
                                                         showAddAlimentView = true
                                                 },
                                                 onMultiNutrientAdjustment = {

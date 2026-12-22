@@ -86,6 +86,7 @@ fun genererTexteRationPressePapier(ration: fr.vetbrain.vetnutri_mp.Data.Ration):
  * @param onQuantityChange Action à exécuter lorsque la quantité change
  * @param onFinishEditing Action à exécuter lorsque l'édition est terminée
  * @param onDelete Action à exécuter pour supprimer l'aliment
+ * @param onQuantitySaisie Quantité en cours de frappe (null : champ vide ou valeur inchangée)
  * @param isReadOnly Masque les actions d'édition et de suppression (ex. ration virtuelle agrégée)
  * @param modifier Modificateur optionnel
  */
@@ -100,6 +101,7 @@ fun AlimentItem(
         feedColor: Color? = null,
         referenceEv: ReferenceEv? = null,
         isReadOnly: Boolean = false,
+        onQuantitySaisie: (Double?) -> Unit = {},
         modifier: Modifier = Modifier
 ) {
         // En lecture seule, aucune édition de quantité n'est possible
@@ -328,6 +330,11 @@ fun AlimentItem(
                                                                                         1
                                                                 ) {
                                                                         quantityText = texteFiltre
+                                                                        onQuantitySaisie(
+                                                                                texteFiltre.replace(',', '.')
+                                                                                        .toDoubleOrNull()
+                                                                                        ?.takeIf { it != aliment.quantite }
+                                                                        )
                                                                 }
                                                         },
                                                         placeholder = "",
@@ -336,6 +343,10 @@ fun AlimentItem(
                                                                         .onPreviewKeyEvent {
                                                                                 if (it.key == Key.Enter && it.type == KeyEventType.KeyDown) {
                                                                                         onValidate()
+                                                                                        true
+                                                                                } else if (it.key == Key.Escape && it.type == KeyEventType.KeyDown) {
+                                                                                        // Seule façon d'abandonner la quantité tapée
+                                                                                        onFinishEditing()
                                                                                         true
                                                                                 } else {
                                                                                         false
