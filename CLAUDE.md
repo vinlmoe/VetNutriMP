@@ -158,6 +158,30 @@ fréquents, carte limitée à une combinaison) : moteur pur `Data/SyntheseExplor
 ViewModel après chaque calcul. Écran : configuration repliable à gauche, résultats en onglets Carte /
 Combinaisons / Courbes ; sous 600 dp, onglets Configuration / Résultats.
 
+### Fabrication d'un aliment complet (exploration multiration)
+Second mode de `Screen.MultiRation` (« Fabriquer un aliment complet »). Modèle, sources et limites :
+`docs/FABRICATION_ALIMENT_COMPLET.tex` (à tenir à jour avec les constantes). Moteurs purs : `Data/ProcedeThermique.kt`
+(étapes, température du produit en retard du premier ordre, F0 et P70, cinétiques D / z / perte d'extrusion, procédés
+types, bilan de matière), `Data/FormulationAliment.kt` (seuils pour 1000 kcal, le plus exigeant de la grille ; programme
+linéaire à écarts pénalisés, minimums et maximums avant les optimums ; un seuil hors de portée de tout mélange est
+retiré et signalé), `Data/FabricationAliment.kt` (`FabricantAliment.fabriquer` : point fixe sur l'énergie, produit fini,
+conformité, avis `fabrication.avis.<cle>`). `FabricationAlimentViewModel`, vues `View/Fabrication*.kt`. Fabrication
+enregistrée : `Data/FabricationEnregistree.kt`, dans `MULTI_RATION_EXPLORATIONS` (`FabricationJson.estFabrication`).
+**Publications** : `Data/SourcesThermiques.kt` relie chaque constante de `CinetiqueNutriment.PAR_DEFAUT` à sa publication
+(`fabrication.source.<cle>` = ce qu'elle dit, `LectureSource` = ce qui en a été lu). Une constante changée ou ajoutée :
+corriger l'appui, le texte et le document ; ne jamais deviner une donnée bibliographique (champ vide). Une valeur
+modifiée par l'utilisateur perd sa source ; il cite une référence de la bibliographie (`biblioRefId`).
+**Pertes saisies** : `CinetiqueNutriment.mode` (`ModePerte` : `CALCULEE`, `TOTALE` répartie comme le calcul, `PAR_ETAPE` par
+identifiant d'étape) ; `retentions` et `courbeRetention` finissent sur la valeur saisie ; `perteModifiable` exclut eau,
+énergie, rapports et sommes. Éditeur commun `View/FabricationPertesView.EditeurPerte` (réglages et crayon des résultats,
+`appliquerPerte`). Étape retirée ou procédé changé : ses pertes saisies partent (`qualifier`).
+**Export du produit fini** : `ViewModel/ExportAlimentFini.kt` (`FormatAlimentFini` : JSON `ApiEnvelope` réimportable, CSV
+d'`AlimentExcelService`, PDF `DocumentType.FICHE_ALIMENT`), préparé par `preparerExport` sans écrire dans la base ; même
+identifiant d'un export à l'autre. La fiche dit toujours les seuils non respectés et les teneurs partielles.
+`Utils/LinearProgrammingSolver` est partagé avec `RationConstraintAdjuster` : pas de Big-M, tableau recalculé tous les
+40 pivots. Tests : `ProcedeThermiqueTest`, `FabricationAlimentTest`, `FabricationEnregistreeTest`,
+`SourcesThermiquesTest`, `FabricationAlimentViewModelTest`, `LinearProgrammingSolverTest`.
+
 ### Notation d'examen (analyses croisées)
 `CrossConsultationGradingView` + `ExamGradingViewModel` : étapes Copies / Analyse / Barème / Notes (en-tête
 fixe). Moteur pur `Data/NotationExamen.kt` : `criteresBareme`/`pointsBareme` (seuls les critères actifs **et**
@@ -279,6 +303,12 @@ dans la langue courante si `CatalogueRaces.trouver` la reconnaît (nom dans une 
 propre à une seule race), sinon telle quelle. Liste, fiche, troupeau, comptes rendus, valeur initiale des champs
 de modification (le texte enregistré ne change que si l'utilisateur modifie la race) ; la recherche de la liste
 compare aussi les trois noms. Les JSON partagés et les noms issus de `RaceCodeMapper` en profitent sans conversion.
+
+### Références bibliographiques cliquables
+`Utils/LiensReference` (pur) trouve le DOI et les adresses `http(s)` d'une référence (à défaut, de sa fiche BibTeX).
+Afficher une référence complète par `Components/TexteReference` ; là où elle est coupée ou dans un champ :
+`IconeOuvrirReference`, `BoutonOuvrirReference`, `TexteOuvrantReference`. Ouvrir une page : `rememberOuvrirAdresse()`.
+Dans une liste de choix, le clic choisit la référence. Tests : `LiensReferenceTest`, `TexteReferenceTest`.
 
 ### Export des lignes du catalogue (serveur)
 `./gradlew :composeApp:exportCatalogRows` : outil JVM desktop `Outils/ExportLignesCatalogue.kt` qui importe

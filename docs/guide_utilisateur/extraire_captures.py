@@ -19,10 +19,12 @@ def flux(num):
     n = int(re.search(rb'\n%s 0 obj\s*(\d+)' % L.group(1), data).group(1)) if L.group(2) else int(L.group(1))
     return zlib.decompress(data[debut:debut + n])
 
-def png(w, h, gris, brut):
+def png(w, h, gris, brut, filtree):
     def bloc(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
     pas = w * (1 if gris else 3)
-    lignes = b''.join(b'\x00' + brut[i * pas:(i + 1) * pas] for i in range(h))
+    # Une capture sans transparence est recopiée telle quelle par pdflatex (/Predictor) : chaque
+    # ligne porte déjà son octet de filtre PNG
+    lignes = brut if filtree else b''.join(b'\x00' + brut[i * pas:(i + 1) * pas] for i in range(h))
     return (b'\x89PNG\r\n\x1a\n' + bloc(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 0 if gris else 2, 0, 0, 0))
             + bloc(b'IDAT', zlib.compress(lignes, 6)) + bloc(b'IEND', b''))
 
@@ -32,5 +34,5 @@ os.makedirs('captures', exist_ok=True)
 for rang, nom in enumerate(noms, start=2):
     d, _ = objets[images[rang]]
     w = int(re.search(rb'/Width (\d+)', d).group(1)); h = int(re.search(rb'/Height (\d+)', d).group(1))
-    open(os.path.join('captures', nom), 'wb').write(png(w, h, b'DeviceGray' in d, flux(images[rang])))
+    open(os.path.join('captures', nom), 'wb').write(png(w, h, b'DeviceGray' in d, flux(images[rang]), b'/Predictor' in d))
 print(len(noms), 'captures écrites dans captures/')

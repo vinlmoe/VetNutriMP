@@ -9,8 +9,21 @@ import fr.vetbrain.vetnutri_mp.Enumer.TypeExpressionBesoin
 
 enum class DocumentType {
     RATION_ANALYSIS,
-    PRESCRIPTION
+    PRESCRIPTION,
+    /** Fiche d'un aliment fabriqué ([ExportData.fiche]). */
+    FICHE_ALIMENT
 }
+
+/** Partie d'une fiche : un texte, puis un tableau dont la première colonne est un libellé et les autres des valeurs. */
+data class SectionFiche(
+        val titre: String,
+        val texte: String = "",
+        val entetes: List<String> = emptyList(),
+        val lignes: List<List<String>> = emptyList(),
+        val remarque: String = ""
+)
+
+data class FicheAliment(val sousTitre: String, val sections: List<SectionFiche>)
 
 data class PractitionerInfo(
         val nom: String,
@@ -78,5 +91,7 @@ data class ExportData(
         val referencesMaladies: List<ReferenceEv> = emptyList(),
         // Consultation (PRESCRIPTION) : si elle est évolutive, son plan est exporté en tableau
         // ingrédients × étapes à la place des étapes individuelles.
-        val consultation: ConsultationEv? = null
+        val consultation: ConsultationEv? = null,
+        // Produit fini (FICHE_ALIMENT)
+        val fiche: FicheAliment? = null
 )

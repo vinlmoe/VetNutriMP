@@ -1033,6 +1033,65 @@ The setup panel folds away (arrow at the top right) to enlarge the results. On a
 \ui{Setup} and \ui{Results} are two tabs. The \ui{Saved} tab keeps named configurations; results
 are recalculated each time they are opened.
 
+\subsection{Making a complete food}
+\label{sec:fabrication}
+
+\textbf{When to use it?} To design a single product, fed alone to a whole range of animals, from raw materials, and to
+see what the heat of the process destroys.
+
+In the multi-ration exploration, choose \ui{Make a complete food} at the top of the screen.
+
+\captureannotee{42_fabrication_diagramme.png}{Flow diagram of a kibble.}{fabrication}{%
+  \repere{470}{84}{1}
+  \repere{443}{225}{2}
+  \repere{405}{165}{3}
+  \repere{764}{105}{4}
+  \repere{1100}{455}{5}}
+
+\begin{tabularx}{\linewidth}{@{}c X@{}}
+\rep{1} & The \ui{Make a complete food} mode; \ui{Ration exploration} goes back to rations. \\
+\rep{2} & The setup tabs: \ui{Animals}, \ui{Raw materials}, \ui{Process}, \ui{Losses}, \ui{Options}, \ui{Saved}. \\
+\rep{3} & \ui{Calculate the formula}, enabled once the setup is complete. \\
+\rep{4} & The result tabs. \\
+\rep{5} & A step: medium temperature, duration, product temperature, greatest loss. \\
+\end{tabularx}
+
+\begin{enumerate}
+  \item \ui{Animals}: the species, the references, the grid of weights and K. The food must suit all of them.
+  \item \ui{Raw materials}: add foods from the database, with a minimum, maximum or target share and a price if
+        needed. A material can be added at a later step: an oil or a premix added after cooking escapes the heat of
+        the previous steps. Choose the formula: \ui{Close to a recipe}, \ui{Lowest cost} or \ui{Fixed recipe}.
+  \item \ui{Process}: start from a typical process (kibble, sterilised wet food, pasteurised fresh food, pellets), then
+        adjust each step to your plant.
+  \item \ui{Losses}: the loss of each nutrient. \ui{Calculated} starts from its heat sensitivity, which you can change;
+        use \ui{Total loss} or \ui{By step} if you have measured it. The origin of each value is shown.
+  \item \ui{Calculate the formula}.
+\end{enumerate}
+
+\capture{43_fabrication_temperatures.png}{Medium and product temperatures, nutrients kept.}{fabricationtemp}
+
+\begin{description}[style=nextline,leftmargin=0pt,itemsep=4pt]
+  \item[\ui{Formula}] Shares and masses to weigh, thresholds not met and warnings. \ui{Save as a food\dots} creates a
+        complete food, losses deducted, ready to use in a ration. \ui{Export the food\dots} gives it as a VetNutri file
+        (to import on another computer), a spreadsheet or a printable sheet.
+  \item[\ui{Flow diagram}] The steps, the materials that enter, water added or evaporated, mass and moisture between
+        two steps.
+  \item[\ui{Temperatures}] The curves of the medium and the product, the share of each nutrient kept, and the
+        cumulative effect of a sterilisation (F0) or a pasteurisation. Hover over a curve to read the values.
+  \item[\ui{Losses}] The content before and after processing; tap a nutrient to see the loss at each step. The
+        pencil replaces the loss of a nutrient with your own and recalculates the formula.
+  \item[\ui{Compliance}] The product fed alone, for each weight and each~K.
+  \item[\ui{Publications}] The paper behind each constant, what it says and what was read of it. A value you change has
+        no source until you cite a reference in the \ui{Losses} tab. The \ui{Copy to my bibliography} button adds
+        these papers to your references.
+\end{description}
+
+\begin{attention}
+Losses are orders of magnitude measured in other foods, read in abstracts or excerpts. A sterilisation must be validated
+by temperature measurements at the coldest point of the product, a nutrient content by an assay. Storage losses are not
+calculated.
+\end{attention}
+
 % ================================================================== 8
 \section{Managing data}
 
@@ -1091,7 +1150,7 @@ consultation that uses them.
 \midrule
 \ui{Equations} & formulas for energy requirement, metabolic weight and energy density (for
 example \texttt{130*BW\^{}0.75}) \\
-\ui{Bibliography} & references supporting the requirement references and food values \\
+\ui{Bibliography} & references supporting the requirement references and food values; a DOI or web address opens with a click \\
 \ui{Calculation systems} & the requirement references: by species, life stage or disease \\
 \ui{Custom advice} & advice library reused in the prescription \\
 \bottomrule

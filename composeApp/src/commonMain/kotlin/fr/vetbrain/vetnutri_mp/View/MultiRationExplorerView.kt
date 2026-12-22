@@ -45,10 +45,12 @@ import fr.vetbrain.vetnutri_mp.Components.DropdownField
 import fr.vetbrain.vetnutri_mp.Components.FlowRow
 import fr.vetbrain.vetnutri_mp.Components.PuceFiltre
 import fr.vetbrain.vetnutri_mp.Components.TopBarSimple
+import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Data.CaseEquilibre
 import fr.vetbrain.vetnutri_mp.Data.CibleExploration
 import fr.vetbrain.vetnutri_mp.Data.FoodSearchFilters
 import fr.vetbrain.vetnutri_mp.Data.ParametresExploration
+import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
 import fr.vetbrain.vetnutri_mp.Data.ResultatExploration
 import fr.vetbrain.vetnutri_mp.Data.RoleExploration
 import fr.vetbrain.vetnutri_mp.Data.ScenarioExploration
@@ -57,8 +59,10 @@ import fr.vetbrain.vetnutri_mp.Data.SyntheseCombinaison
 import fr.vetbrain.vetnutri_mp.Data.SyntheseExploration
 import fr.vetbrain.vetnutri_mp.Data.ZoneEquilibre
 import fr.vetbrain.vetnutri_mp.Data.formaterQuantite
+import fr.vetbrain.vetnutri_mp.Data.grilleExploration
 import fr.vetbrain.vetnutri_mp.Data.nomTraduitNutriment
 import fr.vetbrain.vetnutri_mp.Enumer.Espece
+import fr.vetbrain.vetnutri_mp.Enumer.Nutrient
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientResolver
 import fr.vetbrain.vetnutri_mp.Enumer.Reflevel
@@ -72,6 +76,7 @@ import fr.vetbrain.vetnutri_mp.Utils.Recherche
 import fr.vetbrain.vetnutri_mp.View.Components.FoodSearchComponent
 import fr.vetbrain.vetnutri_mp.View.Components.FoodSearchConfig
 import fr.vetbrain.vetnutri_mp.View.Components.FoodSearchLayout
+import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.MultiRationViewModel
 import kotlinx.coroutines.launch
 
@@ -91,11 +96,11 @@ private fun Reflevel.libelleCible(): String = translate("multiration.niveau.$nam
 
 // --- Couleurs -------------------------------------------------------------------------------------
 
-private val VertConforme = Color(0xFF2E8B3D)
-private val RougeSeuils = Color(0xFFC62828)
+internal val VertConforme = Color(0xFF2E8B3D)
+internal val RougeSeuils = Color(0xFFC62828)
 private val OrangeEnergie = Color(0xFFE07B39)
-private val GrisNonEvaluable = Color(0xFFB0B7B7)
-private val AmbreAvertissement = Color(0xFF8A6D1B)
+internal val GrisNonEvaluable = Color(0xFFB0B7B7)
+internal val AmbreAvertissement = Color(0xFF8A6D1B)
 
 /** Teinte d'une case : vert si équilibrable, rouge d'autant plus foncé que les seuils manqués sont nombreux. */
 internal fun couleurZone(case: CaseEquilibre): Color =
@@ -122,9 +127,9 @@ private fun couleurStatut(statut: StatutScenario): Color =
 private fun encreSur(fond: Color): Color = if (fond.luminance() > 0.45f) Color(0xFF1B1B1B) else Color.White
 
 @Composable
-private fun couleurDiscrete(): Color = MaterialTheme.colors.onSurface.copy(alpha = 0.62f)
+internal fun couleurDiscrete(): Color = MaterialTheme.colors.onSurface.copy(alpha = 0.62f)
 
-private val bordure: Color get() = Color(0x1F000000)
+internal val bordure: Color get() = Color(0x1F000000)
 
 /**
  * Exploration multiration : toutes les rations d'une grille référentiel × poids × K, carte des
@@ -137,9 +142,15 @@ private val bordure: Color get() = Color(0x1F000000)
 @Composable
 fun MultiRationExplorerView(
         viewModel: MultiRationViewModel,
+        fabrication: FabricationAlimentViewModel,
         onNavigateBack: () -> Unit,
         modifier: Modifier = Modifier
 ) {
+    val fabricationAffichee by viewModel.fabricationAffichee.collectAsState()
+    if (fabricationAffichee) {
+        FabricationAlimentView(fabrication, viewModel, onNavigateBack, modifier)
+        return
+    }
     LaunchedEffect(Unit) { viewModel.chargerReferences() }
     val rationsOuvertes by viewModel.rationsOuvertes.collectAsState()
     if (rationsOuvertes.isNotEmpty()) {
@@ -154,6 +165,7 @@ fun MultiRationExplorerView(
                 title = translate("multiration.titre") + (courante?.let { " — ${it.nom}" } ?: ""),
                 onNavigateBack = onNavigateBack
         )
+        ChoixModeMultiration(fabrication = false) { viewModel.afficherFabrication(it) }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             if (maxWidth < AppSizes.breakpointCompact) {
                 var onglet by remember { mutableStateOf(0) }
@@ -187,6 +199,15 @@ fun MultiRationExplorerView(
                 }
             }
         }
+    }
+}
+
+/** Les deux usages de l'écran : explorer des rations, ou fabriquer un aliment complet. */
+@Composable
+internal fun ChoixModeMultiration(fabrication: Boolean, onChoix: (Boolean) -> Unit) {
+    FlowRow(mainAxisSpacing = 8.dp, crossAxisSpacing = 4.dp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+        PuceFiltre(translate("fabrication.mode.exploration"), !fabrication, { onChoix(false) })
+        PuceFiltre(translate("fabrication.mode.fabrication"), fabrication, { onChoix(true) })
     }
 }
 
@@ -321,7 +342,7 @@ private fun BlocCalcul(viewModel: MultiRationViewModel, p: ParametresExploration
 }
 
 @Composable
-private fun Facteur(texte: String) {
+internal fun Facteur(texte: String) {
     Text(
             texte,
             fontSize = 11.sp,
@@ -332,12 +353,12 @@ private fun Facteur(texte: String) {
 }
 
 @Composable
-private fun Signe(texte: String) {
+internal fun Signe(texte: String) {
     Text(texte, fontSize = 11.sp, color = couleurDiscrete(), modifier = Modifier.padding(top = 2.dp))
 }
 
 @Composable
-private fun LigneEtat(icone: ImageVector, texte: String, couleur: Color) {
+internal fun LigneEtat(icone: ImageVector, texte: String, couleur: Color) {
     Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(vertical = 1.dp)) {
         Icon(icone, contentDescription = null, tint = couleur, modifier = Modifier.size(15.dp).padding(top = 1.dp))
         Spacer(Modifier.width(6.dp))
@@ -347,7 +368,7 @@ private fun LigneEtat(icone: ImageVector, texte: String, couleur: Color) {
 
 /** Titre de section des onglets de configuration. */
 @Composable
-private fun TitreSection(texte: String, aide: String? = null, action: @Composable RowScope.() -> Unit = {}) {
+internal fun TitreSection(texte: String, aide: String? = null, action: @Composable RowScope.() -> Unit = {}) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text(texte, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = VetNutriColors.PrimaryVariant, modifier = Modifier.weight(1f))
@@ -358,12 +379,12 @@ private fun TitreSection(texte: String, aide: String? = null, action: @Composabl
 }
 
 @Composable
-private fun Aide(texte: String) {
+internal fun Aide(texte: String) {
     Text(texte, fontSize = 11.sp, color = couleurDiscrete(), lineHeight = 15.sp)
 }
 
 @Composable
-private fun ChampNombre(label: String, valeur: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun ChampNombre(label: String, valeur: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val invalide = MultiRationViewModel.nombre(valeur).isNaN()
     OutlinedTextField(
             value = valeur,
@@ -399,16 +420,30 @@ private fun ChampDecimal(label: String, valeur: Double, cle: Any?, onValide: (Do
 @Composable
 private fun OngletAnimaux(viewModel: MultiRationViewModel, p: ParametresExploration) {
     val toutes by viewModel.references.collectAsState()
+    EditeurAnimaux(p, toutes, onEspece = { viewModel.choisirEspece(it) }) { viewModel.modifierParametres(it) }
+}
+
+/** Espèce, référentiels et grille poids × K : commun à l'exploration des rations et à la fabrication. */
+@Composable
+internal fun EditeurAnimaux(
+        p: ParametresExploration,
+        toutes: List<ReferenceEv>,
+        onEspece: (Espece) -> Unit,
+        onModifier: ((ParametresExploration) -> ParametresExploration) -> Unit
+) {
     var filtre by remember { mutableStateOf("") }
-    val especes = remember(toutes) { viewModel.especesDisponibles() }
+    val especes = remember(toutes) { toutes.map { it.espece }.distinct().sortedBy { it.categorie } }
     val references = toutes.filter { it.espece == p.espece }
+    val basculer = { uuid: String ->
+        onModifier { it.copy(referenceIds = if (uuid in it.referenceIds) it.referenceIds - uuid else it.referenceIds + uuid) }
+    }
 
     TitreSection(translate("multiration.espece"))
     DropdownField(
             label = translate("multiration.espece"),
             selectedValue = p.espece,
             options = especes.ifEmpty { listOf(p.espece) },
-            onValueChange = { viewModel.choisirEspece(it) },
+            onValueChange = onEspece,
             valueToString = { it.translateEnum() },
             modifier = Modifier.fillMaxWidth()
     )
@@ -433,10 +468,10 @@ private fun OngletAnimaux(viewModel: MultiRationViewModel, p: ParametresExplorat
                 textStyle = LocalTextStyle.current.copy(fontSize = 13.sp),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp)
         )
-        TextButton(onClick = { viewModel.selectionnerToutesReferences(true) }, enabled = references.isNotEmpty()) {
+        TextButton(onClick = { onModifier { it.copy(referenceIds = references.map { r -> r.uuid }.toSet()) } }, enabled = references.isNotEmpty()) {
             Text(translate("multiration.tout"), fontSize = 12.sp)
         }
-        TextButton(onClick = { viewModel.selectionnerToutesReferences(false) }, enabled = p.referenceIds.isNotEmpty()) {
+        TextButton(onClick = { onModifier { it.copy(referenceIds = emptySet()) } }, enabled = p.referenceIds.isNotEmpty()) {
             Text(translate("multiration.aucun"), fontSize = 12.sp)
         }
     }
@@ -454,12 +489,12 @@ private fun OngletAnimaux(viewModel: MultiRationViewModel, p: ParametresExplorat
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                             .background(if (coche) VetNutriColors.Primary.copy(alpha = 0.07f) else Color.Transparent)
-                            .clickable { viewModel.basculerReference(ref.uuid) }
+                            .clickable { basculer(ref.uuid) }
                             .padding(end = 8.dp)
             ) {
                 Checkbox(
                         checked = coche,
-                        onCheckedChange = { viewModel.basculerReference(ref.uuid) },
+                        onCheckedChange = { basculer(ref.uuid) },
                         colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary)
                 )
                 Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
@@ -477,27 +512,27 @@ private fun OngletAnimaux(viewModel: MultiRationViewModel, p: ParametresExplorat
         message?.let { Text(it, fontSize = 12.sp, color = couleurDiscrete(), modifier = Modifier.padding(12.dp)) }
     }
 
-    val (poids, k) = viewModel.grille(p)
+    val (poids, k) = grilleExploration(p)
     TitreSection(translate("multiration.grilleTitre"), aide = translate("multiration.besoinTotalAide"))
     LigneGrille(
             translate("multiration.poidsKg"), p.poidsDe, p.poidsA, p.poidsPas, poids, " kg",
-            { v -> viewModel.modifierParametres { it.copy(poidsDe = v) } },
-            { v -> viewModel.modifierParametres { it.copy(poidsA = v) } },
-            { v -> viewModel.modifierParametres { it.copy(poidsPas = v) } },
+            { v -> onModifier { it.copy(poidsDe = v) } },
+            { v -> onModifier { it.copy(poidsA = v) } },
+            { v -> onModifier { it.copy(poidsPas = v) } },
             translate("multiration.probleme.poids")
     )
     LigneGrille(
             translate("multiration.coefficientK"), p.kDe, p.kA, p.kPas, k, "",
-            { v -> viewModel.modifierParametres { it.copy(kDe = v) } },
-            { v -> viewModel.modifierParametres { it.copy(kA = v) } },
-            { v -> viewModel.modifierParametres { it.copy(kPas = v) } },
+            { v -> onModifier { it.copy(kDe = v) } },
+            { v -> onModifier { it.copy(kA = v) } },
+            { v -> onModifier { it.copy(kPas = v) } },
             translate("multiration.probleme.k")
     )
 }
 
 /** Une dimension de la grille (de, à, pas) et l'aperçu des valeurs obtenues. */
 @Composable
-private fun LigneGrille(
+internal fun LigneGrille(
         titre: String,
         de: String,
         a: String,
@@ -713,7 +748,7 @@ private fun CarteRole(
 }
 
 @Composable
-private fun PuceAliment(nom: String, onRetirer: () -> Unit) {
+internal fun PuceAliment(nom: String, onRetirer: () -> Unit) {
     Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.background(VetNutriColors.Primary.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
@@ -731,26 +766,43 @@ private fun PuceAliment(nom: String, onRetirer: () -> Unit) {
 private fun DialogueAjoutAliments(viewModel: MultiRationViewModel, role: RoleExploration, onDismiss: () -> Unit) {
     val aliments by viewModel.aliments.collectAsState(initial = emptyList())
     val p by viewModel.parametres.collectAsState()
+    DialogueChoixAliments(
+            titre = translate("multiration.ajouterAlimentsRole", role.libelleTraduit()),
+            aliments = aliments,
+            espece = p.espece,
+            choisis = p.listes[role].orEmpty(),
+            onAjouter = { viewModel.ajouterAliment(role, it) },
+            onRetirer = { viewModel.retirerAliment(role, it.uuid) },
+            onDismiss = onDismiss
+    )
+}
+
+/** Recherche d'aliments : chaque clic ajoute, les aliments choisis restent visibles en tête. */
+@Composable
+internal fun DialogueChoixAliments(
+        titre: String,
+        aliments: List<AlimentEv>,
+        espece: Espece?,
+        choisis: List<AlimentEv>,
+        onAjouter: (AlimentEv) -> Unit,
+        onRetirer: (AlimentEv) -> Unit,
+        onDismiss: () -> Unit
+) {
     // Aliments de l'espèce explorée par défaut (modifiable dans les filtres du composant)
-    var filtres by remember { mutableStateOf(FoodSearchFilters(selectedEspece = p.espece)) }
-    val dejaChoisis = p.listes[role].orEmpty()
+    var filtres by remember { mutableStateOf(FoodSearchFilters(selectedEspece = espece)) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Card(modifier = Modifier.fillMaxWidth(0.9f).fillMaxHeight(0.88f), elevation = 8.dp) {
             Column(Modifier.fillMaxSize().padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                            translate("multiration.ajouterAlimentsRole", role.libelleTraduit()),
-                            style = MaterialTheme.typography.h6,
-                            modifier = Modifier.weight(1f)
-                    )
+                    Text(titre, style = MaterialTheme.typography.h6, modifier = Modifier.weight(1f))
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = translate("multiration.fermer")) }
                 }
-                Aide(translate("multiration.cliquerAjoute", dejaChoisis.size.toString()))
-                if (dejaChoisis.isNotEmpty()) {
+                Aide(translate("multiration.cliquerAjoute", choisis.size.toString()))
+                if (choisis.isNotEmpty()) {
                     Box(Modifier.heightIn(max = 96.dp).verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
                         FlowRow(mainAxisSpacing = 6.dp, crossAxisSpacing = 6.dp) {
-                            dejaChoisis.forEach { a -> PuceAliment(a.nom ?: a.uuid) { viewModel.retirerAliment(role, a.uuid) } }
+                            choisis.forEach { a -> PuceAliment(a.nom ?: a.uuid) { onRetirer(a) } }
                         }
                     }
                 }
@@ -761,7 +813,7 @@ private fun DialogueAjoutAliments(viewModel: MultiRationViewModel, role: RoleExp
                         onFiltersChange = { filtres = it },
                         config = FoodSearchConfig(
                                 layout = FoodSearchLayout.VERTICAL,
-                                onFoodSelected = { viewModel.ajouterAliment(role, it) },
+                                onFoodSelected = onAjouter,
                                 isLoading = aliments.isEmpty()
                         ),
                         modifier = Modifier.weight(1f).fillMaxWidth()
@@ -809,9 +861,29 @@ private fun OngletOptions(viewModel: MultiRationViewModel, p: ParametresExplorat
     Divider()
 
     val references by viewModel.references.collectAsState()
+    EditeurBesoins(p, references, p.cibles.values.map { it.nutriment }) { viewModel.modifierParametres(it) }
+    Divider()
+
+    TitreSection(translate("multiration.limiteTitre"))
+    ChampNombre(
+            translate("multiration.maxScenarios"),
+            p.maxScenarios,
+            { v -> viewModel.modifierParametres { it.copy(maxScenarios = v) } },
+            Modifier.fillMaxWidth()
+    )
+}
+
+/** Besoins pris en compte, parmi les nutriments des référentiels cochés (et [autres]). */
+@Composable
+internal fun EditeurBesoins(
+        p: ParametresExploration,
+        references: List<ReferenceEv>,
+        autres: List<Nutrient> = emptyList(),
+        onModifier: ((ParametresExploration) -> ParametresExploration) -> Unit
+) {
     val besoins = (references.filter { it.uuid in p.referenceIds }.flatMap {
         (it.getRefMapMin().keys + it.getRefMapOMin().keys + it.getRefMapMax().keys + it.getRefMapOMax().keys).toList()
-    } + p.cibles.values.map { it.nutriment } + p.besoinsIgnores.mapNotNull { NutrientResolver.AllNutrientResolver(it) })
+    } + autres + p.besoinsIgnores.mapNotNull { NutrientResolver.AllNutrientResolver(it) })
             .filter { it != NutrientMain.ENERGIE }
             .distinctBy { it.label }
             .sortedBy { nomTraduitNutriment(it) }
@@ -830,27 +902,18 @@ private fun OngletOptions(viewModel: MultiRationViewModel, p: ParametresExplorat
             besoins.forEach { n ->
                 val actif = n.label !in p.besoinsIgnores
                 PuceBascule(nomTraduitNutriment(n), actif) {
-                    viewModel.modifierParametres {
+                    onModifier {
                         it.copy(besoinsIgnores = if (actif) it.besoinsIgnores + n.label else it.besoinsIgnores - n.label)
                     }
                 }
             }
         }
     }
-    Divider()
-
-    TitreSection(translate("multiration.limiteTitre"))
-    ChampNombre(
-            translate("multiration.maxScenarios"),
-            p.maxScenarios,
-            { v -> viewModel.modifierParametres { it.copy(maxScenarios = v) } },
-            Modifier.fillMaxWidth()
-    )
 }
 
 /** Puce cliquable active / inactive (besoins pris en compte, filtres). */
 @Composable
-private fun PuceBascule(texte: String, actif: Boolean, onClick: () -> Unit) {
+internal fun PuceBascule(texte: String, actif: Boolean, onClick: () -> Unit) {
     val forme = RoundedCornerShape(14.dp)
     Text(
             texte,
@@ -1088,7 +1151,7 @@ private fun BarreProgressionCalcul(enCours: MultiRationViewModel.Progression, on
 }
 
 @Composable
-private fun Bandeau(
+internal fun Bandeau(
         texte: String,
         couleur: Color,
         icone: ImageVector,
@@ -1170,7 +1233,7 @@ private fun EnteteResultats(viewModel: MultiRationViewModel, r: ResultatExplorat
 }
 
 @Composable
-private fun Indicateur(titre: String, valeur: String, detail: String?, couleur: Color = VetNutriColors.PrimaryVariant) {
+internal fun Indicateur(titre: String, valeur: String, detail: String?, couleur: Color = VetNutriColors.PrimaryVariant) {
     Column(
             Modifier.widthIn(min = 150.dp)
                     .background(MaterialTheme.colors.surface, RoundedCornerShape(8.dp))

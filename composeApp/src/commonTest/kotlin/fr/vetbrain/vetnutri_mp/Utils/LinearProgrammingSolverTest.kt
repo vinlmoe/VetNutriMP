@@ -2,6 +2,7 @@ package fr.vetbrain.vetnutri_mp.Utils
 
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertIs
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -159,5 +160,44 @@ class LinearProgrammingSolverTest {
         val solution = LinearProgrammingSolver.solve(model)
         assertTrue(solution is LpSolution.Optimal)
         assertNear(7.0, (solution as LpSolution.Optimal).values[0])
+    }
+
+    /**
+     * Modèles de la taille d'une formule d'aliment (parts de somme 1, dizaines de seuils à écart
+     * pénalisé) : la pénalité Big-M d'autrefois y donnait des parts infinies ou fausses. Aucun
+     * mélange tiré au hasard ne doit faire mieux que l'optimum annoncé.
+     */
+    @Test
+    fun modelesDeFormule_resultatFiniEtJamaisBattu() {
+        val hasard = kotlin.random.Random(7)
+        repeat(80) { cas ->
+            val n = hasard.nextInt(3, 10)
+            val seuils = List(hasard.nextInt(20, 70)) {
+                val echelle = if (hasard.nextInt(5) == 0) hasard.nextDouble(0.01, 500.0) else 1.0
+                DoubleArray(n) { (hasard.nextDouble() - 0.45) * echelle } to (if (hasard.nextBoolean()) 1000.0 else 50.0)
+            }
+            val couts = DoubleArray(n) { hasard.nextDouble() - 0.3 }
+            val variables = List(n) { LpVariable("x$it", 0.0, 1.0, couts[it]) } +
+                    seuils.mapIndexed { i, (_, penalite) -> LpVariable("e$i", objectiveCoefficient = penalite) }
+            val contraintes = listOf(LpConstraint("somme", DoubleArray(variables.size) { if (it < n) 1.0 else 0.0 }, LpConstraintSense.EQ, 1.0)) +
+                    seuils.mapIndexed { i, (c, _) ->
+                        LpConstraint("s$i", DoubleArray(variables.size) { if (it < n) c[it] else if (it == n + i) 1.0 else 0.0 }, LpConstraintSense.GE, 0.0)
+                    }
+            fun cout(x: DoubleArray): Double = (0 until n).sumOf { couts[it] * x[it] } +
+                    seuils.sumOf { (c, penalite) -> penalite * maxOf(0.0, -(0 until n).sumOf { c[it] * x[it] }) }
+
+            val solution = assertIs<LpSolution.Optimal>(LinearProgrammingSolver.solve(LpModel(variables, contraintes)), "cas $cas")
+            val parts = solution.values.copyOf(n)
+            assertEquals(1.0, parts.sum(), 1e-9, "cas $cas")
+            assertTrue(parts.all { it > -1e-9 && it < 1.0 + 1e-9 }, "cas $cas")
+            assertEquals(solution.objectiveValue, cout(parts), 1e-6 * (1.0 + solution.objectiveValue), "cas $cas")
+            repeat(300) { essai ->
+                val brut = DoubleArray(n) { hasard.nextDouble().let { v -> v * v * v } }
+                // Loin de l'optimum, puis de plus en plus près
+                val pas = if (essai < 100) 1.0 else 0.01
+                val x = DoubleArray(n) { (1.0 - pas) * parts[it] + pas * brut[it] / brut.sum() }
+                assertTrue(cout(x) >= solution.objectiveValue - 1e-7 * (1.0 + solution.objectiveValue), "cas $cas : ${cout(x)} < ${solution.objectiveValue}")
+            }
+        }
     }
 }

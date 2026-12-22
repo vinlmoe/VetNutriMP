@@ -34,6 +34,7 @@ import fr.vetbrain.vetnutri_mp.Enumer.TypeExpressionBesoin
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.Evolutive
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Localization.translateEnum
+import fr.vetbrain.vetnutri_mp.Utils.LiensReference
 import fr.vetbrain.vetnutri_mp.Utils.NumberUtils
 import fr.vetbrain.vetnutri_mp.Utils.TextUtils
 
@@ -180,7 +181,44 @@ object HtmlDocumentBuilder {
                             data.isLandscape,
                             data.clinique
                     )
+            DocumentType.FICHE_ALIMENT -> buildFicheAlimentHtml(data.title, data.fiche, data.clinique, data.isLandscape)
         }
+    }
+
+    /** Fiche d'un aliment fabriqué : textes et tableaux, une ligne n'est jamais coupée entre deux pages. */
+    /** Texte échappé dont les DOI et les adresses web sont des liens (cliquables dans le PDF). */
+    private fun texteAvecLiens(texte: String): String = buildString {
+        var suite = 0
+        LiensReference.liens(texte).forEach { l ->
+            append(escapeXml(texte.substring(suite, l.debut)))
+            append("<a href='${escapeXml(l.adresse)}'>${escapeXml(texte.substring(l.debut, l.fin))}</a>")
+            suite = l.fin
+        }
+        append(escapeXml(texte.substring(suite)))
+    }
+    private fun buildFicheAlimentHtml(titre: String, fiche: FicheAliment?, clinique: CliniqueInfo?, isLandscape: Boolean): String = buildString {
+        append(buildHeader(titre, isLandscape))
+        append(buildCliniqueHeader(clinique))
+        if (fiche != null) {
+            append("<p class='muted'>${escapeXml(fiche.sousTitre)}</p>")
+            fiche.sections.forEach { s ->
+                // Une section courte reste avec son titre ; une longue peut continuer page suivante
+                val entiere = s.lignes.size <= 15 && s.texte.length < 1500
+                append("<div class='section'${if (entiere) " style='page-break-inside: avoid;'" else ""}><h2>${escapeXml(s.titre)}</h2>")
+                if (s.texte.isNotBlank()) append("<p style='word-wrap: break-word; overflow-wrap: anywhere;'>${texteAvecLiens(s.texte).replace("\n", "<br/>")}</p>")
+                if (s.lignes.isNotEmpty()) {
+                    fun ligne(cellules: List<String>, balise: String) = cellules.mapIndexed { i, c ->
+                        "<$balise${if (i > 0) " class='right'" else ""}>${escapeXml(c)}</$balise>"
+                    }.joinToString("", "<tr style='page-break-inside: avoid;'>", "</tr>")
+                    append("<table class='small'>")
+                    if (s.entetes.isNotEmpty()) append("<thead>${ligne(s.entetes, "th")}</thead>")
+                    append("<tbody>${s.lignes.joinToString("") { ligne(it, "td") }}</tbody></table>")
+                }
+                if (s.remarque.isNotBlank()) append("<p class='muted small'>${escapeXml(s.remarque)}</p>")
+                append("</div>")
+            }
+        }
+        append(buildFooter())
     }
 
     private fun buildHeader(title: String, isLandscape: Boolean): String =

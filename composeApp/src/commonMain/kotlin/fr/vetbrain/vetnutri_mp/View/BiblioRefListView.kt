@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
+import fr.vetbrain.vetnutri_mp.Components.TexteReference
 import fr.vetbrain.vetnutri_mp.Data.BiblioRef
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Theme.AppIcons
@@ -203,7 +204,7 @@ private fun BiblioRefCard(
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    Text(text = biblioRef.completeRef, style = MaterialTheme.typography.body2)
+                    TexteReference(biblioRef, style = MaterialTheme.typography.body2)
 
                     if (biblioRef.comments.isNotBlank()) {
                         Spacer(modifier = Modifier.height(4.dp))

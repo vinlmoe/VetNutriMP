@@ -1,6 +1,7 @@
 package fr.vetbrain.vetnutri_mp.View
 
 import fr.vetbrain.vetnutri_mp.Components.AdaptiveTabRow
+import fr.vetbrain.vetnutri_mp.Components.BoutonOuvrirReference
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -553,6 +554,8 @@ private fun EquationEditTab(
                 }
             }
         }
+
+        BoutonOuvrirReference(currentEquation.bib.completeRef, currentEquation.bib.bibtex)
 
         // Section multi-références (uniquement pour COMPLEMENTARY_NUTRIENT)
         if (currentEquation.kind == EquationKind.COMPLEMENTARY_NUTRIENT) {

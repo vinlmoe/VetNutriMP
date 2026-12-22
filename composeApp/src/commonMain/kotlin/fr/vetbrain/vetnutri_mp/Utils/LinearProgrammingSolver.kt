@@ -1,7 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Utils
 
 import kotlin.math.abs
-import kotlin.math.max
 
 /** Sens d'une contrainte linéaire : somme(coefficients[j] * x[j]) <sense> rhs */
 enum class LpConstraintSense {
@@ -44,13 +43,20 @@ sealed class LpSolution {
  * Solveur de programmation linéaire pure-Kotlin (aucune dépendance native), pour des modèles de
  * petite taille (quelques dizaines de variables/contraintes) — utilisé pour l'ajustement de
  * ration sous contraintes MIN/MAX. Implémente un simplex primal à variables bornées
- * (bounded-variable simplex) avec pénalité Big-M pour amorcer la faisabilité des lignes qui ne
- * sont pas satisfaites à l'origine (équivalent à un two-phase mais en une seule boucle de
- * pivotage, ce qui suffit à cette échelle).
+ * (bounded-variable simplex) en une seule boucle de pivotage : une variable artificielle amorce
+ * chaque ligne qui n'est pas satisfaite à l'origine, et la somme des artificielles passe avant le
+ * coût (comparaison lexicographique). Pas de pénalité Big-M ajoutée au coût : 10¹⁰ dans un double
+ * efface les écarts de coût, et le pivotage pouvait partir dans une direction sans limite.
  */
 object LinearProgrammingSolver {
 
     private const val TOLERANCE = 1e-6
+
+    /** Deux limites plus proches que cela sont à égalité. */
+    private const val EGALITE = 1e-9
+
+    /** Pivots entre deux recalculs du tableau depuis le modèle : les arrondis ne s'accumulent pas. */
+    private const val PIVOTS_AVANT_RECALCUL = 40
 
     fun solve(model: LpModel, maxIterations: Int = 10_000): LpSolution {
         val tableau = Tableau.build(model)
@@ -70,7 +76,7 @@ object LinearProgrammingSolver {
             val rhs: DoubleArray, // numRows
             val lower: DoubleArray, // numCols
             val upper: DoubleArray, // numCols
-            val cost: DoubleArray, // numCols (coût réel, sans Big-M)
+            val cost: DoubleArray, // numCols (coût réel ; les artificielles se comptent à part)
             val isArtificial: BooleanArray, // numCols
             val colNames: Array<String>,
             val rowNames: Array<String>,
@@ -80,7 +86,11 @@ object LinearProgrammingSolver {
         lateinit var basis: IntArray // numRows -> index de colonne basique de cette ligne
         lateinit var atUpperBound: BooleanArray // numCols -> la variable non basique est-elle à sa borne sup ?
         lateinit var value: DoubleArray // numCols -> valeur courante de chaque variable
-        var bigM: Double = 0.0
+
+        // Modèle d'origine, pour recalculer le tableau
+        private val a0 = Array(numRows) { a[it].copyOf() }
+        private val rhs0 = rhs.copyOf()
+        private var pivotsDepuisRecalcul = 0
 
         companion object {
             fun build(model: LpModel): Tableau {
@@ -211,10 +221,6 @@ object LinearProgrammingSolver {
                 val isArtificialFinal = BooleanArray(finalNumCols) { j -> isArtificial[j] }
                 val colNamesFinal = Array(finalNumCols) { j -> colNames[j] }
 
-                val maxAbsObjective = model.variables.maxOfOrNull { abs(it.objectiveCoefficient) } ?: 0.0
-                val maxAbsRhs = model.constraints.maxOfOrNull { abs(it.rhs) } ?: 0.0
-                val bigM = 1e7 * (1.0 + max(maxAbsObjective, maxAbsRhs))
-
                 val tableau =
                         Tableau(
                                 numRows = numRows,
@@ -230,13 +236,9 @@ object LinearProgrammingSolver {
                                 structuralCount = numStructural
                         )
                 tableau.basis = basisCols
-                tableau.bigM = bigM
                 return tableau
             }
         }
-
-        private fun effectiveCost(col: Int): Double =
-                if (isArtificial[col]) bigM else cost[col]
 
         fun solve(maxIterations: Int): LpSolution {
             // Initialisation : variables non basiques posées à leur borne inférieure finie,
@@ -251,23 +253,70 @@ object LinearProgrammingSolver {
             var iterations = 0
             while (iterations < maxIterations) {
                 iterations++
+                if (pivotsDepuisRecalcul >= PIVOTS_AVANT_RECALCUL) refactoriser()
 
-                val enteringInfo = selectEnteringColumn() ?: return classifyOptimal()
+                val enteringInfo = selectEnteringColumn()
+                        ?: if (pivotsDepuisRecalcul == 0) return classifyOptimal()
+                        else {
+                            // Optimum confirmé sur un tableau recalculé, sinon on repart de lui
+                            refactoriser()
+                            selectEnteringColumn() ?: return classifyOptimal()
+                        }
 
                 val (enteringCol, increasing) = enteringInfo
-                pivotOrBoundFlip(enteringCol, increasing)
+                if (!pivotOrBoundFlip(enteringCol, increasing)) {
+                    return LpSolution.Infeasible(listOf("__non_convergent__"))
+                }
             }
 
-            // Non convergence : traité comme une infaisabilité générique.
+            // Non convergence : traitée comme une infaisabilité générique.
             return LpSolution.Infeasible(listOf("__non_convergent__"))
         }
 
-        /** Recalcule value[] des variables de base à partir des non-basiques (après build initial). */
+        /**
+         * Reprend le modèle d'origine et y refait l'élimination pour la base courante (pivot
+         * partiel), puis les valeurs des variables de base.
+         */
+        private fun refactoriser() {
+            pivotsDepuisRecalcul = 0
+            val m = Array(numRows) { a0[it].copyOf() }
+            val b = rhs0.copyOf()
+            val libre = BooleanArray(numRows) { true }
+            val nouvelleBase = IntArray(numRows)
+            for (col in basis) {
+                var ligne = -1
+                for (i in 0 until numRows) if (libre[i] && (ligne == -1 || abs(m[i][col]) > abs(m[ligne][col]))) ligne = i
+                // Base devenue singulière aux arrondis près : garder le tableau actuel
+                if (abs(m[ligne][col]) < 1e-11) return
+                libre[ligne] = false
+                nouvelleBase[ligne] = col
+                val pivot = m[ligne][col]
+                for (j in 0 until numCols) m[ligne][j] /= pivot
+                b[ligne] /= pivot
+                for (i in 0 until numRows) {
+                    val facteur = m[i][col]
+                    if (i == ligne || facteur == 0.0) continue
+                    for (j in 0 until numCols) m[i][j] -= facteur * m[ligne][j]
+                    b[i] -= facteur * b[ligne]
+                    m[i][col] = 0.0
+                }
+            }
+            for (i in 0 until numRows) {
+                m[i].copyInto(a[i])
+                rhs[i] = b[i]
+            }
+            basis = nouvelleBase
+            recomputeBasicValues()
+        }
+
+        /** Recalcule value[] des variables de base à partir des non-basiques. */
         private fun recomputeBasicValues() {
+            val enBase = BooleanArray(numCols)
+            basis.forEach { enBase[it] = true }
             for (i in 0 until numRows) {
                 var sum = rhs[i]
                 for (j in 0 until numCols) {
-                    if (j == basis[i]) continue
+                    if (enBase[j]) continue
                     if (value[j] != 0.0) sum -= a[i][j] * value[j]
                 }
                 // Ne pas supposer que le coefficient de la variable de base dans sa propre ligne
@@ -277,15 +326,19 @@ object LinearProgrammingSolver {
             }
         }
 
-        /** Coût réduit de la colonne j : c_j - somme_i(cB_i * a[i][j]) */
+        /**
+         * Coût réduit de la colonne j, c_j - somme_i(cB_i * a[i][j]) : celui de la somme des
+         * artificielles s'il n'est pas nul, sinon celui du coût réel.
+         */
         private fun reducedCost(col: Int): Double {
-            var reduced = effectiveCost(col)
+            var infeasibility = if (isArtificial[col]) 1.0 else 0.0
+            var reduced = cost[col]
             for (i in 0 until numRows) {
                 val basicCol = basis[i]
-                val cB = effectiveCost(basicCol)
-                if (cB != 0.0) reduced -= cB * a[i][col]
+                if (isArtificial[basicCol]) infeasibility -= a[i][col]
+                else if (cost[basicCol] != 0.0) reduced -= cost[basicCol] * a[i][col]
             }
-            return reduced
+            return if (abs(infeasibility) > TOLERANCE) infeasibility else reduced
         }
 
         /**
@@ -314,64 +367,43 @@ object LinearProgrammingSolver {
          * borne inférieure, false si on la diminue depuis sa borne supérieure), en choisissant
          * entre un simple "bound flip" (pas de changement de base) et un pivot classique, selon
          * la plus petite limite atteinte (borne opposée de la variable entrante, ou borne d'une
-         * variable de base). Bland's rule pour les égalités de ratio.
+         * variable de base). Bland's rule pour les égalités de ratio. Renvoie faux si rien ne limite
+         * le déplacement (modèle non borné).
          */
-        private fun pivotOrBoundFlip(enteringCol: Int, increasing: Boolean) {
+        private fun pivotOrBoundFlip(enteringCol: Int, increasing: Boolean): Boolean {
             val direction = if (increasing) 1.0 else -1.0
             val enteringRange =
                     if (increasing) upper[enteringCol] - value[enteringCol]
                     else value[enteringCol] - lower[enteringCol]
 
-            var minRatio = enteringRange
-            var leavingRow = -1
-            var leavingGoesToUpper = false
-
+            val ratios = DoubleArray(numRows) { Double.POSITIVE_INFINITY }
             for (i in 0 until numRows) {
                 val coeff = a[i][enteringCol] * direction
                 if (abs(coeff) < TOLERANCE) continue
                 val basicCol = basis[i]
-                val basicValue = value[basicCol]
-
                 // coeff > 0: la variable de base décroît quand l'entrante croît dans sa
                 // direction -> limitée par sa borne inférieure.
                 // coeff < 0: la variable de base croît -> limitée par sa borne supérieure.
-                val ratio: Double
-                val goesToUpper: Boolean
-                if (coeff > 0) {
-                    ratio =
-                            if (lower[basicCol].isFinite()) (basicValue - lower[basicCol]) / coeff
-                            else Double.POSITIVE_INFINITY
-                    goesToUpper = false
-                } else {
-                    ratio =
-                            if (upper[basicCol].isFinite()) (upper[basicCol] - basicValue) / (-coeff)
-                            else Double.POSITIVE_INFINITY
-                    goesToUpper = true
-                }
-
-                if (ratio < minRatio - TOLERANCE) {
-                    minRatio = ratio
-                    leavingRow = i
-                    leavingGoesToUpper = goesToUpper
-                } else if (ratio < minRatio + TOLERANCE) {
-                    // Égalité (dans la tolérance) : règle de Bland — préfère la ligne dont la
-                    // variable de base a l'index de colonne le plus petit, pour éviter le cyclage.
-                    if (leavingRow == -1 || basicCol < basis[leavingRow]) {
-                        minRatio = minOf(minRatio, ratio)
-                        leavingRow = i
-                        leavingGoesToUpper = goesToUpper
-                    }
-                }
+                val limite = if (coeff > 0) lower[basicCol] else upper[basicCol]
+                if (limite.isFinite()) ratios[i] = ((value[basicCol] - limite) / coeff).coerceAtLeast(0.0)
             }
+            var minRatio = minOf(enteringRange, ratios.minOrNull() ?: Double.POSITIVE_INFINITY)
+            if (minRatio == Double.POSITIVE_INFINITY) return false
 
-            if (minRatio < 0) minRatio = 0.0
+            // Égalités : règle de Bland — la variable de base d'index le plus petit, pour éviter le
+            // cyclage —, sauf si son pivot est minuscule à côté d'un autre (division instable).
+            val candidates = (0 until numRows).filter { ratios[it] <= minRatio + EGALITE }
+            val meilleurPivot = candidates.maxOfOrNull { abs(a[it][enteringCol]) } ?: 0.0
+            val leavingRow = candidates.filter { abs(a[it][enteringCol]) >= meilleurPivot * 1e-3 }.minByOrNull { basis[it] } ?: -1
+            val leavingGoesToUpper = leavingRow != -1 && a[leavingRow][enteringCol] * direction < 0
+            if (leavingRow != -1) minRatio = ratios[leavingRow]
 
             if (leavingRow == -1) {
                 // Bound flip pur : l'entrante va jusqu'à sa borne opposée sans qu'aucune
                 // variable de base ne devienne limitante.
                 applyDelta(enteringCol, direction * minRatio)
                 atUpperBound[enteringCol] = increasing
-                return
+                return true
             }
 
             // Applique le déplacement à toutes les variables de base + l'entrante.
@@ -381,6 +413,7 @@ object LinearProgrammingSolver {
             value[leavingCol] = if (leavingGoesToUpper) upper[leavingCol] else lower[leavingCol]
             atUpperBound[leavingCol] = leavingGoesToUpper
 
+            pivotsDepuisRecalcul++
             // Pivot Gauss-Jordan sur (leavingRow, enteringCol).
             val pivotElement = a[leavingRow][enteringCol]
             for (j in 0 until numCols) {
@@ -389,13 +422,15 @@ object LinearProgrammingSolver {
             for (i in 0 until numRows) {
                 if (i == leavingRow) continue
                 val factor = a[i][enteringCol]
-                if (abs(factor) < TOLERANCE) continue
+                // Un petit coefficient s'élimine aussi : le négliger fausse peu à peu tout le tableau
+                if (factor == 0.0) continue
                 for (j in 0 until numCols) {
                     a[i][j] -= factor * a[leavingRow][j]
                 }
             }
             basis[leavingRow] = enteringCol
             atUpperBound[enteringCol] = false
+            return true
         }
 
         /** Applique un déplacement [delta] à la variable entrante et répercute sur les variables de base via les coefficients de colonne. */
@@ -409,12 +444,15 @@ object LinearProgrammingSolver {
             value[enteringCol] += delta
         }
 
+        /** Ligne du modèle pour laquelle cette variable artificielle a été créée. */
+        private fun artificialRow(col: Int): Int = (0 until numRows).first { a0[it][col] != 0.0 }
+
         private fun classifyOptimal(): LpSolution {
             val violated = mutableListOf<String>()
             for (i in 0 until numRows) {
                 val col = basis[i]
                 if (isArtificial[col] && abs(value[col]) > TOLERANCE) {
-                    violated.add(rowNames[i])
+                    violated.add(rowNames[artificialRow(col)])
                 }
             }
             if (violated.isNotEmpty()) {
