@@ -541,6 +541,9 @@ lien reçu d'un tiers ne suffit pas à lui ouvrir une session. Tests :
   appareil du visiteur en premier), liée depuis le formulaire de connexion web et `LiensLegaux` (version web :
   `LocalModeEnLigne`), adresse `PagesLegales.telechargement`. Adresses par `GET /downloads` (configuration
   `downloads.*`) : GitHub, App Store et Google Play par défaut ; `null` dans la configuration masque un lien.
+- **Guide d'utilisation** : `siteWeb` copie les deux PDF de `docs/guide_utilisateur/` (`/guide-utilisateur.pdf`,
+  `/user-guide.pdf` hors français, `PagesLegales.guide`) ; liens : formulaire de connexion web, `LiensLegaux` (version
+  web) et `/telecharger`. Recompiler le guide suffit à mettre le site à jour à la construction suivante.
 - **« Se connecter avec le navigateur »** (applications installées, sans migration) : fournisseur `vetnutri`
   (`ExternalLogins::SITE`, `FournisseursIdentite.NAVIGATEUR`) dans la table `external_logins`, même mécanisme que
   Google / Apple (secret « handoff », code de contrôle, 10 minutes, 5 essais, usage unique). L'application ouvre

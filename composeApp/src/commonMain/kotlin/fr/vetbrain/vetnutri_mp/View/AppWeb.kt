@@ -192,6 +192,8 @@ private fun ConnexionWebView(
                 adresseConditions = PagesLegales.conditions(site, langue),
                 libelleConfidentialite = translate("legal.confidentialite"),
                 adresseConfidentialite = PagesLegales.confidentialite(site, langue),
+                libelleGuide = translate("legal.guide"),
+                adresseGuide = PagesLegales.guide(site, langue),
                 libelleTelecharger = translate("legal.telecharger"),
                 adresseTelecharger = PagesLegales.telechargement(site),
                 libelleOu = translate("externe.ou"),

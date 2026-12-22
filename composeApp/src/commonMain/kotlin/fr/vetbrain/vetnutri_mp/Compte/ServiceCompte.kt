@@ -301,6 +301,10 @@ object PagesLegales {
     /** Téléchargement des applications (GitHub, App Store, Google Play), sans compte. */
     fun telechargement(site: String?): String = racine(site) + "/telecharger"
 
+    /** Guide d'utilisation en PDF, copié de docs/guide_utilisateur par la tâche Gradle siteWeb. */
+    fun guide(site: String?, langue: String): String =
+            racine(site) + if (langue == "fr") "/guide-utilisateur.pdf" else "/user-guide.pdf"
+
     /** Adresse du site : celle du serveur configuré, sinon [SITE_PAR_DEFAUT]. */
     fun site(site: String?): String = racine(site)
 

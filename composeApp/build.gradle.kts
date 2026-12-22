@@ -288,6 +288,12 @@ tasks.register<Sync>("siteWeb") {
     group = "vetnutri"
     description = "Construit la version web (wasmJs, production) dans composeApp/build/siteWeb."
     from(tasks.named("wasmJsBrowserDistribution")) { exclude("**/*.map") }
+    // Guide d'utilisation : docs/ reste la source unique (adresses de PagesLegales.guide).
+    from(rootProject.layout.projectDirectory.dir("docs/guide_utilisateur")) {
+        include("guide_utilisateur.pdf", "user_guide_en.pdf")
+        rename("guide_utilisateur.pdf", "guide-utilisateur.pdf")
+        rename("user_guide_en.pdf", "user-guide.pdf")
+    }
     into(layout.buildDirectory.dir("siteWeb"))
     val csp = cspSiteWeb
     inputs.property("csp", csp)

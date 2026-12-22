@@ -2382,6 +2382,7 @@
         "compte.conditions.accepter": "接受",
         "compte.conditions.acceptation": "已接受条款。",
         "compte.conditions.texteAncien": "服务器发布的条款版本（%1$s）比本应用（%2$s）更新：请更新应用。",
+        "legal.guide": "使用指南（英文 PDF）",
         "legal.telecharger": "下载应用程序",
         "legal.cgu": "使用条款",
         "legal.confidentialite": "隐私政策",

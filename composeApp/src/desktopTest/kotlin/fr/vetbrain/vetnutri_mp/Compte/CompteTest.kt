@@ -75,6 +75,8 @@ class CompteTest {
 
     @Test
     fun adressesDesPagesPubliees() {
+        assertEquals("https://site.test/guide-utilisateur.pdf", PagesLegales.guide("https://site.test/", "fr"))
+        assertEquals("https://site.test/user-guide.pdf", PagesLegales.guide("https://site.test", "zh"))
         assertEquals("https://site.test/cgu.html", PagesLegales.conditions("https://site.test/", "fr"))
         assertEquals("https://site.test/privacy.html", PagesLegales.confidentialite("https://site.test", "zh"))
         assertEquals(PagesLegales.SITE_PAR_DEFAUT + "/terms.html", PagesLegales.conditions(null, "en"))

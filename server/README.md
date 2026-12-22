@@ -858,7 +858,8 @@ envoyé aussitôt (`POST …/sync`), base partagée lue dans l'instantané (`/ca
 
 1. Construire : `./gradlew :composeApp:siteWeb` à la racine du dépôt → `composeApp/build/siteWeb/`
    (`index.html`, `vetnutri.js`, `vetnutri.js.LICENSE.txt`, deux `.wasm` (application et moteur
-   de rendu), `strings_*.json`, `composeResources/`, environ 15 Mo, 5 Mo une fois compressés).
+   de rendu), `strings_*.json`, `composeResources/`, environ 15 Mo, 5 Mo une fois compressés), et le guide
+   d'utilisation (`guide-utilisateur.pdf`, `user-guide.pdf`, 3 Mo chacun, copiés de `docs/guide_utilisateur/`).
 2. Envoyer **le contenu** de ce dossier par SFTP dans `vetnutri/public/`, à côté de `index.php`
    et de `.htaccess` (ne pas les écraser). `DirectoryIndex index.html index.php` sert la page à
    la racine du site ; `/api/…` reste au contrôleur frontal.
@@ -877,7 +878,7 @@ envoyé aussitôt (`POST …/sync`), base partagée lue dans l'instantané (`/ca
      suffixe `-gzip` que `mod_deflate` ajoute à l'ETag est retiré de `If-None-Match`).
 
    **Mise à jour** : remplacer seulement les fichiers du site (`index.html`, `vetnutri.js*`,
-   `*.wasm`, `strings_*.json`, `composeResources/`), **sans toucher à `index.php` ni à
+   `*.wasm`, `strings_*.json`, `composeResources/`, `*.pdf`), **sans toucher à `index.php` ni à
    `.htaccess`** ni au reste de `public/` (jamais de copie « miroir » qui supprime ce qui manque
    dans `siteWeb/`). Par exemple :
 

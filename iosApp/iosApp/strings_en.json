@@ -3120,6 +3120,7 @@
         "compte.conditions.accepter": "Accept",
         "compte.conditions.acceptation": "Terms accepted.",
         "compte.conditions.texteAncien": "The server publishes a newer version of the terms (%1$s) than this app (%2$s): update the app.",
+        "legal.guide": "User guide (PDF)",
         "legal.telecharger": "Download the application",
         "legal.cgu": "Terms of use",
         "legal.confidentialite": "Privacy policy",

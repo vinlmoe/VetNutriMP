@@ -3120,6 +3120,7 @@
         "compte.conditions.accepter": "Accepter",
         "compte.conditions.acceptation": "Conditions acceptées.",
         "compte.conditions.texteAncien": "Le serveur publie une version des conditions (%1$s) plus récente que celle de cette application (%2$s) : mettez l'application à jour.",
+        "legal.guide": "Guide d'utilisation (PDF)",
         "legal.telecharger": "Télécharger l'application",
         "legal.cgu": "Conditions d'utilisation",
         "legal.confidentialite": "Politique de confidentialité",
