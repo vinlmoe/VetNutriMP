@@ -11,6 +11,11 @@ declare(strict_types=1);
  *   POST /account/delete {password, totp?}
  *                            supprime le compte (mot de passe ; code TOTP si la double
  *                            authentification est active) ; 409 sole_responsible / last_admin
+ *   POST /account/email {email, password, totp?}
+ *                            demande une nouvelle adresse de connexion : rien ne change avant le lien
+ *                            envoyé à cette adresse (POST /auth/confirm-email-change) ; même réponse si
+ *                            l'adresse a déjà un compte
+ *   DELETE /account/email    annule la demande
  *   POST /account/terms {termsVersion}
  *                            accepte la version publiée des conditions d'utilisation
  *
@@ -79,7 +84,11 @@ return static function (Router $r): void {
     // Profil : nom, numéro d'ordre et école se modifient librement ; un autre type de compte
     // (profession) devient une demande qu'un administrateur décide. Le type actuel retire la
     // demande en attente.
-    $r->get('/account/profile', static fn (Request $req, App $app): array => ['user' => $req->requireUser()->toArray()], $session);
+    $r->get('/account/profile', static fn (Request $req, App $app): array => [
+        'user' => $req->requireUser()->toArray(),
+        // Nouvelle adresse en attente de confirmation (null : aucune).
+        'emailChange' => $app->emailChanges()->pending($req->requireUser()->id),
+    ], $session);
 
     $r->post('/account/profile', static function (Request $req, App $app): array {
         $user = $req->requireUser();
@@ -111,6 +120,37 @@ return static function (Router $r): void {
             return ['user' => $app->users()->requireById($user->id)->toArray()];
         });
     }, $session);
+
+    $r->post('/account/email', static function (Request $req, App $app): Response {
+        $user = $req->requireUser();
+        $email = AuthController::emailValide($req);
+        AuthController::exigerIdentite($req, $app, $user);
+        // Chaque demande écrit à deux adresses, dont une que le compte ne prouve pas encore.
+        $limiteur = $app->rateLimiter();
+        if (!$limiteur->reserve('email_change', $user->id, 5, 86400)
+            || !$limiteur->reserve('email_change_target', \VetNutri\Crypto\BlindIndex::normalizeEmail($email), 3, 86400)) {
+            throw ApiException::tooManyRequests(86400, 'Trop de demandes de changement d\'adresse aujourd\'hui.');
+        }
+        $jeton = $app->emailChanges()->request($user, $email);
+        $nom = $user->emailVerifiedAt === null ? null : $user->displayName;
+        $modeles = $app->mailTemplates();
+        $messages = [
+            $jeton === null ? $modeles->emailChangeTaken($email) : $modeles->emailChangeConfirm($email, $jeton),
+            $modeles->emailChangeRequested($user->email, $nom),
+        ];
+        $app->adminLog()->record(null, 'user_email_change_request', 'user', $user->id);
+        // Envoi après la réponse : sa durée ne dit pas si l'adresse a un compte.
+        return Response::json(['status' => 'accepted'], 202)->after(static function () use ($app, $messages): void {
+            foreach ($messages as $message) {
+                AuthController::envoyer($app, $message);
+            }
+        });
+    });
+
+    $r->delete('/account/email', static function (Request $req, App $app): null {
+        $app->emailChanges()->cancel($req->requireUser()->id);
+        return null;
+    });
 
     $r->post('/account/terms', static function (Request $req, App $app): array {
         $version = $req->json()['termsVersion'] ?? null;

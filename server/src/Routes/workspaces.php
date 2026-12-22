@@ -26,6 +26,8 @@ declare(strict_types=1);
  *   POST   /workspaces/{id}/export {password, totp?}   données de l'espace, sans les copies d'examen (responsable)
  *   POST   /workspaces/{id}/closure {password, totp?}  ferme : effacement dans 30 jours → {workspace: {closingAt}}
  *                                               (responsable ; 409 cited_by_other_workspaces, sole_group_responsible)
+ *   POST   /workspaces/{id}/transfer {userId, myRole, password, totp?}  transmet la responsabilité à un membre ;
+ *                                               myRole : mon rôle ensuite, ou leave → {workspace | null}
  *   DELETE /workspaces/{id}/closure             annule la fermeture (responsable)
  *   GET    /workspaces/{id}/members             membres (tout membre ; totpEnabled pour un responsable)
  *   PATCH  /workspaces/{id}/members/{userId} {role}  rôle d'un membre (responsable)
@@ -232,6 +234,24 @@ return static function (Router $r): void {
             throw ApiException::tooManyRequests(86400, 'Trop de demandes de fermeture aujourd\'hui.');
         }
         return ['workspace' => $app->workspaceClosure()->request($membre) + ['role' => $membre->role]];
+    });
+
+    $r->post('/workspaces/{id}/transfer', static function (Request $req, App $app): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
+        $moi = $req->requireUser();
+        $cible = (string) $req->string('userId', true, 36);
+        $role = (string) $req->enum('myRole', [...array_values(array_diff(Role::ALL, [Role::RESPONSABLE])), 'leave']);
+        AuthController::exigerIdentite($req, $app, $moi);
+        $autres = $app->workspaces()->transfer($membre->workspaceId, $moi->id, $cible, $role === 'leave' ? null : $role);
+        $espace = $app->workspaces()->get($membre->workspaceId);
+        $nouveau = $app->users()->requireById($cible);
+        foreach ([$cible, ...$autres] as $id) {
+            $compte = $app->users()->requireById($id);
+            AuthController::envoyer($app, $app->mailTemplates()->workspaceTransferred(
+                $compte->email, $compte->displayName, (string) $espace['name'], $moi->displayName, $id === $cible ? null : $nouveau->displayName
+            ));
+        }
+        return ['workspace' => $role === 'leave' ? null : $espace + ['role' => $role]];
     });
 
     // Annuler ne détruit rien : sans mot de passe.

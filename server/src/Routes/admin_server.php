@@ -9,6 +9,7 @@ declare(strict_types=1);
  *   POST /admin/server/purge            lance la purge de la tâche planifiée → {result}
  *   POST /admin/server/mail-test        envoie un courriel d'essai à l'administrateur → {sent}
  *   POST /admin/server/digest {mail}    résumé quotidien de l'administrateur connecté : daily | none → {digest}
+ *   POST /admin/server/restore-test     note un essai de restauration de la sauvegarde → {restoreTest}
  *   POST /admin/server/migrate {code}   applique les migrations en attente → {applied}
  *
  * Les migrations modifient la structure de la base sans retour possible : un code de double
@@ -54,6 +55,14 @@ return static function (Router $r): void {
 
     $r->post('/admin/server/digest', static function (Request $req, App $app): array {
         return ['digest' => $app->adminDigest()->setPreference($req->requireUser()->id, (string) $req->string('mail', true, 16))];
+    }, $admin);
+
+    // Déclaration : la restauration elle-même se fait chez l'hébergeur (README, « Sauvegardes »).
+    $r->post('/admin/server/restore-test', static function (Request $req, App $app): array {
+        $compte = $req->requireUser();
+        $app->serverStatus()->recordRestoreTest($compte->id);
+        $app->adminLog()->record($compte->id, 'server_restore_test');
+        return ['restoreTest' => $app->serverStatus()->summary()['restoreTest']];
     }, $admin);
 
     $r->post('/admin/server/migrate', static function (Request $req, App $app): array {

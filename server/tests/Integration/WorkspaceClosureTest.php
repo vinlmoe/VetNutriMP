@@ -158,6 +158,41 @@ final class WorkspaceClosureTest extends IntegrationTestCase
         self::assertSame('nom@ecole.fr', \VetNutri\Workspace\ClassInvitations::boite('nom+essai+2@ecole.fr'));
     }
 
+    public function testTransmettreLOrganisation(): void
+    {
+        $transmettre = fn (array $corps) => $this->http->post($this->url('/transfer'), $corps + ['password' => self::PASSWORD]);
+        $autre = $this->createUser('autre@example.org', displayName: 'Dr Autre');
+        self::assertSame(422, $transmettre(['userId' => $this->chef->id, 'myRole' => 'leave'])->status());
+        self::assertSame(404, $transmettre(['userId' => $autre->id, 'myRole' => 'leave'])->status());
+        self::assertSame(422, $transmettre(['userId' => $this->membre->id, 'myRole' => 'responsable'])->status());
+        self::assertSame(403, $this->http->post($this->url('/transfer'), ['userId' => $this->membre->id, 'myRole' => 'leave', 'password' => 'faux'])->status());
+        $membre = $this->client()->actingAs($this->membre);
+        self::assertSame(403, $membre->post($this->url('/transfer'), ['userId' => $this->chef->id, 'myRole' => 'leave', 'password' => self::PASSWORD])->status());
+
+        // Double authentification exigée par l'école : le successeur doit l'avoir
+        $this->db()->execute('UPDATE workspaces SET totp_required_from = ? WHERE id = ?', [$this->clock->now()->modify('+7 days')->format('Y-m-d H:i:s'), $this->ecole]);
+        self::assertSame('transfer_totp_missing', $transmettre(['userId' => $this->membre->id, 'myRole' => 'leave'])->error());
+        $this->db()->execute('UPDATE workspaces SET totp_required_from = NULL WHERE id = ?', [$this->ecole]);
+        self::assertSame('responsable', $this->espaces($this->chef)['École du Lac']['role'], 'rien n\'a changé');
+
+        $r = $transmettre(['userId' => $this->membre->id, 'myRole' => 'lecture']);
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertSame('lecture', $r->json()['workspace']['role']);
+        self::assertSame('responsable', $this->espaces($this->membre)['École du Lac']['role']);
+        self::assertStringContainsString('École du Lac', $this->mailer->sentTo('membre@example.org')[0]->body);
+
+        // Retour au premier responsable, en quittant l'espace
+        $r = $membre->post($this->url('/transfer'), ['userId' => $this->chef->id, 'myRole' => 'leave', 'password' => self::PASSWORD]);
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertNull($r->json()['workspace']);
+        self::assertArrayNotHasKey('École du Lac', $this->espaces($this->membre));
+        $actions = array_column($this->client()->actingAs($this->chef)->get($this->url('/log'))->json()['entries'], 'action');
+        self::assertSame(['workspace_transfer', 'member_leave', 'member_role'], array_slice($actions, 0, 3));
+
+        $personnel = $this->app->workspaces()->personalWorkspaceId($this->chef->id);
+        self::assertSame(403, $this->http->post("/workspaces/$personnel/transfer", ['userId' => $this->membre->id, 'myRole' => 'leave', 'password' => self::PASSWORD])->status());
+    }
+
     public function testEspacePersonnelJamaisFerme(): void
     {
         $personnel = (string) $this->app->workspaces()->personalWorkspaceId($this->chef->id);

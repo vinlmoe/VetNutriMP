@@ -159,6 +159,8 @@ final class ProposalsTest extends IntegrationTestCase
             ['POST', "/admin/catalog/proposals/$id/accept"],
             ['POST', "/admin/catalog/proposals/$id/refuse"],
             ['POST', "/admin/catalog/proposals/$id/request-info"],
+            ['GET', '/admin/catalog/fiches?table=FOOD'],
+            ['GET', '/admin/catalog/fiches/FOOD/' . self::FOOD_A],
             ['POST', '/admin/catalog/fiches'],
             ['POST', '/admin/catalog/fiches/FOOD/' . self::FOOD_A . '/new-version'],
             ['POST', '/admin/catalog/fiches/FOOD/' . self::FOOD_A . '/deprecate'],
@@ -175,6 +177,37 @@ final class ProposalsTest extends IntegrationTestCase
         }
         self::assertSame(200, $this->adminClient->get('/admin/catalog/proposals')->status());
         self::assertSame('pending', $this->db()->fetchValue('SELECT status FROM catalog_proposals'));
+    }
+
+    public function testUnAdministrateurChercheModifieEtRetireUneFichePartagee(): void
+    {
+        $this->publierCatalogue();
+        $r = $this->adminClient->get('/admin/catalog/fiches?table=FOOD&limit=1');
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertCount(1, $r->json()['fiches']);
+        self::assertTrue($r->json()['more']);
+        self::assertSame(422, $this->adminClient->get('/admin/catalog/fiches?table=ANIMALS')->status());
+        self::assertSame([], $this->adminClient->get('/admin/catalog/fiches?table=FOOD&q=%25%25')->json()['fiches'], 'le joker est un texte');
+
+        $lue = $this->adminClient->get('/admin/catalog/fiches/FOOD/' . self::FOOD_A)->json();
+        self::assertFalse($lue['pending']);
+        $nom = (string) ($lue['content']['rows']['FOOD'][0]['nameDef'] ?: $lue['content']['rows']['FOOD'][0]['name']);
+        $trouvees = $this->adminClient->get('/admin/catalog/fiches?table=FOOD&q=' . rawurlencode(mb_strtoupper($nom)))->json()['fiches'];
+        self::assertContains(self::FOOD_A, array_column($trouvees, 'rowId'));
+
+        // La fiche relue, retouchée, repart telle quelle comme nouvelle version
+        $contenu = $lue['content'];
+        $contenu['rows']['FOOD'][0]['gamme'] = 'Gamme corrigée';
+        $r = $this->adminClient->post('/admin/catalog/fiches/FOOD/' . self::FOOD_A . '/new-version', ['content' => $contenu]);
+        self::assertSame(201, $r->status(), $r->body());
+        self::assertTrue($this->adminClient->get('/admin/catalog/fiches/FOOD/' . self::FOOD_A)->json()['pending']);
+        self::assertSame(409, $this->adminClient->post('/admin/catalog/fiches/FOOD/' . self::FOOD_A . '/deprecate', [])->status());
+        self::assertSame(201, $this->adminClient->post('/admin/catalog/publish', ['notes' => 'Correction'])->status());
+        self::assertSame(409, $this->adminClient->get('/admin/catalog/fiches/FOOD/' . self::FOOD_A)->status(), 'remplacée');
+        $trouvees = $this->adminClient->get('/admin/catalog/fiches?table=FOOD&q=corrigee')->json()['fiches'];
+        self::assertCount(1, $trouvees);
+        self::assertNotSame(self::FOOD_A, $trouvees[0]['rowId']);
+        self::assertSame(404, $this->adminClient->get('/admin/catalog/fiches/FOOD/inconnue')->status());
     }
 
     // --- Comparaison et décisions -----------------------------------------------

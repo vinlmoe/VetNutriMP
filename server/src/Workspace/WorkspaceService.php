@@ -430,6 +430,50 @@ final class WorkspaceService
     }
 
     /**
+     * Transmet la responsabilité à un membre : il devient responsable, puis $deId prend $monRole
+     * (null : il quitte l'espace), d'un seul tenant. L'espace n'est jamais sans responsable.
+     *
+     * @return list<string> autres responsables actifs, à prévenir
+     */
+    public function transfer(string $workspaceId, string $deId, string $aId, ?string $monRole): array
+    {
+        if ($deId === $aId) {
+            throw ApiException::validation('Choisissez un autre membre.', 'userId');
+        }
+        return $this->db->transaction(function () use ($workspaceId, $deId, $aId, $monRole): array {
+            $espace = $this->verrouillerEspace($workspaceId);
+            if ($espace['type'] === WorkspaceType::PERSONAL) {
+                throw ApiException::forbidden('personal_workspace', 'L\'espace personnel ne se transmet pas.');
+            }
+            // Relu sous verrou : le rôle a pu changer depuis la vérification de l'accès.
+            if ($this->membership($workspaceId, $deId)?->role !== Role::RESPONSABLE) {
+                throw ApiException::forbidden('insufficient_role', 'Seul un responsable transmet l\'organisation.');
+            }
+            if ($this->membership($workspaceId, $aId) === null) {
+                throw ApiException::notFound('member_not_found', 'Ce compte n\'est pas membre de cet espace.');
+            }
+            $this->exigerCompteActif($aId);
+            // Sans double authentification quand l'espace l'exige, il ne pourrait pas le gérer.
+            if (($espace['totp_required_from'] ?? null) !== null
+                && (int) $this->db->fetchValue('SELECT totp_enabled FROM users WHERE id = ?', [$aId]) !== 1) {
+                throw ApiException::conflict('transfer_totp_missing', 'Ce membre doit d\'abord activer sa double authentification, exigée par l\'organisation.');
+            }
+            $this->changeRole($workspaceId, $aId, Role::RESPONSABLE, $deId);
+            if ($monRole === null) {
+                $this->removeMember($workspaceId, $deId, $deId);
+            } else {
+                $this->changeRole($workspaceId, $deId, $monRole, $deId);
+            }
+            $this->log->record($workspaceId, $deId, 'workspace_transfer', $aId);
+            return array_map('strval', array_column($this->db->fetchAll(
+                "SELECT m.user_id FROM workspace_members m JOIN users u ON u.id = m.user_id
+                 WHERE m.workspace_id = ? AND m.role = 'responsable' AND u.status = 'active' AND m.user_id NOT IN (?, ?)",
+                [$workspaceId, $deId, $aId]
+            ), 'user_id'));
+        });
+    }
+
+    /**
      * L'espace choisi pour ouvrir les cas reçus ne reste pas désigné quand le compte le quitte
      * ou n'y écrit plus : le réglage revient à « l'espace ouvert ».
      */
@@ -561,7 +605,7 @@ final class WorkspaceService
         if (!Uuid::isValid($workspaceId)) {
             throw ApiException::notFound('workspace_not_found', 'Espace de travail introuvable.');
         }
-        return $this->db->fetchOne('SELECT id, type FROM workspaces WHERE id = ? FOR UPDATE', [$workspaceId])
+        return $this->db->fetchOne('SELECT * FROM workspaces WHERE id = ? FOR UPDATE', [$workspaceId])
             ?? throw ApiException::notFound('workspace_not_found', 'Espace de travail introuvable.');
     }
 

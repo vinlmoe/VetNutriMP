@@ -37,8 +37,8 @@ final class AdminDigest
     /** Simple précaution, sans rien à faire aujourd'hui : ne justifie pas un courriel par jour. */
     private const ALERTES_TUES = ['single_admin'];
 
-    /** Citées dans un résumé qui part, sans le déclencher : elles durent un mois. */
-    private const ALERTES_JOINTES = ['closure_requested'];
+    /** Citées dans un résumé qui part, sans le déclencher : rien ne presse, et elles durent. */
+    private const ALERTES_JOINTES = ['closure_requested', 'restore_test_due'];
 
     public function __construct(
         private readonly Database $db,

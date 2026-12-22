@@ -581,6 +581,18 @@ final class App
     }
 
     /** Droits du titulaire d'un compte : export de ses données, suppression du compte. */
+    /** Changement de l'adresse de connexion (lien envoyé à la nouvelle). */
+    public function emailChanges(): \VetNutri\User\EmailChanges
+    {
+        return $this->service('emailChanges', fn (): \VetNutri\User\EmailChanges => new \VetNutri\User\EmailChanges(
+            $this->db(),
+            $this->cipher(),
+            $this->blindIndex(),
+            $this->users(),
+            $this->clock(),
+        ));
+    }
+
     public function accounts(): AccountService
     {
         return $this->service('accounts', fn (): AccountService => new AccountService(
@@ -594,6 +606,7 @@ final class App
             $this->clock(),
             $this->revisions(),
             $this->directory(),
+            $this->emailChanges(),
         ));
     }
 
@@ -759,6 +772,7 @@ final class App
             $heures * 3600,
             $this->workspaceLog(),
             $this->workspaceClosure(),
+            $this->emailChanges(),
         ));
     }
 

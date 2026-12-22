@@ -26,7 +26,7 @@ DirectoryIndex index.html index.php
     RewriteRule ^api(/|$) index.php [L,QSA]
     # Liens des courriels (MailTemplates::lien) : pages statiques, jeton dans le fragment ;
     # connexion d'une application et téléchargements.
-    RewriteRule ^(confirmer-adresse|nouveau-mot-de-passe|connecter-application|telecharger)/?$ $1.html [L]
+    RewriteRule ^(confirmer-adresse|confirmer-changement|nouveau-mot-de-passe|connecter-application|telecharger)/?$ $1.html [L]
 </IfModule>
 
 <IfModule mod_headers.c>

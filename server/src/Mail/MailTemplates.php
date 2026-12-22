@@ -50,6 +50,40 @@ final class MailTemplates
         ) . self::SIGNATURE);
     }
 
+    /** À la nouvelle adresse : rien ne prouve encore à qui elle est, donc aucun nom. */
+    public function emailChangeConfirm(string $to, string $jeton): Message
+    {
+        return new Message($to, 'Confirmez votre nouvelle adresse — VetNutri', self::salutation(null) . sprintf(
+            "\n\nCette adresse vient d'être demandée comme adresse de connexion d'un compte VetNutri. Pour la confirmer, ouvrez ce lien (valable %d heures) :\n\n%s\n\nToutes les sessions du compte seront fermées : reconnectez-vous ensuite avec cette adresse.\n\nSi vous n'avez rien demandé, ignorez ce message : rien ne changera.",
+            \VetNutri\User\EmailChanges::DUREE_HEURES,
+            $this->lien('/confirmer-changement', $jeton)
+        ) . self::SIGNATURE);
+    }
+
+    /** L'adresse demandée a déjà un compte : dit seulement ici, jamais au demandeur. */
+    public function emailChangeTaken(string $to): Message
+    {
+        return new Message($to, 'Adresse déjà utilisée — VetNutri', self::salutation(null)
+            . "\n\nUn compte VetNutri a demandé à utiliser cette adresse pour se connecter, mais elle appartient déjà à un compte : rien n'a changé.\n\nSi c'est vous, connectez-vous avec cette adresse, ou supprimez d'abord le compte qui l'utilise :\n\n"
+            . $this->baseUrl . "/connexion\n\nSinon, ignorez ce message." . self::SIGNATURE);
+    }
+
+    /** À l'adresse actuelle, dès la demande : le titulaire peut encore l'arrêter. */
+    public function emailChangeRequested(string $to, ?string $nom): Message
+    {
+        return new Message($to, 'Changement d\'adresse demandé — VetNutri', self::salutation($nom)
+            . "\n\nUne nouvelle adresse de connexion vient d'être demandée pour votre compte VetNutri. Elle remplacera celle-ci quand le lien envoyé à la nouvelle adresse aura été ouvert.\n\nSi ce n'est pas vous, changez votre mot de passe sans attendre (« Mot de passe oublié ») : la demande est alors annulée et toutes les sessions sont fermées.\n\n"
+            . $this->baseUrl . '/connexion' . self::SIGNATURE);
+    }
+
+    /** À l'ancienne adresse, une fois le changement fait. */
+    public function emailChanged(string $to, ?string $nom): Message
+    {
+        return new Message($to, 'Adresse de connexion modifiée — VetNutri', self::salutation($nom)
+            . "\n\nVotre compte VetNutri ne se connecte plus avec cette adresse : la nouvelle vient d'être confirmée, et toutes les sessions ont été fermées.\n\nSi vous n'êtes pas à l'origine de ce changement, prévenez sans attendre l'administrateur de VetNutri, à l'adresse de contact indiquée dans la politique de confidentialité :\n\n"
+            . $this->baseUrl . '/confidentialite.html' . self::SIGNATURE);
+    }
+
     public function accountValidated(string $to, ?string $nom): Message
     {
         return new Message($to, 'Votre compte est validé — VetNutri', sprintf(
@@ -282,6 +316,18 @@ final class MailTemplates
         ) . self::SIGNATURE);
     }
 
+    /** L'organisation est transmise : le nouveau responsable, puis les autres responsables ($nouveau : son nom). */
+    public function workspaceTransferred(string $to, ?string $nom, string $organisation, string $auteur, ?string $nouveau): Message
+    {
+        return new Message($to, 'Organisation transmise — VetNutri', self::salutation($nom) . sprintf(
+            "\n\n%s %s « %s » sur VetNutri.\n\nLes responsables gèrent les membres, les invitations, la sécurité et la fermeture de l'organisation, dans « Organisation » :\n\n%s\n\nSi ce changement n'est pas normal, prévenez un autre responsable de l'organisation ou l'administrateur de VetNutri.",
+            $auteur,
+            $nouveau === null ? 'vous a transmis la responsabilité de' : 'a transmis à ' . $nouveau . ' la responsabilité de',
+            $organisation,
+            $this->baseUrl . '/connexion'
+        ) . self::SIGNATURE);
+    }
+
     public function workspaceClosingBlocked(string $to, ?string $nom, string $organisation): Message
     {
         return new Message($to, 'Fermeture en attente — VetNutri', self::salutation($nom) . sprintf(
@@ -396,6 +442,7 @@ final class MailTemplates
         'organisations_without_manager' => 'organisations sans responsable actif : %d',
         'closure_requested' => 'fermetures d\'organisation demandées, à venir : %d',
         'closure_blocked' => 'organisations à effacer, retenues par un obstacle : %d',
+        'restore_test_due' => 'essai de restauration de la sauvegarde à faire',
         'disk_low' => 'espace disque bas : %d Mo libres',
     ];
 

@@ -61,6 +61,7 @@ final class AccountService
         private readonly Clock $clock,
         private readonly ?Revisions $revisions = null,
         private readonly ?\VetNutri\Cases\Directory $directory = null,
+        private readonly ?EmailChanges $emailChanges = null,
     ) {
     }
 
@@ -243,6 +244,8 @@ final class AccountService
             'exportedAt' => Dates::toIso($this->clock->now()),
             'roomSchemaVersion' => RoomTables::ROOM_VERSION,
             'profile' => $user->toArray(),
+            // Nouvelle adresse de connexion demandée, pas encore confirmée
+            'emailChange' => $this->emailChanges?->pending($user->id),
             'terms' => Terms::status($user->termsVersion, Dates::dbToIso($user->termsAcceptedAt)),
             // Inscription à l'annuaire des référents (null : pas inscrit)
             'directory' => $this->directory?->export($user->id),
