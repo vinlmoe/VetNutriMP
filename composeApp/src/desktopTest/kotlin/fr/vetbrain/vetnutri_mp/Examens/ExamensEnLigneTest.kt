@@ -260,7 +260,11 @@ class ExamensEnLigneTest {
     fun examenReserveAUnGroupe() = runBlocking<Unit> {
         val prof = enseignant()
         val ecole = prof.creerEcole("École")
-        assertEquals(emptyList(), prof.groupes(ecole.id), "serveur sans groupes : rien à proposer")
+        // Serveur sans groupes (404) : l'écran s'ouvre, rien à proposer
+        val vm = ExamensEnLigneViewModel({ prof }, Dispatchers.Default)
+        vm.charger().join()
+        assertNull(vm.ecran.value.erreur)
+        assertEquals(emptyList(), vm.ecran.value.groupes)
         serveur.groupes = listOf(GroupeEtudiants("g1", "A3", 12), GroupeEtudiants("g2", "A4", 8))
         assertEquals(listOf("A3", "A4"), prof.groupes(ecole.id).map { it.name })
 
