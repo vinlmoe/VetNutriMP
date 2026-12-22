@@ -19,12 +19,17 @@ data class PublicationThermique(
     val citationCourte: String
         get() = auteurs.ifBlank { titre } + (annee?.let { " ($it)" } ?: "")
 
+    /** Nom de famille du premier auteur, sans ses initiales. */
+    val premierAuteur: String
+        get() = auteurs.substringBefore(',').split(' ').filterNot { it.endsWith('.') }.joinToString(" ").ifBlank { "Auteur inconnu" }
+
+    /** Référence complète, présentée comme celle de l'import par DOI (`CrossRefService`) ; l'adresse à défaut de DOI. */
     val reference: String
-        get() = listOf(auteurs, annee?.toString() ?: "", titre, revue, doi?.let { "doi:$it" } ?: "", adresse)
+        get() = listOf(auteurs + (annee?.let { " ($it)" } ?: ""), titre, revue, doi?.let { "DOI: $it" } ?: adresse)
                 .filter { it.isNotBlank() }.joinToString(". ") { it.trimEnd('.') }
 
     fun versBiblioRef(uuid: String, commentaire: String): BiblioRef =
-            BiblioRef(uuid = uuid, firstAuthor = auteurs.substringBefore(',').ifBlank { revue }, year = annee ?: BiblioRef.EMPTY.year, completeRef = reference, comments = commentaire)
+            BiblioRef(uuid = uuid, firstAuthor = premierAuteur, year = annee ?: BiblioRef.EMPTY.year, completeRef = reference, comments = commentaire)
 }
 
 /** Ce qui a été lu pour relever la valeur : aucune publication n'a été lue en texte intégral. */
@@ -82,18 +87,18 @@ object SourcesThermiques {
             "https://asas.confex.com/asas/jam2014/webprogram/Paper7571.html")
     private val ariahu = PublicationThermique("ariahu2000", "Ariahu C. C., Ogunsua A. O.", 2000,
             "Thermal degradation kinetics of thiamine in periwinkle based formulated low acidity foods",
-            "International Journal of Food Science & Technology 35(3), 315-321", "https://academic.oup.com/ijfst/article/35/3/315/7912807")
+            "International Journal of Food Science & Technology, 35(3), 315-321", "https://academic.oup.com/ijfst/article/35/3/315/7912807")
     private val simpson = PublicationThermique("simpson1993", "Simpson R., Torres J. A., Bouzas J., Nasri H.", 1993,
             "An unsteady-state method to determine kinetic parameters for heat inactivation of quality factors: conduction-heated foods", "",
             "https://katalog.lib.cas.cz/KNAV/EdsRecord/edsair,edsair.doi...........66f5e3e20e48ce459d7619e31eb40bf4")
     private val wilkinson = PublicationThermique("wilkinson1981", "Wilkinson S. A., Earle M. D., Cleland A. C.", 1981,
-            "Kinetics of vitamin A degradation in beef liver puree on heat processing", "Journal of Food Science 46(1), 32",
+            "Kinetics of vitamin A degradation in beef liver puree on heat processing", "Journal of Food Science, 46(1), 32",
             "https://ift.onlinelibrary.wiley.com/doi/10.1111/j.1365-2621.1981.tb14523.x", "10.1111/j.1365-2621.1981.tb14523.x")
     private val awuah = PublicationThermique("awuah2007", "Awuah G. B., Ramaswamy H. S., Economides A.", 2007,
-            "Thermal processing and quality: principles and overview", "Chemical Engineering and Processing 46(6), 584-602",
+            "Thermal processing and quality: principles and overview", "Chemical Engineering and Processing, 46(6), 584-602",
             "https://doi.org/10.1016/j.cep.2006.08.004", "10.1016/j.cep.2006.08.004")
     private val tran = PublicationThermique("tran2008", "Tran Q. D., Hendriks, van der Poel", 2008,
-            "Effects of extrusion processing on nutrients in dry pet food", "Journal of the Science of Food and Agriculture 88(9), 1487-1493",
+            "Effects of extrusion processing on nutrients in dry pet food", "Journal of the Science of Food and Agriculture, 88(9), 1487-1493",
             "https://doi.org/10.1002/jsfa.3247", "10.1002/jsfa.3247")
     private val morin = PublicationThermique("morin2021", "Morin P., Gorman A., Lambrakis L.", 2021,
             "A literature review on vitamin retention during the extrusion of dry pet food", "Animal Feed Science and Technology",
@@ -102,24 +107,24 @@ object SourcesThermiques {
             "A kinetic study of the loss of vitamin C, color, and firmness during thermal processing of canned peas", "Journal of Food Science",
             "https://www.researchgate.net/publication/229994954_A_Kinetic_Study_of_the_Loss_of_Vitamin_C_Color_and_Firmness_During_Thermal_Processing_of_Canned_Peas")
     private val lathrop = PublicationThermique("lathrop1980", "Lathrop, Leung", 1980,
-            "Rates of ascorbic acid degradation during thermal processing of canned peas", "Journal of Food Science 45(1), 152-153",
+            "Rates of ascorbic acid degradation during thermal processing of canned peas", "Journal of Food Science, 45(1), 152-153",
             "https://scilit.com/publications/3a7f22cd30833bd56f6f9dde401c1a59")
     private val riaz = PublicationThermique("riaz2009", "Riaz, Asif et al.", 2009,
             "Stability of vitamins during extrusion", "Critical Reviews in Food Science and Nutrition", "https://pubmed.ncbi.nlm.nih.gov/19234945/")
     private val sheraz = PublicationThermique("sheraz2014", "Sheraz M. A., Kazi S. H., Ahmed S., Anwar Z., Ahmad I.", 2014,
-            "Photo, thermal and chemical degradation of riboflavin", "Beilstein Journal of Organic Chemistry 10, 1999-2012",
+            "Photo, thermal and chemical degradation of riboflavin", "Beilstein Journal of Organic Chemistry, 10, 1999-2012",
             "https://doi.org/10.3762/bjoc.10.208", "10.3762/bjoc.10.208")
     private val hamm = PublicationThermique("hamm1978", "Hamm, Lund", 1978,
-            "Kinetic parameters for thermal inactivation of pantothenic acid", "Journal of Food Science 43(2), 631-633",
+            "Kinetic parameters for thermal inactivation of pantothenic acid", "Journal of Food Science, 43(2), 631-633",
             "https://ift.onlinelibrary.wiley.com/doi/10.1111/j.1365-2621.1978.tb02371.x", "10.1111/j.1365-2621.1978.tb02371.x")
     private val nguyen = PublicationThermique("nguyen2003", "Nguyen M. T., Oey I., Hendrickx M.", 2003,
             "Model studies on the stability of folic acid and 5-methyltetrahydrofolic acid degradation during thermal treatment in combination with high hydrostatic pressure",
-            "Journal of Agricultural and Food Chemistry 51(11), 3352-3357", "https://pubs.acs.org/doi/10.1021/jf026234e", "10.1021/jf026234e")
+            "Journal of Agricultural and Food Chemistry, 51(11), 3352-3357", "https://pubs.acs.org/doi/10.1021/jf026234e", "10.1021/jf026234e")
     private val evans = PublicationThermique("evans1981", "Evans S. R., Gregory J. F., Kirk J. R.", 1981,
-            "Thermal degradation kinetics of pyridoxine hydrochloride in dehydrated model food systems", "Journal of Food Science 46(2), 555-558",
+            "Thermal degradation kinetics of pyridoxine hydrochloride in dehydrated model food systems", "Journal of Food Science, 46(2), 555-558",
             "https://ift.onlinelibrary.wiley.com/doi/abs/10.1111/j.1365-2621.1981.tb04909.x", "10.1111/j.1365-2621.1981.tb04909.x")
     private val ceribeli = PublicationThermique("ceribeli2023", "Ceribeli C., Otte J., Cardoso D. R., Ahrné L. M.", 2023,
-            "Kinetics of vitamin B12 thermal degradation in cow's milk", "Journal of Food Engineering 357, 111633",
+            "Kinetics of vitamin B12 thermal degradation in cow's milk", "Journal of Food Engineering, 357, 111633",
             "https://doi.org/10.1016/j.jfoodeng.2023.111633", "10.1016/j.jfoodeng.2023.111633")
     private val regimes = PublicationThermique("regimes", "", null,
             "Thermal sterilization affects the content of selected compounds in diets for laboratory animals", "Acta Scientiarum Polonorum Technologia Alimentaria",

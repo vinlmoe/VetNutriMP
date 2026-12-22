@@ -110,9 +110,30 @@ class SourcesThermiquesTest {
         publications.forEach { p ->
             assertTrue(p.adresse.startsWith("https://") && p.titre.isNotBlank(), p.id)
             val ref = p.versBiblioRef("u", "")
-            assertTrue(p.titre in ref.completeRef && p.adresse in ref.completeRef && ref.firstAuthor.isNotBlank(), p.id)
+            assertTrue(p.titre in ref.completeRef && (p.doi ?: p.adresse) in ref.completeRef && ref.firstAuthor.isNotBlank(), p.id)
         }
         assertEquals("Hamm, Lund (1978)", publications.first { it.id == "hamm1978" }.citationCourte)
         assertEquals(SourcesThermiques.APPUIS.size, SourcesThermiques.APPUIS.map { it.cle }.distinct().size)
+    }
+
+    /** Même présentation qu'une référence importée par DOI (`CrossRefService`) : nom de famille seul, puis « (année). ». */
+    @Test
+    fun referenceCopiee_presenteeCommeUnImportParDoi() {
+        val publications = SourcesThermiques.parPublication(SourcesThermiques.traces(CinetiqueNutriment.PAR_DEFAUT)).keys
+        val wilkinson = publications.first { it.id == "wilkinson1981" }.versBiblioRef("u", "")
+        assertEquals("Wilkinson", wilkinson.firstAuthor)
+        assertEquals(
+                "Wilkinson S. A., Earle M. D., Cleland A. C. (1981). Kinetics of vitamin A degradation in beef liver puree on heat processing. " +
+                        "Journal of Food Science, 46(1), 32. DOI: 10.1111/j.1365-2621.1981.tb14523.x",
+                wilkinson.completeRef
+        )
+        publications.forEach { p ->
+            val ref = p.versBiblioRef("u", "")
+            assertFalse('.' in ref.firstAuthor || ".." in ref.completeRef, ref.firstAuthor + " / " + ref.completeRef)
+        }
+        // Auteur et année introuvables : rien d'inventé
+        val sansAuteur = publications.first { it.id == "pois1981" }.versBiblioRef("u", "")
+        assertEquals("Auteur inconnu", sansAuteur.firstAuthor)
+        assertEquals(BiblioRef.EMPTY.year, sansAuteur.year)
     }
 }

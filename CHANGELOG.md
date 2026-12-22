@@ -17,7 +17,8 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 - Export de l'aliment fini : fichier VetNutri (JSON, réimportable avec sa bibliographie), tableur (CSV au format de
   l'import des aliments) ou fiche imprimable (PDF).
 - Suivi des publications : chaque constante est reliée à l'article d'où elle vient, avec ce qui en a été lu ;
-  constantes sans source signalées, références copiées dans la bibliographie, citées dans la fiche et le CSV.
+  constantes sans source signalées, références copiées dans la bibliographie (présentées comme un import par DOI),
+  citées dans la fiche et le CSV.
   Modèle, sources et limites : `docs/FABRICATION_ALIMENT_COMPLET.tex`.
 
 ### Corrigé
