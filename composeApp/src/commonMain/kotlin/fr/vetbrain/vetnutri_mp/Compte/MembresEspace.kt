@@ -2,7 +2,9 @@ package fr.vetbrain.vetnutri_mp.Compte
 
 import fr.vetbrain.vetnutri_mp.Examens.AppelApi
 import fr.vetbrain.vetnutri_mp.Examens.EtudiantInscrit
+import fr.vetbrain.vetnutri_mp.Examens.GroupeEtudiants
 import fr.vetbrain.vetnutri_mp.Examens.ReponseEtudiants
+import fr.vetbrain.vetnutri_mp.Examens.ReponseGroupes
 import fr.vetbrain.vetnutri_mp.Sync.EspaceApi
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -11,6 +13,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -54,7 +57,9 @@ data class MembreEspace(
         val profession: String = "",
         /** [RoleEspace]. */
         val role: String = "",
-        val joinedAt: String? = null
+        val joinedAt: String? = null,
+        /** Double authentification activée ; donné aux seuls responsables (null sinon, ou serveur antérieur). */
+        val totpEnabled: Boolean? = null
 )
 
 /** Clé d'invitation d'un espace ; [key] (clé brute) n'est connue qu'à la création. */
@@ -90,6 +95,13 @@ data class ApercuEspace(
         val exams: Int = 0,
         /** Adresses acceptées par envoi d'une promotion ; 0 : serveur antérieur, sans cette invitation. */
         val classInviteSize: Int = 0,
+        /** Groupes d'étudiants ; null : serveur antérieur, sans groupes. */
+        val studentGroups: Int? = null,
+        /** Membres actifs sans double authentification, et jours laissés quand elle devient exigée. */
+        val withoutTotp: Int = 0,
+        val totpGraceDays: Int = 0,
+        /** Jours entre la fermeture demandée et l'effacement ; 0 : serveur antérieur, sans fermeture ni export. */
+        val closureDelayDays: Int = 0,
         val lastActivityAt: String? = null
 ) {
     val membres: Int get() = membersByRole.values.sum()
@@ -154,15 +166,16 @@ interface ServiceMembres {
     /**
      * Crée une clé ; la réponse porte la clé brute, montrée une seule fois. Avec un [courriel], le
      * serveur l'envoie aussi à cette adresse (qu'il ne garde pas) et elle ne sert qu'une fois.
+     * [groupeId] : groupe où entre l'étudiant qui s'en sert (clé d'étudiant).
      */
-    suspend fun creerCle(espaceId: String, role: String, expireLe: String, utilisations: Int, courriel: String? = null): CleInvitation
+    suspend fun creerCle(espaceId: String, role: String, expireLe: String, utilisations: Int, courriel: String? = null, groupeId: String? = null): CleInvitation
     suspend fun revoquerCle(espaceId: String, cleId: String)
 
     /**
      * Envoie à chaque adresse (au plus [ApercuEspace.classInviteSize] par appel) une clé d'étudiant
      * personnelle ; [lot] : envoi commencé par un appel précédent. École, responsable.
      */
-    suspend fun inviterPromotion(espaceId: String, courriels: List<String>, expireLe: String, lot: String? = null): EnvoiPromotion
+    suspend fun inviterPromotion(espaceId: String, courriels: List<String>, expireLe: String, lot: String? = null, groupeId: String? = null): EnvoiPromotion
 
     /** Nombres de l'espace (responsable). 404 : serveur antérieur. */
     suspend fun apercu(espaceId: String): ApercuEspace
@@ -176,9 +189,32 @@ interface ServiceMembres {
     /** Désinscrit un étudiant (responsable). */
     suspend fun retirerEtudiant(espaceId: String, userId: String)
 
+    /** Désinscrit plusieurs étudiants (fin d'année ; responsable) ; rend le nombre d'inscriptions retirées. */
+    suspend fun retirerEtudiants(espaceId: String, userIds: List<String>): Int
+
+    /** Groupes d'étudiants d'une école ; les modifier est réservé aux responsables. */
+    suspend fun groupes(espaceId: String): List<GroupeEtudiants>
+    suspend fun creerGroupe(espaceId: String, nom: String): GroupeEtudiants
+    suspend fun renommerGroupe(espaceId: String, groupeId: String, nom: String): GroupeEtudiants
+    suspend fun supprimerGroupe(espaceId: String, groupeId: String)
+    suspend fun changerGroupe(espaceId: String, groupeId: String, ajouts: List<String> = emptyList(), retraits: List<String> = emptyList()): GroupeEtudiants
+
+    /** Exige la double authentification des membres après un délai ; ne plus l'exiger demande l'[identite]. */
+    suspend fun exigerDoubleAuthentification(espaceId: String, exiger: Boolean, identite: Identite? = null): EspaceApi
+
+    /** Données de l'espace en JSON (responsable), sans les copies d'examen. */
+    suspend fun exporter(espaceId: String, identite: Identite): String
+
+    /** Programme l'effacement de l'espace ([ApercuEspace.closureDelayDays] jours) ; [annulerFermeture] l'arrête. */
+    suspend fun fermer(espaceId: String, identite: Identite): EspaceApi
+    suspend fun annulerFermeture(espaceId: String): EspaceApi
+
     /** Entre dans une clinique ou une école avec une clé ; le rôle rendu est celui de la clé ([RoleEspace.ETUDIANT] : inscrit, pas membre). */
     suspend fun rejoindre(cle: String): EspaceApi
 }
+
+/** Preuve d'identité redemandée avant une action grave ; [codeTotp] si la double authentification est active. */
+class Identite(val motDePasse: String, val codeTotp: String? = null)
 
 /** [ServiceMembres] sur l'API du serveur (`/workspaces/{id}/members` et `/invitations`). */
 class ClientMembres(private val api: AppelApi) : ServiceMembres {
@@ -215,21 +251,26 @@ class ClientMembres(private val api: AppelApi) : ServiceMembres {
     override suspend fun cles(espaceId: String): List<CleInvitation> =
             lire("GET", "/workspaces/${s(espaceId)}/invitations", ReponseCles.serializer()).invitations
 
-    override suspend fun creerCle(espaceId: String, role: String, expireLe: String, utilisations: Int, courriel: String?): CleInvitation = lire(
+    override suspend fun creerCle(espaceId: String, role: String, expireLe: String, utilisations: Int, courriel: String?, groupeId: String?): CleInvitation = lire(
             "POST", "/workspaces/${s(espaceId)}/invitations", CleInvitation.serializer(),
-            buildJsonObject { put("role", role); put("expiresAt", expireLe); put("maxUses", utilisations); courriel?.let { put("email", it) } }.toString()
+            buildJsonObject {
+                put("role", role); put("expiresAt", expireLe); put("maxUses", utilisations)
+                courriel?.let { put("email", it) }
+                groupeId?.let { put("groupId", it) }
+            }.toString()
     )
 
     override suspend fun revoquerCle(espaceId: String, cleId: String) {
         api.appelJson("DELETE", "/workspaces/${s(espaceId)}/invitations/${s(cleId)}", null)
     }
 
-    override suspend fun inviterPromotion(espaceId: String, courriels: List<String>, expireLe: String, lot: String?): EnvoiPromotion = lire(
+    override suspend fun inviterPromotion(espaceId: String, courriels: List<String>, expireLe: String, lot: String?, groupeId: String?): EnvoiPromotion = lire(
             "POST", "/workspaces/${s(espaceId)}/invitations/batch", EnvoiPromotion.serializer(),
             buildJsonObject {
                 putJsonArray("emails") { courriels.forEach { add(it) } }
                 put("expiresAt", expireLe)
                 lot?.let { put("batchId", it) }
+                groupeId?.let { put("groupId", it) }
             }.toString()
     )
 
@@ -246,8 +287,58 @@ class ClientMembres(private val api: AppelApi) : ServiceMembres {
         api.appelJson("DELETE", "/workspaces/${s(espaceId)}/students/${s(userId)}", null)
     }
 
+    override suspend fun retirerEtudiants(espaceId: String, userIds: List<String>): Int = lire(
+            "POST", "/workspaces/${s(espaceId)}/students/remove", ReponseRetraits.serializer(),
+            buildJsonObject { putJsonArray("userIds") { userIds.forEach { add(it) } } }.toString()
+    ).removed
+
+    override suspend fun groupes(espaceId: String): List<GroupeEtudiants> =
+            lire("GET", "/workspaces/${s(espaceId)}/student-groups", ReponseGroupes.serializer()).groups
+
+    override suspend fun creerGroupe(espaceId: String, nom: String): GroupeEtudiants =
+            lire("POST", "/workspaces/${s(espaceId)}/student-groups", GroupeEtudiants.serializer(), buildJsonObject { put("name", nom) }.toString())
+
+    override suspend fun renommerGroupe(espaceId: String, groupeId: String, nom: String): GroupeEtudiants =
+            lire("PATCH", "/workspaces/${s(espaceId)}/student-groups/${s(groupeId)}", GroupeEtudiants.serializer(), buildJsonObject { put("name", nom) }.toString())
+
+    override suspend fun supprimerGroupe(espaceId: String, groupeId: String) {
+        api.appelJson("DELETE", "/workspaces/${s(espaceId)}/student-groups/${s(groupeId)}", null)
+    }
+
+    override suspend fun changerGroupe(espaceId: String, groupeId: String, ajouts: List<String>, retraits: List<String>): GroupeEtudiants = lire(
+            "POST", "/workspaces/${s(espaceId)}/student-groups/${s(groupeId)}/students", GroupeEtudiants.serializer(),
+            buildJsonObject {
+                putJsonArray("add") { ajouts.forEach { add(it) } }
+                putJsonArray("remove") { retraits.forEach { add(it) } }
+            }.toString()
+    )
+
+    private fun JsonObjectBuilder.identite(identite: Identite?) {
+        if (identite == null) return
+        put("password", identite.motDePasse)
+        identite.codeTotp?.takeIf { it.isNotBlank() }?.let { put("totp", it.trim()) }
+    }
+
+    override suspend fun exigerDoubleAuthentification(espaceId: String, exiger: Boolean, identite: Identite?): EspaceApi = lire(
+            "PUT", "/workspaces/${s(espaceId)}/security", ReponseEntree.serializer(),
+            buildJsonObject { put("requireTotp", exiger); identite(identite) }.toString()
+    ).workspace
+
+    override suspend fun exporter(espaceId: String, identite: Identite): String =
+            api.appelJson("POST", "/workspaces/${s(espaceId)}/export", buildJsonObject { identite(identite) }.toString())
+
+    override suspend fun fermer(espaceId: String, identite: Identite): EspaceApi = lire(
+            "POST", "/workspaces/${s(espaceId)}/closure", ReponseEntree.serializer(), buildJsonObject { identite(identite) }.toString()
+    ).workspace
+
+    override suspend fun annulerFermeture(espaceId: String): EspaceApi =
+            lire("DELETE", "/workspaces/${s(espaceId)}/closure", ReponseEntree.serializer()).workspace
+
     override suspend fun rejoindre(cle: String): EspaceApi =
             lire("POST", "/invitations/redeem", ReponseEntree.serializer(), buildJsonObject { put("key", cle.trim()) }.toString()).workspace
+
+    @Serializable
+    private data class ReponseRetraits(val removed: Int = 0)
 
     @Serializable
     private data class ReponseApercu(val overview: ApercuEspace = ApercuEspace())

@@ -226,6 +226,28 @@ server/
   verrous toujours pris dans l'ordre administrateurs puis cible).
 - **Espaces** : jamais zéro responsable dont le compte est actif.
 
+### Groupes, sécurité et fermeture d'une organisation, annonces
+
+- **Groupes d'étudiants** (migration 0030, `Exam/StudentGroups`) : `/workspaces/{id}/student-groups` (lecture :
+  vétérinaire et responsable ; écriture : responsable), `…/{groupId}/students {add?, remove?}`,
+  `POST …/students/remove {userIds}` pour désinscrire une promotion. `groupId` dans une clé ou une invitation de
+  promotion inscrit directement dans le groupe. `groupIds` d'un examen le réserve (absent : inchangé ; vide : toute
+  l'école) : un étudiant d'un autre groupe ne le voit pas et ne peut pas y remettre de copie. Un groupe auquel un examen
+  non terminé est réservé ne se supprime pas (409). Tests : `StudentGroupsTest`.
+- **Double authentification exigée** (migration 0031) : `PUT /workspaces/{id}/security {requireTotp, password?, totp?}`
+  (responsable). L'exiger demande de l'avoir soi-même (409 `totp_own_required`) et prend effet 7 jours plus tard
+  (courriel aux membres qui ne l'ont pas) ; ensuite 403 `workspace_totp_required`, sauf pour quitter l'espace. La
+  lever redemande le mot de passe et le code.
+- **Export** : `POST /workspaces/{id}/export {password, totp?}` rend un JSON déchiffré de l'espace (sans le contenu
+  des copies d'examen) ; inscrit au journal de l'espace.
+- **Fermeture** : `POST /workspaces/{id}/closure {password, totp?}` puis effacement définitif après 30 jours par
+  `bin/cron.php` (rappel 7 jours avant) ; `DELETE …/closure` l'annule. Sans tâche planifiée, rien n'est effacé. Un
+  espace retenu (fiches citées ailleurs, groupe de partage sans autre responsable) reste en place et lève l'alerte
+  `closure_blocked` de l'onglet Serveur. Tests : `WorkspaceClosureTest`.
+- **Annonces** (migration 0032, `Admin/SiteNotices`) : `GET /notices` est **public** (page de connexion) et ne rend que
+  les annonces en cours ; `/admin/notices` les liste, les publie (`kind` `info` ou `maintenance`, `fr` obligatoire,
+  `en`, `zh`, `startsAt`, `endsAt`) et les retire. Ne rien y écrire de confidentiel. Tests : `SiteNoticesTest`.
+
 ### Défi anti-robot de l'inscription
 
 L'inscription n'affiche pas d'énigme à lire ou à cliquer : un programme qui « voit » les résout
@@ -715,7 +737,7 @@ jour, voir « Mise à jour » plus bas.
    localement avec `php bin/genkey.php` puis envoyée par SFTP), droits 0600. Copier le
    fichier **hors ligne** (coffre, support chiffré) avant toute mise en service : sans
    elle, les données chiffrées de la base sont perdues.
-7. **Migrations** (voir ci-dessous) : `0001` à `0029` ; `php bin/migrate.php --status`
+7. **Migrations** (voir ci-dessous) : `0001` à `0032` ; `php bin/migrate.php --status`
    doit les montrer toutes appliquées.
 8. **Premier administrateur** (voir ci-dessous) : sans lui, personne ne peut valider
    les inscriptions.
@@ -1633,7 +1655,7 @@ Code : `src/User/AccountService.php`, `src/Legal/Terms.php`, `src/Routes/account
 `0011_conditions_utilisation.sql` (`users.terms_version`, `users.terms_accepted_at`) ; tests :
 `tests/Integration/CompteRgpdTest.php`. Textes : source `docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex`,
 pages `public/cgu.html`, `public/confidentialite.html` (français), `public/terms.html`,
-`public/privacy.html` (anglais), toutes en version **2026-12-21**. Elles commencent par un commentaire
+`public/privacy.html` (anglais), toutes en version **2026-12-22**. Elles commencent par un commentaire
 HTML invisible rappelant de les faire relire par un juriste ou un DPO : le retirer après relecture.
 
 **Changer de version** : modifier le texte (source LaTeX et les quatre pages), puis la même date dans

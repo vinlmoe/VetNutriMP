@@ -1,5 +1,10 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Examens.groupesAEnvoyer
+import fr.vetbrain.vetnutri_mp.Examens.GroupeEtudiants
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.Checkbox
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -138,6 +143,7 @@ private fun OngletEtudiant(viewModel: ExamensEnLigneViewModel, ecran: EcranExame
             var numero by remember(ecole.workspaceId, ecole.studentNumber) { mutableStateOf(ecole.studentNumber.orEmpty()) }
             Column(Modifier.fillMaxWidth()) {
                 Text(ecole.name, fontWeight = FontWeight.Medium)
+                ecole.closingAt?.let { Text(translate("examens.ecoleFerme", dateHeureIsoLisible(it)), fontSize = 12.sp, color = RougeExamen) }
                 FlowRow(mainAxisSpacing = 8.dp, crossAxisSpacing = 4.dp) {
                     OutlinedTextField(value = numero, onValueChange = { numero = it }, singleLine = true,
                             label = { Text(translate("examens.numeroEtudiant")) }, modifier = Modifier.width(220.dp))
@@ -259,7 +265,7 @@ private fun OngletEnseignant(viewModel: ExamensEnLigneViewModel, ecran: EcranExa
             }
         }
         if (creation || edition != null) {
-            FormulaireExamen(edition, onAnnuler = { creation = false; edition = null }) { saisie ->
+            FormulaireExamen(edition, ecran.groupes, onAnnuler = { creation = false; edition = null }) { saisie ->
                 viewModel.enregistrerExamen(edition?.id, saisie)
                 creation = false
                 edition = null
@@ -289,6 +295,11 @@ private fun ExamenVuEnseignant(
             }
             Text(translate("examens.codes", examen.examCode, examen.exerciseCode), fontSize = 12.sp, color = discretExamen())
             Text(translate("examens.periode", dateHeureIsoLisible(examen.opensAt), dateHeureIsoLisible(examen.closesAt)), fontSize = 12.sp)
+            if (examen.groupRestricted) {
+                val noms = ecran.groupes.filter { it.id in examen.groupIds }.joinToString(", ") { it.name }
+                Text(if (noms.isEmpty()) translate("examens.groupes.disparus") else translate("examens.groupes.reserve", noms), fontSize = 12.sp,
+                        color = if (noms.isEmpty()) RougeExamen else MaterialTheme.colors.onSurface)
+            }
             Text(translate("examens.bilan", examen.submissions.toString(), examen.results.toString()) + " · " +
                     translate(if (examen.gradesPublished) "examens.notesVisibles" else "examens.notesMasquees"), fontSize = 12.sp)
             FlowRow(mainAxisSpacing = 4.dp, crossAxisSpacing = 2.dp) {
@@ -332,7 +343,15 @@ private fun ExamenVuEnseignant(
 }
 
 @Composable
-private fun FormulaireExamen(existant: ExamenEnLigne?, onAnnuler: () -> Unit, onValider: (SaisieExamen) -> Unit) {
+private fun LigneCase(libelle: String, cochee: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.toggleable(cochee, role = Role.Checkbox, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(cochee, onCheckedChange = null, modifier = Modifier.padding(8.dp))
+        Text(libelle, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun FormulaireExamen(existant: ExamenEnLigne?, groupes: List<GroupeEtudiants>, onAnnuler: () -> Unit, onValider: (SaisieExamen) -> Unit) {
     var examCode by remember(existant) { mutableStateOf(existant?.examCode.orEmpty()) }
     var exerciseCode by remember(existant) { mutableStateOf(existant?.exerciseCode.orEmpty()) }
     var titre by remember(existant) { mutableStateOf(existant?.title.orEmpty()) }
@@ -340,9 +359,12 @@ private fun FormulaireExamen(existant: ExamenEnLigne?, onAnnuler: () -> Unit, on
     var ouverture by remember(existant) { mutableStateOf(existant?.let { DatesExamens.versLocal(it.opensAt) }.orEmpty()) }
     var cloture by remember(existant) { mutableStateOf(existant?.let { DatesExamens.versLocal(it.closesAt) }.orEmpty()) }
     var etat by remember(existant) { mutableStateOf(existant?.status ?: EtatExamen.BROUILLON) }
+    var reserve by remember(existant) { mutableStateOf(existant?.groupRestricted ?: false) }
+    var choisis by remember(existant) { mutableStateOf(existant?.groupIds.orEmpty().toSet()) }
     val isoOuverture = DatesExamens.versIso(ouverture)
     val isoCloture = DatesExamens.versIso(cloture)
-    val valide = examCode.isNotBlank() && exerciseCode.isNotBlank() && titre.isNotBlank() && isoOuverture != null && isoCloture != null && isoCloture > isoOuverture
+    val valide = examCode.isNotBlank() && exerciseCode.isNotBlank() && titre.isNotBlank() && isoOuverture != null && isoCloture != null && isoCloture > isoOuverture &&
+            (!reserve || choisis.isNotEmpty())
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(translate(if (existant == null) "examens.nouvelExamen" else "examens.modifierExamen"), fontWeight = FontWeight.Bold)
@@ -367,12 +389,22 @@ private fun FormulaireExamen(existant: ExamenEnLigne?, onAnnuler: () -> Unit, on
                 valueToString = { translate("examens.etat.$it") },
                 modifier = Modifier.width(240.dp)
         )
+        if (groupes.isNotEmpty() || reserve) {
+            LigneCase(translate("examens.groupes.reserver"), reserve) { reserve = it }
+            if (reserve) {
+                FlowRow(mainAxisSpacing = 8.dp, crossAxisSpacing = 0.dp) {
+                    groupes.forEach { g -> LigneCase("${g.name} (${g.students})", g.id in choisis) { choisis = if (it) choisis + g.id else choisis - g.id } }
+                }
+                if (choisis.isEmpty()) Text(translate("examens.groupes.choisir"), fontSize = 12.sp, color = AmbreExamen)
+            }
+        }
         Text(translate("examens.formulaireAide"), fontSize = 11.sp, color = discretExamen())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                     onClick = {
                         onValider(SaisieExamen(examCode.trim(), exerciseCode.trim(), titre.trim(), consignes.trim(),
-                                isoOuverture ?: return@Button, isoCloture ?: return@Button, etat, existant?.rowVersion))
+                                isoOuverture ?: return@Button, isoCloture ?: return@Button, etat, existant?.rowVersion,
+                                groupesAEnvoyer(existant, reserve, choisis)))
                     },
                     enabled = valide,
                     colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = VetNutriColors.OnPrimary)

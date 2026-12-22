@@ -439,6 +439,7 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
                     restoreRecoveryBackup = { backup -> startupService.restoreBackup(backup) }
                 )
                 else -> Column(modifier = Modifier.fillMaxSize()) {
+                    fr.vetbrain.vetnutri_mp.View.BandeauAnnonces(synchronisation)
                     AppNavHost(nav, models, repos, examSession)
                 }
             }

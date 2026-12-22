@@ -77,6 +77,12 @@ fun AppWeb(conteneur: ConteneurWeb) {
         val session = rememberViewModel {
             SessionWebViewModel(conteneur.api, conteneur.magasin, finDeSession = conteneur::oublierPreferences)
         }
+        // Annonces du site dès la connexion (route publique) ; espace ouvert : bandeau d'AppPrincipale
+        val annoncesViewModel = rememberViewModel {
+            fr.vetbrain.vetnutri_mp.ViewModel.AnnoncesViewModel({ fr.vetbrain.vetnutri_mp.Compte.ClientAnnonces(conteneur.api) })
+        }
+        LaunchedEffect(annoncesViewModel) { annoncesViewModel.charger() }
+        val annonces = annoncesViewModel.ecran.collectAsState().value.annonces.joinToString(" ") { texteAnnonce(it) }.takeIf { it.isNotEmpty() }
         LaunchedEffect(session) {
             // Retour d'une connexion par Google ou Apple : ticket (ou erreur) lu une seule fois.
             session.demarrer(conteneur.ticketConnexionExterne, conteneur.erreurConnexionExterne)
@@ -101,7 +107,7 @@ fun AppWeb(conteneur: ConteneurWeb) {
                 EtatSessionWeb.Demarrage -> AttenteWeb(translate("web.chargement"))
                 is EtatSessionWeb.Connexion -> {
                     LaunchedEffect(Unit) { session.chargerFournisseurs() }
-                    ConnexionWebView(e, conteneur.api.origine, fournisseurs, session::connecter, { session.ouvrirInscription() })
+                    ConnexionWebView(e.copy(info = listOfNotNull(annonces, e.info).joinToString(" ").takeIf { it.isNotEmpty() }), conteneur.api.origine, fournisseurs, session::connecter, { session.ouvrirInscription() })
                 }
                 is EtatSessionWeb.ConnexionExterne -> ConnexionExterneWebView(e, conteneur.api.origine, session)
                 is EtatSessionWeb.Inscription -> InscriptionWebView(e, conteneur.api.origine, session::inscrire, session::retourConnexion)
@@ -382,6 +388,9 @@ private fun ChoixEspaceWebView(
                 Column(Modifier.padding(AppSizes.paddingMedium)) {
                     Text(espace.name, style = MaterialTheme.typography.subtitle1)
                     Text(libelleEspace(espace), style = MaterialTheme.typography.caption)
+                    espace.closingAt?.let {
+                        Text(translate("membres.fermeture.avis", fr.vetbrain.vetnutri_mp.Utils.dateHeureIsoLisible(it)), style = MaterialTheme.typography.caption, color = MaterialTheme.colors.error)
+                    }
                 }
             }
         }

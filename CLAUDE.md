@@ -438,6 +438,24 @@ puis oublié. Textes `admin.extraction.…` (`admin.recherche.…` = champ de re
   reste à faire gardé dans la liste. Les clés d'un envoi (`invitation_keys.batch_id`) sont **une seule** entrée
   partout (`InvitationService::LISTE`, `CleInvitation.batch`), révoquée d'un bloc. Tests : `MembresEspaceTest`,
   `server/tests/Integration/ClassInvitationsTest.php`.
+- **Groupes d'étudiants** (école ; migration 0030, `Exam/StudentGroups`) : une année, un TD. Le responsable les gère dans
+  la section « Étudiants » (`View/EspaceSecuriteEtudiants.kt`, `SectionEtudiants` : filtre par groupe, sélection de ce
+  qui est affiché, désinscription d'une promotion en une fois). Une clé `etudiant` peut inscrire dans un groupe
+  (`groupId`). Examen réservé : `groupRestricted` / `groupIds` ; `SaisieExamen.groupIds` null = inchangé, vide = toute
+  l'école (`groupesAEnvoyer`) ; un groupe supprimé ne rouvre jamais l'examen aux autres.
+- **Sécurité et fermeture d'une organisation** (responsable ; migration 0031, `Workspace/WorkspaceClosure`,
+  `WorkspaceExport`) : section `SectionEspace.SECURITE`. Double authentification exigée des membres après 7 jours
+  (`totpRequiredFrom`, 403 `workspace_totp_required` ; toujours possible de partir ; les étudiants ne sont pas
+  concernés), export JSON de tout l'espace (sans les copies), fermeture : effacement 30 jours après la demande par la
+  tâche planifiée, annulable, mêmes garanties que la suppression d'un compte ; un obstacle garde l'espace (alerte
+  `closure_blocked`). Exporter, fermer et lever l'exigence redemandent le mot de passe (`ActionProtegee`,
+  `confirmerIdentite` ; code seulement si le serveur répond `totp_required`). `closingAt` est montré à tous les membres,
+  dans le bandeau et aux étudiants. Serveur antérieur : `totpGraceDays` absent, section masquée. Tests :
+  `MembresEspaceTest`, `WorkspaceClosureTest`, `StudentGroupsTest`.
+- **Annonces du site** (migration 0032, `Admin/SiteNotices`) : écrites dans l'onglet Serveur (`CarteAnnonces`), servies
+  **publiquement** par `GET /notices` pendant leur période ; texte brut, français obligatoire. Client :
+  `Compte/AnnoncesSite.kt`, `AnnoncesViewModel` (relu toutes les 15 min), `View/BandeauAnnonces.kt` en tête
+  d'`AppPrincipale` et texte d'information de la connexion web. Tests : `SiteNoticesTest`, `MembresEspaceTest`.
 - **Recherche** : `ChampRechercheAdmin` filtre la liste chargée de chaque onglet de l'administration (sauf Pilotage et Serveur) par
   `Recherche.correspond` (aucun appel au serveur).
 - **Bouton de compte** (`Components/BoutonCompte`, barre du haut de la liste des animaux) : icône discrète qui

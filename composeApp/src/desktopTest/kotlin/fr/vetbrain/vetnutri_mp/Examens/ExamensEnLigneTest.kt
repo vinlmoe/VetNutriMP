@@ -257,6 +257,30 @@ class ExamensEnLigneTest {
     }
 
     @Test
+    fun examenReserveAUnGroupe() = runBlocking<Unit> {
+        val prof = enseignant()
+        val ecole = prof.creerEcole("École")
+        assertEquals(emptyList(), prof.groupes(ecole.id), "serveur sans groupes : rien à proposer")
+        serveur.groupes = listOf(GroupeEtudiants("g1", "A3", 12), GroupeEtudiants("g2", "A4", 8))
+        assertEquals(listOf("A3", "A4"), prof.groupes(ecole.id).map { it.name })
+
+        val saisie = SaisieExamen("E", "X1", "Examen", opensAt = "2026-12-14T08:00:00Z", closesAt = "2026-12-14T18:00:00Z")
+        val examen = prof.creerExamen(ecole.id, saisie.copy(groupIds = groupesAEnvoyer(null, true, setOf("g1"))))
+        assertEquals(listOf("g1"), examen.groupIds)
+
+        // Réservation non touchée : rien ne part, elle reste
+        assertNull(groupesAEnvoyer(examen, true, setOf("g1")))
+        val garde = prof.modifierExamen(ecole.id, examen.id, saisie.copy(title = "Autre", rowVersion = examen.rowVersion))
+        assertEquals(listOf("g1"), garde.groupIds)
+        assertEquals(listOf("g2"), groupesAEnvoyer(garde, true, setOf("g2")))
+        // Ouvert à toute l'école : liste vide, seulement s'il était réservé
+        assertEquals(emptyList(), groupesAEnvoyer(garde, false, setOf("g1")))
+        assertNull(groupesAEnvoyer(null, false, emptySet()))
+        val ouvert = prof.modifierExamen(ecole.id, examen.id, saisie.copy(rowVersion = garde.rowVersion, groupIds = emptyList()))
+        assertFalse(ouvert.groupRestricted)
+    }
+
+    @Test
     fun ecranSansCompteIndisponible() = runBlocking<Unit> {
         val vm = ExamensEnLigneViewModel({ null }, Dispatchers.Default)
         vm.charger().join()

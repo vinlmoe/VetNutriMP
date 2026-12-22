@@ -73,6 +73,7 @@ class AdministrationTest {
         var courrielPart = true
         var resume: String? = "daily"
         var cleRevoquee = false
+        val annonces = mutableListOf<String>()
         /** Membres de la clinique w-1 : compte → rôle. */
         val membres = linkedMapOf("u-9" to "veterinaire")
 
@@ -89,6 +90,13 @@ class AdministrationTest {
                     "mail": {"transport": "mail", "from": "no-reply@test.invalid"}, "accountValidation": true, "workspaceValidation": true,
                     "digest": ${if (resume == null) "null" else """{"mail": "$resume", "lastSentAt": null}"""},
                     "alerts": [{"code": "single_admin", "count": null}${if (migrations.isEmpty()) "" else """, {"code": "migrations_pending", "count": 1}"""}]}"""
+            route == "/admin/notices" && methode == "GET" -> """{"notices": [${annonces.joinToString()}]}"""
+            route == "/admin/notices" -> {
+                val a = """{"id": "n-${annonces.size}", "kind": "${o!!.getValue("kind").jsonPrimitive.content}", "fr": "${o!!.getValue("fr").jsonPrimitive.content}", "startsAt": "2026-12-22T08:00:00Z", "endsAt": "${o!!.getValue("endsAt").jsonPrimitive.content}"}"""
+                annonces += a
+                a
+            }
+            route.startsWith("/admin/notices/") -> { annonces.clear(); "" }
             route == "/admin/server/purge" -> """{"result": {"sessions": 2, "tokens": 5}}"""
             route == "/admin/server/digest" -> {
                 resume = o!!["mail"]!!.jsonPrimitive.content
@@ -348,7 +356,7 @@ class AdministrationTest {
                         "futurIndicateur": {"inconnu": 1},
                         "series": [${(0 until mois).joinToString(",") { """{"month": "2026-${(it % 12 + 1).toString().padStart(2, '0')}", "signups": $it, "animals": 2, "consultations": 3, "proposals": 0, "cases": 1, "submissions": 0}""" }}]}"""
                 }
-                route.startsWith("/admin/server") || route.startsWith("/admin/workspaces") || route.endsWith("/sessions/close")
+                route.startsWith("/admin/server") || route.startsWith("/admin/notices") || route.startsWith("/admin/workspaces") || route.endsWith("/sessions/close")
                         || route.startsWith("/admin/invitations/") || route.startsWith("/admin/accounts/") -> {
                     if (!serveurRecent) throw ApiException(404, "not_found", "Route inconnue")
                     routeRecente(methode, route, o)
@@ -400,6 +408,25 @@ class AdministrationTest {
     }
 
     @Test
+    fun uneAnnonceSePublieEtSeRetire() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        vm.chargerServeur().join()
+        assertEquals(emptyList(), vm.ecran.value.annonces)
+        vm.publierAnnonce("info", " ", "", "", "", "2026-12-23 10:00").join()
+        vm.publierAnnonce("info", "Bonjour", "", "", "demain", "2026-12-23 10:00").join()
+        vm.publierAnnonce("info", "Bonjour", "", "", "", "").join()
+        assertNotNull(vm.ecran.value.erreur)
+        assertEquals(emptyList(), api.annonces, "une saisie fausse ne part pas")
+        vm.publierAnnonce("maintenance", " Ce soir ", "", "", "", "2026-12-23 10:00").join()
+        assertNull(vm.ecran.value.erreur)
+        val annonce = vm.ecran.value.annonces!!.single()
+        assertEquals("maintenance" to "Ce soir", annonce.kind to annonce.fr)
+        vm.retirerAnnonce(annonce).join()
+        assertEquals(emptyList(), vm.ecran.value.annonces)
+    }
+
+    @Test
     fun leResumeQuotidienSeCoupePourSoi() = runBlocking {
         val vm = viewModel()
         vm.charger().join()
@@ -423,16 +450,16 @@ class AdministrationTest {
                 sources("Maintenance/Purger.php").substringAfter("return [").substringBefore("];")
         ).map { it.groupValues[1] }.toList()
         assertTrue(purge.size >= 10)
-        val site = listOf("Admin/Organisations.php", "Routes/admin_server.php", "Routes/admin.php").flatMap { f ->
+        val site = listOf("Admin/Organisations.php", "Routes/admin_server.php", "Routes/admin.php", "Admin/SiteNotices.php", "Workspace/WorkspaceClosure.php").flatMap { f ->
             Regex("record\\([^,]+(?:->id)?, '([a-z_]+)'").findAll(sources(f)).map { it.groupValues[1] }
         }
-        assertTrue("workspace_member_add" in site && "server_migrate" in site && "invitation_revoke" in site)
+        assertTrue("notice_create" in site && "workspace_erased" in site && "workspace_member_add" in site && "server_migrate" in site && "invitation_revoke" in site)
         val espace = java.io.File(racineDepot(), "server/src").walkTopDown().filter { it.extension == "php" }.flatMap { f ->
             Regex("(?:log|workspaceLog\\(\\))->record\\(([^;]*);").findAll(f.readText())
                     .filter { f.name != "WorkspaceRequests.php" }
-                    .flatMap { m -> Regex("'((?:member|key|class|student|workspace|logo)_[a-z]+)'").findAll(m.groupValues[1]).map { it.groupValues[1] } }
+                    .flatMap { m -> Regex("'((?:member|key|class|student|workspace|logo)_[a-z_]+)'").findAll(m.groupValues[1]).map { it.groupValues[1] } }
         }.toSet() - "workspace_id"
-        assertTrue(espace.containsAll(setOf("member_join", "class_invite", "class_revoke", "member_leave", "key_create", "student_remove", "logo_set", "workspace_update")), "$espace")
+        assertTrue(espace.containsAll(setOf("member_join", "class_invite", "class_revoke", "member_leave", "key_create", "student_remove", "logo_set", "workspace_update", "student_unenroll", "workspace_totp_on", "workspace_closing", "workspace_export")), "$espace")
         val cles = alertes.map { "admin.serveur.alerte.$it" } + purge.map { "admin.serveur.purge.nature.$it" } +
                 site.map { "admin.journal.action.$it" } + espace.filterNot { it.startsWith("workspace_member") }.map { "membres.journal.action.$it" } +
                 StatutCompte.TOUS.map { "admin.comptes.etat.$it" } + "admin.comptes.statut.all"

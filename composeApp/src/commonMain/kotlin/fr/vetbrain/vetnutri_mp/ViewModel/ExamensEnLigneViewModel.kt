@@ -6,6 +6,7 @@ import fr.vetbrain.vetnutri_mp.Examens.CopieRemise
 import fr.vetbrain.vetnutri_mp.Examens.EcoleEtudiant
 import fr.vetbrain.vetnutri_mp.Examens.EtatExamen
 import fr.vetbrain.vetnutri_mp.Examens.EtudiantInscrit
+import fr.vetbrain.vetnutri_mp.Examens.GroupeEtudiants
 import fr.vetbrain.vetnutri_mp.Examens.ExamenEnLigne
 import fr.vetbrain.vetnutri_mp.Examens.ExamenEtudiant
 import fr.vetbrain.vetnutri_mp.Examens.SaisieExamen
@@ -47,6 +48,8 @@ data class EcranExamens(
         val examenOuvert: String? = null,
         val copies: List<CopieRemise> = emptyList(),
         val etudiants: List<EtudiantInscrit> = emptyList(),
+        /** Groupes à qui un examen peut être réservé ; vide : aucun, ou serveur antérieur. */
+        val groupes: List<GroupeEtudiants> = emptyList(),
         /** Clé d'inscription des étudiants, montrée une seule fois. */
         val cleEtudiants: String? = null
 ) {
@@ -172,7 +175,13 @@ class ExamensEnLigneViewModel(
     private suspend fun chargerEcole(s: ServiceExamens, ecoleId: String) {
         val examens = s.examens(ecoleId)
         val etudiants = s.etudiants(ecoleId)
-        _ecran.update { it.copy(examens = examens, etudiants = etudiants) }
+        val groupes = try {
+            s.groupes(ecoleId)
+        } catch (e: fr.vetbrain.vetnutri_mp.Sync.ApiException) {
+            if (e.status != 404) throw e
+            emptyList()
+        }
+        _ecran.update { it.copy(examens = examens, etudiants = etudiants, groupes = groupes) }
         _ecran.value.examenOuvert?.takeIf { id -> examens.any { it.id == id } }?.let { id ->
             val copies = s.copiesRemises(ecoleId, id, avecCopies = false)
             _ecran.update { it.copy(copies = copies) }
@@ -180,7 +189,7 @@ class ExamensEnLigneViewModel(
     }
 
     fun choisirEcole(ecoleId: String): Job {
-        _ecran.update { it.copy(ecoleId = ecoleId, examens = emptyList(), etudiants = emptyList(), examenOuvert = null, copies = emptyList(), cleEtudiants = null) }
+        _ecran.update { it.copy(ecoleId = ecoleId, examens = emptyList(), etudiants = emptyList(), groupes = emptyList(), examenOuvert = null, copies = emptyList(), cleEtudiants = null) }
         return action { s -> chargerEcole(s, ecoleId) }
     }
 
@@ -196,7 +205,7 @@ class ExamensEnLigneViewModel(
             return@action
         }
         val ecoles = s.ecolesEnseignant()
-        _ecran.update { it.copy(ecolesEnseignant = ecoles, ecoleId = ecole.id, examens = emptyList(), etudiants = emptyList(),
+        _ecran.update { it.copy(ecolesEnseignant = ecoles, ecoleId = ecole.id, examens = emptyList(), etudiants = emptyList(), groupes = emptyList(),
                 examenOuvert = null, copies = emptyList(), cleEtudiants = null, message = translate("examens.ecoleCreee", ecole.name)) }
     }
 

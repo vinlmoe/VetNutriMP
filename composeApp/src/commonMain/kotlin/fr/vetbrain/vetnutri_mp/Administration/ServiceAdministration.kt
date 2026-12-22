@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Administration
 
+import fr.vetbrain.vetnutri_mp.Compte.AnnonceSite
+import fr.vetbrain.vetnutri_mp.Compte.ReponseAnnonces
 import fr.vetbrain.vetnutri_mp.Compte.DemandeOrganisation
 import fr.vetbrain.vetnutri_mp.Examens.AppelApi
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
@@ -16,6 +18,8 @@ import fr.vetbrain.vetnutri_mp.Data.NatureChangement
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * Administration du site par un compte administrateur dont la session est validée par la double
@@ -160,6 +164,13 @@ interface ServiceAdministration {
     suspend fun changerRoleMembre(organisationId: String, compteId: String, role: String): DetailOrganisation
 
     suspend fun retirerMembre(organisationId: String, compteId: String): DetailOrganisation
+
+    /** Annonces du site, passées comprises, les plus récentes d'abord. 404 : serveur antérieur. */
+    suspend fun annonces(): List<AnnonceSite>
+
+    /** Publie une annonce ; [debut] null : tout de suite. Dates ISO 8601. */
+    suspend fun publierAnnonce(nature: String, fr: String, en: String, zh: String, debut: String?, fin: String): AnnonceSite
+    suspend fun retirerAnnonce(annonceId: String)
 
     /** État technique et alertes. 404 : serveur antérieur. */
     suspend fun etatServeur(): EtatServeur
@@ -580,6 +591,22 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
 
     override suspend fun retirerMembre(organisationId: String, compteId: String): DetailOrganisation =
             lire("DELETE", "/admin/workspaces/${id(organisationId)}/members/${id(compteId)}", DetailOrganisation.serializer())
+
+    override suspend fun annonces(): List<AnnonceSite> =
+            lire("GET", "/admin/notices", ReponseAnnonces.serializer()).notices
+
+    override suspend fun publierAnnonce(nature: String, fr: String, en: String, zh: String, debut: String?, fin: String): AnnonceSite = lire(
+            "POST", "/admin/notices", AnnonceSite.serializer(),
+            buildJsonObject {
+                put("kind", nature); put("fr", fr); put("en", en); put("zh", zh)
+                debut?.let { put("startsAt", it) }
+                put("endsAt", fin)
+            }.toString()
+    )
+
+    override suspend fun retirerAnnonce(annonceId: String) {
+        api.appelJson("DELETE", "/admin/notices/${annonceId.encodeURLPathPart()}", null)
+    }
 
     override suspend fun etatServeur(): EtatServeur = lire("GET", "/admin/server", EtatServeur.serializer())
 

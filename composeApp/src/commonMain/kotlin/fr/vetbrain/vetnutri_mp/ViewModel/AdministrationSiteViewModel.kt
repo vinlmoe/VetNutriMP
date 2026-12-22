@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Compte.AnnonceSite
+import fr.vetbrain.vetnutri_mp.Examens.DatesExamens
 import androidx.lifecycle.ViewModel
 import fr.vetbrain.vetnutri_mp.Administration.ChangementEnAttente
 import fr.vetbrain.vetnutri_mp.Administration.ComparaisonProposition
@@ -83,6 +85,8 @@ data class EcranAdministration(
         /** null avant la première lecture ou si le serveur ne le donne pas (404). */
         val serveur: EtatServeur? = null,
         val serveurIndisponible: Boolean = false,
+        /** Annonces du site ; null avant la première lecture ou si le serveur ne les connaît pas (404). */
+        val annonces: List<AnnonceSite>? = null,
         // Base partagée
         val statutPropositions: String = StatutProposition.EN_ATTENTE,
         val propositions: List<PropositionAdmin> = emptyList(),
@@ -200,7 +204,34 @@ class AdministrationSiteViewModel(
         _ecran.update { it.copy(serveur = etat, serveurIndisponible = etat == null) }
     }
 
-    fun chargerServeur(): Job = action { lireServeur(it) }
+    fun chargerServeur(): Job = action {
+        lireServeur(it)
+        lireAnnonces(it)
+    }
+
+    private suspend fun lireAnnonces(s: ServiceAdministration) {
+        val annonces = siPresente { s.annonces() }
+        _ecran.update { it.copy(annonces = annonces) }
+    }
+
+    /** Publie une annonce ; [debut] et [fin] : « AAAA-MM-JJ HH:MM » en heure locale, [debut] vide : tout de suite. */
+    fun publierAnnonce(nature: String, fr: String, en: String, zh: String, debut: String, fin: String): Job {
+        val debutIso = DatesExamens.versIso(debut)
+        val finIso = DatesExamens.versIso(fin)
+        if (fr.isBlank()) return saisieRefusee("admin.annonce.erreur.texte")
+        if (finIso == null || (debut.isNotBlank() && debutIso == null)) return saisieRefusee("admin.annonce.erreur.dates")
+        return action { s ->
+            s.publierAnnonce(nature, fr.trim(), en.trim(), zh.trim(), debutIso, finIso)
+            lireAnnonces(s)
+            _ecran.update { it.copy(message = translate("admin.annonce.publiee")) }
+        }
+    }
+
+    fun retirerAnnonce(annonce: AnnonceSite): Job = action { s ->
+        s.retirerAnnonce(annonce.id)
+        lireAnnonces(s)
+        _ecran.update { it.copy(message = translate("admin.annonce.retiree")) }
+    }
 
     fun purger(): Job = action { s ->
         val effacees = s.purger().values.sum()

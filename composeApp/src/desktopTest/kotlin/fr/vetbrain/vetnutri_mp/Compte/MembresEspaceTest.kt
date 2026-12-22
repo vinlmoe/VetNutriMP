@@ -3,6 +3,8 @@ package fr.vetbrain.vetnutri_mp.Compte
 import fr.vetbrain.vetnutri_mp.Examens.AppelApi
 import fr.vetbrain.vetnutri_mp.Sync.ApiException
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
+import fr.vetbrain.vetnutri_mp.ViewModel.ActionProtegee
+import fr.vetbrain.vetnutri_mp.ViewModel.AnnoncesViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.MembresEspaceViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.SectionEspace
 import kotlin.test.Test
@@ -40,6 +42,20 @@ class MembresEspaceTest {
         /** Parties reçues d'une promotion : lot et adresses ; [panneApres] : le réseau tombe ensuite. */
         val parties = mutableListOf<Pair<String?, List<String>>>()
         var panneApres = Int.MAX_VALUE
+        /** Serveur avec groupes, sécurité et fermeture (migrations 0030 et 0031). */
+        var complet = false
+        val groupes = linkedMapOf<String, MutableSet<String>>()
+        var closingAt: String? = null
+        var totpDepuis: String? = null
+        private fun texte(v: String?) = v?.let { "\"$it\"" } ?: "null"
+        private fun espaceEcole() =
+                """{"id":"eco","type":"ecole","name":"École","role":"$roleEcole","closingAt":${texte(closingAt)},"totpRequiredFrom":${texte(totpDepuis)}}"""
+        private fun groupe(nom: String) = """{"id":"$nom","name":"$nom","students":${groupes.getValue(nom).size},"exams":0}"""
+        private fun identite(corps: String?) {
+            val o = Json.parseToJsonElement(corps!!).jsonObject
+            if (o["password"]?.jsonPrimitive?.content != "bon") throw ApiException(403, "invalid_password", "Mot de passe incorrect.")
+            if (o["totp"]?.jsonPrimitive?.content != "123456") throw ApiException(401, "totp_required", "Code demandé.")
+        }
 
         override suspend fun appelJson(methode: String, chemin: String, corps: String?): String {
             appels += "$methode $chemin"
@@ -48,10 +64,47 @@ class MembresEspaceTest {
                 refus?.let { throw SyncException(it) }
             }
             return when {
+                complet && methode == "GET" && chemin == "/workspaces/eco/overview" ->
+                    """{"overview":{"membersByRole":{"responsable":1},"activeManagers":1,"classInviteSize":2,"studentGroups":${groupes.size},
+                        "withoutTotp":1,"totpGraceDays":7,"closureDelayDays":30}}"""
+                complet && methode == "GET" && chemin == "/workspaces/eco/student-groups" -> """{"groups":[${groupes.keys.joinToString(",") { groupe(it) }}]}"""
+                methode == "POST" && chemin == "/workspaces/eco/student-groups" -> {
+                    val nom = Json.parseToJsonElement(corps!!).jsonObject.getValue("name").jsonPrimitive.content
+                    groupes[nom] = linkedSetOf()
+                    groupe(nom)
+                }
+                methode == "POST" && chemin.startsWith("/workspaces/eco/student-groups/") -> {
+                    val nom = chemin.removeSuffix("/students").substringAfterLast('/')
+                    val o = Json.parseToJsonElement(corps!!).jsonObject
+                    groupes.getValue(nom) += o.getValue("add").jsonArray.map { it.jsonPrimitive.content }
+                    groupes.getValue(nom) -= o.getValue("remove").jsonArray.map { it.jsonPrimitive.content }.toSet()
+                    groupe(nom)
+                }
+                methode == "DELETE" && chemin.startsWith("/workspaces/eco/student-groups/") -> {
+                    groupes.remove(chemin.substringAfterLast('/'))
+                    ""
+                }
+                methode == "POST" && chemin == "/workspaces/eco/students/remove" -> {
+                    val ids = Json.parseToJsonElement(corps!!).jsonObject.getValue("userIds").jsonArray.map { it.jsonPrimitive.content }.toSet()
+                    etudiants.removeAll(ids)
+                    """{"removed":${ids.size}}"""
+                }
+                methode == "PUT" && chemin == "/workspaces/eco/security" -> {
+                    val exiger = Json.parseToJsonElement(corps!!).jsonObject.getValue("requireTotp").jsonPrimitive.content == "true"
+                    if (!exiger) identite(corps)
+                    totpDepuis = if (exiger) "2026-12-22T08:00:00Z" else null
+                    """{"workspace":${espaceEcole()}}"""
+                }
+                chemin == "/workspaces/eco/closure" -> {
+                    if (methode == "POST") identite(corps)
+                    closingAt = if (methode == "POST") "2027-01-14T08:00:00Z" else null
+                    """{"workspace":${espaceEcole()}}"""
+                }
+                methode == "POST" && chemin == "/workspaces/eco/export" -> { identite(corps); """{"format":"vetnutri-workspace-export"}""" }
                 methode == "GET" && chemin == "/workspaces" -> """{"workspaces":[
                     {"id":"perso","type":"personal","name":"Moi","role":"responsable"},
                     {"id":"cli","type":"cabinet","name":"$nomClinique","role":"$monRoleClinique"}
-                    ${if (ecoleQuittee) "" else """,{"id":"eco","type":"ecole","name":"École","role":"$roleEcole"}"""}]}"""
+                    ${if (ecoleQuittee) "" else "," + espaceEcole()}]}"""
                 methode == "PATCH" && chemin == "/workspaces/cli" -> {
                     nomClinique = Json.parseToJsonElement(corps!!).jsonObject.getValue("name").jsonPrimitive.content
                     """{"id":"cli","type":"cabinet","name":"$nomClinique","role":"$monRoleClinique","coordonnees":null}"""
@@ -77,7 +130,7 @@ class MembresEspaceTest {
                     roles.remove(chemin.substringAfterLast('/'))
                     ""
                 }
-                methode == "POST" && chemin == "/workspaces/cli/invitations" -> {
+                methode == "POST" && (chemin == "/workspaces/cli/invitations" || chemin == "/workspaces/eco/invitations") -> {
                     val role = Json.parseToJsonElement(corps!!).jsonObject.getValue("role").jsonPrimitive.content
                     cles += Triple("c${cles.size + 1}", role, false)
                     """{"id":"c${cles.size}","role":"$role","expiresAt":"2027-01-14T00:00:00Z","maxUses":3,"uses":0,"key":"VN-CLE-BRUTE"${if ("\"email\"" in corps) ",\"emailed\":$courrielPart" else ""}}"""
@@ -99,7 +152,7 @@ class MembresEspaceTest {
                     """{"entries":[{"id":50,"action":"member_remove","actorName":null,"targetName":null,"bySite":true,"details":{},"createdAt":null}]}"""
                 methode == "GET" && chemin == "/workspaces/eco/invitations" -> """{"invitations":[]}"""
                 methode == "GET" && chemin == "/workspaces/eco/students" -> """{"students":[""" + etudiants.joinToString(",") {
-                    """{"userId":"$it","displayName":"Nom $it","email":"$it@test.invalid","studentNumber":"42","enrolledAt":"2026-10-01T10:00:00Z"}"""
+                    """{"userId":"$it","displayName":"Nom $it","email":"$it@test.invalid","studentNumber":"42","enrolledAt":"2026-10-01T10:00:00Z","groupIds":[${groupes.filterValues { g -> it in g }.keys.joinToString(",") { g -> "\"$g\"" }}]}"""
                 } + "]}"
                 methode == "DELETE" && chemin.startsWith("/workspaces/eco/students/") -> {
                     etudiants.remove(chemin.substringAfterLast('/'))
@@ -439,6 +492,122 @@ class MembresEspaceTest {
         val membre = assertNotNull(vm.ecran.value.message)
         vm.rejoindre("ETUDIANT").join()
         assertTrue(vm.ecran.value.message != membre, "un étudiant est inscrit, pas membre")
+    }
+
+    private fun ecole(serveur: FauxServeurMembres, enregistrer: suspend (String, String) -> Boolean = { _, _ -> true }, apres: () -> Unit = {}) = runBlocking {
+        val vm = MembresEspaceViewModel({ ClientMembres(serveur) }, { apres() }, Dispatchers.Unconfined, { Instant.parse("2026-12-15T08:00:00Z") }, enregistrer)
+        vm.charger().join()
+        vm.ouvrir(vm.ecran.value.espaces!!.first { it.id == "eco" }).join()
+        vm
+    }
+
+    @Test
+    fun groupesDEtudiantsEtPromotionDesinscrite() = runBlocking {
+        val serveur = FauxServeurMembres().apply { roleEcole = "responsable"; complet = true; etudiants += "e3" }
+        val vm = ecole(serveur)
+        assertTrue(vm.ecran.value.groupesPossibles)
+        vm.choisirSection(SectionEspace.ETUDIANTS).join()
+        vm.creerGroupe(" A3 ").join()
+        val a3 = vm.ecran.value.groupes.single()
+        assertEquals("A3", a3.name)
+        vm.ajouterAuGroupe(a3, listOf("e1", "e2")).join()
+        assertEquals(listOf("e1", "e2"), vm.ecran.value.etudiants!!.filter { "A3" in it.groupIds }.map { it.userId })
+        assertEquals(2, vm.ecran.value.groupes.single().students)
+        vm.retirerDuGroupe(a3, listOf("e2")).join()
+        assertEquals(1, vm.ecran.value.groupes.single().students)
+
+        // Une clé d'un autre rôle n'emporte jamais de groupe
+        vm.creerCle(RoleEspace.ASSISTANT, 30, 1, groupeId = "A3").join()
+        assertFalse("groupId" in serveur.dernierCorps!!)
+        vm.creerCle(RoleEspace.ETUDIANT, 30, 1, groupeId = "A3").join()
+        assertTrue("\"groupId\":\"A3\"" in serveur.dernierCorps!!)
+        vm.saisirPromotion("a@test.invalid")
+        vm.inviterPromotion(30, "A3").join()
+        assertTrue("\"groupId\":\"A3\"" in serveur.dernierCorps!!)
+
+        vm.choisirSection(SectionEspace.ETUDIANTS).join()
+        vm.retirerEtudiants(listOf("e1", "e2")).join()
+        assertEquals(listOf("e3"), vm.ecran.value.etudiants!!.map { it.userId })
+        vm.supprimerGroupe(a3).join()
+        assertEquals(emptyList(), vm.ecran.value.groupes)
+
+        // Serveur antérieur : ni groupes, ni section de sécurité
+        val ancien = ecole(FauxServeurMembres().apply { roleEcole = "responsable" })
+        assertFalse(ancien.ecran.value.groupesPossibles)
+        assertFalse(SectionEspace.SECURITE in ancien.ecran.value.sections)
+    }
+
+    @Test
+    fun exportFermetureEtDoubleAuthentificationRedemandentLIdentite() = runBlocking {
+        val serveur = FauxServeurMembres().apply { roleEcole = "responsable"; complet = true }
+        val fichiers = mutableListOf<Pair<String, String>>()
+        var relectures = 0
+        val vm = ecole(serveur, { contenu, nom -> fichiers += nom to contenu; true }) { relectures++ }
+        assertTrue(SectionEspace.SECURITE in vm.ecran.value.sections)
+
+        vm.demanderIdentite(ActionProtegee.EXPORTER)
+        vm.confirmerIdentite("faux", "").join()
+        assertNotNull(vm.ecran.value.erreur)
+        assertFalse(vm.ecran.value.totpDemande)
+        vm.confirmerIdentite("bon", "").join()
+        assertTrue(vm.ecran.value.totpDemande, "le code n'est demandé que si le serveur le veut")
+        assertEquals(ActionProtegee.EXPORTER, vm.ecran.value.actionProtegee)
+        vm.confirmerIdentite("bon", " 123456 ").join()
+        assertNull(vm.ecran.value.actionProtegee)
+        assertEquals("vetnutri-organisation-2026-12-15.json", fichiers.single().first)
+
+        vm.demanderIdentite(ActionProtegee.FERMER)
+        assertFalse(vm.ecran.value.totpDemande)
+        vm.confirmerIdentite("bon", "").join()
+        assertNull(serveur.closingAt)
+        vm.confirmerIdentite("bon", "123456").join()
+        assertEquals("2027-01-14T08:00:00Z", vm.ecran.value.espace!!.closingAt)
+        assertEquals("2027-01-14T08:00:00Z", vm.ecran.value.espaces!!.first { it.id == "eco" }.closingAt)
+        assertEquals(1, relectures)
+
+        // Le bandeau l'annonce, et se masque
+        val bandeau = AnnoncesViewModel({ null }, { ClientMembres(serveur) }, Dispatchers.Unconfined)
+        bandeau.charger().join()
+        val fermeture = bandeau.ecran.value.fermeturesVisibles.single()
+        bandeau.masquer(fermeture)
+        bandeau.charger().join()
+        assertEquals(emptyList(), bandeau.ecran.value.fermeturesVisibles)
+
+        vm.annulerFermeture().join()
+        assertNull(vm.ecran.value.espace!!.closingAt)
+
+        vm.exigerDoubleAuthentification().join()
+        assertNotNull(vm.ecran.value.espace!!.totpRequiredFrom)
+        vm.demanderIdentite(ActionProtegee.LEVER_TOTP)
+        vm.confirmerIdentite("bon", "").join()
+        assertNotNull(vm.ecran.value.espace!!.totpRequiredFrom)
+        vm.confirmerIdentite("bon", "123456").join()
+        assertNull(vm.ecran.value.espace!!.totpRequiredFrom)
+    }
+
+    @Test
+    fun annoncesDuSiteDansLaLangueDeLInterface() = runBlocking {
+        var reponse: () -> String = {
+            """{"notices":[{"id":"n1","kind":"maintenance","fr":"Ce soir","en":"Tonight","zh":null,"startsAt":null,"endsAt":null}]}"""
+        }
+        val api = object : AppelApi {
+            override suspend fun appelJson(methode: String, chemin: String, corps: String?): String {
+                assertEquals("GET /notices", "$methode $chemin")
+                return reponse()
+            }
+        }
+        val annonce = ClientAnnonces(api).enCours().single()
+        assertEquals(listOf("Ce soir", "Tonight", "Tonight"), listOf("fr", "en", "zh").map { annonce.texte(it) })
+        val vm = AnnoncesViewModel({ ClientAnnonces(api) }, dispatcher = Dispatchers.Unconfined)
+        vm.charger().join()
+        vm.masquer(annonce)
+        assertEquals(emptyList(), vm.ecran.value.annoncesVisibles)
+        // Panne : ce qui est affiché reste ; serveur antérieur : rien
+        reponse = { throw SyncException("Serveur injoignable.") }
+        vm.charger().join()
+        assertEquals(1, vm.ecran.value.annonces.size)
+        reponse = { throw ApiException(404, "not_found", "Route inconnue") }
+        assertEquals(emptyList(), ClientAnnonces(api).enCours())
     }
 
     @Test

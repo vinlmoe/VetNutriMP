@@ -5,6 +5,7 @@ import fr.vetbrain.vetnutri_mp.Compte.ApercuEspace
 import fr.vetbrain.vetnutri_mp.Compte.CleInvitation
 import fr.vetbrain.vetnutri_mp.Compte.EntreeJournalEspace
 import fr.vetbrain.vetnutri_mp.Compte.EtatInvitation
+import fr.vetbrain.vetnutri_mp.Compte.Identite
 import fr.vetbrain.vetnutri_mp.Compte.ListeCourriels
 import fr.vetbrain.vetnutri_mp.Compte.MembreEspace
 import fr.vetbrain.vetnutri_mp.Compte.ResultatInvitation
@@ -12,11 +13,13 @@ import fr.vetbrain.vetnutri_mp.Compte.RoleEspace
 import fr.vetbrain.vetnutri_mp.Compte.ServiceMembres
 import fr.vetbrain.vetnutri_mp.Compte.TypeOrganisation
 import fr.vetbrain.vetnutri_mp.Examens.EtudiantInscrit
+import fr.vetbrain.vetnutri_mp.Examens.GroupeEtudiants
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Sync.ApiException
 import fr.vetbrain.vetnutri_mp.Sync.EspaceApi
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
+import fr.vetbrain.vetnutri_mp.Utils.dateHeureIsoLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -33,7 +36,7 @@ import kotlinx.coroutines.launch
 
 /** Parties de la gestion d'un espace ; libellé `membres.section.<cle>`. */
 enum class SectionEspace(val cle: String) {
-    APERCU("apercu"), MEMBRES("membres"), INVITATIONS("invitations"), ETUDIANTS("etudiants"), IDENTITE("identite"), JOURNAL("journal")
+    APERCU("apercu"), MEMBRES("membres"), INVITATIONS("invitations"), ETUDIANTS("etudiants"), IDENTITE("identite"), SECURITE("securite"), JOURNAL("journal")
 }
 
 /** Invitation d'une promotion (école) : liste saisie, avancement, bilan du dernier envoi. */
@@ -47,6 +50,9 @@ data class EcranPromotion(
 ) {
     val liste: ListeCourriels by lazy { ListeCourriels.lire(texte) }
 }
+
+/** Action grave d'un responsable, qui redemande son mot de passe ; libellé `membres.securite.<cle>`. */
+enum class ActionProtegee(val cle: String) { EXPORTER("exporter"), FERMER("fermer"), LEVER_TOTP("totp.lever") }
 
 data class EcranMembresEspace(
         /** Espaces partagés du compte ; null avant la première lecture. */
@@ -64,6 +70,11 @@ data class EcranMembresEspace(
         val apercu: ApercuEspace? = null,
         /** Étudiants inscrits (école) ; null avant la première lecture. */
         val etudiants: List<EtudiantInscrit>? = null,
+        /** Groupes d'étudiants (école dont le serveur les connaît). */
+        val groupes: List<GroupeEtudiants> = emptyList(),
+        /** Action en attente du mot de passe ; [totpDemande] : le serveur veut aussi le code. */
+        val actionProtegee: ActionProtegee? = null,
+        val totpDemande: Boolean = false,
         /** Journal de l'espace ; null avant la première lecture. */
         val journal: List<EntreeJournalEspace>? = null,
         val journalASuivre: Boolean = false,
@@ -79,11 +90,16 @@ data class EcranMembresEspace(
     val promotionPossible: Boolean
         get() = gestion && espace?.type == TypeOrganisation.ENSEIGNEMENT && (apercu?.classInviteSize ?: 0) > 0
 
+    /** Une école dont le serveur connaît les groupes d'étudiants. */
+    val groupesPossibles: Boolean
+        get() = gestion && espace?.type == TypeOrganisation.ENSEIGNEMENT && apercu?.studentGroups != null
+
     /** Sections du responsable ; vue d'ensemble et journal seulement si le serveur les donne. */
     val sections: List<SectionEspace> get() = SectionEspace.entries.filter {
         when (it) {
             SectionEspace.MEMBRES -> true
             SectionEspace.APERCU, SectionEspace.JOURNAL -> gestion && apercu != null
+            SectionEspace.SECURITE -> gestion && (apercu?.closureDelayDays ?: 0) > 0
             SectionEspace.ETUDIANTS -> gestion && espace?.type == TypeOrganisation.ENSEIGNEMENT
             else -> gestion
         }
@@ -105,7 +121,9 @@ class MembresEspaceViewModel(
         /** Appelé après un renommage ou un départ : les autres écrans relisent la liste des espaces. */
         private val apresChangement: suspend () -> Unit = {},
         dispatcher: CoroutineDispatcher = AppDispatchers.Main,
-        private val maintenant: () -> kotlin.time.Instant = { Clock.System.now() }
+        private val maintenant: () -> kotlin.time.Instant = { Clock.System.now() },
+        /** Écrit le fichier d'export (boîte « Enregistrer sous » ou téléchargement). */
+        private val enregistrer: suspend (contenu: String, nomFichier: String) -> Boolean = { _, _ -> false }
 ) : ViewModel() {
     private val scope = CoroutineScope(dispatcher + SupervisorJob())
 
@@ -153,10 +171,11 @@ class MembresEspaceViewModel(
         val gestion = _ecran.value.gestion
         val cles = if (gestion) s.cles(espace.id) else emptyList()
         val apercu = if (gestion) lireApercu(s, espace.id) else null
+        val groupes = if (gestion && espace.type == TypeOrganisation.ENSEIGNEMENT && apercu?.studentGroups != null) s.groupes(espace.id) else emptyList()
         _ecran.update {
             if (it.espace?.id != espace.id) it
             else it.copy(
-                    membres = membres, cles = cles, apercu = apercu,
+                    membres = membres, cles = cles, apercu = apercu, groupes = groupes,
                     // À l'ouverture, la vue d'ensemble d'abord ; ensuite la section choisie reste.
                     section = if (it.apercu == null && apercu != null && it.section == SectionEspace.MEMBRES) SectionEspace.APERCU else it.section,
                     // Ce que cette lecture ne reprend pas sera relu à l'affichage de sa section
@@ -213,6 +232,114 @@ class MembresEspaceViewModel(
         lire(s)
         lireEtudiants(s)
         _ecran.update { it.copy(message = translate("membres.etudiant.retire", etudiant.displayName)) }
+    }
+
+    // --- Groupes d'étudiants ----------------------------------------------------------------
+
+    /** Relit étudiants, groupes et nombres après un changement. */
+    private suspend fun relireEcole(s: ServiceMembres, message: String) {
+        lire(s)
+        lireEtudiants(s)
+        _ecran.update { it.copy(message = message) }
+    }
+
+    fun creerGroupe(nom: String): Job = action { s ->
+        val espace = _ecran.value.espace ?: return@action
+        if (nom.isBlank()) return@action
+        val groupe = s.creerGroupe(espace.id, nom.trim())
+        relireEcole(s, translate("membres.groupe.cree", groupe.name))
+    }
+
+    fun renommerGroupe(groupe: GroupeEtudiants, nom: String): Job = action { s ->
+        val espace = _ecran.value.espace ?: return@action
+        if (nom.isBlank() || nom.trim() == groupe.name) return@action
+        val renomme = s.renommerGroupe(espace.id, groupe.id, nom.trim())
+        relireEcole(s, translate("membres.groupe.renomme", renomme.name))
+    }
+
+    /** Supprime le groupe, pas ses étudiants (refusé par le serveur si un examen en cours lui est réservé). */
+    fun supprimerGroupe(groupe: GroupeEtudiants): Job = action { s ->
+        val espace = _ecran.value.espace ?: return@action
+        s.supprimerGroupe(espace.id, groupe.id)
+        relireEcole(s, translate("membres.groupe.supprime", groupe.name))
+    }
+
+    fun ajouterAuGroupe(groupe: GroupeEtudiants, comptes: Collection<String>): Job = action { s ->
+        val espace = _ecran.value.espace ?: return@action
+        comptes.chunked(LOT_ETUDIANTS).forEach { s.changerGroupe(espace.id, groupe.id, ajouts = it) }
+        relireEcole(s, translate("membres.groupe.ajoutes", comptes.size.toString(), groupe.name))
+    }
+
+    fun retirerDuGroupe(groupe: GroupeEtudiants, comptes: Collection<String>): Job = action { s ->
+        val espace = _ecran.value.espace ?: return@action
+        comptes.chunked(LOT_ETUDIANTS).forEach { s.changerGroupe(espace.id, groupe.id, retraits = it) }
+        relireEcole(s, translate("membres.groupe.retires", comptes.size.toString(), groupe.name))
+    }
+
+    /** Désinscrit une sélection (promotion en fin d'année) ; les copies rendues restent à l'école. */
+    fun retirerEtudiants(comptes: Collection<String>): Job = action { s ->
+        val espace = _ecran.value.espace ?: return@action
+        val retires = comptes.chunked(LOT_ETUDIANTS).sumOf { s.retirerEtudiants(espace.id, it) }
+        relireEcole(s, translate("membres.etudiants.retires", retires.toString()))
+    }
+
+    // --- Sécurité, export et fermeture ------------------------------------------------------
+
+    private suspend fun poserEspace(espace: EspaceApi) {
+        _ecran.update { e ->
+            e.copy(
+                    espace = if (e.espace?.id == espace.id) espace else e.espace,
+                    espaces = e.espaces?.map { if (it.id == espace.id) espace else it }
+            )
+        }
+        apresChangement()
+    }
+
+    fun exigerDoubleAuthentification(): Job = action { s ->
+        val espace = _ecran.value.espace ?: return@action
+        poserEspace(s.exigerDoubleAuthentification(espace.id, true))
+        lire(s)
+        _ecran.update { it.copy(message = translate("membres.securite.totp.demandee")) }
+    }
+
+    fun annulerFermeture(): Job = action { s ->
+        val espace = _ecran.value.espace ?: return@action
+        poserEspace(s.annulerFermeture(espace.id))
+        _ecran.update { it.copy(message = translate("membres.securite.fermer.annulee", espace.name)) }
+    }
+
+    fun demanderIdentite(action: ActionProtegee) = _ecran.update { it.copy(actionProtegee = action, totpDemande = false, erreur = null, message = null) }
+
+    fun abandonnerAction() = _ecran.update { it.copy(actionProtegee = null, totpDemande = false, erreur = null) }
+
+    /** Exécute l'action en attente ; le mot de passe et le code ne sont jamais gardés dans l'écran. */
+    fun confirmerIdentite(motDePasse: String, code: String): Job = action { s ->
+        val espace = _ecran.value.espace ?: return@action
+        val protegee = _ecran.value.actionProtegee ?: return@action
+        if (motDePasse.isEmpty()) return@action
+        val identite = Identite(motDePasse, code.takeIf { _ecran.value.totpDemande })
+        val message = try {
+            when (protegee) {
+                ActionProtegee.EXPORTER -> {
+                    val contenu = s.exporter(espace.id, identite)
+                    val ecrit = enregistrer(contenu, "vetnutri-organisation-${maintenant().toString().take(10)}.json")
+                    translate(if (ecrit) "membres.securite.exporter.fait" else "compte.export.annule")
+                }
+                ActionProtegee.FERMER -> {
+                    val ferme = s.fermer(espace.id, identite)
+                    poserEspace(ferme)
+                    translate("membres.securite.fermer.fait", espace.name, dateHeureIsoLisible(ferme.closingAt))
+                }
+                ActionProtegee.LEVER_TOTP -> {
+                    poserEspace(s.exigerDoubleAuthentification(espace.id, false, identite))
+                    translate("membres.securite.totp.levee")
+                }
+            }
+        } catch (e: ApiException) {
+            if (e.code == "totp_required") _ecran.update { it.copy(totpDemande = true) }
+            throw e
+        }
+        _ecran.update { it.copy(actionProtegee = null, totpDemande = false, journal = null, message = message) }
     }
 
     /**
@@ -289,7 +416,7 @@ class MembresEspaceViewModel(
      * Nouvelle clé : [jours] de validité (1 à 365), [utilisations] possibles (au moins 1). Avec un
      * [courriel], le serveur l'envoie à cette adresse et elle ne sert qu'une fois.
      */
-    fun creerCle(role: String, jours: Int, utilisations: Int, courriel: String = ""): Job = action { s ->
+    fun creerCle(role: String, jours: Int, utilisations: Int, courriel: String = "", groupeId: String? = null): Job = action { s ->
         val espace = _ecran.value.espace ?: return@action
         val adresse = courriel.trim().takeIf { it.isNotEmpty() }
         if (adresse != null && !adresse.contains('@')) {
@@ -300,7 +427,8 @@ class MembresEspaceViewModel(
             _ecran.update { it.copy(erreur = translate("membres.cle.saisie")) }
             return@action
         }
-        val cle = s.creerCle(espace.id, role, (maintenant() + jours.days).toString(), if (adresse != null) 1 else utilisations, adresse)
+        val cle = s.creerCle(espace.id, role, (maintenant() + jours.days).toString(), if (adresse != null) 1 else utilisations, adresse,
+                groupeId.takeIf { role == RoleEspace.ETUDIANT })
         // Montrée avant toute relecture : une clé qui ne s'affiche pas est perdue.
         _ecran.update {
             it.copy(
@@ -341,7 +469,7 @@ class MembresEspaceViewModel(
      * Invite la promotion saisie, clés valables [jours] jours, par parties : une panne en cours de
      * route garde le bilan de ce qui est parti et laisse dans la liste ce qui reste à envoyer.
      */
-    fun inviterPromotion(jours: Int): Job = action { s ->
+    fun inviterPromotion(jours: Int, groupeId: String? = null): Job = action { s ->
         val espace = _ecran.value.espace ?: return@action
         val taille = _ecran.value.apercu?.classInviteSize?.takeIf { it > 0 } ?: return@action
         val adresses = _ecran.value.promotion.liste.valides
@@ -366,7 +494,7 @@ class MembresEspaceViewModel(
         noter { it.copy(avancement = 0 to adresses.size, bilan = emptyMap()) }
         try {
             for (partie in adresses.chunked(taille)) {
-                val envoi = s.inviterPromotion(espace.id, partie, expiration, lot)
+                val envoi = s.inviterPromotion(espace.id, partie, expiration, lot, groupeId)
                 lot = envoi.batchId ?: lot
                 resultats += envoi.results
                 traitees += partie.size
@@ -374,6 +502,8 @@ class MembresEspaceViewModel(
             }
         } finally {
             val aReprendre = resultats.filter { it.status in EtatInvitation.A_REPRENDRE }.map { it.email } + adresses.drop(traitees) + aCorriger
+            // Inscriptions et groupes ont pu changer : la liste des étudiants sera relue
+            _ecran.update { if (it.espace?.id == espace.id) it.copy(etudiants = null) else it }
             noter { EcranPromotion(aReprendre.joinToString("\n"), null, resultats.groupingBy { r -> r.status }.eachCount()) }
         }
         lire(s)
@@ -385,5 +515,8 @@ class MembresEspaceViewModel(
 
         /** Taille d'une page du journal (serveur : `/workspaces/{id}/log`). */
         const val PAGE_JOURNAL = 50
+
+        /** Comptes par envoi (serveur : `StudentGroups::LOT_MAX`, 2 000). */
+        const val LOT_ETUDIANTS = 1000
     }
 }
