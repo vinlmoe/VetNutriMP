@@ -13,7 +13,8 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -22,6 +23,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import fr.vetbrain.vetnutri_mp.Components.ChampListe
 import fr.vetbrain.vetnutri_mp.Components.FlowRow
+import fr.vetbrain.vetnutri_mp.Components.TexteReference
+import fr.vetbrain.vetnutri_mp.Components.lien
+import fr.vetbrain.vetnutri_mp.Components.rememberOuvrirAdresse
 import fr.vetbrain.vetnutri_mp.Data.AppuiPublication
 import fr.vetbrain.vetnutri_mp.Data.BiblioRef
 import fr.vetbrain.vetnutri_mp.Data.CinetiqueNutriment
@@ -33,7 +37,6 @@ import fr.vetbrain.vetnutri_mp.Data.SourcesThermiques
 import fr.vetbrain.vetnutri_mp.Data.TraceConstante
 import fr.vetbrain.vetnutri_mp.Data.TypeEtape
 import fr.vetbrain.vetnutri_mp.Localization.translate
-import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Utils.Recherche
 import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel.Companion.nombre
@@ -50,14 +53,8 @@ private fun valeurConstante(t: TraceConstante): String =
 
 @Composable
 private fun LienPublication(p: PublicationThermique) {
-    val uri = LocalUriHandler.current
-    TextButton(onClick = {
-        try {
-            uri.openUri(p.adresse)
-        } catch (e: IllegalArgumentException) {
-            AppLog.w("Publications", "adresse non ouverte : ${e.message}")
-        }
-    }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(translate("fabrication.publications.ouvrir"), fontSize = 12.sp) }
+    val ouvrir = rememberOuvrirAdresse()
+    TextButton(onClick = { ouvrir(p.adresse) }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(translate("biblioRef.ouvrir"), fontSize = 12.sp) }
 }
 
 @Composable
@@ -95,7 +92,7 @@ internal fun OngletPublications(viewModel: FabricationAlimentViewModel, p: Param
     val citees = traces.filter { it.citation != null }
     if (citees.isNotEmpty()) CarteResultat(translate("fabrication.publications.citees")) {
         citees.groupBy { it.citation }.forEach { (reference, constantes) ->
-            Text(reference?.let { libelleReference(it) } ?: "", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            reference?.let { TexteCitation(it, LocalTextStyle.current.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold)) }
             constantes.forEach { Text(nomConstante(it) + (if (it.note.isBlank()) "" else " — ${it.note}"), fontSize = 12.sp) }
         }
     }
@@ -128,6 +125,10 @@ private fun CartePublication(p: PublicationThermique, contenu: @Composable Colum
 
 private fun libelleReference(r: BiblioRef): String = r.completeRef.ifBlank { r.toString() }
 
+@Composable
+private fun TexteCitation(r: BiblioRef, style: TextStyle, avant: String = "") =
+        TexteReference(r.copy(completeRef = avant + libelleReference(r)), style = style)
+
 /** D'où vient chaque valeur d'un nutriment, et la référence que l'utilisateur cite pour les siennes. */
 @Composable
 internal fun OrigineConstantes(
@@ -138,12 +139,19 @@ internal fun OrigineConstantes(
 ) {
     var choix by remember { mutableStateOf(false) }
     val traces = remember(c, bibliographie) { SourcesThermiques.traces(c, bibliographie.associateBy { it.uuid }) }
+    val ouvrir = rememberOuvrirAdresse()
     if (traces.isNotEmpty()) TitreSection(translate("fabrication.publications.origine"))
     traces.forEach { t ->
-        val source = t.appuis.joinToString(" ; ") { it.publication.citationCourte }
+        val valeur = valeurConstante(t) + " : "
         when {
-            source.isNotEmpty() -> Text(valeurConstante(t) + " : " + source, fontSize = 12.sp)
-            t.citation != null -> Text(valeurConstante(t) + " : " + libelleReference(t.citation), fontSize = 12.sp)
+            t.appuis.isNotEmpty() -> Text(buildAnnotatedString {
+                append(valeur)
+                t.appuis.forEachIndexed { i, a ->
+                    if (i > 0) append(" ; ")
+                    lien(a.publication.citationCourte, a.publication.adresse, ouvrir)
+                }
+            }, fontSize = 12.sp)
+            t.citation != null -> TexteCitation(t.citation, LocalTextStyle.current.copy(fontSize = 12.sp), valeur)
             else -> LigneEtat(Icons.Default.Warning, valeurConstante(t) + " : " + translate("fabrication.publications.sansSource") + ancienneValeur(t), AmbreAvertissement)
         }
     }

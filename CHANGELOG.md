@@ -19,6 +19,8 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 - Suivi des publications : chaque constante est reliée à l'article d'où elle vient, avec ce qui en a été lu ;
   constantes sans source signalées, références copiées dans la bibliographie (présentées comme un import par DOI),
   citées dans la fiche et le CSV.
+- Une référence bibliographique qui a un DOI ou une adresse web s'ouvre d'un clic : liste des références, fiches des
+  aliments, équations, analyse de ration, publications des pertes et fiche PDF.
   Modèle, sources et limites : `docs/FABRICATION_ALIMENT_COMPLET.tex`.
 
 ### Corrigé

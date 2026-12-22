@@ -1841,6 +1841,7 @@
         "biblioRef.list.empty": "暂无参考文献",
         "biblioRef.list.noSearchResults": "未找到匹配结果",
         "biblioRef.list.countTitleFormat": "参考文献（%1$s）",
+        "biblioRef.ouvrir": "打开文献",
         "biblioRef.card.commentPrefixFormat": "备注：%1$s",
         "calculationTabs.title": "计算",
         "calculationTabs.biblioRefTab": "参考文献",

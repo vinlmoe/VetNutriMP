@@ -1,6 +1,7 @@
 package fr.vetbrain.vetnutri_mp.View.AnalNut
 
 import fr.vetbrain.vetnutri_mp.Components.AppAlertDialog
+import fr.vetbrain.vetnutri_mp.Components.TexteOuvrantReference
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -1370,8 +1371,9 @@ private fun ReferenceLevelsList(
                                                                 biblioRef.completeRef.isNotEmpty()
                                                                 )
                                                 ) {
-                                                        Text(
-                                                                text =
+                                                        TexteOuvrantReference(
+                                                                reference = biblioRef,
+                                                                texte =
                                                                         (translate(
                                                                                 "analnut.reference.biblio_ref",
                                                                                 biblioRef.firstAuthor,

@@ -265,6 +265,7 @@ class FabricationAlimentViewModelTest {
         assertTrue("Croquettes &lt;été&gt;" in html && "<été>" !in html)
         assertTrue("volaille" in html && "DeNoya" in html)
         assertFalse("fabrication." in html, html.substringAfter("fabrication.").take(80))
+        assertTrue("<a href='https://asas.confex.com/" in html)
         val octets = ByteArrayOutputStream().also { PdfRendererBuilder().withHtmlContent(html, null).toStream(it).run() }.toByteArray()
         assertEquals("%PDF", octets.decodeToString(0, 4))
     }

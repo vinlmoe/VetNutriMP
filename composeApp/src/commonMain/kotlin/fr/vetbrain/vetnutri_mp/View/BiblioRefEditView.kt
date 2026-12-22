@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fr.vetbrain.vetnutri_mp.Components.BoutonOuvrirReference
 import fr.vetbrain.vetnutri_mp.Components.TopBarSimple
 import fr.vetbrain.vetnutri_mp.Data.BiblioRef
 import fr.vetbrain.vetnutri_mp.Localization.translate
@@ -257,6 +258,9 @@ fun BiblioRefEditView(
                                                                         AppSizes.paddingSmall
                                                                 )
                                                 )
+
+                                                // Dit aussi, pendant la saisie, si le DOI ou l'adresse est reconnu
+                                                BoutonOuvrirReference(completeRef, viewModel.bibtex.value)
 
                                                 // Champ pour les commentaires
                                                 OutlinedTextField(

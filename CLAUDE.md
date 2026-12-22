@@ -304,6 +304,12 @@ propre à une seule race), sinon telle quelle. Liste, fiche, troupeau, comptes r
 de modification (le texte enregistré ne change que si l'utilisateur modifie la race) ; la recherche de la liste
 compare aussi les trois noms. Les JSON partagés et les noms issus de `RaceCodeMapper` en profitent sans conversion.
 
+### Références bibliographiques cliquables
+`Utils/LiensReference` (pur) trouve le DOI et les adresses `http(s)` d'une référence (à défaut, de sa fiche BibTeX).
+Afficher une référence complète par `Components/TexteReference` ; là où elle est coupée ou dans un champ :
+`IconeOuvrirReference`, `BoutonOuvrirReference`, `TexteOuvrantReference`. Ouvrir une page : `rememberOuvrirAdresse()`.
+Dans une liste de choix, le clic choisit la référence. Tests : `LiensReferenceTest`, `TexteReferenceTest`.
+
 ### Export des lignes du catalogue (serveur)
 `./gradlew :composeApp:exportCatalogRows` : outil JVM desktop `Outils/ExportLignesCatalogue.kt` qui importe
 `vetnutri_export_init.json` dans une base Room en mémoire (dépôts de `RoomRepositories`, même câblage que
