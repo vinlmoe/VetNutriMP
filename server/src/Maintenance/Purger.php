@@ -43,10 +43,11 @@ final class Purger
         /** Fichier daté du dernier rattrapage des lignes supprimées (null : à chaque passage). */
         private readonly ?string $marqueurRattrapage = null,
         private readonly int $intervalleRattrapage = 86400,
+        private readonly ?\VetNutri\Workspace\WorkspaceLog $workspaceLog = null,
     ) {
     }
 
-    /** @return array{sessions: int, tokens: int, loginAttempts: int, staleAccounts: int, catalogHistory: int, knownDevices: int, deletedRows: int, requestCounters: int, caseInvites: int, externalLogins: int} */
+    /** @return array{sessions: int, tokens: int, loginAttempts: int, staleAccounts: int, catalogHistory: int, knownDevices: int, deletedRows: int, requestCounters: int, caseInvites: int, externalLogins: int, workspaceLog: int} */
     public function run(): array
     {
         return [
@@ -64,6 +65,8 @@ final class Purger
             'caseInvites' => $this->sharedCases?->purgeInvites() ?? 0,
             // Connexions par Google ou Apple échues (identité vérifiée effacée).
             'externalLogins' => $this->externalLogins?->purge() ?? 0,
+            // Journal des espaces au-delà de sa durée de garde.
+            'workspaceLog' => $this->workspaceLog?->purge() ?? 0,
         ];
     }
 

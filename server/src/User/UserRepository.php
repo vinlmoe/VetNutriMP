@@ -182,6 +182,9 @@ final class UserRepository
         return $this->findById($id) ?? throw ApiException::notFound('user_not_found', 'Compte introuvable.');
     }
 
+    /** Valeur de listByStatus() pour les comptes de tout statut (administration). */
+    public const STATUT_TOUS = 'all';
+
     /** Recherche par adresse (index aveugle de l'adresse normalisée). */
     public function findByEmail(string $email): ?User
     {
@@ -582,12 +585,13 @@ final class UserRepository
      */
     public function listByStatus(string $statut, int $limite = 100, int $decalage = 0): array
     {
-        if (!array_key_exists($statut, self::TRANSITIONS)) {
+        if ($statut !== self::STATUT_TOUS && !array_key_exists($statut, self::TRANSITIONS)) {
             throw ApiException::validation('Statut inconnu.', 'status');
         }
+        $tous = $statut === self::STATUT_TOUS;
         $lignes = $this->db->fetchAll(
-            'SELECT * FROM users WHERE status = ? ORDER BY created_at, id LIMIT ? OFFSET ?',
-            [$statut, max(1, min($limite, 500)), max(0, $decalage)]
+            'SELECT * FROM users' . ($tous ? '' : ' WHERE status = ?') . ' ORDER BY created_at, id LIMIT ? OFFSET ?',
+            [...($tous ? [] : [$statut]), max(1, min($limite, 500)), max(0, $decalage)]
         );
         return array_map(fn (array $l): User => $this->versUser($l), $lignes);
     }

@@ -19,6 +19,8 @@ declare(strict_types=1);
  *   GET    /workspaces/{id}                     un espace (tout membre)
  *   PATCH  /workspaces/{id} {name?,coordonnees?} nom, coordonnées (responsable)
  *   GET    /workspaces/{id}/consultations/authors?animalId=…  auteur de chaque consultation (tout membre)
+ *   GET    /workspaces/{id}/overview            nombres de l'espace {overview} (responsable)
+ *   GET    /workspaces/{id}/log?before=id       journal de l'espace {entries}, 50 par page (responsable)
  *   GET    /workspaces/{id}/members             membres (tout membre)
  *   PATCH  /workspaces/{id}/members/{userId} {role}  rôle d'un membre (responsable)
  *   DELETE /workspaces/{id}/members/{userId}    retrait (responsable) ou départ (soi-même)
@@ -107,7 +109,11 @@ return static function (Router $r): void {
         if ($nom === null && $coord === null) {
             throw ApiException::validation('Rien à modifier (name ou coordonnees attendu).');
         }
-        return $app->workspaces()->update($membre->workspaceId, $nom, $coord) + ['role' => $membre->role];
+        return $app->db()->transaction(static function () use ($app, $membre, $nom, $coord): array {
+            $espace = $app->workspaces()->update($membre->workspaceId, $nom, $coord);
+            $app->workspaceLog()->record($membre->workspaceId, $membre->userId, 'workspace_update', null, ['name' => $nom !== null, 'coordonnees' => $coord !== null]);
+            return $espace + ['role' => $membre->role];
+        });
     });
 
     // Logo de l'espace, en tête des comptes rendus et ordonnances : lu par tout membre, posé ou retiré
@@ -122,11 +128,14 @@ return static function (Router $r): void {
         if (!is_string($data) || strlen($data) > 2 * WorkspaceService::LOGO_MAX) {
             throw ApiException::validation('Image attendue (base64, 300 Ko au plus).', 'data');
         }
-        return ['logo' => $app->workspaces()->setLogo($membre->workspaceId, $data)];
+        $logo = $app->workspaces()->setLogo($membre->workspaceId, $data);
+        $app->workspaceLog()->record($membre->workspaceId, $membre->userId, 'logo_set');
+        return ['logo' => $logo];
     });
     $r->delete('/workspaces/{id}/logo', static function (Request $req, App $app): null {
         $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
         $app->workspaces()->deleteLogo($membre->workspaceId);
+        $app->workspaceLog()->record($membre->workspaceId, $membre->userId, 'logo_remove');
         return null;
     });
 
@@ -140,6 +149,21 @@ return static function (Router $r): void {
         return ['consultations' => $app->workspaces()->consultationAuthors($membre->workspaceId, $animal)];
     });
 
+    // Vue d'ensemble et journal de l'espace : ses responsables seulement.
+    $r->get('/workspaces/{id}/overview', static function (Request $req, App $app): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
+        return ['overview' => $app->workspaceOverview()->of($membre->workspaceId)];
+    });
+
+    $r->get('/workspaces/{id}/log', static function (Request $req, App $app): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
+        $avant = $req->query('before');
+        if ($avant !== null && !preg_match('/^\d{1,18}$/', $avant)) {
+            throw ApiException::validation('Le paramètre « before » doit être un entier.', 'before');
+        }
+        return ['entries' => $app->workspaceLog()->list($membre->workspaceId, 50, $avant === null ? null : (int) $avant)];
+    });
+
     $r->get('/workspaces/{id}/members', static function (Request $req, App $app): array {
         $membre = $app->access()->requireForRequest($req, $req->param('id'));
         return ['members' => $app->workspaces()->members($membre->workspaceId)];
@@ -148,7 +172,7 @@ return static function (Router $r): void {
     $r->patch('/workspaces/{id}/members/{userId}', static function (Request $req, App $app): array {
         $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
         $role = (string) $req->enum('role', Role::ALL);
-        $modifie = $app->workspaces()->changeRole($membre->workspaceId, $req->param('userId'), $role);
+        $modifie = $app->workspaces()->changeRole($membre->workspaceId, $req->param('userId'), $role, $membre->userId);
         return ['userId' => $modifie->userId, 'role' => $modifie->role];
     });
 
@@ -157,7 +181,7 @@ return static function (Router $r): void {
         $cible = $req->param('userId');
         // Quitter l'espace : tout membre ; retirer quelqu'un d'autre : responsable.
         $membre = $app->access()->requireForRequest($req, $req->param('id'), $cible === $moi ? [] : Role::MANAGERS);
-        $app->workspaces()->removeMember($membre->workspaceId, $cible);
+        $app->workspaces()->removeMember($membre->workspaceId, $cible, $moi);
         return null;
     });
 };

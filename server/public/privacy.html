@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   À FAIRE RELIRE PAR UN JURISTE OU UN DÉLÉGUÉ À LA PROTECTION DES DONNÉES (DPO) AVANT MISE EN LIGNE.
-  Version publiée de docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex (source de rédaction) ; version 2026-12-19
+  Version publiée de docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex (source de rédaction) ; version 2026-12-21
   (VetNutri\Legal\Terms::VERSION, VERSION_CONDITIONS de l'application) : changer les trois ensemble.
   Les éléments entre crochets sont à compléter par l'éditeur. Aucun script (CSP du site).
 -->
@@ -26,7 +26,7 @@ code { font-size: .9em; }
 <main>
 <nav><a href="/">VetNutri</a> <a href="/privacy.html">Privacy</a> <a href="/terms.html">Terms of use</a> <a href="/confidentialite.html" hreflang="fr">Français</a></nav>
 <h1>Privacy policy</h1>
-<p class="version">Version of 2026-12-19. The French version is the reference text.</p>
+<p class="version">Version of 2026-12-21. The French version is the reference text.</p>
 
 <h2>1. Who processes your data</h2>
 <p>VetNutri is published by [company name, legal form, address, registration number] (“the publisher”). Data protection contact: [dedicated e-mail address].</p>
@@ -40,7 +40,8 @@ code { font-size: .9em; }
 <dt>Account</dt><dd>Display name, e-mail address, profession, registration number (optional), password hash (never the password), two-factor secret and recovery codes (encrypted or hashed), accepted terms version and acceptance date, sign-up, validation and last sign-in dates.</dd>
 <dt>Sign-in with Google or Apple</dt><dd>If you use it: your account identifier at the provider (kept only as a hash), the email address sent by the provider (encrypted), dates of linking and last use. The name sent is only used to prefill the registration form. During sign-in (10 minutes at most), the server keeps this information, encrypted, while it attaches you to your account.</dd>
 <dt>Security</dt><dd>Open sessions (dates; the token is only stored as a hash); sign-in attempts counted by hashes of the address and network address, never in clear text.</dd>
-<dt>Workspaces</dt><dd>Name and contact details of a practice or school, members and roles, invitation keys (hash only).</dd>
+<dt>Workspaces</dt><dd>Name and contact details of a practice or school, members and roles, invitation keys (hash only). The address to which a manager sends a key is used for that message and is not stored in clear text.</dd>
+<dt>Workspace log</dt><dd>Management actions in a practice, school or personal workspace: members joining, leaving or changing role, students unenrolled, invitation keys created or revoked, changes to the name, contact details or logo; with the date, the author of the action and the person concerned. It never contains animals, consultations or rations.</dd>
 <dt>Clients and animals</dt><dd>Owner name, animal name, species, breed, sex, date of birth, weighings, consultations, rations, reports and free texts entered by you.</dd>
 <dt>Foods and references</dt><dd>Personal records, proposals sent for the shared database (justification, source, answer).</dd>
 <dt>Schools</dt><dd>Identity of enrolled students (name, address, declared student number), submitted exam copies, published grades.</dd>
@@ -51,6 +52,7 @@ code { font-size: .9em; }
 <ul>
 <li>Providing the service (accounts, workspaces, synchronisation of installed apps, web version, exam grading, service e-mails): performance of the contract.</li>
 <li>Security and abuse prevention (attempt limits, logs): legitimate interest of the publisher.</li>
+<li>Workspace log (knowing who gave or removed access): legitimate interest of the workspace manager and of the publisher.</li>
 <li>Research on anonymised data: explicit, optional consent of the workspace (section 7).</li>
 </ul>
 <p>No data is sold, rented or used for advertising or profiling.</p>
@@ -60,6 +62,7 @@ code { font-size: .9em; }
 
 <h2>5. Who can access your data</h2>
 <p>Only you and the members of your practice or school, according to their role (manager, veterinarian, assistant, read-only), can access a workspace's data. A student only sees their own copies and published grades; the school's teachers see submitted copies. The publisher's administrators only access a workspace's data for a support request you make or a legal obligation.</p>
+<p>Only its managers can read a workspace's log. To run the site, the publisher's administrators see the accounts (identity, sign-in dates, open sessions) and, for each practice or school, its name, members and roles, without animals or consultations. They can add or remove a member or change a role, for example when an organisation no longer has a manager: the action is recorded in the workspace log and notified by e-mail to its managers and to the person concerned.</p>
 
 <h2>6. Third-party services</h2>
 <ul>
@@ -78,13 +81,14 @@ code { font-size: .9em; }
 <li>Link with a Google or Apple account: as long as the account is open, erased with it; sign-in in progress: 10 minutes.</li>
 <li>Sessions: 30 minutes of inactivity and 12 hours at most; installed app that stays signed in: 30 days without use and 90 days at most; sign-in attempts: [24 hours].</li>
 <li>Administration log (no personal data in clear text): [5 years].</li>
+<li>Workspace log: two years, or until the workspace is deleted. When an account is deleted, its name disappears from the log; the action and its date remain.</li>
 <li>Exam copies and grades: as long as the school keeps them, or until the student's account is deleted.</li>
 </ul>
 
 <h2 id="rights">9. Your rights</h2>
 <p>You have the rights of access, rectification, erasure, restriction, portability and objection, and the right to withdraw research consent. From “My account” (web version: Settings &gt; Account; installed apps: Settings &gt; Account and synchronisation):</p>
 <ul>
-<li><strong>Export my data</strong>: JSON file with your profile, memberships, the workspaces of which you are the only member with all their data in clear text, your proposals, research decisions, enrolments and exam copies, your linked Google or Apple accounts;</li>
+<li><strong>Export my data</strong>: JSON file with your profile, memberships, the workspaces of which you are the only member with all their data in clear text, your proposals, research decisions, enrolments and exam copies, your linked Google or Apple accounts, the workspace log entries of which you are the author or the person concerned;</li>
 <li><strong>Delete my account</strong>, confirmed by your password (and two-factor code if enabled): your personal workspace and the workspaces of which you are the only member are erased; you leave the others, which keep their data without your name as author. If you are the only manager of a practice or school with other members, first hand this role over to a member.</li>
 </ul>
 <p>Your clients exercise their rights over their animal's data with you; the publisher helps you answer. Other requests: [contact]. You may lodge a complaint with the CNIL (<a href="https://www.cnil.fr">www.cnil.fr</a>).</p>

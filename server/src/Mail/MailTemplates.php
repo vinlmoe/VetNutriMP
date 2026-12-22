@@ -221,6 +221,45 @@ final class MailTemplates
         ) . self::SIGNATURE);
     }
 
+    /**
+     * Clé d'invitation envoyée par le responsable d'une clinique ou d'une école. Les noms (saisis
+     * par des comptes) ne doivent pas casser l'en-tête du sujet.
+     */
+    public function workspaceInvitation(string $to, string $organisation, string $invitant, string $cle, string $expiration): Message
+    {
+        $sujet = trim((string) preg_replace('/[\r\n]+/', ' ', $organisation));
+        return new Message($to, 'Invitation à rejoindre ' . $sujet . ' — VetNutri', sprintf(
+            "Bonjour,\n\n%s vous invite à rejoindre « %s » sur VetNutri, logiciel de nutrition vétérinaire.\n\nVotre clé d'invitation, valable une fois et jusqu'au %s :\n\n    %s\n\nSi vous n'avez pas de compte, inscrivez-vous avec cette clé :\n\n%s\n\nSi vous avez déjà un compte, connectez-vous et saisissez la clé dans Paramètres, « Mon compte », « Rejoindre une organisation ».\n\nSi vous ne connaissez pas cette personne, ignorez ce message.",
+            $invitant,
+            $organisation,
+            $expiration,
+            $cle,
+            $this->baseUrl . '/#inscription'
+        ) . self::SIGNATURE);
+    }
+
+    /** Transparence : un administrateur du site est intervenu sur les membres d'une organisation. */
+    public function workspaceAdminIntervention(string $to, ?string $nom, string $organisation, string $membre, string $action): Message
+    {
+        return new Message($to, 'Membres de votre organisation modifiés — VetNutri', sprintf(
+            "%s\n\nUn administrateur du site est intervenu sur les membres de « %s » : %s (%s).\n\nCette action figure dans le journal de l'organisation, que ses responsables peuvent lire. Si elle vous surprend, vérifiez la liste des membres :\n\n%s",
+            self::salutation($nom),
+            $organisation,
+            $action,
+            $membre,
+            $this->baseUrl . '/connexion'
+        ) . self::SIGNATURE);
+    }
+
+    /** Essai d'envoi lancé depuis l'administration du site. */
+    public function mailTest(string $to, ?string $nom): Message
+    {
+        return new Message($to, 'Essai d\'envoi — VetNutri', sprintf(
+            "%s\n\nCe message confirme que le serveur VetNutri envoie bien ses courriels. Vérifiez qu'il n'est pas arrivé dans les indésirables.",
+            self::salutation($nom)
+        ) . self::SIGNATURE);
+    }
+
     public function professionDecision(string $to, ?string $nom, bool $accepte): Message
     {
         return new Message($to, 'Votre type de compte — VetNutri', sprintf(

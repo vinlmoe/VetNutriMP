@@ -5,7 +5,10 @@ declare(strict_types=1);
 /*
  * Clés d'invitation (compte actif exigé).
  *
- *   POST   /workspaces/{id}/invitations {role,expiresAt,maxUses}  crée une clé (responsable)
+ *   POST   /workspaces/{id}/invitations {role,expiresAt,maxUses,email?}  crée une clé (responsable) ;
+ *                                                                  email : la clé, d'une seule utilisation, est aussi
+ *                                                                  envoyée à cette adresse (emailed dans la réponse),
+ *                                                                  qui n'est pas conservée
  *   GET    /workspaces/{id}/invitations                           clés de l'espace, sans la clé brute (responsable)
  *   DELETE /workspaces/{id}/invitations/{invitationId}            révoque (responsable)
  *   POST   /invitations/redeem {key}                              un compte actif rejoint l'espace émetteur
@@ -18,11 +21,13 @@ declare(strict_types=1);
  */
 
 use VetNutri\App;
+use VetNutri\Crypto\BlindIndex;
 use VetNutri\Http\ApiException;
 use VetNutri\Http\Request;
 use VetNutri\Http\Response;
 use VetNutri\Http\Router;
 use VetNutri\Support\Dates;
+use VetNutri\Support\Log;
 use VetNutri\Workspace\InvitationService;
 use VetNutri\Workspace\Role;
 
@@ -30,16 +35,47 @@ return static function (Router $r): void {
     $bucket = 'invitation_redeem';
     $maxEchecs = 10;
     $fenetre = 900;
+    $parJour = 50;
+    $parAdresseEtParJour = 3;
 
-    $r->post('/workspaces/{id}/invitations', static function (Request $req, App $app): Response {
+    $r->post('/workspaces/{id}/invitations', static function (Request $req, App $app) use ($parJour, $parAdresseEtParJour): Response {
         $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
         // « etudiant » (école) : inscription sans accès à l'espace (voir routes exams.php).
         $role = (string) $req->enum('role', Role::INVITATION_ROLES);
         $expiration = Dates::parseIso((string) $req->string('expiresAt', true, 64))
             ?? throw ApiException::validation('Date d\'expiration invalide (ISO 8601 attendu).', 'expiresAt');
         $maxUses = (int) $req->int('maxUses', true, 1, InvitationService::MAX_USES_LIMIT);
-        $cree = $app->invitations()->create($membre->workspaceId, $membre->userId, $role, $expiration, $maxUses);
-        return Response::json($cree['invitation'] + ['key' => $cree['key']], 201);
+        $courriel = $req->string('email', false, 254);
+        $courriel = $courriel === null || trim($courriel) === '' ? null : trim($courriel);
+        if ($courriel === null) {
+            $cree = $app->invitations()->create($membre->workspaceId, $membre->userId, $role, $expiration, $maxUses);
+            return Response::json($cree['invitation'] + ['key' => $cree['key']], 201);
+        }
+        if (filter_var($courriel, FILTER_VALIDATE_EMAIL) === false) {
+            throw ApiException::validation('Adresse électronique invalide.', 'email');
+        }
+        // Personnelle : une seule utilisation, quel que soit maxUses.
+        $limiteur = $app->rateLimiter();
+        $adresse = BlindIndex::normalizeEmail($courriel);
+        if (!$limiteur->reserve('workspace_invite', $membre->userId, $parJour, 86400)
+            || !$limiteur->reserve('workspace_invite_to', $adresse, $parAdresseEtParJour, 86400)) {
+            throw ApiException::tooManyRequests(86400, 'Trop d\'invitations envoyées par courriel aujourd\'hui. Créez une clé et transmettez-la vous-même.');
+        }
+        $cree = $app->invitations()->create($membre->workspaceId, $membre->userId, $role, $expiration, 1, true);
+        $envoye = true;
+        try {
+            $app->mailer()->send($app->mailTemplates()->workspaceInvitation(
+                $courriel,
+                (string) $app->workspaces()->get($membre->workspaceId)['name'],
+                $req->requireUser()->displayName,
+                $cree['key'],
+                $expiration->format('d/m/Y'),
+            ));
+        } catch (\RuntimeException $e) {
+            Log::warning('invitation : courriel non envoyé (' . $e::class . ')');
+            $envoye = false; // la clé, dans la réponse, reste à transmettre autrement
+        }
+        return Response::json($cree['invitation'] + ['key' => $cree['key'], 'emailed' => $envoye], 201);
     });
 
     $r->get('/workspaces/{id}/invitations', static function (Request $req, App $app): array {
@@ -49,7 +85,7 @@ return static function (Router $r): void {
 
     $r->delete('/workspaces/{id}/invitations/{invitationId}', static function (Request $req, App $app): null {
         $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
-        $app->invitations()->revoke($membre->workspaceId, $req->param('invitationId'));
+        $app->invitations()->revoke($membre->workspaceId, $req->param('invitationId'), $membre->userId);
         return null;
     });
 

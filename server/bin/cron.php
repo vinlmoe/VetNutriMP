@@ -20,7 +20,7 @@ require dirname(__DIR__) . '/bootstrap.php';
 use VetNutri\App;
 
 try {
-    $resultat = App::fromConfigFile()->purger()->run();
+    $resultat = App::fromConfigFile()->serverStatus()->purge('cron');
     printf(
         "Purge : %d session(s), %d jeton(s), %d tentative(s), %d compte(s) non validé(s), %d ligne(s) d'historique du catalogue.\n",
         $resultat['sessions'],

@@ -1,8 +1,10 @@
 package fr.vetbrain.vetnutri_mp.Compte
 
 import fr.vetbrain.vetnutri_mp.Examens.AppelApi
+import fr.vetbrain.vetnutri_mp.Sync.ApiException
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
 import fr.vetbrain.vetnutri_mp.ViewModel.MembresEspaceViewModel
+import fr.vetbrain.vetnutri_mp.ViewModel.SectionEspace
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -29,6 +31,11 @@ class MembresEspaceTest {
         var refus: String? = null
         var nomClinique = "Clinique du Parc"
         var ecoleQuittee = false
+        /** Faux : serveur d'une version antérieure, sans vue d'ensemble ni journal. */
+        var recent = true
+        var roleEcole = "veterinaire"
+        val etudiants = mutableListOf("e1", "e2")
+        var courrielPart = true
 
         override suspend fun appelJson(methode: String, chemin: String, corps: String?): String {
             appels += "$methode $chemin"
@@ -40,7 +47,7 @@ class MembresEspaceTest {
                 methode == "GET" && chemin == "/workspaces" -> """{"workspaces":[
                     {"id":"perso","type":"personal","name":"Moi","role":"responsable"},
                     {"id":"cli","type":"cabinet","name":"$nomClinique","role":"$monRoleClinique"}
-                    ${if (ecoleQuittee) "" else """,{"id":"eco","type":"ecole","name":"École","role":"veterinaire"}"""}]}"""
+                    ${if (ecoleQuittee) "" else """,{"id":"eco","type":"ecole","name":"École","role":"$roleEcole"}"""}]}"""
                 methode == "PATCH" && chemin == "/workspaces/cli" -> {
                     nomClinique = Json.parseToJsonElement(corps!!).jsonObject.getValue("name").jsonPrimitive.content
                     """{"id":"cli","type":"cabinet","name":"$nomClinique","role":"$monRoleClinique","coordonnees":null}"""
@@ -69,12 +76,35 @@ class MembresEspaceTest {
                 methode == "POST" && chemin == "/workspaces/cli/invitations" -> {
                     val role = Json.parseToJsonElement(corps!!).jsonObject.getValue("role").jsonPrimitive.content
                     cles += Triple("c${cles.size + 1}", role, false)
-                    """{"id":"c${cles.size}","role":"$role","expiresAt":"2027-01-14T00:00:00Z","maxUses":3,"uses":0,"key":"VN-CLE-BRUTE"}"""
+                    """{"id":"c${cles.size}","role":"$role","expiresAt":"2027-01-14T00:00:00Z","maxUses":3,"uses":0,"key":"VN-CLE-BRUTE"${if ("\"email\"" in corps) ",\"emailed\":$courrielPart" else ""}}"""
                 }
                 methode == "DELETE" && chemin.startsWith("/workspaces/cli/invitations/") -> {
                     val id = chemin.substringAfterLast('/')
                     cles.replaceAll { if (it.first == id) it.copy(third = true) else it }
                     ""
+                }
+                methode == "GET" && (chemin.endsWith("/overview") || "/log" in chemin) && !recent ->
+                    throw ApiException(404, "not_found", "Route inconnue")
+                methode == "GET" && chemin.endsWith("/overview") ->
+                    """{"overview":{"membersByRole":{"responsable":1,"veterinaire":0,"assistant":1,"lecture":0},"activeManagers":1,"students":2,
+                        "activeKeys":0,"animals":12,"consultations":30,"consultations30":4,"exams":1,"lastActivityAt":"2026-12-14T10:00:00Z"}}"""
+                methode == "GET" && chemin == "/workspaces/cli/log" -> """{"entries":[""" + (100 downTo 51).joinToString(",") {
+                    """{"id":$it,"action":"member_role","actorName":"Nom moi","targetName":"Nom prof","bySite":false,"details":{"from":"lecture","to":"assistant"},"createdAt":"2026-12-10T10:00:00Z"}"""
+                } + "]}"
+                methode == "GET" && chemin == "/workspaces/cli/log?before=51" ->
+                    """{"entries":[{"id":50,"action":"member_remove","actorName":null,"targetName":null,"bySite":true,"details":{},"createdAt":null}]}"""
+                methode == "GET" && chemin == "/workspaces/eco/invitations" -> """{"invitations":[]}"""
+                methode == "GET" && chemin == "/workspaces/eco/students" -> """{"students":[""" + etudiants.joinToString(",") {
+                    """{"userId":"$it","displayName":"Nom $it","email":"$it@test.invalid","studentNumber":"42","enrolledAt":"2026-10-01T10:00:00Z"}"""
+                } + "]}"
+                methode == "DELETE" && chemin.startsWith("/workspaces/eco/students/") -> {
+                    etudiants.remove(chemin.substringAfterLast('/'))
+                    ""
+                }
+                methode == "POST" && chemin == "/invitations/redeem" -> {
+                    val cle = Json.parseToJsonElement(corps!!).jsonObject.getValue("key").jsonPrimitive.content
+                    ecoleQuittee = false
+                    """{"workspace":{"id":"eco","type":"ecole","name":"École","role":"${if (cle == "ETUDIANT") "etudiant" else "assistant"}","coordonnees":null}}"""
                 }
                 else -> error("Appel inattendu : $methode $chemin")
             }
@@ -241,6 +271,113 @@ class MembresEspaceTest {
     }
 
     @Test
+    fun vueDEnsembleDAbordEtJournalParPages() = runBlocking {
+        val serveur = FauxServeurMembres()
+        val vm = modele(serveur)
+        vm.charger().join()
+        vm.ouvrir(vm.ecran.value.espaces!!.first()).join()
+        assertEquals(SectionEspace.APERCU, vm.ecran.value.section)
+        assertEquals(2, vm.ecran.value.apercu!!.membres)
+        assertTrue(vm.ecran.value.apercu!!.responsableUnique)
+        assertFalse(SectionEspace.ETUDIANTS in vm.ecran.value.sections, "une clinique n'a pas d'étudiants")
+
+        assertFalse(serveur.appels.any { "/log" in it }, "le journal n'est lu que s'il est ouvert")
+        vm.choisirSection(SectionEspace.JOURNAL).join()
+        assertEquals(50, vm.ecran.value.journal!!.size)
+        assertEquals("assistant", vm.ecran.value.journal!!.first().role)
+        assertTrue(vm.ecran.value.journalASuivre)
+        vm.journalSuivant().join()
+        assertEquals(51, vm.ecran.value.journal!!.size)
+        assertTrue(vm.ecran.value.journal!!.last().bySite)
+        assertFalse(vm.ecran.value.journalASuivre)
+
+        // La section choisie reste après une action qui relit l'espace
+        vm.choisirSection(SectionEspace.MEMBRES).join()
+        vm.changerRole(vm.ecran.value.membres.single { it.userId == "prof" }, RoleEspace.LECTURE).join()
+        assertEquals(SectionEspace.MEMBRES, vm.ecran.value.section)
+        assertNull(vm.ecran.value.journal, "relu à la prochaine ouverture")
+    }
+
+    @Test
+    fun simpleMembreOuServeurAnterieurNeVoitQueLesMembres() = runBlocking {
+        val simple = FauxServeurMembres()
+        val vm = modele(simple)
+        vm.charger().join()
+        vm.ouvrir(vm.ecran.value.espaces!!.last()).join()
+        assertEquals(listOf(SectionEspace.MEMBRES), vm.ecran.value.sections)
+        assertFalse(simple.appels.any { "/overview" in it || "/invitations" in it })
+
+        val ancien = FauxServeurMembres().apply { recent = false }
+        val vm2 = modele(ancien)
+        vm2.charger().join()
+        vm2.ouvrir(vm2.ecran.value.espaces!!.first()).join()
+        assertNull(vm2.ecran.value.erreur)
+        assertEquals(SectionEspace.MEMBRES, vm2.ecran.value.section)
+        assertEquals(listOf(SectionEspace.MEMBRES, SectionEspace.INVITATIONS, SectionEspace.IDENTITE), vm2.ecran.value.sections)
+    }
+
+    @Test
+    fun etudiantsDUneEcoleEtDesinscription() = runBlocking {
+        val serveur = FauxServeurMembres().apply { roleEcole = "responsable" }
+        val vm = modele(serveur)
+        vm.charger().join()
+        vm.ouvrir(vm.ecran.value.espaces!!.last()).join()
+        assertTrue(SectionEspace.ETUDIANTS in vm.ecran.value.sections)
+        vm.choisirSection(SectionEspace.ETUDIANTS).join()
+        assertEquals(listOf("e1", "e2"), vm.ecran.value.etudiants!!.map { it.userId })
+        vm.retirerEtudiant(vm.ecran.value.etudiants!!.first()).join()
+        assertTrue("DELETE /workspaces/eco/students/e1" in serveur.appels)
+        assertEquals(listOf("e2"), vm.ecran.value.etudiants!!.map { it.userId })
+        assertEquals(SectionEspace.ETUDIANTS, vm.ecran.value.section)
+    }
+
+    @Test
+    fun invitationParCourriel() = runBlocking {
+        val serveur = FauxServeurMembres()
+        val vm = modele(serveur)
+        vm.charger().join()
+        vm.ouvrir(vm.ecran.value.espaces!!.first()).join()
+        val avant = serveur.appels.size
+        vm.creerCle(RoleEspace.ASSISTANT, 30, 5, "sans arobase").join()
+        assertEquals(avant, serveur.appels.size)
+        assertNotNull(vm.ecran.value.erreur)
+
+        vm.creerCle(RoleEspace.ASSISTANT, 30, 5, " a@test.invalid ").join()
+        val corps = Json.parseToJsonElement(serveur.dernierCorps!!).jsonObject
+        assertEquals("a@test.invalid", corps.getValue("email").jsonPrimitive.content)
+        assertEquals(1, corps.getValue("maxUses").jsonPrimitive.int)
+        assertNotNull(vm.ecran.value.message)
+        assertNotNull(vm.ecran.value.cleCreee?.key)
+
+        // Courriel non parti : la clé reste à l'écran, à transmettre autrement
+        serveur.courrielPart = false
+        vm.creerCle(RoleEspace.ASSISTANT, 30, 5, "a@test.invalid").join()
+        assertNotNull(vm.ecran.value.erreur)
+        assertNotNull(vm.ecran.value.cleCreee?.key)
+        // Sans adresse, le champ ne part pas
+        vm.creerCle(RoleEspace.ASSISTANT, 30, 5).join()
+        assertFalse("email" in serveur.dernierCorps!!)
+    }
+
+    @Test
+    fun rejoindreUneOrganisationAvecUneCle() = runBlocking {
+        val serveur = FauxServeurMembres().apply { ecoleQuittee = true }
+        var relectures = 0
+        val vm = MembresEspaceViewModel({ ClientMembres(serveur) }, { relectures++ }, Dispatchers.Unconfined)
+        vm.charger().join()
+        assertEquals(listOf("cli"), vm.ecran.value.espaces?.map { it.id })
+        vm.rejoindre("  ").join()
+        assertEquals(0, relectures)
+        vm.rejoindre(" MEMBRE ").join()
+        assertEquals("""{"key":"MEMBRE"}""", serveur.dernierCorps)
+        assertEquals(listOf("cli", "eco"), vm.ecran.value.espaces?.map { it.id })
+        assertEquals(1, relectures, "les autres écrans relisent la liste des espaces")
+        val membre = assertNotNull(vm.ecran.value.message)
+        vm.rejoindre("ETUDIANT").join()
+        assertTrue(vm.ecran.value.message != membre, "un étudiant est inscrit, pas membre")
+    }
+
+    @Test
     fun roleVeterinaireSAppelleEnseignantDansUneEcole() {
         assertEquals("sync.role.enseignant", RoleEspace.cleLibelle("veterinaire", TypeOrganisation.ENSEIGNEMENT))
         assertEquals("sync.role.veterinaire", RoleEspace.cleLibelle("veterinaire", TypeOrganisation.CLINIQUE))
@@ -261,6 +398,10 @@ class MembresEspaceTest {
         // Sans clinique : la section reste celle des examens (étudiant compris)
         assertFalse(T.aUneClinique(listOf(perso)))
         assertTrue(T.avecExamens(listOf(perso), etudiant = false))
+        // École seule : examens d'abord, gestion de l'établissement en plus
+        assertFalse(T.aUneOrganisation(listOf(perso)))
+        assertTrue(T.aUneOrganisation(listOf(perso, ecole)))
+        assertTrue(T.avecExamens(listOf(perso, ecole), etudiant = false))
         // Clinique seule : section Organisation, sans onglet Examens
         assertTrue(T.aUneClinique(listOf(perso, clinique)))
         assertFalse(T.avecExamens(listOf(perso, clinique), etudiant = false))

@@ -112,7 +112,10 @@ return static function (Router $r): void {
 
     $r->delete('/workspaces/{id}/students/{userId}', static function (Request $req, App $app): null {
         $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
-        $app->schoolStudents()->remove($membre->workspaceId, $req->param('userId'));
+        $app->db()->transaction(static function () use ($app, $membre, $req): void {
+            $app->schoolStudents()->remove($membre->workspaceId, $req->param('userId'));
+            $app->workspaceLog()->record($membre->workspaceId, $membre->userId, 'student_remove', $req->param('userId'));
+        });
         return null;
     });
 

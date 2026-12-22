@@ -1,6 +1,8 @@
 package fr.vetbrain.vetnutri_mp.Compte
 
 import fr.vetbrain.vetnutri_mp.Examens.AppelApi
+import fr.vetbrain.vetnutri_mp.Examens.EtudiantInscrit
+import fr.vetbrain.vetnutri_mp.Examens.ReponseEtudiants
 import fr.vetbrain.vetnutri_mp.Sync.EspaceApi
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -8,7 +10,10 @@ import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /**
@@ -60,10 +65,47 @@ data class CleInvitation(
         val uses: Int = 0,
         val revokedAt: String? = null,
         val createdAt: String? = null,
-        val key: String? = null
+        val key: String? = null,
+        /** Clé demandée pour une adresse : le courriel est-il parti ? null : clé sans courriel. */
+        val emailed: Boolean? = null
 ) {
     val revoquee: Boolean get() = revokedAt != null
     val epuisee: Boolean get() = maxUses in 1..uses
+}
+
+/** Vue d'ensemble d'un espace pour ses responsables : des nombres seulement (serveur : `WorkspaceOverview`). */
+@Serializable
+data class ApercuEspace(
+        val membersByRole: Map<String, Int> = emptyMap(),
+        val activeManagers: Int = 0,
+        val students: Int = 0,
+        val activeKeys: Int = 0,
+        val animals: Int = 0,
+        val consultations: Int = 0,
+        val consultations30: Int = 0,
+        val exams: Int = 0,
+        val lastActivityAt: String? = null
+) {
+    val membres: Int get() = membersByRole.values.sum()
+
+    /** Un seul responsable actif : s'il part, plus personne ne gère l'espace. */
+    val responsableUnique: Boolean get() = activeManagers <= 1
+}
+
+/** Entrée du journal d'un espace ; libellé `membres.journal.action.<action>`. */
+@Serializable
+data class EntreeJournalEspace(
+        val id: Long,
+        val action: String = "",
+        /** Auteur ; null : compte supprimé, ou intervention de l'administration du site ([bySite]). */
+        val actorName: String? = null,
+        val targetName: String? = null,
+        val bySite: Boolean = false,
+        val details: JsonObject? = null,
+        val createdAt: String? = null
+) {
+    /** Rôle donné (changement de rôle, clé, entrée), s'il est noté. */
+    val role: String? get() = listOf("to", "role").firstNotNullOfOrNull { (details?.get(it) as? JsonPrimitive)?.contentOrNull }
 }
 
 /**
@@ -81,9 +123,27 @@ interface ServiceMembres {
     suspend fun renommer(espaceId: String, nom: String): String
     suspend fun cles(espaceId: String): List<CleInvitation>
 
-    /** Crée une clé ; la réponse porte la clé brute, montrée une seule fois. */
-    suspend fun creerCle(espaceId: String, role: String, expireLe: String, utilisations: Int): CleInvitation
+    /**
+     * Crée une clé ; la réponse porte la clé brute, montrée une seule fois. Avec un [courriel], le
+     * serveur l'envoie aussi à cette adresse (qu'il ne garde pas) et elle ne sert qu'une fois.
+     */
+    suspend fun creerCle(espaceId: String, role: String, expireLe: String, utilisations: Int, courriel: String? = null): CleInvitation
     suspend fun revoquerCle(espaceId: String, cleId: String)
+
+    /** Nombres de l'espace (responsable). 404 : serveur antérieur. */
+    suspend fun apercu(espaceId: String): ApercuEspace
+
+    /** Journal de l'espace (responsable), le plus récent d'abord ; [avant] : dernière entrée déjà lue. 404 : serveur antérieur. */
+    suspend fun journal(espaceId: String, avant: Long? = null): List<EntreeJournalEspace>
+
+    /** Étudiants inscrits d'une école (vétérinaire, responsable). */
+    suspend fun etudiants(espaceId: String): List<EtudiantInscrit>
+
+    /** Désinscrit un étudiant (responsable). */
+    suspend fun retirerEtudiant(espaceId: String, userId: String)
+
+    /** Entre dans une clinique ou une école avec une clé ; le rôle rendu est celui de la clé ([RoleEspace.ETUDIANT] : inscrit, pas membre). */
+    suspend fun rejoindre(cle: String): EspaceApi
 }
 
 /** [ServiceMembres] sur l'API du serveur (`/workspaces/{id}/members` et `/invitations`). */
@@ -121,14 +181,39 @@ class ClientMembres(private val api: AppelApi) : ServiceMembres {
     override suspend fun cles(espaceId: String): List<CleInvitation> =
             lire("GET", "/workspaces/${s(espaceId)}/invitations", ReponseCles.serializer()).invitations
 
-    override suspend fun creerCle(espaceId: String, role: String, expireLe: String, utilisations: Int): CleInvitation = lire(
+    override suspend fun creerCle(espaceId: String, role: String, expireLe: String, utilisations: Int, courriel: String?): CleInvitation = lire(
             "POST", "/workspaces/${s(espaceId)}/invitations", CleInvitation.serializer(),
-            buildJsonObject { put("role", role); put("expiresAt", expireLe); put("maxUses", utilisations) }.toString()
+            buildJsonObject { put("role", role); put("expiresAt", expireLe); put("maxUses", utilisations); courriel?.let { put("email", it) } }.toString()
     )
 
     override suspend fun revoquerCle(espaceId: String, cleId: String) {
         api.appelJson("DELETE", "/workspaces/${s(espaceId)}/invitations/${s(cleId)}", null)
     }
+
+    override suspend fun apercu(espaceId: String): ApercuEspace =
+            lire("GET", "/workspaces/${s(espaceId)}/overview", ReponseApercu.serializer()).overview
+
+    override suspend fun journal(espaceId: String, avant: Long?): List<EntreeJournalEspace> =
+            lire("GET", "/workspaces/${s(espaceId)}/log" + (avant?.let { "?before=$it" } ?: ""), ReponseJournal.serializer()).entries
+
+    override suspend fun etudiants(espaceId: String): List<EtudiantInscrit> =
+            lire("GET", "/workspaces/${s(espaceId)}/students", ReponseEtudiants.serializer()).students
+
+    override suspend fun retirerEtudiant(espaceId: String, userId: String) {
+        api.appelJson("DELETE", "/workspaces/${s(espaceId)}/students/${s(userId)}", null)
+    }
+
+    override suspend fun rejoindre(cle: String): EspaceApi =
+            lire("POST", "/invitations/redeem", ReponseEntree.serializer(), buildJsonObject { put("key", cle.trim()) }.toString()).workspace
+
+    @Serializable
+    private data class ReponseApercu(val overview: ApercuEspace = ApercuEspace())
+
+    @Serializable
+    private data class ReponseJournal(val entries: List<EntreeJournalEspace> = emptyList())
+
+    @Serializable
+    private data class ReponseEntree(val workspace: EspaceApi)
 
     @Serializable
     private data class ReponseEspaces(val workspaces: List<EspaceApi> = emptyList())
