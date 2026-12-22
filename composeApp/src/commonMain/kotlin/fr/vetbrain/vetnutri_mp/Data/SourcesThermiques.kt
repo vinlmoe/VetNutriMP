@@ -21,7 +21,7 @@ data class PublicationThermique(
 
     val reference: String
         get() = listOf(auteurs, annee?.toString() ?: "", titre, revue, doi?.let { "doi:$it" } ?: "", adresse)
-                .filter { it.isNotBlank() }.joinToString(". ")
+                .filter { it.isNotBlank() }.joinToString(". ") { it.trimEnd('.') }
 
     fun versBiblioRef(uuid: String, commentaire: String): BiblioRef =
             BiblioRef(uuid = uuid, firstAuthor = auteurs.substringBefore(',').ifBlank { revue }, year = annee ?: BiblioRef.EMPTY.year, completeRef = reference, comments = commentaire)
@@ -37,7 +37,11 @@ enum class LectureSource {
     CITATION
 }
 
-enum class ParametreCinetique { D, Z, EXTRUSION }
+enum class ParametreCinetique {
+    D, Z, EXTRUSION,
+    /** Perte saisie à la place du calcul. */
+    PERTE
+}
 
 /**
  * Ce qu'une publication dit d'un nutriment. [parametres] : constantes proposées qui en viennent ;
@@ -56,7 +60,7 @@ data class AppuiPublication(
 data class TraceConstante(
         val nutriment: String,
         val parametre: ParametreCinetique,
-        /** Valeur utilisée ; null : pas de perte à la chaleur seule. */
+        /** Valeur utilisée ; null : pas de perte à la chaleur seule, ou pertes saisies étape par étape. */
         val valeur: Double?,
         /** Valeur proposée par l'application ; null si le nutriment n'est pas dans la liste proposée. */
         val proposee: Double?,
@@ -168,7 +172,8 @@ object SourcesThermiques {
     /**
      * Ce qui justifie chaque constante de [c]. Une valeur que l'utilisateur a changée n'est plus
      * celle de la publication : elle ne s'appuie que sur la référence qu'il a citée. Une constante
-     * sans effet (pas de D, donc pas de z ; pas de perte d'extrusion) n'est pas listée.
+     * sans effet (pas de D, donc pas de z ; pas de perte d'extrusion) n'est pas listée. Une perte
+     * totale saisie remplace toutes les constantes ; des pertes saisies par étape s'y ajoutent.
      */
     fun traces(c: CinetiqueNutriment, bibliographie: Map<String, BiblioRef> = emptyMap()): List<TraceConstante> {
         val defaut = CinetiqueNutriment.PAR_DEFAUT.firstOrNull { it.nutriment == c.nutriment }
@@ -179,6 +184,8 @@ object SourcesThermiques {
                 citation, c.note
         )
         return buildList {
+            if (c.perteSaisie) add(trace(ParametreCinetique.PERTE, c.perteTotale.takeIf { c.mode == ModePerte.TOTALE }, null, false))
+            if (c.mode == ModePerte.TOTALE) return@buildList
             if (c.dReference != null) {
                 // D ne vaut qu'avec sa température de référence
                 add(trace(ParametreCinetique.D, c.dReference, defaut?.dReference,

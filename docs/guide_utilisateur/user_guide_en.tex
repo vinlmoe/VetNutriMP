@@ -1063,7 +1063,8 @@ In the multi-ration exploration, choose \ui{Make a complete food} at the top of 
         the previous steps. Choose the formula: \ui{Close to a recipe}, \ui{Lowest cost} or \ui{Fixed recipe}.
   \item \ui{Process}: start from a typical process (kibble, sterilised wet food, pasteurised fresh food, pellets), then
         adjust each step to your plant.
-  \item \ui{Losses}: the heat sensitivity of each nutrient, which you can change, and the origin of each value.
+  \item \ui{Losses}: the loss of each nutrient. \ui{Calculated} starts from its heat sensitivity, which you can change;
+        use \ui{Total loss} or \ui{By step} if you have measured it. The origin of each value is shown.
   \item \ui{Calculate the formula}.
 \end{enumerate}
 
@@ -1071,12 +1072,14 @@ In the multi-ration exploration, choose \ui{Make a complete food} at the top of 
 
 \begin{description}[style=nextline,leftmargin=0pt,itemsep=4pt]
   \item[\ui{Formula}] Shares and masses to weigh, thresholds not met and warnings. \ui{Save as a food\dots} creates a
-        complete food, losses deducted, ready to use in a ration.
+        complete food, losses deducted, ready to use in a ration. \ui{Export the food\dots} gives it as a VetNutri file
+        (to import on another computer), a spreadsheet or a printable sheet.
   \item[\ui{Flow diagram}] The steps, the materials that enter, water added or evaporated, mass and moisture between
         two steps.
   \item[\ui{Temperatures}] The curves of the medium and the product, the share of each nutrient kept, and the
         cumulative effect of a sterilisation (F0) or a pasteurisation. Hover over a curve to read the values.
-  \item[\ui{Losses}] The content before and after processing; tap a nutrient to see the loss at each step.
+  \item[\ui{Losses}] The content before and after processing; tap a nutrient to see the loss at each step. The
+        pencil replaces the loss of a nutrient with your own and recalculates the formula.
   \item[\ui{Compliance}] The product fed alone, for each weight and each~K.
   \item[\ui{Publications}] The paper behind each constant, what it says and what was read of it. A value you change has
         no source until you cite a reference in the \ui{Losses} tab. The \ui{Copy to my bibliography} button adds

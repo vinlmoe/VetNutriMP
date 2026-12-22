@@ -81,7 +81,10 @@ data class CinetiqueJson(
         val fiabilite: String = FiabiliteCinetique.SAISIE.name,
         val active: Boolean = true,
         val biblioRefId: String? = null,
-        val note: String = ""
+        val note: String = "",
+        val modePerte: String = ModePerte.CALCULEE.name,
+        val perteTotale: Double? = null,
+        val pertesEtapes: Map<String, Double> = emptyMap()
 )
 
 /**
@@ -154,7 +157,7 @@ fun ParametresFabrication.versJson(): FabricationJson =
                 },
                 cinetiques = cinetiques.map {
                     CinetiqueJson(it.nutriment, it.dReference.fini(), it.temperatureReference.fini(), it.z.fini(), it.perteExtrusion.fini(), it.fiabilite.name, it.active,
-                            it.biblioRefId, it.note)
+                            it.biblioRefId, it.note, it.mode.name, it.perteTotale.fini(), it.pertesEtapes.filterValues { v -> v.isFinite() })
                 },
                 mode = mode.name,
                 energie = energie.name,
@@ -194,7 +197,8 @@ fun FabricationJson.versParametres(aliments: Map<String, AlimentEv>, referencesC
                 CinetiqueNutriment(
                         c.nutriment, c.dReference, c.temperatureReference ?: Double.NaN, c.z ?: Double.NaN, c.perteExtrusion ?: Double.NaN,
                         FiabiliteCinetique.entries.firstOrNull { it.name == c.fiabilite } ?: FiabiliteCinetique.SAISIE, c.active,
-                        c.biblioRefId, c.note
+                        c.biblioRefId, c.note,
+                        ModePerte.entries.firstOrNull { it.name == c.modePerte } ?: ModePerte.CALCULEE, c.perteTotale, c.pertesEtapes
                 )
             },
             mode = ModeFormule.entries.firstOrNull { it.name == mode } ?: defaut.mode,

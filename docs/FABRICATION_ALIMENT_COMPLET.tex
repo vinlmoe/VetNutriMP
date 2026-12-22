@@ -33,7 +33,8 @@ donné seul. Il part de matières premières et rend :
   \item la publication d'où vient chaque constante de perte.
 \end{itemize}
 
-Le produit fini s'enregistre comme un aliment complet ordinaire, pertes déduites. Il sert ensuite dans les rations.
+Le produit fini s'enregistre comme un aliment complet ordinaire, pertes déduites. Il sert ensuite dans les rations. Il
+s'exporte aussi sans être enregistré (section~\ref{sec:export}).
 
 \textbf{Portée.} C'est un outil de formulation et d'enseignement. Il ne valide ni un barème de stérilisation, ni une
 étiquette : un barème se valide par des mesures au point le plus froid du produit, une teneur par un dosage.
@@ -148,6 +149,29 @@ Lysine (inactive)        & 800  & 121,1 & 21   & 0  & sans source \\
 \end{tabular}
 \end{table}
 
+\subsection{Pertes saisies}
+
+La perte d'un nutriment se saisit à la place du calcul, dans l'onglet \lib{Pertes} des réglages ou avec le crayon de
+l'onglet \lib{Pertes} des résultats (la formule est alors recalculée). Trois modes, pour chaque nutriment :
+\begin{description}
+  \item[Calculée] la formule ci-dessus ;
+  \item[Perte totale] la perte $p$ entre le mélange de départ et le produit fini, par exemple dosée avant et après. Elle
+        se répartit entre les étapes en proportion du logarithme des pertes calculées :
+        \[
+          r_e = (1 - p)^{w_e}, \qquad w_e = \frac{\ln c_e}{\sum_k \ln c_k},
+        \]
+        où $c_e$ est la fraction que l'étape~$e$ conserverait d'après le calcul. Le produit des~$r_e$ vaut $1-p$. Sans
+        perte calculée (nutriment tenu pour stable), toute la perte va à l'étape où le produit est le plus chaud ;
+  \item[Par étape] la perte de ce qui entre dans l'étape. Une étape laissée vide garde sa perte calculée.
+\end{description}
+
+La perte totale s'entend pour une matière présente dès la première étape : une matière ajoutée ensuite ne subit que les
+étapes restantes. Dans une étape, la courbe de rétention suit l'allure de la perte calculée, à défaut la durée. Une perte
+saisie n'a pas de publication : elle s'appuie sur la référence citée par l'utilisateur. Retirer une étape retire ses
+pertes saisies ; changer de procédé type revient au calcul pour les nutriments saisis par étape, avec un message. L'eau,
+l'énergie, les rapports et les sommes d'acides aminés ne se saisissent pas. Une perte de protéines ou de matières grasses
+ne change pas la masse du produit.
+
 \section{Provenance des constantes}
 
 Chaque constante est reliée aux publications d'où elle vient (\code{Data/SourcesThermiques}). L'onglet
@@ -197,6 +221,20 @@ La constante $z$ de la vitamine~E n'a pas de source : 25~\textdegree C est un ch
 Rien n'a été trouvé pour la lysine disponible, l'EPA, le DHA, la taurine et la niacine : aucune perte n'est proposée
 d'office pour eux.
 
+\section{Export du produit fini}
+\label{sec:export}
+
+Trois formats, depuis l'onglet \lib{Formule}, sans rien écrire dans la base :
+\begin{itemize}
+  \item \textbf{fichier VetNutri} (JSON) : l'aliment et les publications citées, à importer dans une autre installation ;
+  \item \textbf{tableur} (CSV) : une ligne au format de l'import CSV des aliments, sans la bibliographie ;
+  \item \textbf{fiche imprimable} (PDF) : ingrédients, composition pour 100~g et pour 1000~kcal, part conservée, quantités
+        par jour, étapes de fabrication, seuils non respectés, avertissements et pertes saisies par l'utilisateur.
+\end{itemize}
+
+Exporté plusieurs fois sous le même nom, ou enregistré puis exporté, l'aliment garde le même identifiant : le réimporter
+met la fiche à jour au lieu d'en créer une seconde. La fiche de fabrication (CSV) reste un export à part, plus détaillé.
+
 \section{Limites}
 
 \begin{itemize}
@@ -220,6 +258,7 @@ d'office pour eux.
   \item \code{Data/FabricationAliment.kt} : \code{FabricantAliment.fabriquer}, produit fini, conformité, avis ;
   \item \code{Data/SourcesThermiques.kt} : publications, constats, provenance de chaque constante ;
   \item \code{Data/FabricationEnregistree.kt} : fabrication enregistrée (identifiants et réglages, pas les résultats) ;
+  \item \code{ViewModel/ExportAlimentFini.kt} : exports du produit fini ;
   \item \code{ViewModel/FabricationAlimentViewModel.kt} et \code{View/Fabrication*.kt} : écran.
 \end{itemize}
 

@@ -1,6 +1,10 @@
 package fr.vetbrain.vetnutri_mp.Data
 
 import fr.vetbrain.vetnutri_mp.Enumer.AAEnum
+import fr.vetbrain.vetnutri_mp.Enumer.Nutrient
+import fr.vetbrain.vetnutri_mp.Enumer.NutrientAnalysis
+import fr.vetbrain.vetnutri_mp.Enumer.NutrientEnergy
+import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
 import fr.vetbrain.vetnutri_mp.Utils.genUUID
 import kotlin.math.abs
@@ -214,10 +218,21 @@ enum class FiabiliteCinetique {
     SAISIE
 }
 
+/** Comment la perte d'un nutriment est connue. */
+enum class ModePerte {
+    /** Calculée par la cinétique et la perte d'extrusion. */
+    CALCULEE,
+    /** Perte totale saisie (dosage avant et après fabrication), répartie comme la perte calculée. */
+    TOTALE,
+    /** Perte saisie à certaines étapes ; les autres restent calculées. */
+    PAR_ETAPE
+}
+
 /**
  * Destruction d'un nutriment : premier ordre, D (min pour perdre 90 % à [temperatureReference]) et
  * z (°C qui divisent D par 10). [perteExtrusion] (%) s'ajoute à chaque étape d'extrusion :
- * cisaillement et oxydation, que la chaleur seule n'explique pas.
+ * cisaillement et oxydation, que la chaleur seule n'explique pas. Une perte saisie ([mode]) prend
+ * la place du calcul.
  */
 data class CinetiqueNutriment(
         /** Label du nutriment. */
@@ -232,17 +247,41 @@ data class CinetiqueNutriment(
         /** Référence de la bibliographie de l'application citée pour une valeur saisie. */
         val biblioRefId: String? = null,
         /** Précision libre sur l'origine de la valeur (dosage, page, conditions). */
-        val note: String = ""
+        val note: String = "",
+        val mode: ModePerte = ModePerte.CALCULEE,
+        /** Perte (%) d'une matière présente dès la première étape, pour [ModePerte.TOTALE]. */
+        val perteTotale: Double? = null,
+        /** Perte (%) de ce qui entre dans l'étape, par identifiant d'étape, pour [ModePerte.PAR_ETAPE]. */
+        val pertesEtapes: Map<String, Double> = emptyMap()
 ) {
-    val valable: Boolean
+    val constantesValables: Boolean
         get() = (dReference == null || (dReference.isFinite() && dReference > 0.0)) &&
                 z.isFinite() && z > 0.0 && temperatureReference.isFinite() &&
                 perteExtrusion.isFinite() && perteExtrusion in 0.0..100.0
 
-    /** Fraction conservée par chaque étape (1 = aucune perte). */
-    fun retentions(profil: ProfilThermique): DoubleArray {
+    val valable: Boolean
+        get() = when (mode) {
+            ModePerte.CALCULEE -> constantesValables
+            // Les constantes ne servent qu'à répartir la perte : sans elles, elle va à l'étape la plus chaude
+            ModePerte.TOTALE -> perteTotale != null && perteTotale.isFinite() && perteTotale in 0.0..100.0
+            ModePerte.PAR_ETAPE -> constantesValables && pertesEtapes.values.all { it.isFinite() && it in 0.0..100.0 }
+        }
+
+    /** Une perte saisie remplace le calcul, au moins à une étape. */
+    val perteSaisie: Boolean
+        get() = mode == ModePerte.TOTALE || (mode == ModePerte.PAR_ETAPE && pertesEtapes.isNotEmpty())
+
+    /** Peut faire perdre quelque chose : les autres n'ont pas de courbe à montrer. */
+    val agit: Boolean
+        get() = active && valable && (perteSaisie || dReference != null || perteExtrusion > 0.0)
+
+    /** La même cinétique sans perte saisie. */
+    fun calculee(): CinetiqueNutriment = copy(mode = ModePerte.CALCULEE, perteTotale = null, pertesEtapes = emptyMap())
+
+    /** Fraction conservée par chaque étape selon les seules constantes. */
+    private fun retentionsCalculees(profil: ProfilThermique): DoubleArray {
         val n = profil.etapes.size
-        if (!active || !valable) return DoubleArray(n) { 1.0 }
+        if (!constantesValables) return DoubleArray(n) { 1.0 }
         val equivalents = dReference?.let { profil.tempsEquivalents(temperatureReference, z) }
         return DoubleArray(n) { i ->
             val chaleur = if (dReference == null || equivalents == null) 1.0 else 10.0.pow(-equivalents[i] / dReference)
@@ -250,40 +289,84 @@ data class CinetiqueNutriment(
         }
     }
 
+    /** Fraction conservée par chaque étape (1 = aucune perte). */
+    fun retentions(profil: ProfilThermique): DoubleArray {
+        val n = profil.etapes.size
+        if (!active || !valable) return DoubleArray(n) { 1.0 }
+        val calculees = retentionsCalculees(profil)
+        return when (mode) {
+            ModePerte.CALCULEE -> calculees
+            ModePerte.PAR_ETAPE -> DoubleArray(n) { i -> pertesEtapes[profil.etapes[i].id]?.let { 1.0 - it / 100.0 } ?: calculees[i] }
+            ModePerte.TOTALE -> {
+                val reste = 1.0 - (perteTotale ?: 0.0) / 100.0
+                // Chaque étape garde sa part de la perte calculée (sur une échelle logarithmique, où
+                // les pertes successives s'ajoutent)
+                val poids = DoubleArray(n) { -ln(calculees[it].coerceAtLeast(PRESQUE_RIEN)) }
+                val total = poids.sum()
+                val laPlusChaude = if (n == 0) -1 else (0 until n).maxByOrNull { profil.temperatureMax(it) } ?: 0
+                DoubleArray(n) { i ->
+                    val part = if (total > 1e-9) poids[i] / total else if (i == laPlusChaude) 1.0 else 0.0
+                    reste.pow(part)
+                }
+            }
+        }
+    }
+
     /**
      * Fraction conservée à chaque point de la courbe, pour une matière présente dès l'étape
-     * [depuis]. La perte d'extrusion est répartie sur la durée de l'étape.
+     * [depuis]. Dans une étape, une perte saisie suit l'allure de la perte calculée ; la perte
+     * d'extrusion, ou une perte que rien n'explique, se répartit sur la durée de l'étape.
      */
     fun courbeRetention(profil: ProfilThermique, depuis: Int = 0): DoubleArray {
         val points = profil.points
         val resultat = DoubleArray(points.size) { 1.0 }
         if (!active || !valable) return resultat
-        val equivalents = dReference?.let { profil.cumulEquivalent(temperatureReference, z) }
-        val reste = 1.0 - perteExtrusion / 100.0
-        var chaleurAvant = 0.0
-        var mecanique = 1.0
+        val finales = retentions(profil)
+        val calculees = retentionsCalculees(profil)
+        val equivalents = if (constantesValables) dReference?.let { profil.cumulEquivalent(temperatureReference, z) } else null
+        val resteExtrusion = if (constantesValables) 1.0 - perteExtrusion / 100.0 else 1.0
+        var avant = 1.0
+        var debut = 0.0
         for (i in points.indices) {
             val p = points[i]
-            if (p.etape < depuis) {
-                chaleurAvant = equivalents?.get(i) ?: 0.0
-                continue
+            if (i == 0 || points[i - 1].etape != p.etape) {
+                if (i > 0 && points[i - 1].etape >= depuis) avant *= finales[points[i - 1].etape]
+                debut = equivalents?.get(i) ?: 0.0
             }
-            if (i > 0 && points[i - 1].etape in depuis until p.etape && profil.etapes[points[i - 1].etape].type.cisaillement)
-                mecanique *= reste
+            if (p.etape < depuis) continue
             val etape = profil.etapes[p.etape]
-            val enCours = if (!etape.type.cisaillement) 1.0 else {
-                val duree = etape.dureeTotale
-                val part = if (duree <= 0.0) 1.0 else ((p.temps - profil.bornes[p.etape]) / duree).coerceIn(0.0, 1.0)
-                if (reste <= 0.0) (if (part > 0.0) 0.0 else 1.0) else reste.pow(part)
+            val duree = etape.dureeTotale
+            val temps = if (duree <= 0.0) 1.0 else ((p.temps - profil.bornes[p.etape]) / duree).coerceIn(0.0, 1.0)
+            fun auCoursDuTemps(reste: Double) = if (reste <= 0.0) (if (temps > 0.0) 0.0 else 1.0) else reste.pow(temps)
+            val chaleur = if (dReference == null || equivalents == null) 1.0 else 10.0.pow(-(equivalents[i] - debut) / dReference)
+            val calculee = chaleur * if (etape.type.cisaillement) auCoursDuTemps(resteExtrusion) else 1.0
+            val finale = finales[p.etape]
+            val poids = -ln(calculees[p.etape].coerceAtLeast(PRESQUE_RIEN))
+            val enCours = when {
+                finale == calculees[p.etape] -> calculee
+                poids <= 1e-9 || finale <= 0.0 -> auCoursDuTemps(finale)
+                else -> finale.pow(-ln(calculee.coerceAtLeast(PRESQUE_RIEN)) / poids)
             }
-            val chaleur = if (dReference == null || equivalents == null) 1.0
-            else 10.0.pow(-(equivalents[i] - chaleurAvant) / dReference)
-            resultat[i] = chaleur * mecanique * enCours
+            resultat[i] = avant * enCours
         }
         return resultat
     }
 
     companion object {
+        /** Reste au-dessous duquel un nutriment est compté comme entièrement détruit. */
+        private const val PRESQUE_RIEN = 1e-300
+
+        /** Perte totale (%) d'une matière présente dès la première étape. */
+        fun perteCumulee(retentions: DoubleArray): Double = 100.0 * (1.0 - retentions.fold(1.0) { r, e -> r * e })
+
+        /**
+         * Un nutriment dont la perte se saisit : ni eau, ni énergie (calculée), ni rapport, ni
+         * somme (méthionine + cystéine suit ses deux acides aminés).
+         */
+        fun perteModifiable(nutriment: Nutrient): Boolean =
+                nutriment != NutrientMain.ENERGIE && nutriment != NutrientMain.HUMIDITE && nutriment != NutrientMain.DM &&
+                        nutriment !is NutrientEnergy && nutriment !is NutrientAnalysis
+
         /**
          * Paramètres proposés, tous modifiables. Ils viennent d'autres aliments et d'autres
          * conditions que le procédé simulé : ils donnent un ordre de grandeur, pas une garantie.

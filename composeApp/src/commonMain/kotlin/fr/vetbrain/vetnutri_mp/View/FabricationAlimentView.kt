@@ -39,20 +39,18 @@ import fr.vetbrain.vetnutri_mp.Data.BiblioRef
 import fr.vetbrain.vetnutri_mp.Data.CinetiqueNutriment
 import fr.vetbrain.vetnutri_mp.Data.ErreurEtape
 import fr.vetbrain.vetnutri_mp.Data.EtapeFabrication
-import fr.vetbrain.vetnutri_mp.Data.FiabiliteCinetique
 import fr.vetbrain.vetnutri_mp.Data.MatiereSaisie
 import fr.vetbrain.vetnutri_mp.Data.ModeEnergie
 import fr.vetbrain.vetnutri_mp.Data.ModeFormule
 import fr.vetbrain.vetnutri_mp.Data.ParametresFabrication
 import fr.vetbrain.vetnutri_mp.Data.ProcedeType
+import fr.vetbrain.vetnutri_mp.Data.ProfilThermique
 import fr.vetbrain.vetnutri_mp.Data.TypeEtape
 import fr.vetbrain.vetnutri_mp.Data.erreursEtape
 import fr.vetbrain.vetnutri_mp.Data.humiditeMatiere
 import fr.vetbrain.vetnutri_mp.Data.nomTraduitNutriment
 import fr.vetbrain.vetnutri_mp.Data.rangEtape
-import fr.vetbrain.vetnutri_mp.Data.estNutrimentAnalysisRatio
 import fr.vetbrain.vetnutri_mp.Enumer.Espece
-import fr.vetbrain.vetnutri_mp.Enumer.NutrientEnergy
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientResolver
 import fr.vetbrain.vetnutri_mp.Localization.translate
@@ -472,12 +470,13 @@ internal fun nomNutriment(label: String): String = FabricationAlimentViewModel.n
 private fun OngletCinetiques(viewModel: FabricationAlimentViewModel, p: ParametresFabrication) {
     val revision by viewModel.revision.collectAsState()
     val bibliographie by viewModel.bibliographie.collectAsState()
+    val profil by viewModel.profil.collectAsState()
     var ouverte by remember { mutableStateOf<String?>(null) }
 
     TitreSection(translate("fabrication.pertes"), aide = translate("fabrication.pertesAide"))
     Bandeau(translate("fabrication.pertesLimites"), AmbreAvertissement, Icons.Default.Warning)
     p.cinetiques.forEach { c ->
-        CarteCinetique(viewModel, c, revision, bibliographie, ouverte == c.nutriment) { ouverte = if (ouverte == c.nutriment) null else c.nutriment }
+        CarteCinetique(viewModel, c, profil, revision, bibliographie, ouverte == c.nutriment) { ouverte = if (ouverte == c.nutriment) null else c.nutriment }
     }
     val presents = p.cinetiques.map { it.nutriment }.toSet()
     DropdownField(
@@ -485,10 +484,7 @@ private fun OngletCinetiques(viewModel: FabricationAlimentViewModel, p: Parametr
             selectedValue = null,
             options = remember(presents) {
                 NutrientResolver.getAllNutrientLabels().mapNotNull { NutrientResolver.AllNutrientResolver(it) }
-                        .filter {
-                            it.label !in presents && it != NutrientMain.ENERGIE && it != NutrientMain.HUMIDITE && it != NutrientMain.DM &&
-                                    it !is NutrientEnergy && !estNutrimentAnalysisRatio(it)
-                        }
+                        .filter { it.label !in presents && CinetiqueNutriment.perteModifiable(it) }
                         .distinctBy { it.label }.sortedBy { nomTraduitNutriment(it) }
             },
             onValueChange = {
@@ -506,7 +502,7 @@ private fun OngletCinetiques(viewModel: FabricationAlimentViewModel, p: Parametr
 }
 
 @Composable
-private fun CarteCinetique(viewModel: FabricationAlimentViewModel, c: CinetiqueNutriment, revision: Int, bibliographie: List<BiblioRef>, ouverte: Boolean, onBasculer: () -> Unit) {
+private fun CarteCinetique(viewModel: FabricationAlimentViewModel, c: CinetiqueNutriment, profil: ProfilThermique?, revision: Int, bibliographie: List<BiblioRef>, ouverte: Boolean, onBasculer: () -> Unit) {
     val cle = "${c.nutriment}-$revision"
     fun modifier(transformation: (CinetiqueNutriment) -> CinetiqueNutriment) = viewModel.modifierCinetique(c.nutriment, transformation)
 
@@ -519,11 +515,7 @@ private fun CarteCinetique(viewModel: FabricationAlimentViewModel, c: CinetiqueN
                 Column(Modifier.weight(1f)) {
                     Text(nomNutriment(c.nutriment), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (c.active) Color.Unspecified else couleurDiscrete())
                     Text(
-                            listOfNotNull(
-                                    c.dReference?.let { translate("fabrication.dResume", nombre(it, 1), nombre(c.temperatureReference, 1), nombre(c.z, 1)) },
-                                    if (c.perteExtrusion > 0.0) translate("fabrication.extrusionResume", nombre(c.perteExtrusion, 0)) else null,
-                                    translate("fabrication.fiabilite.${c.fiabilite.name}")
-                            ).joinToString(" · "),
+                            resumePerte(c),
                             fontSize = 11.sp, color = couleurDiscrete()
                     )
                 }
@@ -533,23 +525,7 @@ private fun CarteCinetique(viewModel: FabricationAlimentViewModel, c: CinetiqueN
             if (!ouverte) return@Column
             Divider()
             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ChampMesure(translate("fabrication.d"), c.dReference, cle, Modifier.weight(1f), facultatif = true, invalide = !c.valable) { v ->
-                        modifier { it.copy(dReference = v) }
-                    }
-                    ChampMesure(translate("fabrication.tRef"), c.temperatureReference, cle, Modifier.weight(1f)) { v ->
-                        modifier { it.copy(temperatureReference = v ?: Double.NaN) }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ChampMesure(translate("fabrication.z"), c.z, cle, Modifier.weight(1f), invalide = !c.valable) { v -> modifier { it.copy(z = v ?: Double.NaN) } }
-                    ChampMesure(translate("fabrication.perteExtrusion"), c.perteExtrusion, cle, Modifier.weight(1f), invalide = !c.valable) { v ->
-                        modifier { it.copy(perteExtrusion = v ?: Double.NaN) }
-                    }
-                }
-                Aide(translate("fabrication.dAide"))
-                if (c.fiabilite != FiabiliteCinetique.SAISIE) Aide(translate("fabrication.fiabilite.${c.fiabilite.name}.aide"))
-                OrigineConstantes(c, bibliographie, cle, ::modifier)
+                EditeurPerte(c, profil, bibliographie, cle, ::modifier)
                 TextButton(onClick = { viewModel.retirerCinetique(c.nutriment) }) {
                     Text(translate("multiration.retirer"), fontSize = 12.sp, color = MaterialTheme.colors.error)
                 }

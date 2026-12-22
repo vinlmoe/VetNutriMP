@@ -26,6 +26,7 @@ import fr.vetbrain.vetnutri_mp.Data.AppuiPublication
 import fr.vetbrain.vetnutri_mp.Data.BiblioRef
 import fr.vetbrain.vetnutri_mp.Data.CinetiqueNutriment
 import fr.vetbrain.vetnutri_mp.Data.LectureSource
+import fr.vetbrain.vetnutri_mp.Data.ParametreCinetique
 import fr.vetbrain.vetnutri_mp.Data.ParametresFabrication
 import fr.vetbrain.vetnutri_mp.Data.PublicationThermique
 import fr.vetbrain.vetnutri_mp.Data.SourcesThermiques
@@ -44,7 +45,8 @@ private fun nomConstante(t: TraceConstante): String =
 
 @Composable
 private fun valeurConstante(t: TraceConstante): String =
-        translate("fabrication.parametre.${t.parametre.name}.valeur", nombre(t.valeur ?: Double.NaN, 1))
+        if (t.parametre == ParametreCinetique.PERTE && t.valeur == null) translate("fabrication.parametre.PERTE.etapes")
+        else translate("fabrication.parametre.${t.parametre.name}.valeur", nombre(t.valeur ?: Double.NaN, 1))
 
 @Composable
 private fun LienPublication(p: PublicationThermique) {

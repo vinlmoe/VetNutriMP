@@ -71,6 +71,21 @@ class SourcesThermiquesTest {
     }
 
     @Test
+    fun perteSaisie_remplaceLesSourcesEtSeJustifieParUneReference() {
+        val dosage = BiblioRef(uuid = "ref", firstAuthor = "Labo", year = 2026, completeRef = "Rapport de dosage")
+        val totale = defaut(NutrientVitam.VITB1).copy(mode = ModePerte.TOTALE, perteTotale = 40.0)
+        val t = SourcesThermiques.traces(totale).single()
+        assertEquals(ParametreCinetique.PERTE to 40.0, t.parametre to t.valeur)
+        assertTrue(t.sansSource)
+        assertFalse(SourcesThermiques.traces(totale.copy(biblioRefId = "ref"), mapOf("ref" to dosage)).single().sansSource)
+        // Par étape, les constantes des autres étapes gardent leurs publications
+        val parEtape = SourcesThermiques.traces(defaut(NutrientVitam.VITB1).copy(mode = ModePerte.PAR_ETAPE, pertesEtapes = mapOf("a" to 5.0)))
+        assertEquals(ParametreCinetique.PERTE, parEtape.first().parametre)
+        assertNull(parEtape.first().valeur)
+        assertTrue(parEtape.drop(1).isNotEmpty() && parEtape.drop(1).none { it.sansSource })
+    }
+
+    @Test
     fun nutrimentAjoute_estSansSource() {
         val traces = SourcesThermiques.traces(CinetiqueNutriment("inconnu", dReference = 500.0))
         assertEquals(listOf(ParametreCinetique.D, ParametreCinetique.Z), traces.map { it.parametre })

@@ -171,6 +171,13 @@ enregistrée : `Data/FabricationEnregistree.kt`, dans `MULTI_RATION_EXPLORATIONS
 (`fabrication.source.<cle>` = ce qu'elle dit, `LectureSource` = ce qui en a été lu). Une constante changée ou ajoutée :
 corriger l'appui, le texte et le document ; ne jamais deviner une donnée bibliographique (champ vide). Une valeur
 modifiée par l'utilisateur perd sa source ; il cite une référence de la bibliographie (`biblioRefId`).
+**Pertes saisies** : `CinetiqueNutriment.mode` (`ModePerte` : `CALCULEE`, `TOTALE` répartie comme le calcul, `PAR_ETAPE` par
+identifiant d'étape) ; `retentions` et `courbeRetention` finissent sur la valeur saisie ; `perteModifiable` exclut eau,
+énergie, rapports et sommes. Éditeur commun `View/FabricationPertesView.EditeurPerte` (réglages et crayon des résultats,
+`appliquerPerte`). Étape retirée ou procédé changé : ses pertes saisies partent (`qualifier`).
+**Export du produit fini** : `ViewModel/ExportAlimentFini.kt` (`FormatAlimentFini` : JSON `ApiEnvelope` réimportable, CSV
+d'`AlimentExcelService`, PDF `DocumentType.FICHE_ALIMENT`), préparé par `preparerExport` sans écrire dans la base ; même
+identifiant d'un export à l'autre. La fiche dit toujours les seuils non respectés et les teneurs partielles.
 `Utils/LinearProgrammingSolver` est partagé avec `RationConstraintAdjuster` : pas de Big-M, tableau recalculé tous les
 40 pivots. Tests : `ProcedeThermiqueTest`, `FabricationAlimentTest`, `FabricationEnregistreeTest`,
 `SourcesThermiquesTest`, `FabricationAlimentViewModelTest`, `LinearProgrammingSolverTest`.

@@ -25,6 +25,8 @@ import fr.vetbrain.vetnutri_mp.Data.FiabiliteCinetique
 import fr.vetbrain.vetnutri_mp.Data.MatierePremiere
 import fr.vetbrain.vetnutri_mp.Data.MatiereSaisie
 import fr.vetbrain.vetnutri_mp.Data.ModeFormule
+import fr.vetbrain.vetnutri_mp.Data.ModePerte
+import fr.vetbrain.vetnutri_mp.Data.ParametreCinetique
 import fr.vetbrain.vetnutri_mp.Data.ParametresExploration
 import fr.vetbrain.vetnutri_mp.Data.ParametresFabrication
 import fr.vetbrain.vetnutri_mp.Data.ProcedeFabrication
@@ -142,6 +144,12 @@ class FabricationAlimentViewModel(
 
     private var calcul: Job? = null
 
+    /** Identifiant du produit affiché, par nom, quand il s'exporte sans avoir été enregistré. */
+    private val uuidExports = mutableMapOf<String, String>()
+
+    /** Identifiants donnés aux publications absentes de la bibliographie : les mêmes d'un export à l'autre. */
+    private val uuidPublications = mutableMapOf<String, String>()
+
     /** Tant que rien n'est saisi, les animaux sont ceux de l'exploration. */
     fun ouvrir(exploration: ParametresExploration) {
         val p = _parametres.value
@@ -240,10 +248,19 @@ class FabricationAlimentViewModel(
     /** Remplace les étapes par celles d'un procédé type et réaffecte les matières premières. */
     fun choisirProcede(type: ProcedeType) {
         val procede = procedeType(type)
+        // Une perte saisie par étape n'a plus de sens quand les étapes changent toutes
+        val perdues = _parametres.value.cinetiques.filter { it.mode == ModePerte.PAR_ETAPE && it.perteSaisie }
         modifier { p ->
-            p.copy(procede = procede, matieres = p.matieres.map { it.copy(etapeId = etapeProposee(it.aliment, procede.etapes)) })
+            p.copy(
+                    procede = procede,
+                    matieres = p.matieres.map { it.copy(etapeId = etapeProposee(it.aliment, procede.etapes)) },
+                    cinetiques = p.cinetiques.map {
+                        if (it.mode == ModePerte.PAR_ETAPE) qualifier(it, it.calculee()) else it.copy(pertesEtapes = emptyMap())
+                    }
+            )
         }
         _revision.update { it + 1 }
+        if (perdues.isNotEmpty()) _message.value = translate("fabrication.message.pertesEtapesRetirees", perdues.joinToString { nomNutrimentDe(it.nutriment) })
     }
 
     /** Procédé type encore intact, ou null si une étape a été changée. */
@@ -270,12 +287,13 @@ class FabricationAlimentViewModel(
         else etapes.toMutableList().apply { add(vers, removeAt(de)) }
     }
 
-    /** Les matières d'une étape retirée reviennent à la première. */
+    /** Les matières d'une étape retirée reviennent à la première ; ses pertes saisies partent avec elle. */
     fun retirerEtape(id: String) = modifier { p ->
         val etapes = p.procede.etapes.filterNot { it.id == id }
         p.copy(
                 procede = p.procede.copy(etapes = etapes),
-                matieres = p.matieres.map { if (it.etapeId == id) it.copy(etapeId = etapes.firstOrNull()?.id) else it }
+                matieres = p.matieres.map { if (it.etapeId == id) it.copy(etapeId = etapes.firstOrNull()?.id) else it },
+                cinetiques = p.cinetiques.map { if (id in it.pertesEtapes) qualifier(it, it.copy(pertesEtapes = it.pertesEtapes - id)) else it }
         )
     }
 
@@ -296,17 +314,41 @@ class FabricationAlimentViewModel(
      * à la valeur proposée, elle retrouve sa source.
      */
     fun modifierCinetique(nutriment: String, transformation: (CinetiqueNutriment) -> CinetiqueNutriment) = modifier { p ->
-        p.copy(cinetiques = p.cinetiques.map { c ->
-            if (c.nutriment != nutriment) c else transformation(c).let { n ->
-                fun memesValeurs(x: CinetiqueNutriment) = n.copy(active = x.active, fiabilite = x.fiabilite, biblioRefId = x.biblioRefId, note = x.note) == x
-                val defaut = CinetiqueNutriment.PAR_DEFAUT.firstOrNull { it.nutriment == nutriment }
-                when {
-                    memesValeurs(c) -> n
-                    defaut != null && memesValeurs(defaut) -> n.copy(fiabilite = defaut.fiabilite)
-                    else -> n.copy(fiabilite = FiabiliteCinetique.SAISIE)
-                }
+        p.copy(cinetiques = p.cinetiques.map { c -> if (c.nutriment != nutriment) c else qualifier(c, transformation(c)) })
+    }
+
+    private fun qualifier(avant: CinetiqueNutriment, apres: CinetiqueNutriment): CinetiqueNutriment {
+        fun valeurs(x: CinetiqueNutriment) = (if (x.perteSaisie) x else x.calculee())
+                .copy(active = true, fiabilite = FiabiliteCinetique.SAISIE, biblioRefId = null, note = "")
+        val defaut = CinetiqueNutriment.PAR_DEFAUT.firstOrNull { it.nutriment == apres.nutriment }
+        return when {
+            valeurs(apres) == valeurs(avant) -> apres
+            defaut != null && valeurs(apres) == valeurs(defaut) -> apres.copy(fiabilite = defaut.fiabilite)
+            else -> apres.copy(fiabilite = FiabiliteCinetique.SAISIE)
+        }
+    }
+
+    /** Réglage de perte d'un nutriment ; à défaut, celui d'un nutriment que l'application considère comme stable. */
+    fun cinetiqueDe(nutriment: String): CinetiqueNutriment =
+            _parametres.value.cinetiques.firstOrNull { it.nutriment == nutriment } ?: CinetiqueNutriment(nutriment, dReference = null)
+
+    /** Applique la perte choisie dans les résultats, puis recalcule la formule avec elle. */
+    fun appliquerPerte(cinetique: CinetiqueNutriment) {
+        if (!cinetique.valable) return
+        val active = cinetique.copy(active = true)
+        // Aucune perte pour un nutriment déjà considéré comme stable : rien à retenir
+        val utile = (active.perteTotale ?: 0.0) > 0.0 || active.pertesEtapes.values.any { it > 0.0 } ||
+                (active.mode != ModePerte.TOTALE && (active.dReference != null || active.perteExtrusion > 0.0))
+        modifier { p ->
+            when {
+                p.cinetiques.any { it.nutriment == active.nutriment } ->
+                    p.copy(cinetiques = p.cinetiques.map { if (it.nutriment == active.nutriment) qualifier(it, active) else it })
+                utile -> p.copy(cinetiques = p.cinetiques + active.copy(fiabilite = FiabiliteCinetique.SAISIE))
+                else -> p
             }
-        })
+        }
+        _revision.update { it + 1 }
+        lancerCalcul()
     }
 
     /** Publication ou référence citée de chaque constante utilisée. */
@@ -334,16 +376,17 @@ class FabricationAlimentViewModel(
     /**
      * Références de la bibliographie sur lesquelles s'appuient les constantes de [p] (celles que
      * l'utilisateur a citées comprises), créées au besoin ; et le nombre de références créées.
+     * Sans [enregistrer], celles qui manquent sont rendues sans être écrites dans la base.
      */
-    private suspend fun publicationsCitees(p: ParametresFabrication): Pair<List<BiblioRef>, Int> {
+    private suspend fun publicationsCitees(p: ParametresFabrication, enregistrer: Boolean = true): Pair<List<BiblioRef>, Int> {
         val bibliographie = biblioRefRepository.getAllBiblioRefs().first()
         val traces = traces(p, bibliographie)
         var ajoutees = 0
         val publiees = SourcesThermiques.parPublication(traces).map { (publication, appuis) ->
-            dansLaBibliographie(publication, bibliographie) ?: publication.versBiblioRef(genUUID(),
+            dansLaBibliographie(publication, bibliographie) ?: publication.versBiblioRef(uuidPublications.getOrPut(publication.id) { genUUID() },
                     appuis.map { it.second }.distinct().joinToString(" ") { translate("fabrication.source.${it.cle}") }
             ).also {
-                biblioRefRepository.insertBiblioRef(it)
+                if (enregistrer) biblioRefRepository.insertBiblioRef(it)
                 ajoutees++
             }
         }
@@ -376,7 +419,7 @@ class FabricationAlimentViewModel(
         if (p.procede.etapes.isEmpty()) add(translate("fabrication.erreur.sansEtape"))
         else if (!p.procede.temperatureInitiale.isFinite() || p.procede.etapes.any { erreursEtape(it).isNotEmpty() }) add(translate("fabrication.erreur.etapeInvalide"))
         val cinetiques = p.cinetiques.filter { it.active && !it.valable }
-        if (cinetiques.isNotEmpty()) add(translate("fabrication.erreur.cinetiqueInvalide", cinetiques.joinToString { it.nutriment }))
+        if (cinetiques.isNotEmpty()) add(translate("fabrication.erreur.cinetiqueInvalide", cinetiques.joinToString { nomNutrimentDe(it.nutriment) }))
         if (!p.tailleLot.isFinite() || p.tailleLot <= 0.0) add(translate("fabrication.erreur.lotInvalide"))
         if (!p.margeSecurite.isFinite() || p.margeSecurite < 0.0) add(translate("fabrication.erreur.margeInvalide"))
         if (p.matieres.isNotEmpty() && invalides.isEmpty()) when (p.mode) {
@@ -428,9 +471,11 @@ class FabricationAlimentViewModel(
                             )
                     )
                 }
-                _resultat.value = r
-                _parametresDuResultat.value = p
+                // Le résultat en dernier : qui le voit peut aussitôt l'enregistrer ou l'exporter
+                uuidExports.clear()
                 _alimentEnregistre.value = null
+                _parametresDuResultat.value = p
+                _resultat.value = r
             } catch (e: FabricationException) {
                 _erreur.value = translate("fabrication.erreur.${e.cle}", *e.arguments.toTypedArray())
             } catch (e: Exception) {
@@ -462,24 +507,10 @@ class FabricationAlimentViewModel(
         _enregistrementEnCours.value = true
         viewModelScope.launch {
             try {
-                val partielles = r.teneurs.filter { it.partielle }
-                val retirees = if (avecPartielles) emptySet() else partielles.map { it.nutriment }.toSet()
-                val ingredients = r.recette.filter { it.part > 0.0 }.sortedByDescending { it.part }
-                        .joinToString { "${it.matiere.nom} ${nombre(it.part, 2)} %" }
-                val note = if (avecPartielles && partielles.isNotEmpty())
-                    " — " + translate("fabrication.fichePartielles", partielles.joinToString { nomTraduitNutriment(it.nutriment) }) else ""
-                val aliment = r.produit.copy(
-                        uuid = genUUID(),
-                        nom = nomPropre,
-                        ingredients = ingredients + note,
-                        especes = r.configuration.references.map { it.espece.id }.distinct().toMutableList(),
-                        valMap = r.produit.valMap.filterKeys { it !in retirees }.toMutableMap(),
-                        biblioRefs = if (citerPublications) publicationsCitees(p).first else emptyList(),
-                        lastUpdateDate = Clock.System.todayIn(TimeZone.currentSystemDefault()).toString()
-                )
+                val aliment = alimentFini(r, genUUID(), nomPropre, avecPartielles, if (citerPublications) publicationsCitees(p).first else emptyList())
                 foodRepository.insertFood(aliment)
-                _alimentEnregistre.value = aliment
                 _message.value = translate("fabrication.message.alimentEnregistre", nomPropre)
+                _alimentEnregistre.value = aliment
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 _erreur.value = translate("multiration.erreur.enregistrement", e.message ?: "")
@@ -487,6 +518,57 @@ class FabricationAlimentViewModel(
                 _enregistrementEnCours.value = false
             }
         }
+    }
+
+    /** Fiche du produit fini, pertes déduites. */
+    private fun alimentFini(r: ResultatFabrication, uuid: String, nom: String, avecPartielles: Boolean, publications: List<BiblioRef>): AlimentEv {
+        val partielles = r.teneurs.filter { it.partielle }
+        val retirees = if (avecPartielles) emptySet() else partielles.map { it.nutriment }.toSet()
+        val note = if (avecPartielles && partielles.isNotEmpty())
+            " — " + translate("fabrication.fichePartielles", partielles.joinToString { nomTraduitNutriment(it.nutriment) }) else ""
+        return r.produit.copy(
+                uuid = uuid,
+                nom = nom,
+                ingredients = ingredientsFabrication(r) + note,
+                especes = r.configuration.references.map { it.espece.id }.distinct().toMutableList(),
+                valMap = r.produit.valMap.filterKeys { it !in retirees }.toMutableMap(),
+                biblioRefs = publications,
+                lastUpdateDate = Clock.System.todayIn(TimeZone.currentSystemDefault()).toString()
+        )
+    }
+
+    /**
+     * Prépare l'export du produit fini, sans rien écrire dans la base ; null si c'est impossible
+     * ([erreur] dit pourquoi). Exporté deux fois sous le même nom, ou enregistré puis exporté,
+     * l'aliment garde le même identifiant : le réimporter met à jour la fiche au lieu d'en ajouter une.
+     */
+    suspend fun preparerExport(nom: String, format: FormatAlimentFini, avecPartielles: Boolean, citerPublications: Boolean): ExportAlimentFini? {
+        val r = _resultat.value ?: return null
+        val p = _parametresDuResultat.value ?: return null
+        val nomPropre = nom.trim()
+        if (nomPropre.isEmpty()) {
+            _erreur.value = translate("multiration.erreur.nomManquant")
+            return null
+        }
+        return try {
+            withContext(AppDispatchers.Default) {
+                val publications = if (citerPublications) publicationsCitees(p, enregistrer = false).first else emptyList()
+                exporterAlimentFini(r, alimentFini(r, _alimentEnregistre.value?.takeIf { it.nom == nomPropre }?.uuid ?: uuidExports.getOrPut(nomPropre) { genUUID() }, nomPropre, avecPartielles, publications), format)
+            }
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            signalerEchecExport(e)
+            null
+        }
+    }
+
+    fun signalerExport(nom: String) {
+        _message.value = translate("fabrication.message.exporte", nom.trim())
+    }
+
+    fun signalerEchecExport(e: Exception) {
+        AppLog.w("FabricationAliment", "export impossible : ${e.message}")
+        _erreur.value = translate("fabrication.erreur.export", e.message ?: "")
     }
 
     // --- Fabrications enregistrées --------------------------------------------------------------------
@@ -610,7 +692,7 @@ class FabricationAlimentViewModel(
         val p = _parametresDuResultat.value
         if (p != null) traces(p, bibliographie.value).forEach { t ->
             fun ligne(source: String, lecture: String, adresse: String) = listOf(translate("fabrication.parametre.${t.parametre.name}"), nomNutrimentDe(t.nutriment),
-                    t.valeur?.let { nombre(it, 3) } ?: "", t.proposee?.let { nombre(it, 3) } ?: "", source, lecture, adresse, t.note)
+                    t.valeur?.let { nombre(it, 3) } ?: if (t.parametre == ParametreCinetique.PERTE) translate("fabrication.parametre.PERTE.etapes") else "", t.proposee?.let { nombre(it, 3) } ?: "", source, lecture, adresse, t.note)
             t.appuis.forEach { a ->
                 lignes += ligne(a.publication.citationCourte + " - " + a.publication.titre, translate("fabrication.lecture.${a.lecture.name}"), a.publication.adresse)
             }
@@ -629,6 +711,19 @@ class FabricationAlimentViewModel(
 
         /** Nom donné à l'étape, sinon celui de son type. */
         fun nomEtape(e: EtapeFabrication): String = e.nom.trim().ifEmpty { translate("fabrication.etape.${e.type.name}") }
+
+        /** Trois chiffres significatifs, sans notation scientifique. */
+        fun nombreSignificatif(v: Double): String {
+            val a = kotlin.math.abs(v)
+            return nombre(v, when {
+                a >= 100.0 -> 0
+                a >= 10.0 -> 1
+                a >= 1.0 -> 2
+                a >= 0.1 -> 3
+                a >= 0.01 -> 4
+                else -> 6
+            })
+        }
 
         /** Nombre arrondi, sans zéro inutile ; vide pour NaN. */
         fun nombre(v: Double, decimales: Int = 3): String {

@@ -1077,7 +1077,8 @@ Dans l'exploration multiration, choisissez \ui{Fabriquer un aliment complet} en 
         \ui{Au moindre coût} ou \ui{Recette fixe}.
   \item \ui{Procédé} : partez d'un procédé type (croquettes, aliment humide stérilisé, aliment frais pasteurisé,
         granulés), puis réglez chaque étape sur votre atelier.
-  \item \ui{Pertes} : la sensibilité de chaque nutriment à la chaleur, modifiable, et l'origine de chaque valeur.
+  \item \ui{Pertes} : la perte de chaque nutriment. \ui{Calculée} part de sa sensibilité à la chaleur, modifiable ;
+        \ui{Perte totale} ou \ui{Par étape} si vous l'avez mesurée. L'origine de chaque valeur est indiquée.
   \item \ui{Calculer la formule}.
 \end{enumerate}
 
@@ -1085,12 +1086,14 @@ Dans l'exploration multiration, choisissez \ui{Fabriquer un aliment complet} en 
 
 \begin{description}[style=nextline,leftmargin=0pt,itemsep=4pt]
   \item[\ui{Formule}] Les parts et les masses à peser, les seuils non respectés et les avis. \ui{Enregistrer comme
-        aliment\dots} crée un aliment complet, pertes déduites, utilisable dans une ration.
+        aliment\dots} crée un aliment complet, pertes déduites, utilisable dans une ration. \ui{Exporter l'aliment\dots}
+        le donne en fichier VetNutri (à importer sur un autre poste), en tableur ou en fiche imprimable.
   \item[\ui{Diagramme}] Les étapes, les matières qui entrent, l'eau ajoutée ou évaporée, la masse et l'humidité
         entre deux étapes.
   \item[\ui{Températures}] Les courbes du milieu et du produit, la part conservée de chaque nutriment, et l'effet
         cumulé d'une stérilisation (F0) ou d'une pasteurisation. Survolez une courbe pour lire les valeurs.
-  \item[\ui{Pertes}] La teneur avant et après fabrication ; un appui montre la perte de chaque étape.
+  \item[\ui{Pertes}] La teneur avant et après fabrication ; un appui montre la perte de chaque étape. Le crayon
+        remplace la perte d'un nutriment par la vôtre et recalcule la formule.
   \item[\ui{Conformité}] Le produit donné seul, pour chaque poids et chaque~K.
   \item[\ui{Publications}] L'article d'où vient chaque constante, ce qu'il dit et ce qui en a été lu. Une valeur que
         vous changez n'a plus de source tant que vous n'avez pas cité une référence dans l'onglet \ui{Pertes}.

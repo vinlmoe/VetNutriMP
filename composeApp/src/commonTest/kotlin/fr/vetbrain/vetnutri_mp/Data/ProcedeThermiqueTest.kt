@@ -1,11 +1,16 @@
 package fr.vetbrain.vetnutri_mp.Data
 
+import fr.vetbrain.vetnutri_mp.Enumer.AAEnum
+import fr.vetbrain.vetnutri_mp.Enumer.NutrientAnalysis
+import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ProcedeThermiqueTest {
@@ -91,6 +96,85 @@ class ProcedeThermiqueTest {
                 assertTrue(courbe.toList().zipWithNext().all { (a, b) -> b <= a + 1e-12 }, c.nutriment)
             }
         }
+    }
+
+    private val croquettes = simulerProcede(procedeType(ProcedeType.CROQUETTES))
+    private val thiamine = CinetiqueNutriment.PAR_DEFAUT.first { it.nutriment == NutrientVitam.VITB1.label }
+    private fun perte(c: CinetiqueNutriment, profil: ProfilThermique = croquettes) = CinetiqueNutriment.perteCumulee(c.retentions(profil))
+
+    @Test
+    fun perteTotaleSaisie_seRepartitCommeLeCalcul() {
+        val calculees = thiamine.retentions(croquettes)
+        val saisie = thiamine.copy(mode = ModePerte.TOTALE, perteTotale = 40.0)
+        val r = saisie.retentions(croquettes)
+        assertEquals(40.0, perte(saisie), 1e-9)
+        // Même part de la perte à chaque étape, sur l'échelle où les pertes s'ajoutent
+        val rapport = ln(0.6) / calculees.sumOf { ln(it) }
+        r.indices.forEach { assertEquals(rapport * ln(calculees[it]), ln(r[it]), 1e-9) }
+        // La valeur du calcul, saisie, ne change rien
+        thiamine.copy(mode = ModePerte.TOTALE, perteTotale = perte(thiamine)).retentions(croquettes)
+                .forEachIndexed { i, x -> assertEquals(calculees[i], x, 1e-9) }
+        // Constantes illisibles : la perte totale reste utilisable
+        assertEquals(40.0, perte(saisie.copy(dReference = Double.NaN)), 1e-9)
+    }
+
+    @Test
+    fun perteTotaleSansConstantes_vaALEtapeLaPlusChaude() {
+        val stable = CinetiqueNutriment("X", dReference = null, mode = ModePerte.TOTALE, perteTotale = 30.0)
+        val r = stable.retentions(croquettes)
+        val chaude = croquettes.etapes.indices.maxByOrNull { croquettes.temperatureMax(it) }!!
+        r.indices.forEach { assertEquals(if (it == chaude) 0.7 else 1.0, r[it], 1e-12) }
+        listOf(0.0, 100.0).forEach { assertEquals(it, perte(stable.copy(perteTotale = it)), 1e-9) }
+        assertEquals(100.0, perte(thiamine.copy(mode = ModePerte.TOTALE, perteTotale = 100.0)), 1e-9)
+    }
+
+    @Test
+    fun perteSaisieParEtape_lesAutresRestentCalculees() {
+        val calculees = thiamine.retentions(croquettes)
+        val extrusion = croquettes.etapes.indexOfFirst { it.type == TypeEtape.EXTRUSION }
+        val c = thiamine.copy(mode = ModePerte.PAR_ETAPE, pertesEtapes = mapOf(croquettes.etapes[extrusion].id to 5.0, "étape disparue" to 80.0))
+        val r = c.retentions(croquettes)
+        r.indices.forEach { assertEquals(if (it == extrusion) 0.95 else calculees[it], r[it], 1e-12) }
+        assertTrue(c.perteSaisie && !c.copy(pertesEtapes = emptyMap()).perteSaisie)
+    }
+
+    @Test
+    fun courbeDUnePerteSaisie_finitSurLaValeurSaisie() {
+        val stable = CinetiqueNutriment("X", dReference = null)
+        val etapes = croquettes.etapes
+        listOf(
+                thiamine.copy(mode = ModePerte.TOTALE, perteTotale = 40.0),
+                thiamine.copy(mode = ModePerte.TOTALE, perteTotale = 0.0),
+                thiamine.copy(mode = ModePerte.TOTALE, perteTotale = 100.0),
+                stable.copy(mode = ModePerte.TOTALE, perteTotale = 30.0),
+                thiamine.copy(mode = ModePerte.TOTALE, perteTotale = 40.0, dReference = Double.NaN),
+                thiamine.copy(mode = ModePerte.PAR_ETAPE, pertesEtapes = mapOf(etapes[1].id to 50.0, etapes.last().id to 10.0)),
+                stable.copy(mode = ModePerte.PAR_ETAPE, pertesEtapes = etapes.associate { it.id to 3.0 })
+        ).forEach { c ->
+            val parEtape = c.retentions(croquettes)
+            for (depuis in etapes.indices) {
+                val courbe = c.courbeRetention(croquettes, depuis)
+                assertEquals(parEtape.drop(depuis).fold(1.0) { a, b -> a * b }, courbe.last(), 1e-9, "$c depuis $depuis")
+                assertTrue(courbe.all { it in 0.0..1.0 }, "$c")
+                assertTrue(courbe.toList().zipWithNext().all { (a, b) -> b <= a + 1e-12 }, "$c")
+            }
+        }
+    }
+
+    @Test
+    fun perteSaisie_bornesVerifiees() {
+        fun totale(p: Double?) = thiamine.copy(mode = ModePerte.TOTALE, perteTotale = p).valable
+        assertTrue(totale(0.0) && totale(100.0))
+        listOf(null, -1.0, 100.1, Double.NaN).forEach { assertFalse(totale(it), "$it") }
+        fun etape(p: Double) = thiamine.copy(mode = ModePerte.PAR_ETAPE, pertesEtapes = mapOf("a" to p)).valable
+        assertTrue(etape(12.0))
+        listOf(-1.0, 101.0, Double.NaN).forEach { assertFalse(etape(it), "$it") }
+        // Une valeur fausse d'un mode non choisi ne gêne pas
+        assertTrue(thiamine.copy(perteTotale = 300.0, pertesEtapes = mapOf("a" to Double.NaN)).valable)
+        // Eau, énergie, rapports et sommes ne se saisissent pas
+        assertTrue(CinetiqueNutriment.perteModifiable(NutrientVitam.VITB1) && CinetiqueNutriment.perteModifiable(AAEnum.LYSINE))
+        listOf(NutrientMain.HUMIDITE, NutrientMain.DM, NutrientMain.ENERGIE, NutrientAnalysis.PCa, NutrientAnalysis.MethCys)
+                .forEach { assertFalse(CinetiqueNutriment.perteModifiable(it), it.label) }
     }
 
     /**

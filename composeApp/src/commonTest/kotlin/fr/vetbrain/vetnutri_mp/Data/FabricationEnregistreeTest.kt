@@ -45,6 +45,28 @@ class FabricationEnregistreeTest {
     }
 
     @Test
+    fun pertesSaisies_gardeesEtUneAncienneFabricationSeRelit() {
+        val etape = parametres.procede.etapes[2].id
+        val saisies = parametres.cinetiques.mapIndexed { i, c ->
+            when (i) {
+                0 -> c.copy(mode = ModePerte.TOTALE, perteTotale = 42.5)
+                1 -> c.copy(mode = ModePerte.PAR_ETAPE, pertesEtapes = mapOf(etape to 12.0))
+                else -> c
+            }
+        }
+        fun relire(json: String) = FabricationJson.depuisJson(json).versParametres(emptyMap(), emptySet()).first.cinetiques
+        val json = parametres.copy(cinetiques = saisies).versJson().versJson()
+        assertEquals(saisies, relire(json))
+        // Champs absents d'une fabrication enregistrée avant la saisie des pertes
+        val ancien = parametres.versJson().versJson().replace(Regex(""","modePerte":"CALCULEE"(,"perteTotale":null)?,"pertesEtapes":\{}"""), "")
+        assertFalse("modePerte" in ancien || "pertesEtapes" in ancien, ancien.take(1500))
+        assertEquals(parametres.cinetiques, relire(ancien))
+        // Une saisie illisible reste à compléter
+        val vide = parametres.copy(cinetiques = listOf(saisies[0].copy(perteTotale = Double.NaN)))
+        assertFalse(relire(vide.versJson().versJson()).single().valable)
+    }
+
+    @Test
     fun alimentOuReferentielDisparu_estCompteEtIgnore() {
         val (relue, references, aliments) = parametres.versJson().versParametres(mapOf("b" to aliment("b")), setOf("r2"))
         assertEquals(1, references)

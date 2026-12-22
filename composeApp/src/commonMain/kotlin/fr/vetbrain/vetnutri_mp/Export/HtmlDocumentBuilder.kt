@@ -180,7 +180,34 @@ object HtmlDocumentBuilder {
                             data.isLandscape,
                             data.clinique
                     )
+            DocumentType.FICHE_ALIMENT -> buildFicheAlimentHtml(data.title, data.fiche, data.clinique, data.isLandscape)
         }
+    }
+
+    /** Fiche d'un aliment fabriqué : textes et tableaux, une ligne n'est jamais coupée entre deux pages. */
+    private fun buildFicheAlimentHtml(titre: String, fiche: FicheAliment?, clinique: CliniqueInfo?, isLandscape: Boolean): String = buildString {
+        append(buildHeader(titre, isLandscape))
+        append(buildCliniqueHeader(clinique))
+        if (fiche != null) {
+            append("<p class='muted'>${escapeXml(fiche.sousTitre)}</p>")
+            fiche.sections.forEach { s ->
+                // Une section courte reste avec son titre ; une longue peut continuer page suivante
+                val entiere = s.lignes.size <= 15 && s.texte.length < 1500
+                append("<div class='section'${if (entiere) " style='page-break-inside: avoid;'" else ""}><h2>${escapeXml(s.titre)}</h2>")
+                if (s.texte.isNotBlank()) append("<p style='word-wrap: break-word; overflow-wrap: anywhere;'>${escapeXml(s.texte).replace("\n", "<br/>")}</p>")
+                if (s.lignes.isNotEmpty()) {
+                    fun ligne(cellules: List<String>, balise: String) = cellules.mapIndexed { i, c ->
+                        "<$balise${if (i > 0) " class='right'" else ""}>${escapeXml(c)}</$balise>"
+                    }.joinToString("", "<tr style='page-break-inside: avoid;'>", "</tr>")
+                    append("<table class='small'>")
+                    if (s.entetes.isNotEmpty()) append("<thead>${ligne(s.entetes, "th")}</thead>")
+                    append("<tbody>${s.lignes.joinToString("") { ligne(it, "td") }}</tbody></table>")
+                }
+                if (s.remarque.isNotBlank()) append("<p class='muted small'>${escapeXml(s.remarque)}</p>")
+                append("</div>")
+            }
+        }
+        append(buildFooter())
     }
 
     private fun buildHeader(title: String, isLandscape: Boolean): String =

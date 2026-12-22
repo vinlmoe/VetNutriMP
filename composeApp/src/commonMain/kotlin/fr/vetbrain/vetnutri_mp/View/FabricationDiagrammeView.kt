@@ -264,7 +264,7 @@ internal fun CourbesFabrication(viewModel: FabricationAlimentViewModel, p: Param
     }
 
     // Pertes : une teinte par nutriment, gardée tant qu'il est affiché
-    val actives = p.cinetiques.filter { it.active && it.valable && (it.dReference != null || it.perteExtrusion > 0.0) }
+    val actives = p.cinetiques.filter { it.agit }
     val teintes = remember {
         mutableStateMapOf<String, Int>().apply {
             listOf(NutrientVitam.VITB1, NutrientVitam.VITA, NutrientVitam.VITB9, NutrientVitam.VITE).forEachIndexed { i, n -> put(n.label, i) }

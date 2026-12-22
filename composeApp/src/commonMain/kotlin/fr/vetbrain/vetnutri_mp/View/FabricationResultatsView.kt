@@ -12,8 +12,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Save
@@ -21,7 +19,6 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -31,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.vetbrain.vetnutri_mp.Components.AdaptiveTabRow
 import fr.vetbrain.vetnutri_mp.Components.FlowRow
-import fr.vetbrain.vetnutri_mp.Components.PuceFiltre
 import fr.vetbrain.vetnutri_mp.Data.AvisFabrication
 import fr.vetbrain.vetnutri_mp.Data.ConformiteProfil
 import fr.vetbrain.vetnutri_mp.Data.ModeFormule
@@ -39,7 +35,6 @@ import fr.vetbrain.vetnutri_mp.Data.ProfilThermique
 import fr.vetbrain.vetnutri_mp.Data.ResultatFabrication
 import fr.vetbrain.vetnutri_mp.Data.RoleExploration
 import fr.vetbrain.vetnutri_mp.Data.SeuilEvalue
-import fr.vetbrain.vetnutri_mp.Data.TeneurProduit
 import fr.vetbrain.vetnutri_mp.Data.TypeEtape
 import fr.vetbrain.vetnutri_mp.Data.nomTraduitNutriment
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
@@ -50,6 +45,7 @@ import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel.Companion.nomEtape
 import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel.Companion.nombre
+import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel.Companion.nombreSignificatif
 import fr.vetbrain.vetnutri_mp.ViewModel.MultiRationViewModel
 import kotlinx.coroutines.launch
 
@@ -100,7 +96,7 @@ internal fun ResultatsFabrication(viewModel: FabricationAlimentViewModel, explor
                     // Le procédé se lit sans attendre la formule : le diagramme et les courbes suivent la saisie
                     "diagramme" -> DiagrammeFabrication(p.procede, profil, r.takeIf { it?.configuration?.procede == p.procede })
                     "temperatures" -> CourbesFabrication(viewModel, p, profil)
-                    "pertes" -> if (r == null) SansResultat() else OngletPertes(r)
+                    "pertes" -> if (r == null) SansResultat() else OngletPertes(viewModel, r)
                     // Les sources ne dépendent que de la saisie
                     "publications" -> OngletPublications(viewModel, p)
                     else -> if (r == null) SansResultat() else OngletConformite(r)
@@ -160,7 +156,11 @@ internal fun CarteResultat(titre: String, aide: String? = null, contenu: @Compos
 private fun OngletFormule(viewModel: FabricationAlimentViewModel, exploration: MultiRationViewModel, r: ResultatFabrication, perime: Boolean) {
     val scope = rememberCoroutineScope()
     val enregistre by viewModel.alimentEnregistre.collectAsState()
-    var dialogue by remember { mutableStateOf(false) }
+    val courante by viewModel.fabricationCourante.collectAsState()
+    var enregistrement by remember { mutableStateOf(false) }
+    var export by remember { mutableStateOf(false) }
+    // Le nom et les choix donnés à l'enregistrement servent aussi à l'export
+    val options = remember(courante?.uuid) { OptionsFiche(courante?.nom ?: "") }
     val respectes = r.seuils.count { it.respecte }
 
     FlowRow(mainAxisSpacing = 8.dp, crossAxisSpacing = 8.dp) {
@@ -176,13 +176,18 @@ private fun OngletFormule(viewModel: FabricationAlimentViewModel, exploration: M
     }
     FlowRow(mainAxisSpacing = 6.dp, crossAxisSpacing = 6.dp) {
         Button(
-                onClick = { dialogue = true },
+                onClick = { enregistrement = true },
                 enabled = !perime,
                 colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = VetNutriColors.OnPrimary)
         ) {
             Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
             Text(translate("fabrication.enregistrerAliment"), fontSize = 12.sp)
+        }
+        OutlinedButton(onClick = { export = true }, enabled = !perime) {
+            Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(translate("fabrication.exporterAliment"), fontSize = 12.sp)
         }
         enregistre?.let { aliment ->
             OutlinedButton(onClick = {
@@ -229,7 +234,8 @@ private fun OngletFormule(viewModel: FabricationAlimentViewModel, exploration: M
             manques.forEach { LigneSeuil(it, r.configuration.references.size > 1) }
         }
     }
-    if (dialogue) DialogueEnregistrerAliment(viewModel, r) { dialogue = false }
+    if (enregistrement) DialogueEnregistrerAliment(viewModel, r, options) { enregistrement = false }
+    if (export) DialogueExporterAliment(viewModel, r, options) { export = false }
 }
 
 /** F0 d'une stérilisation, ou valeur pasteurisatrice d'une pasteurisation. */
@@ -244,7 +250,7 @@ internal fun IndicateurSanitaire(types: List<TypeEtape>, profil: ProfilThermique
 }
 
 @Composable
-private fun BarreGrandeur(part: Float, couleur: Color = TeinteBarre, modifier: Modifier = Modifier) {
+internal fun BarreGrandeur(part: Float, couleur: Color = TeinteBarre, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(6.dp).padding(vertical = 1.dp)) {
         if (part > 0f) Box(
                 Modifier.fillMaxWidth(part.coerceIn(0.004f, 1f)).fillMaxHeight()
@@ -254,112 +260,26 @@ private fun BarreGrandeur(part: Float, couleur: Color = TeinteBarre, modifier: M
 }
 
 @Composable
-private fun DialogueEnregistrerAliment(viewModel: FabricationAlimentViewModel, r: ResultatFabrication, onDismiss: () -> Unit) {
-    val courante by viewModel.fabricationCourante.collectAsState()
-    var nom by remember { mutableStateOf(courante?.nom ?: "") }
-    var avecPartielles by remember { mutableStateOf(true) }
-    var citer by remember { mutableStateOf(true) }
-    val partielles = r.teneurs.filter { it.partielle }
-    AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text(translate("fabrication.enregistrerAlimentTitre")) },
-            text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = nom, onValueChange = { nom = it }, singleLine = true,
-                            label = { Text(translate("fabrication.nomAliment"), fontSize = 11.sp) }, modifier = Modifier.fillMaxWidth())
-                    Text(translate("fabrication.enregistrerAlimentAide"), fontSize = 12.sp)
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { citer = !citer }) {
-                        Checkbox(checked = citer, onCheckedChange = { citer = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
-                        Text(translate("fabrication.publications.citerFiche"), fontSize = 12.sp)
-                    }
-                    if (partielles.isNotEmpty()) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { avecPartielles = !avecPartielles }) {
-                            Checkbox(checked = avecPartielles, onCheckedChange = { avecPartielles = it },
-                                    colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
-                            Text(translate("fabrication.garderPartielles", partielles.size.toString()), fontSize = 12.sp)
-                        }
-                        Text(
-                                partielles.sortedByDescending { it.partInconnue }.joinToString { "${nomNutriment(it.nutriment.label)} (${nombreSignificatif(it.partInconnue)} %)" },
-                                fontSize = 11.sp, color = couleurDiscrete()
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.enregistrerAliment(nom, avecPartielles, citer)
-                    onDismiss()
-                }, enabled = nom.isNotBlank()) { Text(translate("multiration.enregistrer")) }
-            },
-            dismissButton = { TextButton(onClick = onDismiss) { Text(translate("multiration.annuler")) } }
-    )
-}
-
-// --- Pertes --------------------------------------------------------------------------------------------
-
-@Composable
-private fun OngletPertes(r: ResultatFabrication) {
-    var toutes by remember { mutableStateOf(false) }
-    var ouvert by remember { mutableStateOf<String?>(null) }
-    val detruits = r.teneurs.filter { it.retention < 1.0 - 1e-6 }.sortedBy { it.retention }
-    val autres = r.teneurs.filter { it.retention >= 1.0 - 1e-6 }.sortedBy { nomNutriment(it.nutriment.label) }
-
-    CarteResultat(translate("fabrication.pertesResultat.titre"), translate("fabrication.pertesResultat.aide")) {
-        FlowRow(mainAxisSpacing = 6.dp, crossAxisSpacing = 6.dp) {
-            PuceFiltre(translate("fabrication.pertesResultat.detruits", detruits.size.toString()), !toutes, { toutes = false })
-            PuceFiltre(translate("fabrication.pertesResultat.tous", r.teneurs.size.toString()), toutes, { toutes = true })
-        }
-        if (detruits.isEmpty() && !toutes) Text(translate("fabrication.pertesResultat.aucune"), fontSize = 12.sp, color = couleurDiscrete())
-        (if (toutes) detruits + autres else detruits).forEach { t ->
-            LigneTeneur(r, t, ouvert == t.nutriment.label) { ouvert = if (ouvert == t.nutriment.label) null else t.nutriment.label }
-        }
-    }
-}
-
-@Composable
-private fun LigneTeneur(r: ResultatFabrication, t: TeneurProduit, ouverte: Boolean, onBasculer: () -> Unit) {
-    val unite = t.nutriment.ue.displayName
-    val detruit = t.retention < 1.0 - 1e-6
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable(enabled = detruit, onClick = onBasculer).padding(vertical = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(nomNutriment(t.nutriment.label), fontSize = 13.sp, modifier = Modifier.weight(1f))
-            if (detruit) {
-                Text(translate("fabrication.conserve", nombre(t.retention * 100.0, 0)), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Icon(if (ouverte) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp))
+private fun DialogueEnregistrerAliment(viewModel: FabricationAlimentViewModel, r: ResultatFabrication, options: OptionsFiche, onDismiss: () -> Unit) {
+    DialogueAdaptatif(
+            titre = translate("fabrication.enregistrerAlimentTitre"),
+            onDismiss = onDismiss,
+            boutons = {
+                TextButton(onClick = onDismiss) { Text(translate("multiration.annuler")) }
+                Button(
+                        onClick = {
+                            viewModel.enregistrerAliment(options.nom, options.avecPartielles, options.citer)
+                            onDismiss()
+                        },
+                        enabled = options.nom.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = VetNutriColors.OnPrimary)
+                ) { Text(translate("multiration.enregistrer")) }
             }
-        }
-        if (detruit) BarreGrandeur(t.retention.toFloat())
-        Text(
-                (if (detruit) translate("fabrication.avantApres", nombreSignificatif(t.sansPerte), nombreSignificatif(t.valeur), unite)
-                else translate("fabrication.pour100g", nombreSignificatif(t.valeur), unite)) +
-                        (if (r.energie > 0.0) " · " + translate("fabrication.pour1000kcal", nombreSignificatif(t.valeur / r.energie * 1000.0), unite) else ""),
-                fontSize = 11.sp, color = couleurDiscrete()
-        )
-        if (t.partielle) Text(translate("fabrication.partInconnue", nombreSignificatif(t.partInconnue)), fontSize = 11.sp, color = AmbreAvertissement)
-        if (ouverte) {
-            Column(Modifier.padding(start = 12.dp, top = 4.dp)) {
-                t.pertesParEtape.forEachIndexed { i, perte ->
-                    if (perte >= 0.05) Row {
-                        Text("${i + 1}. ${nomEtape(r.configuration.procede.etapes[i])}", fontSize = 12.sp, modifier = Modifier.weight(1f))
-                        Text("−${nombre(perte, 1)} %", fontSize = 12.sp)
-                    }
-                }
-            }
-        }
+    ) {
+        ChampNomAliment(options)
+        Text(translate("fabrication.enregistrerAlimentAide"), fontSize = 12.sp)
+        ChampsFiche(options, r)
     }
-}
-
-/** Trois chiffres significatifs, sans notation scientifique. */
-internal fun nombreSignificatif(v: Double): String {
-    val a = kotlin.math.abs(v)
-    return nombre(v, when {
-        a >= 100.0 -> 0
-        a >= 10.0 -> 1
-        a >= 1.0 -> 2
-        a >= 0.1 -> 3
-        a >= 0.01 -> 4
-        else -> 6
-    })
 }
 
 // --- Conformité -------------------------------------------------------------------------------------------

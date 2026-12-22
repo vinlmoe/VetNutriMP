@@ -12,6 +12,10 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
   fabrication avec bilan de masse et d'eau, courbes de température du milieu et du produit, F0 et valeur
   pasteurisatrice. Le produit fini s'enregistre comme aliment complet, pertes déduites ; fiche en CSV.
 - Destruction des nutriments par la chaleur (D, z, perte à l'extrusion), étape par étape, constantes modifiables.
+- Pertes modifiables : perte totale ou par étape saisie à la place du calcul (dosage avant et après), dans les réglages
+  ou au crayon dans les résultats, avec recalcul de la formule.
+- Export de l'aliment fini : fichier VetNutri (JSON, réimportable avec sa bibliographie), tableur (CSV au format de
+  l'import des aliments) ou fiche imprimable (PDF).
 - Suivi des publications : chaque constante est reliée à l'article d'où elle vient, avec ce qui en a été lu ;
   constantes sans source signalées, références copiées dans la bibliographie, citées dans la fiche et le CSV.
   Modèle, sources et limites : `docs/FABRICATION_ALIMENT_COMPLET.tex`.
