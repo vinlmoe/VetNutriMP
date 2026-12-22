@@ -84,6 +84,18 @@ data class ParametresExploration(
         val arrondirAuSuperieur: Boolean = false
 )
 
+/** Grilles de poids et de K saisies ; null pour un intervalle illisible ou vide. */
+fun grilleExploration(p: ParametresExploration): Pair<List<Double>?, List<Double>?> {
+    fun nombre(texte: String): Double = texte.trim().replace(',', '.').toDoubleOrNull() ?: Double.NaN
+    fun intervalle(de: String, a: String, pas: String): List<Double>? =
+            try {
+                intervalleExploration(nombre(de), nombre(a), nombre(pas))
+            } catch (e: ExplorationException) {
+                null
+            }
+    return intervalle(p.poidsDe, p.poidsA, p.poidsPas) to intervalle(p.kDe, p.kA, p.kPas)
+}
+
 /** Paramètres → JSON enregistré (identifiants seulement). */
 fun ParametresExploration.versJson(): ConfigurationExplorationJson =
         ConfigurationExplorationJson(

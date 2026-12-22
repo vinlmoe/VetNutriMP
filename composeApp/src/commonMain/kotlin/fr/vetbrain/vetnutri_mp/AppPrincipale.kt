@@ -251,6 +251,15 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
             preferencesRepository = preferencesRepository
         )
     }
+    val fabricationAlimentViewModel = rememberViewModel {
+        FabricationAlimentViewModel(
+            foodRepository = foodRepository,
+            referenceEvRepository = referenceRepository,
+            equationRepository = equationRepository,
+            explorationRepository = multiRationExplorationRepository,
+            biblioRefRepository = biblioRefRepository
+        )
+    }
     val crossAnalysisViewModel = rememberViewModel {
         CrossConsultationAnalysisViewModel(
             animalRepository = animalRepository,
@@ -368,6 +377,7 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
         legacyMigrationViewModel = legacyMigrationViewModel,
         bulkAddBiblioToFoodsViewModel = bulkAddBiblioToFoodsViewModel,
         multiRationViewModel = multiRationViewModel,
+        fabricationAlimentViewModel = fabricationAlimentViewModel,
         previsionPoidsViewModel = previsionPoidsViewModel,
         casViewModel = casViewModel
     )

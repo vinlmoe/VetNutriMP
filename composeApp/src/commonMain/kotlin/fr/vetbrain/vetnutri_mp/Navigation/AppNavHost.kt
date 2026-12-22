@@ -538,6 +538,7 @@ internal fun AppNavHost(
         Screen.MultiRation -> {
             MultiRationExplorerView(
                 viewModel = models.multiRationViewModel,
+                fabrication = models.fabricationAlimentViewModel,
                 onNavigateBack = { nav.navigate(Screen.List) },
                 modifier = Modifier.fillMaxSize()
             )

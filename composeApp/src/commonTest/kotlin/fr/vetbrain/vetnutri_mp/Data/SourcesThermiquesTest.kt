@@ -1,0 +1,103 @@
+package fr.vetbrain.vetnutri_mp.Data
+
+import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
+import kotlin.math.ln
+import kotlin.math.log10
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class SourcesThermiquesTest {
+
+    private fun defaut(n: NutrientVitam) = CinetiqueNutriment.PAR_DEFAUT.first { it.nutriment == n.label }
+
+    /** z (°C) d'une énergie d'activation (kJ/mol) autour d'une température (°C). */
+    private fun z(energie: Double, temperature: Double): Double = (temperature + 273.15).let { t -> ln(10.0) * 8.314e-3 * t * t / energie }
+
+    @Test
+    fun chaqueConstanteProposeeEtActive_aUnePublication() {
+        val sans = SourcesThermiques.traces(CinetiqueNutriment.PAR_DEFAUT).filter { it.sansSource }.map { "${it.nutriment} ${it.parametre}" }
+        // z de la vitamine E : aucune publication retrouvée, l'écran le signale
+        assertEquals(listOf("${NutrientVitam.VITE.label} Z"), sans)
+    }
+
+    @Test
+    fun valeursProposees_seRetrouventDansLesChiffresPublies() {
+        val kcal = 4.184
+        // Énergies d'activation publiées → z proposé
+        assertEquals(defaut(NutrientVitam.VITC).z, z(41.0 * kcal, 121.1), 0.5)
+        assertEquals(defaut(NutrientVitam.VITB9).z, z(79.98, 120.0), 0.5)
+        assertEquals(defaut(NutrientVitam.VITB12).z, z(130.0, 121.1), 0.5)
+        assertEquals(defaut(NutrientVitam.VITB6).z, z(29.8 * kcal, 121.1), 0.5)
+        assertTrue(defaut(NutrientVitam.VITB5).z in z(38.0 * kcal, 121.1)..z(20.0 * kcal, 121.1))
+        // Constantes de vitesse publiées → D
+        assertEquals(defaut(NutrientVitam.VITB2).dReference!!, ln(10.0) / 4.26e-3, 5.0)
+        assertEquals(defaut(NutrientVitam.VITB2).z, 50.0 / log10(2.12e-2 / 7.05e-4), 1.0)
+        assertEquals(defaut(NutrientVitam.VITA).dReference!!, 2400.0 / 60.0, 0.1)
+        assertTrue(defaut(NutrientVitam.VITB5).dReference!! in 38.0 * 60..40.0 * 60)
+        // Thiamine : entre les deux séries de l'aliment pour chat (45 → 90 min)
+        val seriesChat = listOf(5.11 to 2.96, 5.11 to 2.53).map { (debut, fin) -> 45.0 / log10(debut / fin) }
+        assertTrue(defaut(NutrientVitam.VITB1).dReference!! in seriesChat.min()..seriesChat.max(), seriesChat.toString())
+        // Pertes d'extrusion dans l'intervalle publié
+        assertTrue(defaut(NutrientVitam.VITA).perteExtrusion in 20.0..65.0)
+        assertTrue(defaut(NutrientVitam.VITB9).perteExtrusion in 14.0..30.0)
+    }
+
+    @Test
+    fun valeurChangee_perdSaPublicationMaisPasLesAutres() {
+        val thiamine = defaut(NutrientVitam.VITB1)
+        val traces = SourcesThermiques.traces(thiamine.copy(dReference = 120.0)).associateBy { it.parametre }
+        val d = traces.getValue(ParametreCinetique.D)
+        assertTrue(d.sansSource && d.modifiee)
+        assertEquals(165.0, d.proposee)
+        assertEquals(listOf("ariahu2000"), traces.getValue(ParametreCinetique.Z).appuis.map { it.publication.id })
+        // Changer la température de référence change aussi le sens de D
+        assertTrue(SourcesThermiques.traces(thiamine.copy(temperatureReference = 115.0)).first { it.parametre == ParametreCinetique.D }.sansSource)
+    }
+
+    @Test
+    fun referenceCitee_justifieLaValeurSaisie() {
+        val dosage = BiblioRef(uuid = "ref", firstAuthor = "Labo", year = 2026, completeRef = "Rapport de dosage")
+        val c = defaut(NutrientVitam.VITB1).copy(dReference = 120.0, biblioRefId = "ref", note = "lot 12")
+        val d = SourcesThermiques.traces(c, mapOf("ref" to dosage)).first { it.parametre == ParametreCinetique.D }
+        assertFalse(d.sansSource)
+        assertEquals(dosage, d.citation)
+        assertEquals("lot 12", d.note)
+        // Référence supprimée de la base : la valeur redevient sans source
+        assertTrue(SourcesThermiques.traces(c).first { it.parametre == ParametreCinetique.D }.sansSource)
+    }
+
+    @Test
+    fun nutrimentAjoute_estSansSource() {
+        val traces = SourcesThermiques.traces(CinetiqueNutriment("inconnu", dReference = 500.0))
+        assertEquals(listOf(ParametreCinetique.D, ParametreCinetique.Z), traces.map { it.parametre })
+        assertTrue(traces.all { it.sansSource && it.proposee == null })
+    }
+
+    @Test
+    fun parPublication_regroupeLesConstantes() {
+        val groupes = SourcesThermiques.parPublication(SourcesThermiques.traces(CinetiqueNutriment.PAR_DEFAUT))
+        val chat = assertNotNull(groupes.entries.firstOrNull { it.key.id == "denoya2014" })
+        assertEquals(setOf(NutrientVitam.VITB1.label, NutrientVitam.VITB9.label, NutrientVitam.VITB12.label), chat.value.map { it.first.nutriment }.toSet())
+        // Une publication donnée pour comparaison n'est la source d'aucune constante
+        assertNull(groupes.keys.firstOrNull { it.id == "simpson1993" })
+        // Un nutriment désactivé n'est pas utilisé par le calcul
+        assertTrue(SourcesThermiques.traces(CinetiqueNutriment.PAR_DEFAUT.map { it.copy(active = false) }).isEmpty())
+    }
+
+    @Test
+    fun publications_adressesEtReferences() {
+        val publications = (SourcesThermiques.APPUIS + SourcesThermiques.F0 + SourcesThermiques.P70).map { it.publication }.distinct()
+        assertEquals(publications.size, publications.map { it.id }.distinct().size)
+        publications.forEach { p ->
+            assertTrue(p.adresse.startsWith("https://") && p.titre.isNotBlank(), p.id)
+            val ref = p.versBiblioRef("u", "")
+            assertTrue(p.titre in ref.completeRef && p.adresse in ref.completeRef && ref.firstAuthor.isNotBlank(), p.id)
+        }
+        assertEquals("Hamm, Lund (1978)", publications.first { it.id == "hamm1978" }.citationCourte)
+        assertEquals(SourcesThermiques.APPUIS.size, SourcesThermiques.APPUIS.map { it.cle }.distinct().size)
+    }
+}

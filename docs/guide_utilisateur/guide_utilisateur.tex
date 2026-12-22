@@ -1046,6 +1046,63 @@ Le panneau de configuration se replie (flèche en haut à droite) pour agrandir 
 téléphone, \ui{Configuration} et \ui{Résultats} sont deux onglets. L'onglet \ui{Enregistrées}
 conserve les configurations nommées ; les résultats sont recalculés à chaque ouverture.
 
+\subsection{Fabriquer un aliment complet}
+\label{sec:fabrication}
+
+\textbf{Quand l'utiliser ?} Pour composer un seul produit, donné seul à toute une gamme d'animaux, à partir de
+matières premières, et voir ce que la chaleur du procédé détruit.
+
+Dans l'exploration multiration, choisissez \ui{Fabriquer un aliment complet} en haut de l'écran.
+
+\captureannotee{42_fabrication_diagramme.png}{Diagramme de fabrication d'une croquette.}{fabrication}{%
+  \repere{470}{84}{1}
+  \repere{443}{225}{2}
+  \repere{405}{165}{3}
+  \repere{764}{105}{4}
+  \repere{1100}{455}{5}}
+
+\begin{tabularx}{\linewidth}{@{}c X@{}}
+\rep{1} & Le mode \ui{Fabriquer un aliment complet} ; \ui{Exploration des rations} revient aux rations. \\
+\rep{2} & Les onglets de réglage : \ui{Animaux}, \ui{Matières premières}, \ui{Procédé}, \ui{Pertes}, \ui{Options}, \ui{Enregistrées}. \\
+\rep{3} & \ui{Calculer la formule}, actif une fois les réglages complets. \\
+\rep{4} & Les onglets de résultat. \\
+\rep{5} & Une étape : température du milieu, durée, température du produit, perte la plus forte. \\
+\end{tabularx}
+
+\begin{enumerate}
+  \item \ui{Animaux} : l'espèce, les référentiels, la grille des poids et de K. L'aliment doit convenir à tous.
+  \item \ui{Matières premières} : ajoutez des aliments de la base, avec au besoin une part minimale, maximale ou
+        souhaitée et un prix. \ui{Ajoutée à l'étape} permet d'incorporer une huile ou un prémélange après la cuisson :
+        il échappe alors à la chaleur des étapes précédentes. Choisissez la formule \ui{Proche d'une recette},
+        \ui{Au moindre coût} ou \ui{Recette fixe}.
+  \item \ui{Procédé} : partez d'un procédé type (croquettes, aliment humide stérilisé, aliment frais pasteurisé,
+        granulés), puis réglez chaque étape sur votre atelier.
+  \item \ui{Pertes} : la sensibilité de chaque nutriment à la chaleur, modifiable, et l'origine de chaque valeur.
+  \item \ui{Calculer la formule}.
+\end{enumerate}
+
+\capture{43_fabrication_temperatures.png}{Températures du milieu et du produit, nutriments conservés.}{fabricationtemp}
+
+\begin{description}[style=nextline,leftmargin=0pt,itemsep=4pt]
+  \item[\ui{Formule}] Les parts et les masses à peser, les seuils non respectés et les avis. \ui{Enregistrer comme
+        aliment\dots} crée un aliment complet, pertes déduites, utilisable dans une ration.
+  \item[\ui{Diagramme}] Les étapes, les matières qui entrent, l'eau ajoutée ou évaporée, la masse et l'humidité
+        entre deux étapes.
+  \item[\ui{Températures}] Les courbes du milieu et du produit, la part conservée de chaque nutriment, et l'effet
+        cumulé d'une stérilisation (F0) ou d'une pasteurisation. Survolez une courbe pour lire les valeurs.
+  \item[\ui{Pertes}] La teneur avant et après fabrication ; un appui montre la perte de chaque étape.
+  \item[\ui{Conformité}] Le produit donné seul, pour chaque poids et chaque~K.
+  \item[\ui{Publications}] L'article d'où vient chaque constante, ce qu'il dit et ce qui en a été lu. Une valeur que
+        vous changez n'a plus de source tant que vous n'avez pas cité une référence dans l'onglet \ui{Pertes}.
+        \ui{Copier dans ma bibliographie} ajoute ces articles à vos références.
+\end{description}
+
+\begin{attention}
+Les pertes sont des ordres de grandeur mesurés sur d'autres aliments, lus dans des résumés ou des extraits. Une
+stérilisation se valide par des mesures de température au point le plus froid du produit, une teneur par un dosage. Les
+pertes pendant la conservation ne sont pas calculées.
+\end{attention}
+
 % ================================================================== 8
 \section{Gérer les données}
 

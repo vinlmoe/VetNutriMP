@@ -2,6 +2,25 @@
 
 Toutes les modifications notables de ce projet seront documentées dans ce fichier.
 
+## Non publié
+
+### Ajouté
+
+- Exploration multiration : mode « Fabriquer un aliment complet ». À partir de matières premières, une formule qui
+  convient à toute la grille (référentiels, poids, K) : proche d'une recette, au moindre coût ou recette fixe.
+  Procédés types (croquettes, humide stérilisé, frais pasteurisé, granulés), étapes modifiables, diagramme de
+  fabrication avec bilan de masse et d'eau, courbes de température du milieu et du produit, F0 et valeur
+  pasteurisatrice. Le produit fini s'enregistre comme aliment complet, pertes déduites ; fiche en CSV.
+- Destruction des nutriments par la chaleur (D, z, perte à l'extrusion), étape par étape, constantes modifiables.
+- Suivi des publications : chaque constante est reliée à l'article d'où elle vient, avec ce qui en a été lu ;
+  constantes sans source signalées, références copiées dans la bibliographie, citées dans la fiche et le CSV.
+  Modèle, sources et limites : `docs/FABRICATION_ALIMENT_COMPLET.tex`.
+
+### Corrigé
+
+- Solveur linéaire (partagé avec l'ajustement d'une ration) : résultats faux ou infinis sur des modèles de plusieurs
+  dizaines de contraintes, dus à la pénalité Big-M et aux arrondis accumulés.
+
 ## 3.4.1 — 2026-12-14
 
 Versions applicatives **3.4.1 (341)** pour Android, iOS et Desktop. Version de sécurité : corrections de

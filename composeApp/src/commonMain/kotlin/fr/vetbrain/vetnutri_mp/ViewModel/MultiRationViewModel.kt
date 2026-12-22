@@ -131,6 +131,14 @@ class MultiRationViewModel(
     /** Aliments du catalogue (version observée par le repository). */
     val aliments = foodRepository.observeAllFoods()
 
+    private val _fabricationAffichee = MutableStateFlow(false)
+    /** L'écran montre la fabrication d'un aliment complet au lieu de l'exploration des rations. */
+    val fabricationAffichee: StateFlow<Boolean> = _fabricationAffichee.asStateFlow()
+
+    fun afficherFabrication(affichee: Boolean) {
+        _fabricationAffichee.value = affichee
+    }
+
     private var calcul: Job? = null
 
     fun chargerReferences() {
@@ -140,10 +148,6 @@ class MultiRationViewModel(
         }
         chargerExplorations()
     }
-
-    /** Espèces ayant au moins un référentiel général. */
-    fun especesDisponibles(): List<Espece> =
-            _references.value.map { it.espece }.distinct().sortedBy { it.categorie }
 
     /** Référentiels généraux de l'espèce choisie. */
     fun referencesEspece(p: ParametresExploration = _parametres.value): List<ReferenceEv> =
@@ -159,15 +163,6 @@ class MultiRationViewModel(
 
     fun modifierParametres(transformation: (ParametresExploration) -> ParametresExploration) {
         _parametres.update(transformation)
-    }
-
-    fun basculerReference(id: String) = modifierParametres {
-        it.copy(referenceIds = if (id in it.referenceIds) it.referenceIds - id else it.referenceIds + id)
-    }
-
-    /** Coche (ou décoche) tous les référentiels généraux de l'espèce choisie. */
-    fun selectionnerToutesReferences(toutes: Boolean) = modifierParametres { p ->
-        p.copy(referenceIds = if (toutes) referencesEspece(p).map { it.uuid }.toSet() else emptySet())
     }
 
     fun viderListe(role: RoleExploration) = modifierParametres { p ->
@@ -230,15 +225,7 @@ class MultiRationViewModel(
     // --- Contrôles avant calcul ------------------------------------------------------------
 
     /** Grilles de poids et de K, ou message d'erreur. */
-    fun grille(p: ParametresExploration = _parametres.value): Pair<List<Double>?, List<Double>?> {
-        fun intervalle(a: String, b: String, c: String) =
-                try {
-                    intervalleExploration(nombre(a), nombre(b), nombre(c))
-                } catch (e: ExplorationException) {
-                    null
-                }
-        return intervalle(p.poidsDe, p.poidsA, p.poidsPas) to intervalle(p.kDe, p.kA, p.kPas)
-    }
+    fun grille(p: ParametresExploration = _parametres.value): Pair<List<Double>?, List<Double>?> = grilleExploration(p)
 
     /** Nombre de combinaisons d'aliments (un aliment par liste active). */
     fun nombreCombinaisons(p: ParametresExploration = _parametres.value): Long =
@@ -465,7 +452,7 @@ class MultiRationViewModel(
         viewModelScope.launch {
             _explorations.value =
                     try {
-                        explorationRepository.getAllExplorations()
+                        configurationsEnregistrees()
                     } catch (e: Exception) {
                         e.rethrowIfCancellation()
                         _erreur.value = translate("multiration.erreur.lecture", e.message ?: "")
@@ -473,6 +460,10 @@ class MultiRationViewModel(
                     }
         }
     }
+
+    /** Sans les fabrications d'aliment complet, enregistrées dans la même table. */
+    private suspend fun configurationsEnregistrees(): List<ExplorationEnregistree> =
+            explorationRepository.getAllExplorations().filterNot { FabricationJson.estFabrication(it) }
 
     /**
      * Enregistre la configuration courante sous [nom]. Si une configuration enregistrée est en
@@ -500,7 +491,7 @@ class MultiRationViewModel(
                 explorationRepository.saveExploration(exploration)
                 _explorationCourante.value = exploration
                 _message.value = translate("multiration.message.enregistree", nomPropre)
-                _explorations.value = explorationRepository.getAllExplorations()
+                _explorations.value = configurationsEnregistrees()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 _erreur.value = translate("multiration.erreur.enregistrement", e.message ?: "")
@@ -546,7 +537,7 @@ class MultiRationViewModel(
             try {
                 explorationRepository.deleteExploration(uuid)
                 if (_explorationCourante.value?.uuid == uuid) _explorationCourante.value = null
-                _explorations.value = explorationRepository.getAllExplorations()
+                _explorations.value = configurationsEnregistrees()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 _erreur.value = translate("multiration.erreur.suppression", e.message ?: "")
