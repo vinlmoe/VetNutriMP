@@ -4186,6 +4186,7 @@
         "examens.archive.remise": "Submission no.",
         "examens.archive.date": "Submitted on",
         "examens.archive.note": "Grade",
-        "examens.archive.bareme": "Out of"
+        "examens.archive.bareme": "Out of",
+        "admin.fiches.corriger": "Correct the value"
     }
 }

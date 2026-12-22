@@ -869,7 +869,9 @@ compilé en wasmJs : `compileTestKotlinWasmJs`).
   identique (import d'une copie qui cite l'aliment) ne part pas, une valeur différente est refusée sur le
   poste. Navigateur (`wasmJsMain/Utils/Navigateur.kt`, appelés par `main`) : `corrigerSelectionDesChamps`
   (Compose suppose un seul nœud texte dans le champ caché : « There is no child at offset » bloquait la
-  saisie) et `noterErreursDejaSignalees` (refus déjà montrés par `UserErrorDialog` : avertissement en console,
+  saisie), `garderLaFrappeRapide` (appareil lent : Compose réécrivait le champ caché avec un état en retard, une lettre
+  tapée entre-temps finissait en bout de champ, mot de passe compris ; réécriture différée tant qu'une touche attend, à
+  revérifier à chaque mise à jour de Compose en ralentissant le processeur) et `noterErreursDejaSignalees` (refus déjà montrés par `UserErrorDialog` : avertissement en console,
   pas d'erreur non interceptée). Écrans masqués en ligne (`LocalModeEnLigne`) : import par DOI, CSV Moodle.
 - Réponse perdue : le renvoi porte les mêmes identifiants, le serveur répond « inchangé » (pas de doublon)
   et le magasin relit l'espace avant l'envoi suivant.

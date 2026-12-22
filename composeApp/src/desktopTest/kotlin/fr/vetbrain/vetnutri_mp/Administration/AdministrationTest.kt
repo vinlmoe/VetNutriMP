@@ -300,7 +300,7 @@ class AdministrationTest {
                     """{"fiches": [{"table": "FOOD", "rowId": "f-1", "label": "Croquettes test", "detail": "Marque", "version": 3, "pending": $ficheEnAttente}], "more": true}"""
                 route == "/admin/catalog/fiches/FOOD/f-1" ->
                     """{"content": {"table": "FOOD", "rowId": "f-1", "rows": {
-                        "FOOD": [{"uuid": "f-1", "nameDef": "Croquettes test", "brand": null}],
+                        "FOOD": [{"uuid": "f-1", "nameDef": "Croquettes test", "brand": null, "version": 3}],
                         "NUTRIENT_VALUES": [{"refAliment": "f-1", "nutrientLabel": "Calcium", "value": 1.2}],
                         "ESPECES_ALIMENTS": [{"refAliment": "f-1", "espece": "CHIEN", "id": null}]}}, "version": 3, "pending": $ficheEnAttente}"""
                 route == "/admin/catalog/fiches/FOOD/f-1/new-version" || route == "/admin/catalog/fiches/FOOD/f-1/deprecate" -> {
@@ -1073,6 +1073,8 @@ class AdministrationTest {
         val calcium = fiche.revue.cellules.single { it.table == "NUTRIENT_VALUES" }
         val marque = fiche.revue.cellules.single { it.colonne == "brand" }
         assertFalse(fiche.revue.cellules.single { it.table == "ESPECES_ALIMENTS" }.retouchable, "une ligne sans valeur ne se corrige pas")
+
+        assertFalse(fiche.revue.cellules.single { it.colonne == "version" }.retouchable, "la version est posée par le serveur")
 
         // Rien de corrigé : rien ne part. La valeur d'origine annule une correction.
         vm.enregistrerFiche().join()

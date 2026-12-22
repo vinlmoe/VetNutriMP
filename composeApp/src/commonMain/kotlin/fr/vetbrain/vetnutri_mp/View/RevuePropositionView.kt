@@ -315,6 +315,8 @@ internal fun LigneCellule(
                         textStyle = MaterialTheme.typography.body2,
                         modifier = Modifier.fillMaxWidth()
                 )
+            } else if (!ecart && cellule.editable) {
+                // Rien de corrigé : la valeur actuelle est à côté
             } else if (!ecart) {
                 Text(valeurCellule(cellule, cellule.apres, true), style = MaterialTheme.typography.body2, color = discretAdmin())
             } else {
@@ -365,7 +367,7 @@ internal fun LigneCellule(
                 IconButton(onClick = {
                     saisie = valeurLisible(decision.retouche ?: cellule.apres).let { if (it == "—") "" else it }
                 }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Edit, contentDescription = translate("admin.revue.retoucher"), tint = VetNutriColors.Primary)
+                    Icon(Icons.Default.Edit, contentDescription = translate(if (cellule.editable) "admin.fiches.corriger" else "admin.revue.retoucher"), tint = VetNutriColors.Primary)
                 }
             }
         }

@@ -4186,6 +4186,7 @@
         "examens.archive.remise": "Remise n°",
         "examens.archive.date": "Rendue le",
         "examens.archive.note": "Note",
-        "examens.archive.bareme": "Sur"
+        "examens.archive.bareme": "Sur",
+        "admin.fiches.corriger": "Corriger la valeur"
     }
 }

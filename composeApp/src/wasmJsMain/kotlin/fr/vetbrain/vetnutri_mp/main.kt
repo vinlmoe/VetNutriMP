@@ -11,6 +11,7 @@ import fr.vetbrain.vetnutri_mp.Localization.RessourcesWeb
 import fr.vetbrain.vetnutri_mp.Sync.configurerClientSync
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Utils.corrigerSelectionDesChamps
+import fr.vetbrain.vetnutri_mp.Utils.garderLaFrappeRapide
 import fr.vetbrain.vetnutri_mp.Utils.langueDuNavigateur
 import fr.vetbrain.vetnutri_mp.Utils.masquerAttente
 import fr.vetbrain.vetnutri_mp.Utils.noterErreursDejaSignalees
@@ -64,6 +65,7 @@ private suspend fun lireTexte(adresse: String): String? = lireTexteJs(adresse).a
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
     corrigerSelectionDesChamps()
+    garderLaFrappeRapide()
     noterErreursDejaSignalees()
     MainScope().launch {
         val langue = langueDuNavigateur().substringBefore('-').lowercase().takeIf { it in LANGUES } ?: "fr"

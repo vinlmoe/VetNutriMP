@@ -3448,6 +3448,7 @@
         "examens.archive.remise": "提交次数",
         "examens.archive.date": "提交时间",
         "examens.archive.note": "分数",
-        "examens.archive.bareme": "满分"
+        "examens.archive.bareme": "满分",
+        "admin.fiches.corriger": "更正数值"
     }
 }

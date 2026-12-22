@@ -107,10 +107,13 @@ class RevueProposition(
     }
 
     companion object {
+        /** Posées par le serveur pour chaque version (ou propres à une fiche personnelle) : une saisie serait ignorée. */
+        private val COLONNES_DU_SERVEUR = setOf("version", "deprecated", "remplacePar", "RefRation")
+
         /** Fiche partagée [lignes] ouverte pour être corrigée case par case, sans proposition. */
         fun edition(table: String, rowId: String, lignes: LignesFiche): RevueProposition =
                 construire(table, rowId, lignes, emptyList()).let { r ->
-                    RevueProposition(table, rowId, lignes, r.cellules.map { it.copy(editable = it.colonne != null) })
+                    RevueProposition(table, rowId, lignes, r.cellules.map { it.copy(editable = it.colonne != null && it.colonne !in COLONNES_DU_SERVEUR) })
                 }
 
         /**

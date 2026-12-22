@@ -89,6 +89,79 @@ fun corrigerSelectionDesChamps(): Unit = js(
 )
 
 /**
+ * Frappe plus rapide que l'affichage (appareil lent) : Compose traite les touches à l'image suivante,
+ * puis réécrit le champ caché avec son état. Une touche arrivée entre-temps disparaissait alors du
+ * champ, et la suivante s'insérait une place trop tôt : « Partiel » devenait « Patielr », y compris
+ * dans un mot de passe. Tant qu'une touche attend, la réécriture (texte et sélection) est différée :
+ * le navigateur, qui a déjà appliqué la frappe, garde le bon curseur. L'état de Compose est remis
+ * après [pause] ms sans frappe s'il n'a pas été réécrit d'ici là (caractère refusé par l'écran).
+ * À appeler après [corrigerSelectionDesChamps].
+ */
+fun garderLaFrappeRapide(pause: Int = 400): Unit = js(
+        """{
+        if (window.__vetnutriFrappe) { return; }
+        window.__vetnutriFrappe = true;
+        const texte = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
+        const proto = window.Selection.prototype;
+        const selection = proto.setBaseAndExtent;
+        const suivis = new WeakMap();
+        const remettre = (champ, e) => {
+            const t = e.texte; const s = e.sel;
+            e.texte = null; e.sel = null;
+            if (!champ.isConnected) { return; }
+            if (t !== null && t !== texte.get.call(champ)) { texte.set.call(champ, t); }
+            const n = champ.firstChild;
+            if (s) { selection.call(window.getSelection(), n || champ, n ? s[0] : 0, n || champ, n ? s[1] : 0); }
+        };
+        const attendre = (champ, e) => {
+            clearTimeout(e.minuterie);
+            e.minuterie = setTimeout(() => {
+                if (e.enAttente) { attendre(champ, e); } else if (e.texte !== null || e.sel) { remettre(champ, e); }
+            }, pause);
+        };
+        const suivre = (champ) => {
+            const e = { enAttente: false, texte: null, sel: null, minuterie: 0 };
+            suivis.set(champ, e);
+            Object.defineProperty(champ, 'textContent', {
+                configurable: true,
+                get() { return texte.get.call(champ); },
+                set(v) {
+                    if (e.enAttente) { e.texte = v; attendre(champ, e); return; }
+                    e.texte = null; e.sel = null;
+                    texte.set.call(champ, v);
+                }
+            });
+            return e;
+        };
+        const touche = (evt) => {
+            // Les flèches déplacent aussi le curseur du champ caché
+            if (evt.type === 'keydown' && evt.key !== 'ArrowLeft' && evt.key !== 'ArrowRight') { return; }
+            const champ = evt.composedPath()[0];
+            if (!champ || !champ.classList || !champ.classList.contains('compose-backing-field')) { return; }
+            const e = suivis.get(champ) || suivre(champ);
+            if (e.texte !== null || e.sel) { attendre(champ, e); }
+            if (!e.enAttente) {
+                e.enAttente = true;
+                // Même image que le traitement de Compose, juste avant lui
+                requestAnimationFrame(() => { e.enAttente = false; });
+            }
+        };
+        document.addEventListener('beforeinput', touche, true);
+        document.addEventListener('keydown', touche, true);
+        proto.setBaseAndExtent = function (a, ao, f, fo) {
+            const champ = a && (a.nodeType === 1 ? a : a.parentNode);
+            const e = champ && suivis.get(champ);
+            if (e) {
+                if (e.enAttente) { e.sel = [ao, fo]; attendre(champ, e); return undefined; }
+                if (e.texte !== null) { e.sel = [ao, fo]; remettre(champ, e); return undefined; }
+                e.sel = null;
+            }
+            return selection.call(this, a, ao, f, fo);
+        };
+    }"""
+)
+
+/**
  * Enregistrement refusé par le serveur (conflit, refus, panne réseau) : l'exception remonte jusqu'à
  * la coroutine de l'écran, qui s'arrête là, après que `BaseEnLigne` a montré le message à
  * l'utilisateur (`UserErrors`). kotlinx.coroutines la signale alors au navigateur comme erreur non
