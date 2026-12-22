@@ -36,6 +36,7 @@ import kotlin.test.Test
  *   clickdesc <texte>   clique le premier nœud de cette contentDescription
  *   clickn <n> <texte>  clique le n-ième nœud (0 = premier) au texte exact
  *   type <champ>|<val>  saisit une valeur dans le champ portant ce libellé
+ *   typen <n> <champ>|<val>  même chose dans le n-ième champ de ce libellé (0 = premier)
  *   shot <nom>          enregistre une capture <nom>.png
  *   dump <nom>          enregistre les textes visibles dans <nom>.txt
  *   sleep <ms>          laisse tourner l'horloge
@@ -93,10 +94,11 @@ class GuideScreenshotDriver {
                             val n = arg.substringBefore(' ').toInt()
                             onAllNodesWithText(arg.substringAfter(' '), useUnmergedTree = true)[n].performClick()
                         }
-                        "type" -> {
-                            val (label, value) = arg.split('|', limit = 2)
+                        "type", "typen" -> {
+                            val rang = if (cmd == "typen") arg.substringBefore(' ').toInt() else 0
+                            val (label, value) = (if (cmd == "typen") arg.substringAfter(' ') else arg).split('|', limit = 2)
                             val id = onAllNodes(hasSetTextAction() and hasText(label, substring = true))
-                                .fetchSemanticsNodes()[0].id
+                                .fetchSemanticsNodes()[rang].id
                             val field = onNode(SemanticsMatcher("id=$id") { it.id == id })
                             field.performTextClearance()
                             field.performTextInput(value)
