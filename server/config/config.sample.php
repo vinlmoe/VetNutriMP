@@ -186,13 +186,12 @@ return [
         'jwks_cache_dir' => '',
     ],
 
-    // Page publique /telecharger. Les magasins ne sont proposés qu'une fois leur adresse
-    // renseignée (application publiée) : https://apps.apple.com/…, https://play.google.com/….
+    // Page publique /telecharger. Un lien à null n'est pas proposé.
     'downloads' => [
         'latest' => 'https://github.com/vinlmoe/VetNutriMP/releases/latest',
         'releases' => 'https://github.com/vinlmoe/VetNutriMP/releases',
-        'app_store' => null,
-        'google_play' => null,
+        'app_store' => 'https://apps.apple.com/app/id6751589592',
+        'google_play' => 'https://play.google.com/store/apps/details?id=fr.vetbrain.vetnutri_mp',
     ],
 
     'maintenance' => [

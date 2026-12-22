@@ -21,8 +21,8 @@ return static function (Router $r): void {
         return [
             'latest' => $lire('latest', $depot . '/latest'),
             'releases' => $lire('releases', $depot),
-            'appStore' => $lire('app_store', null),
-            'googlePlay' => $lire('google_play', null),
+            'appStore' => $lire('app_store', 'https://apps.apple.com/app/id6751589592'),
+            'googlePlay' => $lire('google_play', 'https://play.google.com/store/apps/details?id=fr.vetbrain.vetnutri_mp'),
         ];
     }, ['auth' => Router::AUTH_NONE]);
 };

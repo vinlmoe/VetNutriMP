@@ -505,7 +505,7 @@ lien reçu d'un tiers ne suffit pas à lui ouvrir une session. Tests :
 - **Téléchargement** : page publique `/telecharger` (`server/public/telecharger.html` et `.js`, sans compte, fr/en/zh,
   appareil du visiteur en premier), liée depuis le formulaire de connexion web et `LiensLegaux` (version web :
   `LocalModeEnLigne`), adresse `PagesLegales.telechargement`. Adresses par `GET /downloads` (configuration
-  `downloads.*`) : GitHub par défaut ; App Store et Google Play **masqués tant que leur adresse n'est pas renseignée**.
+  `downloads.*`) : GitHub, App Store et Google Play par défaut ; `null` dans la configuration masque un lien.
 - **« Se connecter avec le navigateur »** (applications installées, sans migration) : fournisseur `vetnutri`
   (`ExternalLogins::SITE`, `FournisseursIdentite.NAVIGATEUR`) dans la table `external_logins`, même mécanisme que
   Google / Apple (secret « handoff », code de contrôle, 10 minutes, 5 essais, usage unique). L'application ouvre

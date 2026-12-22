@@ -314,8 +314,8 @@ connexions échues sont purgées (`Purger`, `externalLogins`). Adresses de retou
 
 ### Téléchargement et connexion d'une application par le navigateur
 
-- `/telecharger` (page publique) : liens de `GET /downloads`, configuration `downloads` (`latest`, `releases` : GitHub par
-  défaut ; `app_store`, `google_play` : à renseigner une fois l'application publiée, masqués sinon).
+- `/telecharger` (page publique) : liens de `GET /downloads`, configuration `downloads` (`latest`, `releases` : GitHub ;
+  `app_store`, `google_play` : fiches des boutiques) ; `null` masque un lien.
 - « Se connecter avec le navigateur » : l'application ouvre `GET /auth/external/vetnutri/start?mode=app&handoff=<empreinte>`,
   renvoyé vers `/connecter-application`. La personne s'y connecte, saisit le code affiché par l'application :
   `POST /auth/app-link {handoff, code}` (422 `invalid_code`, 410 après 5 essais ou 10 minutes ; courriel au titulaire).

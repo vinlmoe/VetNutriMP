@@ -453,6 +453,16 @@ final class ConnexionExterneTest extends IntegrationTestCase
         self::assertSame(1, $this->app->purger()->run()['externalLogins']);
     }
 
+    public function testAdressesDeTelechargementPubliques(): void
+    {
+        $r = $this->client()->get('/downloads');
+        self::assertSame(200, $r->status(), 'lisible sans compte');
+        self::assertSame(['latest', 'releases', 'appStore', 'googlePlay'], array_keys($r->json()));
+        foreach ($r->json() as $adresse) {
+            self::assertStringStartsWith('https://', (string) $adresse);
+        }
+    }
+
     public function testRetourRefuseSansFormulaire(): void
     {
         // Le corps JSON reste refusé ailleurs : seule la route de retour accepte un formulaire
