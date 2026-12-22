@@ -252,6 +252,51 @@ final class MailTemplates
     }
 
     /** Essai d'envoi lancé depuis l'administration du site. */
+    public function workspaceClosing(string $to, ?string $nom, string $organisation, string $demandeur, string $date): Message
+    {
+        return new Message($to, 'Fermeture d\'une organisation — VetNutri', self::salutation($nom) . sprintf(
+            "\n\n%s a demandé la fermeture de « %s » sur VetNutri. Le %s, l'espace et tout son contenu (dossiers, consultations, rations, examens, copies et notes) seront effacés définitivement.\n\nJusque-là, rien ne change : un responsable peut exporter les données ou annuler la fermeture dans « Organisation », « Vue d'ensemble ». Votre compte et votre espace personnel ne sont pas concernés.",
+            $demandeur,
+            $organisation,
+            $date
+        ) . self::SIGNATURE);
+    }
+
+    public function workspaceClosingSoon(string $to, ?string $nom, string $organisation, string $date): Message
+    {
+        return new Message($to, 'Rappel : effacement proche d\'une organisation — VetNutri', self::salutation($nom) . sprintf(
+            "\n\n« %s » et tout son contenu seront effacés définitivement le %s.\n\nPour garder les données, exportez-les ou annulez la fermeture dans « Organisation », « Vue d'ensemble ».",
+            $organisation,
+            $date
+        ) . self::SIGNATURE);
+    }
+
+    public function workspaceReopened(string $to, ?string $nom, string $organisation): Message
+    {
+        return new Message($to, 'Fermeture annulée — VetNutri', self::salutation($nom) . sprintf(
+            "\n\nLa fermeture de « %s » a été annulée par un responsable. Rien n'est effacé.",
+            $organisation
+        ) . self::SIGNATURE);
+    }
+
+    public function workspaceErased(string $to, ?string $nom, string $organisation): Message
+    {
+        return new Message($to, 'Organisation effacée — VetNutri', self::salutation($nom) . sprintf(
+            "\n\nComme un responsable l'avait demandé, « %s » et tout son contenu ont été effacés de VetNutri. Votre compte et votre espace personnel restent.",
+            $organisation
+        ) . self::SIGNATURE);
+    }
+
+    public function workspaceTotpRequired(string $to, ?string $nom, string $organisation, string $date): Message
+    {
+        return new Message($to, 'Double authentification à activer — VetNutri', self::salutation($nom) . sprintf(
+            "\n\n« %s » exige maintenant la double authentification de ses membres. Votre compte ne l'a pas encore : à partir du %s, vous n'aurez plus accès à cette organisation tant qu'elle ne sera pas activée.\n\nPour l'activer, ouvrez Paramètres, « Mon compte », « Double authentification » : une application d'authentification sur votre téléphone suffit.\n\n%s",
+            $organisation,
+            $date,
+            $this->baseUrl . '/'
+        ) . self::SIGNATURE);
+    }
+
     public function mailTest(string $to, ?string $nom): Message
     {
         return new Message($to, 'Essai d\'envoi — VetNutri', sprintf(
@@ -310,6 +355,7 @@ final class MailTemplates
         'mail_not_sent' => 'les courriels ne partent pas',
         'single_admin' => 'un seul administrateur actif',
         'organisations_without_manager' => 'organisations sans responsable actif : %d',
+        'closure_blocked' => 'organisations à effacer, retenues par un obstacle : %d',
         'disk_low' => 'espace disque bas : %d Mo libres',
     ];
 

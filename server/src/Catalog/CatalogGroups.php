@@ -64,6 +64,13 @@ final class CatalogGroups
     public const INVITATIONS_PAR_HEURE = 20;
     public const INVITATIONS_PAR_ADRESSE_ET_PAR_JOUR = 3;
 
+    /**
+     * Comme Access : un espace qui exige la double authentification ne donne rien à un membre
+     * qui ne l'a pas activée. Paramètre : maintenant.
+     */
+    private const ACCES_OUVERT = 'JOIN workspaces wo ON wo.id = wm.workspace_id JOIN users wu ON wu.id = wm.user_id
+                 AND (wo.totp_required_from IS NULL OR wo.totp_required_from > ? OR wu.totp_enabled = 1)';
+
     public function __construct(
         private readonly Database $db,
         private readonly FieldCipher $cipher,
@@ -130,9 +137,10 @@ final class CatalogGroups
             "SELECT gm.group_id, gm.workspace_id, gm.role, gm.status, gm.invited_by, gm.created_at, wm.role AS role_espace
              FROM catalog_group_members gm
              JOIN workspace_members wm ON wm.workspace_id = gm.workspace_id AND wm.user_id = ?
+             " . self::ACCES_OUVERT . "
              WHERE gm.status IN ('invited', 'accepted')
              ORDER BY gm.group_id, gm.workspace_id",
-            [$user->id]
+            [$user->id, Dates::toDb($this->clock->now())]
         );
         $parGroupe = [];
         foreach ($lignes as $l) {
@@ -514,9 +522,10 @@ final class CatalogGroups
             'SELECT gm.group_id, gm.workspace_id, gm.role, gm.status, gm.invited_by, gm.created_at, wm.role AS role_espace
              FROM catalog_group_members gm
              JOIN workspace_members wm ON wm.workspace_id = gm.workspace_id AND wm.user_id = ?
+             ' . self::ACCES_OUVERT . '
              WHERE gm.group_id = ? AND gm.status IN (' . ($refusees ? "'invited', 'accepted', 'declined'" : "'invited', 'accepted'") . ')
              ORDER BY gm.workspace_id',
-            [$user->id, $groupId]
+            [$user->id, Dates::toDb($this->clock->now()), $groupId]
         );
         if ($lignes === []) {
             throw self::introuvable();

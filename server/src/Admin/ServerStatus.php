@@ -140,6 +140,14 @@ final class ServerStatus
         if ($sansResponsable > 0) {
             $ajouter('organisations_without_manager', $sansResponsable);
         }
+        // Colonne de la migration 0031 : absente tant que les migrations attendent.
+        $fermeturesBloquees = $migrations !== [] ? 0 : (int) $this->db->fetchValue(
+            'SELECT COUNT(*) FROM workspaces WHERE closing_at < ?',
+            [Dates::toDb($this->clock->now()->modify('-1 day'))]
+        );
+        if ($fermeturesBloquees > 0) {
+            $ajouter('closure_blocked', $fermeturesBloquees);
+        }
         if ($disque !== null && $disque < self::DISQUE_BAS_OCTETS) {
             $ajouter('disk_low', (int) round($disque / 1_000_000));
         }

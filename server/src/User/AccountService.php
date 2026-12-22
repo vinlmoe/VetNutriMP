@@ -47,7 +47,7 @@ final class AccountService
     public const EXPORT_FORMAT = 'vetnutri-account-export';
     public const EXPORT_VERSION = 1;
 
-    private const MESSAGE_FICHES_CITEES = 'Des fiches que vous avez partagées (aliments, équations ou références) sont encore citées par d\'autres espaces : votre compte ne peut pas être supprimé tant que ces citations existent. Demandez aux espaces concernés de les remplacer, ou écrivez à l\'administrateur.';
+    private const MESSAGE_FICHES_CITEES = 'Des fiches que vous avez partagées (aliments, équations ou références) sont encore citées par d\'autres espaces : %s ne peut pas être supprimé%s tant que ces citations existent. Demandez aux espaces concernés de les remplacer, ou écrivez à l\'administrateur.';
 
     public function __construct(
         private readonly Database $db,
@@ -234,7 +234,7 @@ final class AccountService
                 continue;
             }
             $espace = $this->workspaces->get($a['id']);
-            $espaces[] = $espace + ['role' => $a['role'], 'rows' => $this->lignesEspace($a['id'])];
+            $espaces[] = $espace + ['role' => $a['role'], 'rows' => $this->workspaceRows($a['id'])];
         }
         return [
             'format' => self::EXPORT_FORMAT,
@@ -401,7 +401,7 @@ final class AccountService
      *
      * @return array<string, list<array<string, mixed>>>
      */
-    private function lignesEspace(string $workspaceId): array
+    public function workspaceRows(string $workspaceId): array
     {
         $resultat = [];
         foreach (RoomTables::ORDER as $table) {
@@ -461,6 +461,13 @@ final class AccountService
                 'displayName' => $this->dechiffrerNullable($ecole, 'school_students', 'display_name_enc', $cle, $l['display_name_enc']),
                 'email' => $this->dechiffrerNullable($ecole, 'school_students', 'email_enc', $cle, $l['email_enc']),
                 'studentNumber' => $this->dechiffrerNullable($ecole, 'school_students', 'student_number_enc', $cle, $l['student_number_enc']),
+                'groups' => array_map(
+                    fn (array $g): string => $this->cipher->decrypt($ecole, 'student_groups', 'name_enc', (string) $g['id'], (string) $g['name_enc']),
+                    $this->db->fetchAll(
+                        'SELECT g.id, g.name_enc FROM student_group_members m JOIN student_groups g ON g.id = m.group_id WHERE m.workspace_id = ? AND m.user_id = ?',
+                        [$ecole, $userId]
+                    )
+                ),
                 'enrolledAt' => Dates::dbToIso((string) $l['created_at']),
             ];
         }, $lignes);
@@ -535,26 +542,7 @@ final class AccountService
                 ]);
             }
             $detenus = array_values(array_filter($appartenances, static fn (array $a): bool => $a['detenu']));
-            $groupes = $this->groupesCatalogue(array_column($detenus, 'id'), true);
-            $groupesObstacles = array_values(array_filter($groupes, static fn (array $g): bool => $g['obstacle']));
-            if ($groupesObstacles !== []) {
-                throw new ApiException(409, 'sole_group_responsible', 'Un de vos espaces est le seul responsable d\'un groupe de partage qui a d\'autres membres : nommez un autre espace responsable avant de supprimer votre compte.', [
-                    'groups' => array_map(static fn (array $g): array => ['id' => $g['id'], 'name' => $g['name']], $groupesObstacles),
-                ]);
-            }
-            $cites = $this->citationsDAutresEspaces(array_column($detenus, 'id'));
-            if ($cites !== []) {
-                throw new ApiException(409, 'cited_by_other_workspaces', self::MESSAGE_FICHES_CITEES, ['citedRows' => $cites]);
-            }
-            foreach ($groupes as $g) {
-                if ($g['supprime']) {
-                    $this->db->execute('DELETE FROM catalog_groups WHERE id = ?', [$g['id']]);
-                }
-            }
-            $this->detacherLesAutresEspaces(array_column($detenus, 'id'));
-            foreach ($detenus as $a) {
-                $this->db->execute('DELETE FROM workspaces WHERE id = ?', [$a['id']]);
-            }
+            $this->effacerEspaces(array_column($detenus, 'id'), true);
             // Traces d'auteur dans les espaces quittés et la base partagée.
             foreach (RoomTables::ORDER as $table) {
                 foreach (['created_by', 'updated_by'] as $colonne) {
@@ -576,6 +564,67 @@ final class AccountService
             return $compte;
         });
         return $resultat;
+    }
+
+    /**
+     * 409 si l'effacement de ces espaces (fermeture d'une organisation) rencontre un obstacle :
+     * groupe de partage sans autre responsable, fiches citées par d'autres espaces.
+     *
+     * @param list<string> $espaces
+     */
+    public function assertErasable(array $espaces): void
+    {
+        $this->exigerEffacables($espaces, false);
+    }
+
+    /**
+     * Efface des espaces et tout leur contenu (fermeture d'une organisation), avec les mêmes
+     * garanties pour les autres espaces que la suppression d'un compte. Dans une transaction.
+     *
+     * @param list<string> $espaces
+     */
+    public function eraseWorkspaces(array $espaces): void
+    {
+        $this->effacerEspaces($espaces, false);
+    }
+
+    /** @param list<string> $espaces */
+    private function effacerEspaces(array $espaces, bool $avecLeCompte): void
+    {
+        foreach ($this->exigerEffacables($espaces, $avecLeCompte) as $g) {
+            if ($g['supprime']) {
+                $this->db->execute('DELETE FROM catalog_groups WHERE id = ?', [$g['id']]);
+            }
+        }
+        $this->detacherLesAutresEspaces($espaces);
+        foreach ($espaces as $id) {
+            $this->db->execute('DELETE FROM workspaces WHERE id = ?', [$id]);
+        }
+    }
+
+    /**
+     * @param list<string> $espaces
+     * @return list<array{id: string, name: string, autresMembres: int, partages: int, supprime: bool, obstacle: bool}>
+     *         groupes de partage touchés
+     */
+    private function exigerEffacables(array $espaces, bool $avecLeCompte): array
+    {
+        $groupes = $this->groupesCatalogue($espaces, true);
+        $obstacles = array_values(array_filter($groupes, static fn (array $g): bool => $g['obstacle']));
+        if ($obstacles !== []) {
+            throw new ApiException(409, 'sole_group_responsible', ($avecLeCompte ? 'Un de vos espaces' : 'Cette organisation')
+                . ' est le seul responsable d\'un groupe de partage qui a d\'autres membres : nommez un autre espace responsable avant de '
+                . ($avecLeCompte ? 'supprimer votre compte.' : 'la fermer.'), [
+                'groups' => array_map(static fn (array $g): array => ['id' => $g['id'], 'name' => $g['name']], $obstacles),
+            ]);
+        }
+        $cites = $this->citationsDAutresEspaces($espaces);
+        if ($cites !== []) {
+            throw new ApiException(409, 'cited_by_other_workspaces',
+                $avecLeCompte ? sprintf(self::MESSAGE_FICHES_CITEES, 'votre compte', '') : sprintf(self::MESSAGE_FICHES_CITEES, 'l\'organisation', 'e'),
+                ['citedRows' => $cites]);
+        }
+        return $groupes;
     }
 
     // --- Outils ------------------------------------------------------------------

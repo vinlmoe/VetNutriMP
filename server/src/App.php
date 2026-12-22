@@ -307,6 +307,36 @@ final class App
         ));
     }
 
+    /** Fermeture d'une clinique ou d'une école : délai, rappel, effacement (tâche planifiée). */
+    public function workspaceClosure(): \VetNutri\Workspace\WorkspaceClosure
+    {
+        return $this->service('workspaceClosure', fn (): \VetNutri\Workspace\WorkspaceClosure => new \VetNutri\Workspace\WorkspaceClosure(
+            $this->db(),
+            $this->workspaces(),
+            $this->accounts(),
+            $this->users(),
+            $this->workspaceLog(),
+            $this->adminLog(),
+            $this->mailer(),
+            $this->mailTemplates(),
+            $this->clock(),
+        ));
+    }
+
+    /** Export d'une clinique ou d'une école par un responsable. */
+    public function workspaceExport(): \VetNutri\Workspace\WorkspaceExport
+    {
+        return $this->service('workspaceExport', fn (): \VetNutri\Workspace\WorkspaceExport => new \VetNutri\Workspace\WorkspaceExport(
+            $this->workspaces(),
+            $this->accounts(),
+            $this->schoolStudents(),
+            $this->studentGroups(),
+            $this->exams(),
+            $this->workspaceLog(),
+            $this->clock(),
+        ));
+    }
+
     /** Vue d'ensemble d'un espace pour ses responsables (nombres seulement). */
     public function workspaceOverview(): \VetNutri\Workspace\WorkspaceOverview
     {
@@ -469,6 +499,7 @@ final class App
             $this->clock(),
             $this->workspaceLog(),
             $this->schoolStudents(),
+            $this->studentGroups(),
         ));
     }
 
@@ -483,6 +514,7 @@ final class App
             $this->mailer(),
             $this->mailTemplates(),
             $this->config->int('invitations.class_daily_max', 300),
+            $this->studentGroups(),
         ));
     }
 
@@ -501,6 +533,17 @@ final class App
             $this->db(),
             $this->cipher(),
             $this->schoolStudents(),
+            $this->clock(),
+            $this->studentGroups(),
+        ));
+    }
+
+    /** Groupes d'étudiants des écoles (année, TD). */
+    public function studentGroups(): \VetNutri\Exam\StudentGroups
+    {
+        return $this->service('studentGroups', fn (): \VetNutri\Exam\StudentGroups => new \VetNutri\Exam\StudentGroups(
+            $this->db(),
+            $this->cipher(),
             $this->clock(),
         ));
     }
@@ -656,6 +699,16 @@ final class App
         ));
     }
 
+    /** Annonces du site (bandeau : maintenance, nouveauté). */
+    public function siteNotices(): \VetNutri\Admin\SiteNotices
+    {
+        return $this->service('siteNotices', fn (): \VetNutri\Admin\SiteNotices => new \VetNutri\Admin\SiteNotices(
+            $this->db(),
+            $this->adminLog(),
+            $this->clock(),
+        ));
+    }
+
     /** Résumé quotidien des administrateurs (tâche planifiée). */
     public function adminDigest(): \VetNutri\Admin\AdminDigest
     {
@@ -705,6 +758,7 @@ final class App
             ($heures = $this->config->int('maintenance.scrub_interval_hours', 24)) > 0 ? dirname(__DIR__) . '/var/cache/scrub.stamp' : null,
             $heures * 3600,
             $this->workspaceLog(),
+            $this->workspaceClosure(),
         ));
     }
 

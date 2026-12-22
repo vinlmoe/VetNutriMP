@@ -352,7 +352,7 @@ final class ExamensTest extends IntegrationTestCase
         }
         // La liste des étudiants ne révèle rien de son espace personnel.
         $etudiants = $this->prof->get("/workspaces/{$this->ecoleId}/students")->json()['students'];
-        self::assertSame(['userId', 'displayName', 'email', 'studentNumber', 'enrolledAt'], array_keys($etudiants[0]));
+        self::assertSame(['userId', 'displayName', 'email', 'studentNumber', 'enrolledAt', 'groupIds'], array_keys($etudiants[0]));
     }
 
     public function testCopiesRenduesParPages(): void

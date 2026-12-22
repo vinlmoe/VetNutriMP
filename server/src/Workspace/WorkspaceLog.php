@@ -16,7 +16,8 @@ use VetNutri\Support\Dates;
  *
  * Actions : member_join, member_role, member_remove, member_leave, key_create, key_revoke,
  * class_invite, class_revoke (promotion d'une école : nombre d'adresses, jamais lesquelles),
- * student_remove, workspace_update, logo_set, logo_remove. details.bySite vrai : action d'un
+ * student_remove, student_unenroll (promotion désinscrite : nombre), workspace_update, logo_set, logo_remove,
+ * workspace_export, workspace_closing, workspace_reopened, workspace_totp_on, workspace_totp_off. details.bySite vrai : action d'un
  * administrateur du site, pas d'un membre.
  */
 final class WorkspaceLog

@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use VetNutri\Auth\Base32;
 use VetNutri\Db\Database;
 use VetNutri\Exam\SchoolStudents;
+use VetNutri\Exam\StudentGroups;
 use VetNutri\Http\ApiException;
 use VetNutri\Support\Clock;
 use VetNutri\Support\Dates;
@@ -42,6 +43,7 @@ final class InvitationService
         private readonly Clock $clock,
         private readonly WorkspaceLog $log,
         private readonly ?SchoolStudents $students = null,
+        private readonly ?StudentGroups $groups = null,
     ) {
     }
 
@@ -50,7 +52,7 @@ final class InvitationService
      *
      * @return array{invitation: array<string, mixed>, key: string}
      */
-    public function create(string $workspaceId, string $createurId, string $role, DateTimeImmutable $expiresAt, int $maxUses, bool $parCourriel = false): array
+    public function create(string $workspaceId, string $createurId, string $role, DateTimeImmutable $expiresAt, int $maxUses, bool $parCourriel = false, ?string $groupe = null): array
     {
         if (!in_array($role, Role::INVITATION_ROLES, true)) {
             throw ApiException::validation('Rôle inconnu.', 'role');
@@ -68,9 +70,12 @@ final class InvitationService
             throw ApiException::validation('Le rôle « etudiant » est réservé aux écoles.', 'role');
         }
 
+        // Groupe : seulement pour une clé d'étudiant.
+        $groupe = $role === Role::STUDENT ? $this->groups?->check($workspaceId, $groupe) : null;
+
         $cle = self::genererCle();
         $id = Uuid::v4();
-        $this->db->transaction(function () use ($id, $workspaceId, $cle, $role, $expiresAt, $maxUses, $createurId, $maintenant, $parCourriel): void {
+        $this->db->transaction(function () use ($id, $workspaceId, $cle, $role, $expiresAt, $maxUses, $createurId, $maintenant, $parCourriel, $groupe): void {
             $this->db->insert('invitation_keys', [
                 'id' => $id,
                 'workspace_id' => $workspaceId,
@@ -82,6 +87,7 @@ final class InvitationService
                 'revoked_at' => null,
                 'created_by' => $createurId,
                 'created_at' => Dates::toDb($maintenant),
+                'group_id' => $groupe,
             ]);
             $this->log->record($workspaceId, $createurId, 'key_create', null,
                 ['role' => $role, 'maxUses' => $maxUses] + ($parCourriel ? ['byEmail' => true] : []));
@@ -95,7 +101,7 @@ final class InvitationService
      *
      * @return array{id: string, key: string}
      */
-    public function createInBatch(string $workspaceId, string $createurId, string $lot, DateTimeImmutable $expiresAt): array
+    public function createInBatch(string $workspaceId, string $createurId, string $lot, DateTimeImmutable $expiresAt, ?string $groupe = null): array
     {
         $cle = self::genererCle();
         $id = Uuid::v4();
@@ -111,6 +117,7 @@ final class InvitationService
             'created_by' => $createurId,
             'created_at' => Dates::toDb($this->clock->now()),
             'batch_id' => $lot,
+            'group_id' => $groupe,
         ]);
         return ['id' => $id, 'key' => $cle];
     }
@@ -191,7 +198,7 @@ final class InvitationService
     {
         return $this->db->transaction(function () use ($invitationId, $userId): Membership {
             $ligne = $this->db->fetchOne(
-                'SELECT id, workspace_id, role, expires_at, max_uses, uses, revoked_at
+                'SELECT id, workspace_id, role, group_id, expires_at, max_uses, uses, revoked_at
                  FROM invitation_keys WHERE id = ? FOR UPDATE',
                 [$invitationId]
             );
@@ -201,7 +208,7 @@ final class InvitationService
             // Clé « etudiant » : inscription dans l'école, jamais une appartenance à l'espace.
             $appartenance = (string) $ligne['role'] === Role::STUDENT
                 ? ($this->students ?? throw new \LogicException('Inscription des étudiants non configurée.'))
-                    ->enroll((string) $ligne['workspace_id'], $userId, $invitationId)
+                    ->enroll((string) $ligne['workspace_id'], $userId, $invitationId, $ligne['group_id'] === null ? null : (string) $ligne['group_id'])
                 : $this->workspaces->addMember((string) $ligne['workspace_id'], $userId, (string) $ligne['role']);
             // Une clé sert une fois par compte : un membre retiré de l'espace ne revient
             // pas avec la clé qui l'y avait fait entrer (refus net, et non une erreur 500 ;

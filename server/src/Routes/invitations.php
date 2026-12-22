@@ -5,11 +5,11 @@ declare(strict_types=1);
 /*
  * Clés d'invitation (compte actif exigé).
  *
- *   POST   /workspaces/{id}/invitations {role,expiresAt,maxUses,email?}  crée une clé (responsable) ;
+ *   POST   /workspaces/{id}/invitations {role,expiresAt,maxUses,email?,groupId?}  crée une clé (responsable) ;
  *                                                                  email : la clé, d'une seule utilisation, est aussi
  *                                                                  envoyée à cette adresse (emailed dans la réponse),
  *                                                                  qui n'est pas conservée
- *   POST   /workspaces/{id}/invitations/batch {emails,expiresAt,batchId?}  promotion d'une école (responsable) :
+ *   POST   /workspaces/{id}/invitations/batch {emails,expiresAt,batchId?,groupId?}  promotion d'une école (responsable) :
  *                                                                  une clé étudiant personnelle par adresse, envoyée par
  *                                                                  courriel → {batchId, results:[{email,status}]}
  *                                                                  (Workspace\ClassInvitations) ; un lot compte pour
@@ -52,8 +52,9 @@ return static function (Router $r): void {
         $maxUses = (int) $req->int('maxUses', true, 1, InvitationService::MAX_USES_LIMIT);
         $courriel = $req->string('email', false, 254);
         $courriel = $courriel === null || trim($courriel) === '' ? null : trim($courriel);
+        $groupe = $req->string('groupId', false, 36);
         if ($courriel === null) {
-            $cree = $app->invitations()->create($membre->workspaceId, $membre->userId, $role, $expiration, $maxUses);
+            $cree = $app->invitations()->create($membre->workspaceId, $membre->userId, $role, $expiration, $maxUses, false, $groupe);
             return Response::json($cree['invitation'] + ['key' => $cree['key']], 201);
         }
         if (filter_var($courriel, FILTER_VALIDATE_EMAIL) === false) {
@@ -66,7 +67,7 @@ return static function (Router $r): void {
             || !$limiteur->reserve('workspace_invite_to', $adresse, $parAdresseEtParJour, 86400)) {
             throw ApiException::tooManyRequests(86400, 'Trop d\'invitations envoyées par courriel aujourd\'hui. Créez une clé et transmettez-la vous-même.');
         }
-        $cree = $app->invitations()->create($membre->workspaceId, $membre->userId, $role, $expiration, 1, true);
+        $cree = $app->invitations()->create($membre->workspaceId, $membre->userId, $role, $expiration, 1, true, $groupe);
         $envoye = true;
         try {
             $app->mailer()->send($app->mailTemplates()->workspaceInvitation(
@@ -93,6 +94,7 @@ return static function (Router $r): void {
             $req->json()['emails'] ?? null,
             $expiration,
             $req->string('batchId', false, 36),
+            $req->string('groupId', false, 36),
         );
     });
 

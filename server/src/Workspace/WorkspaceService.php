@@ -221,22 +221,30 @@ final class WorkspaceService
             return null;
         }
         $ligne = $this->db->fetchOne(
-            'SELECT w.type, m.role FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+            'SELECT w.*, m.role, u.totp_enabled FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+             JOIN users u ON u.id = m.user_id
              WHERE m.workspace_id = ? AND m.user_id = ?',
             [$workspaceId, $userId]
         );
-        return $ligne === null ? null : new Membership($workspaceId, (string) $ligne['type'], $userId, (string) $ligne['role']);
+        if ($ligne === null) {
+            return null;
+        }
+        // « ?? null » : colonne absente entre la mise en ligne et l'application de la migration 0031.
+        $exigee = $ligne['totp_required_from'] ?? null;
+        $manque = $exigee !== null && (int) $ligne['totp_enabled'] === 0 && Dates::fromDb((string) $exigee) <= $this->clock->now();
+        return new Membership($workspaceId, (string) $ligne['type'], $userId, (string) $ligne['role'], $manque);
     }
 
     /**
      * Membres d'un espace avec leur nom affiché (déchiffré).
      *
-     * @return list<array{userId: string, displayName: string, profession: string, role: string, joinedAt: string|null}>
+     * @param bool $avecSecurite joint totpEnabled (responsables seulement)
+     * @return list<array{userId: string, displayName: string, profession: string, role: string, joinedAt: string|null, totpEnabled?: bool}>
      */
-    public function members(string $workspaceId): array
+    public function members(string $workspaceId, bool $avecSecurite = false): array
     {
         $lignes = $this->db->fetchAll(
-            "SELECT m.user_id, m.role, m.created_at, u.display_name_enc, u.profession
+            "SELECT m.user_id, m.role, m.created_at, u.display_name_enc, u.profession, u.totp_enabled
              FROM workspace_members m JOIN users u ON u.id = m.user_id
              WHERE m.workspace_id = ?
              ORDER BY FIELD(m.role, 'responsable', 'veterinaire', 'assistant', 'lecture'), m.created_at, m.user_id",
@@ -248,7 +256,50 @@ final class WorkspaceService
             'profession' => (string) $l['profession'],
             'role' => (string) $l['role'],
             'joinedAt' => Dates::dbToIso((string) $l['created_at']),
-        ], $lignes);
+        ] + ($avecSecurite ? ['totpEnabled' => (int) $l['totp_enabled'] === 1] : []), $lignes);
+    }
+
+    /** Jours laissés aux membres pour activer la double authentification quand un responsable l'exige. */
+    public const DELAI_TOTP_JOURS = 7;
+
+    /**
+     * Exige (ou n'exige plus) la double authentification des membres d'un espace partagé. Passé
+     * le délai, un membre qui ne l'a pas activée est refusé par Access. Les étudiants d'une école
+     * ne sont pas membres : rien ne change pour eux.
+     *
+     * @return bool vrai si le réglage a changé
+     */
+    public function requireTotp(string $workspaceId, string $acteurId, bool $exiger): bool
+    {
+        return $this->db->transaction(function () use ($workspaceId, $acteurId, $exiger): bool {
+            $espace = $this->db->fetchOne('SELECT type, totp_required_from FROM workspaces WHERE id = ? FOR UPDATE', [$workspaceId])
+                ?? throw ApiException::notFound('workspace_not_found', 'Espace de travail introuvable.');
+            if ($espace['type'] === WorkspaceType::PERSONAL) {
+                throw ApiException::forbidden('personal_workspace', 'Ce réglage est réservé aux cabinets et aux écoles.');
+            }
+            if (($espace['totp_required_from'] !== null) === $exiger) {
+                return false;
+            }
+            if ($exiger && (int) $this->db->fetchValue('SELECT totp_enabled FROM users WHERE id = ?', [$acteurId]) !== 1) {
+                throw ApiException::conflict('totp_own_required', 'Activez d\'abord la double authentification de votre propre compte.');
+            }
+            $this->db->execute('UPDATE workspaces SET totp_required_from = ? WHERE id = ?', [
+                $exiger ? Dates::toDb($this->clock->now()->modify('+' . self::DELAI_TOTP_JOURS . ' days')) : null,
+                $workspaceId,
+            ]);
+            $this->log->record($workspaceId, $acteurId, $exiger ? 'workspace_totp_on' : 'workspace_totp_off');
+            return true;
+        });
+    }
+
+    /** @return list<string> membres actifs sans double authentification */
+    public function membersWithoutTotp(string $workspaceId): array
+    {
+        return array_map('strval', array_column($this->db->fetchAll(
+            "SELECT m.user_id FROM workspace_members m JOIN users u ON u.id = m.user_id
+             WHERE m.workspace_id = ? AND u.status = 'active' AND u.totp_enabled = 0",
+            [$workspaceId]
+        ), 'user_id'));
     }
 
     /**
@@ -420,6 +471,9 @@ final class WorkspaceService
             'coordonnees' => $coordonnees === null ? null : self::lireCoordonnees($coordonnees),
             'createdAt' => Dates::dbToIso((string) $ligne['created_at']),
             'updatedAt' => Dates::dbToIso((string) $ligne['updated_at']),
+            // Effacement programmé, et double authentification exigée à partir de cette date (null : non).
+            'closingAt' => Dates::dbToIso(isset($ligne['closing_at']) ? (string) $ligne['closing_at'] : null),
+            'totpRequiredFrom' => Dates::dbToIso(isset($ligne['totp_required_from']) ? (string) $ligne['totp_required_from'] : null),
         ];
     }
 

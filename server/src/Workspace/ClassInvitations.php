@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use VetNutri\Auth\RateLimiter;
 use VetNutri\Crypto\BlindIndex;
 use VetNutri\Exam\SchoolStudents;
+use VetNutri\Exam\StudentGroups;
 use VetNutri\Http\ApiException;
 use VetNutri\Mail\Mailer;
 use VetNutri\Mail\MailTemplates;
@@ -22,6 +23,7 @@ use VetNutri\Support\Uuid;
  * Les adresses ne sont pas conservées. Résultat par adresse :
  *  - sent     : clé envoyée ;
  *  - enrolled : déjà inscrite dans cette école (que le responsable lit déjà), rien n'est parti ;
+ *               l'étudiant est ajouté au groupe demandé (passage dans l'année suivante) ;
  *  - invalid  : ce n'est pas une adresse ;
  *  - limited  : plafond du jour atteint (du responsable, ou de cette adresse) ;
  *  - failed   : le courriel n'est pas parti, la clé est retirée.
@@ -45,15 +47,17 @@ final class ClassInvitations
         private readonly Mailer $mailer,
         private readonly MailTemplates $templates,
         private readonly int $parJour,
+        private readonly StudentGroups $groups,
     ) {
     }
 
     /**
      * @param mixed $adresses liste reçue (contrôlée ici)
      * @param string|null $lot lot commencé par un appel précédent : mêmes conditions, une seule entrée
+     * @param string|null $groupe groupe de l'école où chaque étudiant est aussi inscrit
      * @return array{batchId: string|null, results: list<array{email: string, status: string}>}
      */
-    public function send(Membership $responsable, string $invitant, mixed $adresses, DateTimeImmutable $expiration, ?string $lot = null): array
+    public function send(Membership $responsable, string $invitant, mixed $adresses, DateTimeImmutable $expiration, ?string $lot = null, ?string $groupe = null): array
     {
         if (!is_array($adresses) || !array_is_list($adresses) || $adresses === [] || count($adresses) > self::PAR_APPEL
             || array_filter($adresses, static fn (mixed $a): bool => !is_string($a) || strlen($a) > 254) !== []) {
@@ -69,10 +73,11 @@ final class ClassInvitations
         } else {
             $expiration = $this->invitations->batchExpiry($responsable->workspaceId, $lot);
         }
-        $inscrits = array_flip(array_map(
-            static fn (array $e): string => BlindIndex::normalizeEmail($e['email']),
-            $this->students->studentsOf($responsable->workspaceId)
-        ));
+        $groupe = $this->groups->check($responsable->workspaceId, $groupe);
+        $inscrits = [];
+        foreach ($this->students->studentsOf($responsable->workspaceId) as $e) {
+            $inscrits[BlindIndex::normalizeEmail($e['email'])] = $e['userId'];
+        }
 
         $resultats = [];
         $envoyees = 0;
@@ -92,7 +97,7 @@ final class ClassInvitations
             };
             if ($etat === null) {
                 $lotDeLEnvoi = $lot ?? Uuid::v4();
-                if ($this->inviter($responsable, (string) $espace['name'], $invitant, $adresse, $expiration, $lotDeLEnvoi)) {
+                if ($this->inviter($responsable, (string) $espace['name'], $invitant, $adresse, $expiration, $lotDeLEnvoi, $groupe)) {
                     $etat = 'sent';
                     $envoyees++;
                     $lot = $lotDeLEnvoi;
@@ -103,15 +108,19 @@ final class ClassInvitations
             }
             $resultats[] = ['email' => $adresse, 'status' => $etat];
         }
+        $dejaInscrits = array_values(array_intersect_key($inscrits, $vues));
+        if ($groupe !== null && $dejaInscrits !== []) {
+            $this->groups->change($responsable->workspaceId, $groupe, $dejaInscrits, []);
+        }
         if ($envoyees > 0) {
             $this->invitations->logBatch($responsable->workspaceId, $responsable->userId, $envoyees);
         }
         return ['batchId' => $lot, 'results' => $resultats];
     }
 
-    private function inviter(Membership $m, string $ecole, string $invitant, string $adresse, DateTimeImmutable $expiration, string $lot): bool
+    private function inviter(Membership $m, string $ecole, string $invitant, string $adresse, DateTimeImmutable $expiration, string $lot, ?string $groupe): bool
     {
-        $cle = $this->invitations->createInBatch($m->workspaceId, $m->userId, $lot, $expiration);
+        $cle = $this->invitations->createInBatch($m->workspaceId, $m->userId, $lot, $expiration, $groupe);
         try {
             $this->mailer->send($this->templates->workspaceInvitation($adresse, $ecole, $invitant, $cle['key'], $expiration->format('d/m/Y')));
             return true;

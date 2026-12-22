@@ -44,10 +44,11 @@ final class Purger
         private readonly ?string $marqueurRattrapage = null,
         private readonly int $intervalleRattrapage = 86400,
         private readonly ?\VetNutri\Workspace\WorkspaceLog $workspaceLog = null,
+        private readonly ?\VetNutri\Workspace\WorkspaceClosure $closure = null,
     ) {
     }
 
-    /** @return array{sessions: int, tokens: int, loginAttempts: int, staleAccounts: int, catalogHistory: int, knownDevices: int, deletedRows: int, requestCounters: int, caseInvites: int, externalLogins: int, workspaceLog: int} */
+    /** @return array{sessions: int, tokens: int, loginAttempts: int, staleAccounts: int, catalogHistory: int, knownDevices: int, deletedRows: int, requestCounters: int, caseInvites: int, externalLogins: int, workspaceLog: int, closedWorkspaces: int} */
     public function run(): array
     {
         return [
@@ -67,6 +68,8 @@ final class Purger
             'externalLogins' => $this->externalLogins?->purge() ?? 0,
             // Journal des espaces au-delà de sa durée de garde.
             'workspaceLog' => $this->workspaceLog?->purge() ?? 0,
+            // Cliniques et écoles fermées par un responsable, délai écoulé (rappels compris).
+            'closedWorkspaces' => $this->closure?->run() ?? 0,
         ];
     }
 

@@ -20,6 +20,9 @@ use VetNutri\Support\Uuid;
  *  - étudiant : routes /student/… ; ce service vérifie lui-même l'inscription
  *    (SchoolStudents), l'état de l'examen et ne renvoie que la copie et la note du compte.
  *
+ * Un examen peut être réservé à des groupes d'étudiants (StudentGroups) : les autres ne le voient
+ * pas, sauf un étudiant qui y a déjà rendu une copie (il garde sa remise et sa note).
+ *
  * Copies et notes chiffrées avec la clé de l'école (FieldCipher, donnée associée = id de la
  * remise). Une remise avant la clôture remplace la précédente (même ligne, attempt + 1).
  */
@@ -45,11 +48,18 @@ final class ExamService
     private const COMMENTAIRE_MAX = 4000;
     private const LIBELLE_MAX = 200;
 
+    /** Examen « e » visible de l'étudiant « st » : ouvert à l'école, à un de ses groupes, ou déjà rendu. */
+    private const VISIBLE = '(e.group_restricted = 0
+        OR EXISTS (SELECT 1 FROM exam_groups eg JOIN student_group_members gm ON gm.group_id = eg.group_id
+                   WHERE eg.exam_id = e.id AND gm.user_id = st.user_id)
+        OR EXISTS (SELECT 1 FROM exam_submissions xs WHERE xs.exam_id = e.id AND xs.student_user_id = st.user_id))';
+
     public function __construct(
         private readonly Database $db,
         private readonly FieldCipher $cipher,
         private readonly SchoolStudents $students,
         private readonly Clock $clock,
+        private readonly StudentGroups $groups,
     ) {
     }
 
@@ -58,7 +68,7 @@ final class ExamService
     /**
      * Crée un examen dans l'école.
      *
-     * @param array<string, mixed> $saisie examCode, exerciseCode, title, instructions?, opensAt, closesAt, status?
+     * @param array<string, mixed> $saisie examCode, exerciseCode, title, instructions?, opensAt, closesAt, status?, groupIds? (vide : toute l'école)
      * @return array<string, mixed>
      */
     public function create(string $workspaceId, string $userId, array $saisie): array
@@ -66,7 +76,7 @@ final class ExamService
         $valeurs = $this->validerSaisie($saisie, null);
         $id = Uuid::v4();
         $maintenant = Dates::toDb($this->clock->now());
-        $this->db->transaction(function () use ($workspaceId, $userId, $valeurs, $id, $maintenant): void {
+        $this->db->transaction(function () use ($workspaceId, $userId, $saisie, $valeurs, $id, $maintenant): void {
             $this->exigerCodesLibres($workspaceId, $valeurs['exam_code'], $valeurs['exercise_code'], null);
             $this->db->insert('exams', $valeurs + [
                 'id' => $id,
@@ -78,6 +88,7 @@ final class ExamService
                 'created_at' => $maintenant,
                 'updated_at' => $maintenant,
             ]);
+            $this->reserver($workspaceId, $id, $saisie);
         });
         return $this->get($workspaceId, $id);
     }
@@ -112,6 +123,7 @@ final class ExamService
                 'UPDATE exams SET ' . implode(', ', $champs) . ', updated_by = ?, updated_at = ?, row_version = row_version + 1 WHERE id = ?',
                 $params
             );
+            $this->reserver($workspaceId, $examId, $saisie);
         });
         return $this->get($workspaceId, $examId);
     }
@@ -140,7 +152,14 @@ final class ExamService
              FROM exams e WHERE e.workspace_id = ? ORDER BY e.opens_at DESC, e.created_at DESC, e.id',
             [$workspaceId]
         );
-        return array_map(fn (array $l): array => $this->versTableau($l), $lignes);
+        $groupes = [];
+        foreach ($this->db->fetchAll(
+            'SELECT eg.exam_id, eg.group_id FROM exam_groups eg JOIN exams e ON e.id = eg.exam_id WHERE e.workspace_id = ? ORDER BY eg.group_id',
+            [$workspaceId]
+        ) as $g) {
+            $groupes[(string) $g['exam_id']][] = (string) $g['group_id'];
+        }
+        return array_map(fn (array $l): array => $this->versTableau($l, $groupes[(string) $l['id']] ?? []), $lignes);
     }
 
     /** @return array<string, mixed> */
@@ -153,7 +172,8 @@ final class ExamService
              FROM exams e WHERE e.id = ? AND e.workspace_id = ?',
             [$examId, $workspaceId]
         ) : null;
-        return $this->versTableau($ligne ?? throw self::introuvable());
+        $groupes = $this->db->fetchAll('SELECT group_id FROM exam_groups WHERE exam_id = ? ORDER BY group_id', [$examId]);
+        return $this->versTableau($ligne ?? throw self::introuvable(), array_map('strval', array_column($groupes, 'group_id')));
     }
 
     /**
@@ -321,7 +341,7 @@ final class ExamService
              FROM school_students st
              JOIN exams e ON e.workspace_id = st.workspace_id
              JOIN workspaces w ON w.id = e.workspace_id
-             WHERE st.user_id = ? AND e.status <> 'brouillon'
+             WHERE st.user_id = ? AND e.status <> 'brouillon' AND " . self::VISIBLE . "
              ORDER BY e.closes_at DESC, e.id",
             [$userId]
         );
@@ -392,6 +412,20 @@ final class ExamService
 
     // --- Interne ----------------------------------------------------------------------------
 
+    /** Champ groupIds de la saisie (absent : réservation inchangée ; vide : ouvert à toute l'école). */
+    private function reserver(string $workspaceId, string $examId, array $saisie): void
+    {
+        if (!array_key_exists('groupIds', $saisie)) {
+            return;
+        }
+        $groupes = $this->groups->checkAll($workspaceId, $saisie['groupIds']);
+        $this->db->execute('UPDATE exams SET group_restricted = ? WHERE id = ?', [$groupes === [] ? 0 : 1, $examId]);
+        $this->db->execute('DELETE FROM exam_groups WHERE exam_id = ?', [$examId]);
+        foreach ($groupes as $groupe) {
+            $this->db->insert('exam_groups', ['exam_id' => $examId, 'group_id' => $groupe]);
+        }
+    }
+
     /**
      * Examen visible de l'étudiant (inscrit dans l'école, examen non brouillon), sinon 404 :
      * l'étudiant n'apprend rien des examens qu'il ne doit pas voir.
@@ -407,7 +441,7 @@ final class ExamService
             "SELECT e.*, w.name_enc FROM exams e
              JOIN school_students st ON st.workspace_id = e.workspace_id AND st.user_id = ?
              JOIN workspaces w ON w.id = e.workspace_id
-             WHERE e.id = ? AND e.status <> 'brouillon'" . ($verrouiller ? ' FOR UPDATE' : ''),
+             WHERE e.id = ? AND e.status <> 'brouillon' AND " . self::VISIBLE . ($verrouiller ? ' FOR UPDATE' : ''),
             [$userId, $examId]
         );
         return $ligne ?? throw self::introuvable();
@@ -685,9 +719,10 @@ final class ExamService
 
     /**
      * @param array<string, mixed> $l
+     * @param list<string> $groupes groupes auxquels l'examen est réservé
      * @return array<string, mixed>
      */
-    private function versTableau(array $l): array
+    private function versTableau(array $l, array $groupes): array
     {
         return [
             'id' => (string) $l['id'],
@@ -704,6 +739,9 @@ final class ExamService
             'gradesPublishedAt' => Dates::dbToIso($l['grades_published_at'] === null ? null : (string) $l['grades_published_at']),
             'submissions' => (int) ($l['nb_copies'] ?? 0),
             'results' => (int) ($l['nb_notes'] ?? 0),
+            // Réservé sans groupe : ses groupes ont été supprimés, plus aucun étudiant ne le découvre.
+            'groupRestricted' => (int) $l['group_restricted'] === 1,
+            'groupIds' => $groupes,
             'rowVersion' => (int) $l['row_version'],
             'createdAt' => Dates::dbToIso((string) $l['created_at']),
             'updatedAt' => Dates::dbToIso((string) $l['updated_at']),
