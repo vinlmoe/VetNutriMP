@@ -151,6 +151,12 @@ server/
   type de compte est une demande, décidée par `POST /admin/accounts/{id}/profession` `{accept}` (liste :
   `GET /admin/profession-requests` ; 409 `no_profession_request`). Inscription d'un enseignant : `school`
   obligatoire. Migration 0014. Tests : `ProfilTest`.
+- **Adresse de connexion** (migration 0033, `User/EmailChanges`) : `POST /account/email` `{email, password, totp?}` → 202,
+  même réponse si l'adresse a déjà un compte (sa boîte est prévenue) ; 5 demandes par jour et par compte, 3 par
+  adresse visée. Un lien de 24 h part à la nouvelle adresse (page `/confirmer-changement`), un avis à l'actuelle.
+  `POST /auth/confirm-email-change` `{token}` change l'adresse et ferme toutes les sessions ; 409 `email_taken`.
+  `DELETE /account/email` annule ; une réinitialisation du mot de passe aussi. `GET /account/profile` rend
+  `emailChange`. Tests : `ChangementAdresseTest`.
 - **Organisations, comptes et serveur depuis l'administration** (migration 0028 ; administrateur validé par
   TOTP) :
   - `GET /admin/workspaces` (cabinets et écoles : membres, responsables actifs, étudiants, clés valides ;
@@ -165,7 +171,8 @@ server/
   - `GET /admin/server` : versions, taille de la base, migrations en attente, dernière purge, courriels et
     `alerts` (`{code, count}`, voir `Admin/ServerStatus`) ; `POST /admin/server/purge`,
     `POST /admin/server/mail-test`, `POST /admin/server/migrate` `{code}` (code TOTP frais, 5 essais par
-    15 min ; sauvegarder la base avant). Table `maintenance_runs` : passages de la purge, 90 jours.
+    15 min ; sauvegarder la base avant), `POST /admin/server/restore-test` (note un essai de restauration réussi ;
+    `restoreTest` dans l'état, alerte `restore_test_due` après 180 jours ; migration 0033). Table `maintenance_runs` : passages de la purge, 90 jours.
 - **Gestion d'un cabinet ou d'une école par ses responsables** : `GET /workspaces/{id}/overview` (nombres),
   `GET /workspaces/{id}/log?before=` (table `workspace_log` : entrées, départs, rôles, clés, étudiants,
   réglages ; identifiants seulement, 730 jours) ; `POST /workspaces/{id}/invitations` avec `email` envoie la
@@ -248,6 +255,10 @@ server/
   rétrogradés depuis 30 jours prévenus aussi ; 5 demandes par jour. Une organisation dont des membres ou des étudiants
   ont été retirés depuis moins de 30 jours ne s'efface pas avec le compte de son responsable (409
   `organisation_to_close`). Tests : `WorkspaceClosureTest`.
+- **Transmission** : `POST /workspaces/{id}/transfer` `{userId, myRole, password, totp?}` (`myRole` : `veterinaire`,
+  `assistant`, `lecture` ou `leave`) : le membre devient responsable, le compte prend `myRole` ou part. 409
+  `transfer_totp_missing` si l'organisation exige la double authentification et que le membre ne l'a pas. Journal
+  `workspace_transfer`, courriels aux responsables. Tests : `WorkspaceClosureTest`.
 - **Annonces** (migration 0032, `Admin/SiteNotices`) : `GET /notices` est **public** (page de connexion) et ne rend que
   les annonces en cours ; `/admin/notices` les liste, les publie (`kind` `info` ou `maintenance`, `fr` obligatoire,
   `en`, `zh`, `startsAt`, `endsAt`) et les retire. Ne rien y écrire de confidentiel. Tests : `SiteNoticesTest`.
@@ -751,7 +762,7 @@ jour, voir « Mise à jour » plus bas.
    localement avec `php bin/genkey.php` puis envoyée par SFTP), droits 0600. Copier le
    fichier **hors ligne** (coffre, support chiffré) avant toute mise en service : sans
    elle, les données chiffrées de la base sont perdues.
-7. **Migrations** (voir ci-dessous) : `0001` à `0032` ; `php bin/migrate.php --status`
+7. **Migrations** (voir ci-dessous) : `0001` à `0033` ; `php bin/migrate.php --status`
    doit les montrer toutes appliquées.
 8. **Premier administrateur** (voir ci-dessous) : sans lui, personne ne peut valider
    les inscriptions.
@@ -782,8 +793,8 @@ jour, voir « Mise à jour » plus bas.
     - `var/catalog/` n'a pas besoin de sauvegarde (un nouvel import le reconstruit) ;
       `var/research/` contient des jeux de données transmis : les garder selon
       l'engagement signé, puis les supprimer ;
-    - essai de restauration sur une base de test avant l'ouverture, puis une fois par
-      an.
+    - essai de restauration sur une base de test avant l'ouverture, puis tous les
+      six mois ; le noter dans l'onglet Serveur de l'administration (alerte sinon).
 
 ### Mise à jour
 
@@ -1247,6 +1258,8 @@ Corps de création :
 | `POST /api/v1/admin/catalog/proposals/{id}/accept` `{rowVersion, content?, response?}` | accepte (avec retouche si `content`) → changement en attente |
 | `POST /api/v1/admin/catalog/proposals/{id}/refuse` `{rowVersion, response}` | refuse (réponse obligatoire) |
 | `POST /api/v1/admin/catalog/proposals/{id}/request-info` `{rowVersion, response}` | demande un complément (`needs_info`) |
+| `GET /api/v1/admin/catalog/fiches?table=&q=&limit=` | recherche dans la base partagée → `{fiches, more}` |
+| `GET /api/v1/admin/catalog/fiches/{table}/{rowId}` | fiche entière → `{content, version, pending}` |
 | `POST /api/v1/admin/catalog/fiches` `{table, content}` | nouvelle fiche partagée → 201 `{pendingChange}` |
 | `POST /api/v1/admin/catalog/fiches/{table}/{rowId}/new-version` `{content}` | nouvelle version directe → 201 |
 | `POST /api/v1/admin/catalog/fiches/{table}/{rowId}/deprecate` `{reason?}` | retrait du marché → 201 |

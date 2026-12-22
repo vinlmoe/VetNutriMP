@@ -312,6 +312,9 @@ private fun ExamenVuEnseignant(
                 TextButton(onClick = { viewModel.basculerCopies(examen.id) }) {
                     Text(translate(if (ecran.examenOuvert == examen.id) "examens.masquerCopies" else "examens.voirCopies"), fontSize = 12.sp)
                 }
+                if (examen.submissions > 0) {
+                    TextButton(onClick = { viewModel.telechargerCopies(examen) }, enabled = !ecran.chargement) { Text(translate("examens.archive"), fontSize = 12.sp) }
+                }
                 TextButton(onClick = { onOuvrirNotation(examen.examCode, examen.exerciseCode) }) { Text(translate("examens.ouvrirNotation"), fontSize = 12.sp) }
                 // Publication après la clôture seulement (refusée par le serveur avant)
                 if (examen.gradesPublished) TextButton(onClick = { viewModel.publierNotes(examen, false) }) { Text(translate("examens.depublierNotes"), fontSize = 12.sp) }

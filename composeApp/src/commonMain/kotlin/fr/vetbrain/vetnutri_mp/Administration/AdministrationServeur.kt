@@ -21,7 +21,7 @@ data class AlerteServeur(val code: String = "", val count: Int? = null) {
         /** Codes connus de cette version (`ServerStatus::alertes`). */
         val CODES = listOf(
                 MIGRATIONS, "cron_never", "cron_late", "debug_on", "mail_not_sent", "single_admin",
-                ORGANISATIONS_SANS_RESPONSABLE, "closure_requested", "closure_blocked", "disk_low"
+                ORGANISATIONS_SANS_RESPONSABLE, "closure_requested", "closure_blocked", "disk_low", "restore_test_due"
         )
         private val URGENTES = setOf(MIGRATIONS, "cron_never", "cron_late", "debug_on", "mail_not_sent", "disk_low")
     }
@@ -53,6 +53,13 @@ data class ResumeQuotidien(val mail: String = QUOTIDIEN, val lastSentAt: String?
     }
 }
 
+/**
+ * Dernier essai de restauration d'une sauvegarde, noté par un administrateur ; [lastAt] null :
+ * jamais. [due] : plus de [everyDays] jours, ou jamais fait.
+ */
+@Serializable
+data class EssaiRestauration(val lastAt: String? = null, val days: Int? = null, val due: Boolean = false, val everyDays: Int = 0)
+
 /** État technique : ni secret, ni chemin, ni nom d'hôte. */
 @Serializable
 data class EtatServeur(
@@ -71,7 +78,9 @@ data class EtatServeur(
         val workspaceValidation: Boolean = true,
         val alerts: List<AlerteServeur> = emptyList(),
         /** null : serveur antérieur, ou migration pas encore appliquée. */
-        val digest: ResumeQuotidien? = null
+        val digest: ResumeQuotidien? = null,
+        /** null : serveur antérieur, ou migration pas encore appliquée. */
+        val restoreTest: EssaiRestauration? = null
 )
 
 /** Cabinet ou école vu par l'administration : rien de ses données. */

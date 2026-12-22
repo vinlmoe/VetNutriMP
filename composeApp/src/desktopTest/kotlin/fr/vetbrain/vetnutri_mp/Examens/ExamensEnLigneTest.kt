@@ -137,6 +137,15 @@ class ExamensEnLigneTest {
         assertEquals("EX1", animalRendu.examExerciseId)
         assertEquals("22042", animalRendu.examStudentId)
 
+        // L'enseignant garde les copies dans une archive
+        var archive: Pair<String, ByteArray>? = null
+        val vmProf = ExamensEnLigneViewModel({ prof }, Dispatchers.Default) { contenu, nom -> archive = nom to contenu; true }
+        vmProf.charger().join()
+        vmProf.telechargerCopies(vmProf.ecran.value.examens.single()).join()
+        assertNull(vmProf.ecran.value.erreur)
+        assertEquals("copies_NUT1_EX1.zip", archive!!.first)
+        assertEquals(2, lireZip(archive!!.second).size)
+
         // L'enseignant charge les copies dans sa base : identifiants propres à la remise
         val animaux = DatabaseAnimalRepository(db.animalDao(), db.foodDao(), db.nutrientValueDao())
         val aliments = DatabaseFoodRepository(db.foodDao(), db.nutrientValueDao(), db.customNutrientDao(), db.alimentBiblioRefDao(),
@@ -282,6 +291,24 @@ class ExamensEnLigneTest {
         assertNull(groupesAEnvoyer(null, false, emptySet()))
         val ouvert = prof.modifierExamen(ecole.id, examen.id, saisie.copy(rowVersion = garde.rowVersion, groupIds = emptyList()))
         assertFalse(ouvert.groupRestricted)
+    }
+
+    private fun lireZip(contenu: ByteArray): Map<String, String> = java.util.zip.ZipInputStream(contenu.inputStream()).use { zip ->
+        generateSequence { zip.nextEntry }.associate { it.name to zip.readBytes().decodeToString() }
+    }
+
+    @Test
+    fun archiveDesCopiesAuxNomsSursEtUniques() {
+        fun copie(id: String, nom: String?, numero: String? = null, contenu: String? = "{}") =
+                fr.vetbrain.vetnutri_mp.Examens.CopieRemise(id, "u$id", nom, "$id@test.invalid", numero, copy = contenu)
+        val fichiers = lireZip(ArchiveCopies.creer(
+                listOf(copie("1", "Zoé Dû", "42"), copie("2", "zoé dû", "42"), copie("3", "../../etc/passwd"), copie("4", "=1+1", contenu = null), copie("5", null)),
+                listOf("Fichier", "Étudiant")
+        ))
+        assertEquals(setOf("copies.csv", "42_Zoé_Dû.json", "42_zoé_dû-2.json", "etc_passwd.json", "copie.json"), fichiers.keys)
+        val lignes = fichiers.getValue("copies.csv").trim().lines()
+        assertEquals(6, lignes.size)
+        assertTrue(lignes[4].startsWith(";'=1+1;"), lignes[4])
     }
 
     @Test

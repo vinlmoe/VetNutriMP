@@ -27,12 +27,14 @@ data class CelluleRevue(
         val apres: JsonElement?,
         val nature: NatureCellule,
         /** Faux : la case ne s'écarte pas seule (colonne d'une fiche nouvelle). */
-        val refusable: Boolean
+        val refusable: Boolean,
+        /** Fiche partagée modifiée directement : une valeur inchangée se corrige aussi. */
+        val editable: Boolean = false
 ) {
     val changee: Boolean get() = nature != NatureCellule.INCHANGEE
 
     /** La valeur proposée peut être retouchée par l'administrateur. */
-    val retouchable: Boolean get() = colonne != null && (nature == NatureCellule.MODIFIEE || nature == NatureCellule.AJOUTEE)
+    val retouchable: Boolean get() = colonne != null && (editable || nature == NatureCellule.MODIFIEE || nature == NatureCellule.AJOUTEE)
 }
 
 /** Décision de l'administrateur sur une case : retenue ou écartée, valeur retouchée ou non. */
@@ -56,11 +58,14 @@ class RevueProposition(
 
     val changees: List<CelluleRevue> = cellules.filter { it.changee }
 
+    /** Cases qu'une décision peut toucher : les écarts, et toute valeur d'une fiche en édition. */
+    private val decidables: List<CelluleRevue> = cellules.filter { it.changee || it.editable }
+
     private fun decision(decisions: Map<Int, DecisionCellule>, cellule: CelluleRevue): DecisionCellule =
             decisions[cellule.index] ?: DecisionCellule()
 
     /** Écarts à appliquer à la proposition pour obtenir la fiche décidée. */
-    private fun corrections(decisions: Map<Int, DecisionCellule>): List<ChangementFiche> = changees.mapNotNull { c ->
+    private fun corrections(decisions: Map<Int, DecisionCellule>): List<ChangementFiche> = decidables.mapNotNull { c ->
         val d = decision(decisions, c)
         val ecartee = c.refusable && !d.retenue
         val retouche = d.retouche?.takeIf { c.retouchable && !ComparaisonFiche.memeValeur(it, c.apres) }
@@ -85,7 +90,7 @@ class RevueProposition(
 
     fun ecartees(decisions: Map<Int, DecisionCellule>): Int = changees.count { it.refusable && !decision(decisions, it).retenue }
 
-    fun retouchees(decisions: Map<Int, DecisionCellule>): Int = changees.count { c ->
+    fun retouchees(decisions: Map<Int, DecisionCellule>): Int = decidables.count { c ->
         val d = decision(decisions, c)
         (!c.refusable || d.retenue) && d.retouche != null && c.retouchable && !ComparaisonFiche.memeValeur(d.retouche, c.apres)
     }
@@ -102,6 +107,12 @@ class RevueProposition(
     }
 
     companion object {
+        /** Fiche partagée [lignes] ouverte pour être corrigée case par case, sans proposition. */
+        fun edition(table: String, rowId: String, lignes: LignesFiche): RevueProposition =
+                construire(table, rowId, lignes, emptyList()).let { r ->
+                    RevueProposition(table, rowId, lignes, r.cellules.map { it.copy(editable = it.colonne != null) })
+                }
+
         /**
          * Revue de [propose] dont [changements] sont les écarts avec la fiche partagée actuelle
          * (de l'actuelle vers la proposition ; pour une fiche nouvelle, tout est ajouté).

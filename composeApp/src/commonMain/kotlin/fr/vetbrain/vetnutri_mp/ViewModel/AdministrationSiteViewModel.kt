@@ -7,7 +7,11 @@ import fr.vetbrain.vetnutri_mp.Administration.ChangementEnAttente
 import fr.vetbrain.vetnutri_mp.Administration.ComparaisonProposition
 import fr.vetbrain.vetnutri_mp.Administration.changements
 import fr.vetbrain.vetnutri_mp.Data.CelluleRevue
+import fr.vetbrain.vetnutri_mp.Data.ComparaisonFiche
 import fr.vetbrain.vetnutri_mp.Data.DecisionCellule
+import fr.vetbrain.vetnutri_mp.Data.LignesFiche
+import fr.vetbrain.vetnutri_mp.Administration.FichePartageeResume
+import fr.vetbrain.vetnutri_mp.Administration.FichesPartagees
 import fr.vetbrain.vetnutri_mp.Data.RevueProposition
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -56,6 +60,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** Fiche partagée ouverte pour être corrigée ; [revue] : ses cases, toutes modifiables. */
+data class FicheOuverte(
+        val resume: FichePartageeResume,
+        /** Un changement attend déjà la publication : la fiche se lit seulement. */
+        val enAttente: Boolean,
+        val revue: RevueProposition,
+        val decisions: Map<Int, DecisionCellule> = emptyMap()
+) {
+    val modifiee: Boolean get() = revue.retouchee(decisions)
+}
+
 /** État de l'écran « Administration du site ». */
 data class EcranAdministration(
         /** null : pas encore vérifié ; faux : aucun compte connecté. */
@@ -98,6 +113,11 @@ data class EcranAdministration(
         /** Décisions de l'administrateur par case ([CelluleRevue.index]) ; absente : retenue telle quelle. */
         val decisions: Map<Int, DecisionCellule> = emptyMap(),
         val changements: List<ChangementEnAttente> = emptyList(),
+        /** Recherche dans la base partagée : table, texte, résultat (null : pas encore lue, ou serveur antérieur). */
+        val tableFiches: String = TABLES_FICHES.first(),
+        val texteFiches: String = "",
+        val fichesPartagees: FichesPartagees? = null,
+        val ficheOuverte: FicheOuverte? = null,
         // Journal et clés
         val journal: List<EntreeJournal> = emptyList(),
         /** Faux quand la dernière page du journal a été lue. */
@@ -123,7 +143,12 @@ data class EcranAdministration(
         val derniereExtraction: ResultatExtraction? = null,
         /** Jeu téléchargé, à enregistrer par la vue puis à oublier ([AdministrationSiteViewModel.jeuEnregistre]). */
         val jeuAEnregistrer: JeuRecherche? = null
-)
+) {
+    companion object {
+        /** Natures de fiche de la base partagée, dans l'ordre du choix. */
+        val TABLES_FICHES = listOf("FOOD", "REFERENCE_EV", "EQUATIONS", "BIBLIO_REFS", "CUSTOM_NUTRIENTS")
+    }
+}
 
 /**
  * Administration du site : validation des inscriptions, rôles, désactivation, réinitialisation
@@ -242,6 +267,13 @@ class AdministrationSiteViewModel(
     fun essayerCourriel(): Job = action { s ->
         if (s.essayerCourriel()) _ecran.update { it.copy(message = translate("admin.serveur.courriel.envoye")) }
         else _ecran.update { it.copy(erreur = translate("admin.serveur.courriel.echec")) }
+    }
+
+    fun noterEssaiRestauration(): Job = action { s ->
+        s.noterEssaiRestauration()
+        // Relu en entier : l'alerte disparaît avec l'essai noté
+        lireServeur(s)
+        _ecran.update { it.copy(message = translate("admin.serveur.restauration.notee")) }
     }
 
     fun reglerResume(actif: Boolean): Job = action { s ->
@@ -561,10 +593,12 @@ class AdministrationSiteViewModel(
     private fun revueDe(comparaison: ComparaisonProposition, contenu: JsonObject): RevueProposition? {
         val table = (contenu["table"] as? JsonPrimitive)?.content ?: return null
         val rowId = (contenu["rowId"] as? JsonPrimitive)?.content ?: return null
-        val lignes = (contenu["rows"] as? JsonObject)?.mapValues { (_, l) -> (l as? JsonArray).orEmpty().mapNotNull { it as? JsonObject } }
-                ?: return null
+        val lignes = lignesDe(contenu) ?: return null
         return RevueProposition.construire(table, rowId, lignes, comparaison.changements(table, lignes))
     }
+
+    private fun lignesDe(contenu: JsonObject): LignesFiche? =
+            (contenu["rows"] as? JsonObject)?.mapValues { (_, l) -> (l as? JsonArray).orEmpty().mapNotNull { it as? JsonObject } }
 
     fun fermerProposition() = _ecran.update { it.copy(comparaison = null, revue = null, decisions = emptyMap()) }
 
@@ -628,10 +662,62 @@ class AdministrationSiteViewModel(
         return decider(translate("admin.propositions.complementDemande")) { s, p -> s.demanderComplement(p.id, p.rowVersion, reponse) }
     }
 
+    // Fiches de la base partagée, corrigées ou retirées directement
+
+    private suspend fun lireFiches(s: ServiceAdministration) {
+        val e = _ecran.value
+        val fiches = siPresente { s.fichesPartagees(e.tableFiches, e.texteFiches) }
+        _ecran.update { if (it.tableFiches == e.tableFiches && it.texteFiches == e.texteFiches) it.copy(fichesPartagees = fiches) else it }
+    }
+
+    fun chercherFiches(table: String, texte: String): Job {
+        _ecran.update {
+            // La liste d'une autre table ne reste pas affichée sous le nouveau choix
+            it.copy(tableFiches = table, texteFiches = texte, fichesPartagees = if (table == it.tableFiches) it.fichesPartagees else FichesPartagees())
+        }
+        return action { lireFiches(it) }
+    }
+
+    fun ouvrirFiche(fiche: FichePartageeResume): Job = action { s ->
+        val lue = s.fichePartagee(fiche.table, fiche.rowId)
+        val lignes = lignesDe(lue.content) ?: throw SyncException(translate("admin.fiches.illisible"))
+        _ecran.update { it.copy(ficheOuverte = FicheOuverte(fiche, lue.pending, RevueProposition.edition(fiche.table, fiche.rowId, lignes))) }
+    }
+
+    fun fermerFiche() = _ecran.update { it.copy(ficheOuverte = null) }
+
+    /** Corrige une case de la fiche ouverte ; la valeur d'origine annule la correction. */
+    fun corrigerFiche(cellule: CelluleRevue, valeur: JsonElement?) = _ecran.update { e ->
+        val fiche = e.ficheOuverte?.takeIf { !it.enAttente } ?: return@update e
+        val decisions = if (valeur == null || ComparaisonFiche.memeValeur(valeur, cellule.apres)) fiche.decisions - cellule.index
+        else fiche.decisions + (cellule.index to DecisionCellule(retouche = valeur))
+        e.copy(ficheOuverte = fiche.copy(decisions = decisions))
+    }
+
+    private fun changerFiche(message: String, bloc: suspend (ServiceAdministration, FicheOuverte) -> Unit): Job = action { s ->
+        val fiche = _ecran.value.ficheOuverte?.takeIf { !it.enAttente } ?: return@action
+        bloc(s, fiche)
+        _ecran.update { it.copy(ficheOuverte = null) }
+        lireChangements(s)
+        lireFiches(s)
+        _ecran.update { it.copy(message = message) }
+    }
+
+    /** Les corrections deviennent une nouvelle version, en attente de publication. */
+    fun enregistrerFiche(): Job = changerFiche(translate("admin.fiches.enregistree")) { s, f ->
+        if (!f.modifiee) throw SyncException(translate("admin.fiches.rienChange"))
+        s.nouvelleVersionFiche(f.resume.table, f.resume.rowId, f.revue.contenu(f.decisions))
+    }
+
+    fun retirerFiche(motif: String): Job = changerFiche(translate("admin.fiches.retiree")) { s, f ->
+        s.retirerFiche(f.resume.table, f.resume.rowId, motif)
+    }
+
     fun annulerChangement(changement: ChangementEnAttente): Job = action { s ->
         s.annulerChangement(changement.id)
         lireChangements(s)
         lirePropositions(s)
+        if (_ecran.value.fichesPartagees != null) lireFiches(s)
         _ecran.update { it.copy(message = translate("admin.publication.annule")) }
     }
 
@@ -641,6 +727,7 @@ class AdministrationSiteViewModel(
         apresPublication()
         lireChangements(s)
         lirePropositions(s)
+        if (_ecran.value.fichesPartagees != null) lireFiches(s)
         _ecran.update {
             it.copy(message = translate("admin.publication.faite", publication.version.toString(), publication.changes.toString()))
         }

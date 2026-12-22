@@ -52,7 +52,10 @@ data class EcranPromotion(
 }
 
 /** Action grave d'un responsable, qui redemande son mot de passe ; libellé `membres.securite.<cle>`. */
-enum class ActionProtegee(val cle: String) { EXPORTER("exporter"), FERMER("fermer"), LEVER_TOTP("totp.lever") }
+enum class ActionProtegee(val cle: String) { EXPORTER("exporter"), FERMER("fermer"), LEVER_TOTP("totp.lever"), TRANSMETTRE("transmettre") }
+
+/** Transmission en attente du mot de passe : [membre] devient responsable, le compte prend [monRole]. */
+data class Transmission(val membre: MembreEspace, val monRole: String)
 
 data class EcranMembresEspace(
         /** Espaces partagés du compte ; null avant la première lecture. */
@@ -75,6 +78,7 @@ data class EcranMembresEspace(
         /** Action en attente du mot de passe ; [totpDemande] : le serveur veut aussi le code. */
         val actionProtegee: ActionProtegee? = null,
         val totpDemande: Boolean = false,
+        val transmission: Transmission? = null,
         /** Journal de l'espace ; null avant la première lecture. */
         val journal: List<EntreeJournalEspace>? = null,
         val journalASuivre: Boolean = false,
@@ -310,7 +314,33 @@ class MembresEspaceViewModel(
 
     fun demanderIdentite(action: ActionProtegee) = _ecran.update { it.copy(actionProtegee = action, totpDemande = false, erreur = null, message = null) }
 
-    fun abandonnerAction() = _ecran.update { it.copy(actionProtegee = null, totpDemande = false, erreur = null) }
+    fun abandonnerAction() = _ecran.update { it.copy(actionProtegee = null, transmission = null, totpDemande = false, erreur = null) }
+
+    /**
+     * Demande le mot de passe pour transmettre l'espace. Partir de l'espace [espaceUtiliseId]
+     * (ouvert ou associé à l'appareil) est refusé sur le poste, comme dans [quitter].
+     */
+    fun demanderTransmission(membre: MembreEspace, monRole: String, espaceUtiliseId: String?) {
+        if (monRole == RoleEspace.DEPART && _ecran.value.espace?.id == espaceUtiliseId) {
+            _ecran.update { it.copy(erreur = translate("membres.quitter.espaceOuvert"), message = null) }
+            return
+        }
+        _ecran.update { it.copy(transmission = Transmission(membre, monRole)) }
+        demanderIdentite(ActionProtegee.TRANSMETTRE)
+    }
+
+    /** L'espace est transmis : le compte n'en est plus responsable, ou n'en est plus membre. */
+    private suspend fun transmettre(s: ServiceMembres, espace: EspaceApi, transmission: Transmission, identite: Identite) {
+        val reste = s.transmettre(espace.id, transmission.membre.userId, transmission.monRole, identite)
+        if (reste == null) {
+            _ecran.update { e -> e.sansEspace().copy(espaces = e.espaces?.filterNot { it.id == espace.id }) }
+            apresChangement()
+        } else {
+            poserEspace(reste)
+            _ecran.update { it.copy(section = SectionEspace.MEMBRES, etudiants = null) }
+            lire(s)
+        }
+    }
 
     /** Exécute l'action en attente ; le mot de passe et le code ne sont jamais gardés dans l'écran. */
     fun confirmerIdentite(motDePasse: String, code: String): Job = action { s ->
@@ -330,6 +360,11 @@ class MembresEspaceViewModel(
                     poserEspace(ferme)
                     translate("membres.securite.fermer.fait", espace.name, dateHeureIsoLisible(ferme.closingAt))
                 }
+                ActionProtegee.TRANSMETTRE -> {
+                    val transmission = _ecran.value.transmission ?: return@action
+                    transmettre(s, espace, transmission, identite)
+                    translate("membres.securite.transmettre.fait", espace.name, transmission.membre.displayName)
+                }
                 ActionProtegee.LEVER_TOTP -> {
                     poserEspace(s.exigerDoubleAuthentification(espace.id, false, identite))
                     translate("membres.securite.totp.levee")
@@ -339,7 +374,7 @@ class MembresEspaceViewModel(
             if (e.code == "totp_required") _ecran.update { it.copy(totpDemande = true) }
             throw e
         }
-        _ecran.update { it.copy(actionProtegee = null, totpDemande = false, journal = null, message = message) }
+        _ecran.update { it.copy(actionProtegee = null, transmission = null, totpDemande = false, journal = null, message = message) }
     }
 
     /**

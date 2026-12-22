@@ -101,6 +101,11 @@ class MembresEspaceTest {
                     """{"workspace":${espaceEcole()}}"""
                 }
                 methode == "POST" && chemin == "/workspaces/eco/export" -> { identite(corps); """{"format":"vetnutri-workspace-export"}""" }
+                methode == "POST" && chemin == "/workspaces/eco/transfer" -> {
+                    identite(corps)
+                    roleEcole = Json.parseToJsonElement(corps!!).jsonObject.getValue("myRole").jsonPrimitive.content
+                    if (roleEcole == "leave") { ecoleQuittee = true; """{"workspace":null}""" } else """{"workspace":${espaceEcole()}}"""
+                }
                 methode == "GET" && chemin == "/workspaces" -> """{"workspaces":[
                     {"id":"perso","type":"personal","name":"Moi","role":"responsable"},
                     {"id":"cli","type":"cabinet","name":"$nomClinique","role":"$monRoleClinique"}
@@ -583,6 +588,43 @@ class MembresEspaceTest {
         assertNotNull(vm.ecran.value.espace!!.totpRequiredFrom)
         vm.confirmerIdentite("bon", "123456").join()
         assertNull(vm.ecran.value.espace!!.totpRequiredFrom)
+    }
+
+    @Test
+    fun organisationTransmiseAUnAutreMembre() = runBlocking<Unit> {
+        val prof = MembreEspace("prof", "Nom prof")
+        var relectures = 0
+        val serveur = FauxServeurMembres().apply { roleEcole = "responsable"; complet = true }
+        val vm = ecole(serveur) { relectures++ }
+
+        // Partir de l'espace utilisé : refusé avant tout appel
+        vm.demanderTransmission(prof, RoleEspace.DEPART, "eco")
+        assertNotNull(vm.ecran.value.erreur)
+        assertNull(vm.ecran.value.actionProtegee)
+
+        vm.choisirSection(SectionEspace.SECURITE).join()
+        vm.demanderTransmission(prof, RoleEspace.VETERINAIRE, "eco")
+        vm.confirmerIdentite("bon", "").join()
+        assertEquals("responsable", serveur.roleEcole)
+        assertNotNull(vm.ecran.value.transmission, "le choix reste pendant la saisie du code")
+        vm.confirmerIdentite("bon", "123456").join()
+        assertEquals("veterinaire", vm.ecran.value.espace!!.role)
+        assertTrue("\"userId\":\"prof\"" in serveur.dernierCorps!!)
+        assertEquals(listOf(SectionEspace.MEMBRES), vm.ecran.value.sections)
+        assertEquals(SectionEspace.MEMBRES, vm.ecran.value.section)
+        assertNull(vm.ecran.value.transmission)
+        assertNotNull(vm.ecran.value.message)
+        assertEquals(1, relectures)
+
+        // Transmettre et partir : l'espace disparaît de la liste
+        val autre = FauxServeurMembres().apply { roleEcole = "responsable"; complet = true }
+        val vm2 = ecole(autre)
+        vm2.demanderTransmission(prof, RoleEspace.DEPART, "perso")
+        vm2.confirmerIdentite("bon", "").join()
+        vm2.confirmerIdentite("bon", "123456").join()
+        assertNull(vm2.ecran.value.espace)
+        assertTrue(vm2.ecran.value.espaces!!.none { it.id == "eco" })
+        assertNotNull(vm2.ecran.value.message)
     }
 
     @Test

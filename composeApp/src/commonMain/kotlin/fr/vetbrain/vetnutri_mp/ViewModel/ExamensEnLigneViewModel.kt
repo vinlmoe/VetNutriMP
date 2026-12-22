@@ -2,7 +2,9 @@ package fr.vetbrain.vetnutri_mp.ViewModel
 
 import androidx.lifecycle.ViewModel
 import fr.vetbrain.vetnutri_mp.Data.preparerCopieARendre
+import fr.vetbrain.vetnutri_mp.Examens.ArchiveCopies
 import fr.vetbrain.vetnutri_mp.Examens.CopieRemise
+import fr.vetbrain.vetnutri_mp.Export.exporterZip
 import fr.vetbrain.vetnutri_mp.Examens.EcoleEtudiant
 import fr.vetbrain.vetnutri_mp.Examens.EtatExamen
 import fr.vetbrain.vetnutri_mp.Examens.EtudiantInscrit
@@ -69,7 +71,9 @@ data class EcranExamens(
  */
 class ExamensEnLigneViewModel(
         private val fournisseur: suspend () -> ServiceExamens?,
-        dispatcher: CoroutineDispatcher = AppDispatchers.Main
+        dispatcher: CoroutineDispatcher = AppDispatchers.Main,
+        /** Écrit l'archive (boîte « Enregistrer sous » ou téléchargement) ; faux : abandonné. */
+        private val enregistrerZip: suspend (contenu: ByteArray, nomFichier: String) -> Boolean = ::exporterZip
 ) : ViewModel() {
     private val scope = CoroutineScope(dispatcher + SupervisorJob())
 
@@ -246,6 +250,20 @@ class ExamensEnLigneViewModel(
             val copies = s.copiesRemises(ecole, examenId, avecCopies = false)
             _ecran.update { it.copy(copies = copies) }
         }
+    }
+
+    /** Télécharge toutes les copies remises d'un examen, avec leur liste ([ArchiveCopies]). */
+    fun telechargerCopies(examen: ExamenEnLigne): Job = action { s ->
+        val ecole = _ecran.value.ecoleId.orUserError("aucune école n'est choisie") ?: return@action
+        val copies = s.copiesRemises(ecole, examen.id, avecCopies = true)
+        if (copies.isEmpty()) {
+            _ecran.update { it.copy(message = translate("examens.aucuneCopie")) }
+            return@action
+        }
+        val entetes = listOf("fichier", "etudiant", "courriel", "numero", "animal", "remise", "date", "note", "bareme").map { translate("examens.archive.$it") }
+        val nom = listOf(examen.examCode, examen.exerciseCode).map(ArchiveCopies::nomSur).filter { it.isNotEmpty() }
+        val ecrit = enregistrerZip(ArchiveCopies.creer(copies, entetes), (listOf("copies") + nom).joinToString("_") + ".zip")
+        _ecran.update { it.copy(message = translate(if (ecrit) "examens.archive.fait" else "examens.archive.abandon", copies.size.toString())) }
     }
 
     /** Dépublie (ou republie) les notes déjà envoyées depuis la notation. */

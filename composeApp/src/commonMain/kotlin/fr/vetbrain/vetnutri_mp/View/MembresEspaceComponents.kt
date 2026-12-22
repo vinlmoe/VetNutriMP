@@ -212,7 +212,7 @@ fun GestionEspace(
             SectionEspace.INVITATIONS -> SectionInvitations(espace, ecran, viewModel)
             SectionEspace.ETUDIANTS -> SectionEtudiants(espace, ecran, viewModel)
             SectionEspace.IDENTITE -> SectionIdentite(espace, ecran, viewModel)
-            SectionEspace.SECURITE -> SectionSecurite(espace, ecran, viewModel)
+            SectionEspace.SECURITE -> SectionSecurite(espace, ecran, viewModel, monId, espaceUtiliseId)
             SectionEspace.JOURNAL -> SectionJournal(espace, ecran, viewModel)
         }
     }

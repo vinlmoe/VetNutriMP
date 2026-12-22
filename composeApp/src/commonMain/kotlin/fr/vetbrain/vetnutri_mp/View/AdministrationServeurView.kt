@@ -111,6 +111,7 @@ internal fun OngletServeur(viewModel: AdministrationSiteViewModel, ecran: EcranA
     val etat = ecran.serveur ?: return
     val libre = !ecran.chargement
     var codeDemande by remember { mutableStateOf(false) }
+    var essaiFait by remember { mutableStateOf(false) }
 
     Text(translate("admin.pilotage.releveDu", dateHeureIsoLisible(etat.generatedAt)), style = MaterialTheme.typography.caption, color = discretAdmin())
     CarteAlertes(etat.alerts)
@@ -163,6 +164,13 @@ internal fun OngletServeur(viewModel: AdministrationSiteViewModel, ecran: EcranA
         }
     }
 
+    etat.restoreTest?.let { essai ->
+        CarteAdmin(translate("admin.serveur.restauration"), translate("admin.serveur.restauration.aide", essai.everyDays.toString())) {
+            LigneEtat("admin.serveur.restauration.dernier", dateOuJamais(essai.lastAt))
+            OutlinedButton(onClick = { essaiFait = true }, enabled = libre) { Text(translate("admin.serveur.restauration.noter")) }
+        }
+    }
+
     ecran.annonces?.let { CarteAnnonces(it, viewModel, libre) }
 
     CarteAdmin(translate("admin.serveur.technique")) {
@@ -175,6 +183,13 @@ internal fun OngletServeur(viewModel: AdministrationSiteViewModel, ecran: EcranA
         LigneEtat("admin.serveur.validation.organisations", translate(if (etat.workspaceValidation) "admin.serveur.validation.oui" else "admin.serveur.validation.non"))
     }
 
+    if (essaiFait) {
+        ConfirmDialog(
+                title = translate("admin.serveur.restauration.noter"), message = translate("admin.serveur.restauration.confirmer"),
+                onConfirm = { viewModel.noterEssaiRestauration(); essaiFait = false }, onDismiss = { essaiFait = false },
+                confirmText = translate("admin.serveur.restauration.noter"), dismissText = translate("general.cancel")
+        )
+    }
     if (codeDemande) {
         DialogueCodeRecherche(
                 titre = translate("admin.serveur.migrations.appliquer"),

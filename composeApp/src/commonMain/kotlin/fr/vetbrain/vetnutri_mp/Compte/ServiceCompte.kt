@@ -7,6 +7,10 @@ import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * Version des conditions générales d'utilisation et de la politique de confidentialité publiées
@@ -62,6 +66,15 @@ interface ServiceCompte {
      * administrateur ; le type actuel retire la demande en attente.
      */
     suspend fun modifierProfil(nom: String?, numeroOrdre: String?, ecole: String?, profession: String?): ProfilCompte
+
+    /**
+     * Demande à changer l'adresse de connexion : un lien part à [courriel], l'adresse actuelle
+     * sert jusqu'à son ouverture. La réponse est la même si [courriel] a déjà un compte (la
+     * personne qui lit cette boîte est prévenue).
+     */
+    suspend fun changerAdresse(courriel: String, motDePasse: String, codeTotp: String?)
+
+    suspend fun annulerChangementAdresse()
 
     /** Mes demandes de création d'une organisation, les plus récentes d'abord. */
     suspend fun demandesOrganisation(): List<DemandeOrganisation>
@@ -185,7 +198,24 @@ class ClientCompte(private val api: AppelApi) : ServiceCompte {
             lire("POST", "/auth/totp/confirm", ReponseTotp.serializer(),
                     json.encodeToString(CorpsCode.serializer(), CorpsCode(code.filterNot { it.isWhitespace() }))).recoveryCodes
 
-    override suspend fun profil(): ProfilCompte = lire("GET", "/account/profile", ReponseProfil.serializer()).user
+    override suspend fun profil(): ProfilCompte {
+        val reponse = lire("GET", "/account/profile", JsonObject.serializer())
+        val user = reponse["user"]?.let { json.decodeFromJsonElement(ProfilCompte.serializer(), it) } ?: ProfilCompte()
+        // Clé absente d'un serveur antérieur ; null quand rien n'est en attente
+        val attente = reponse["emailChange"]?.takeIf { it !is JsonNull }?.let { json.decodeFromJsonElement(ChangementAdresse.serializer(), it) }
+        return user.copy(emailChange = attente, emailModifiable = "emailChange" in reponse)
+    }
+
+    override suspend fun changerAdresse(courriel: String, motDePasse: String, codeTotp: String?) {
+        api.appelJson("POST", "/account/email", buildJsonObject {
+            put("email", courriel.trim()); put("password", motDePasse)
+            codeTotp?.trim()?.takeIf { it.isNotEmpty() }?.let { put("totp", it) }
+        }.toString())
+    }
+
+    override suspend fun annulerChangementAdresse() {
+        api.appelJson("DELETE", "/account/email", null)
+    }
 
     override suspend fun modifierProfil(nom: String?, numeroOrdre: String?, ecole: String?, profession: String?): ProfilCompte =
             lire("POST", "/account/profile", ReponseProfil.serializer(),

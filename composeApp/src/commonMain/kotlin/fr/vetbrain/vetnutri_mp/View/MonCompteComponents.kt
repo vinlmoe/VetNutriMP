@@ -203,7 +203,20 @@ private fun ContenuMonCompte(synchronisation: SynchronisationService, site: Stri
                     style = MaterialTheme.typography.caption, color = VetNutriColors.Primary
             )
         }
-        OutlinedButton(onClick = viewModel::ouvrirFormulaireProfil, enabled = !ecran.chargement) { Text(translate("profil.modifier")) }
+        profil.emailChange?.let {
+            Text(
+                    translate("compte.adresse.enAttente", it.email, dateHeureIsoLisible(it.expiresAt)),
+                    style = MaterialTheme.typography.caption, color = VetNutriColors.Primary
+            )
+            TextButton(onClick = { viewModel.annulerChangementAdresse() }, enabled = !ecran.chargement) { Text(translate("compte.adresse.annuler")) }
+        }
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+            OutlinedButton(onClick = viewModel::ouvrirFormulaireProfil, enabled = !ecran.chargement) { Text(translate("profil.modifier")) }
+            if (profil.emailModifiable) {
+                OutlinedButton(onClick = viewModel::ouvrirFormulaireAdresse, enabled = !ecran.chargement) { Text(translate("compte.adresse.changer")) }
+            }
+        }
+        if (ecran.formulaireAdresse) DialogueAdresse(profil.email, ecran, viewModel)
         if (ecran.formulaireProfil) DialogueProfil(profil, ecran, viewModel)
     }
 
@@ -349,6 +362,49 @@ private fun ContenuMonCompte(synchronisation: SynchronisationService, site: Stri
     }
 }
 
+/** Nouvelle adresse de connexion : mot de passe (et code) redemandés, lien envoyé à la nouvelle adresse. */
+@Composable
+private fun DialogueAdresse(actuelle: String, ecran: fr.vetbrain.vetnutri_mp.ViewModel.EcranMonCompte, viewModel: MonCompteViewModel) {
+    var courriel by remember { mutableStateOf("") }
+    var motDePasse by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    AlertDialog(
+            onDismissRequest = viewModel::fermerFormulaireAdresse,
+            title = { Text(translate("compte.adresse.changer")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+                    Text(translate("compte.adresse.aide", actuelle), style = MaterialTheme.typography.body2)
+                    OutlinedTextField(
+                            value = courriel, onValueChange = { courriel = it.take(254) }, singleLine = true,
+                            label = { Text(translate("compte.adresse.nouvelle")) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                            value = motDePasse, onValueChange = { motDePasse = it }, singleLine = true,
+                            label = { Text(translate("compte.suppression.motDePasse")) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth()
+                    )
+                    if (ecran.totpDemande) {
+                        OutlinedTextField(
+                                value = code, onValueChange = { code = it.take(64) }, singleLine = true,
+                                label = { Text(translate("compte.suppression.totp")) }, modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
+                }
+            },
+            confirmButton = {
+                Button(
+                        onClick = { viewModel.changerAdresse(courriel, motDePasse, code) },
+                        enabled = !ecran.chargement && courriel.isNotBlank() && motDePasse.isNotEmpty() && (!ecran.totpDemande || code.isNotBlank()),
+                        colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
+                ) { Text(translate("compte.adresse.envoyer")) }
+            },
+            dismissButton = { TextButton(onClick = viewModel::fermerFormulaireAdresse) { Text(translate("general.cancel")) } }
+    )
+}
+
 /** Modification des données personnelles ; le changement de type de compte part en demande. */
 @Composable
 private fun DialogueProfil(
@@ -396,7 +452,7 @@ private fun DialogueProfil(
                             },
                             modifier = Modifier.fillMaxWidth()
                     )
-                    Text(translate("profil.courriel.aide"), style = MaterialTheme.typography.caption)
+                    if (!profil.emailModifiable) Text(translate("profil.courriel.aide"), style = MaterialTheme.typography.caption)
                     ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
                 }
             },

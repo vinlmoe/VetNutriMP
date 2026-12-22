@@ -37,6 +37,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import fr.vetbrain.vetnutri_mp.Compte.MembreEspace
+import fr.vetbrain.vetnutri_mp.Compte.RoleEspace
 import fr.vetbrain.vetnutri_mp.Examens.EtudiantInscrit
 import fr.vetbrain.vetnutri_mp.Examens.GroupeEtudiants
 import fr.vetbrain.vetnutri_mp.Localization.translate
@@ -53,7 +55,9 @@ import fr.vetbrain.vetnutri_mp.ViewModel.MembresEspaceViewModel
 
 /** Double authentification des membres, export et fermeture de l'espace (responsable). */
 @Composable
-internal fun SectionSecurite(espace: EspaceApi, ecran: EcranMembresEspace, viewModel: MembresEspaceViewModel) {
+internal fun SectionSecurite(
+        espace: EspaceApi, ecran: EcranMembresEspace, viewModel: MembresEspaceViewModel, monId: String?, espaceUtiliseId: String?
+) {
     val apercu = ecran.apercu ?: return
     val libre = !ecran.chargement
     var exiger by remember(espace.id) { mutableStateOf(false) }
@@ -86,6 +90,10 @@ internal fun SectionSecurite(espace: EspaceApi, ecran: EcranMembresEspace, viewM
         }
     }
 
+    CarteEspace("membres.securite.transmettre") {
+        TransmissionEspace(espace, ecran, monId) { membre, role -> viewModel.demanderTransmission(membre, role, espaceUtiliseId) }
+    }
+
     CarteEspace("membres.securite.fermer") {
         Text(translate("membres.securite.fermer.aide", apercu.closureDelayDays.toString()), style = MaterialTheme.typography.body2)
         if (espace.closingAt == null) {
@@ -102,6 +110,45 @@ internal fun SectionSecurite(espace: EspaceApi, ecran: EcranMembresEspace, viewM
         }
     }
     ecran.actionProtegee?.let { DialogueIdentite(it, espace, ecran, viewModel) }
+}
+
+/** Choix du prochain responsable et du rôle que garde le compte. */
+@Composable
+private fun TransmissionEspace(espace: EspaceApi, ecran: EcranMembresEspace, monId: String?, onTransmettre: (MembreEspace, String) -> Unit) {
+    val candidats = ecran.membres.filter { it.userId != monId }
+    var choisi by remember(espace.id) { mutableStateOf<String?>(null) }
+    var role by remember(espace.id) { mutableStateOf(RoleEspace.VETERINAIRE) }
+    val libre = !ecran.chargement
+    val membre = candidats.firstOrNull { it.userId == choisi }
+    fun libelleApres(r: String) =
+            if (r == RoleEspace.DEPART) translate("membres.quitter") else translate(RoleEspace.cleLibelle(r, espace.type)).replaceFirstChar { it.titlecase() }
+
+    Text(translate("membres.securite.transmettre.aide"), style = MaterialTheme.typography.body2)
+    if (candidats.isEmpty()) {
+        Text(translate("membres.securite.transmettre.aucun"), style = MaterialTheme.typography.caption)
+        return
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall), itemVerticalAlignment = Alignment.CenterVertically) {
+        MenuChoix(translate("membres.securite.transmettre.a", membre?.displayName ?: "…"), candidats.map { it.userId to it.displayName }, libre) { choisi = it }
+        MenuChoix(translate("membres.securite.transmettre.monRole", libelleApres(role)), RoleEspace.APRES_TRANSMISSION.map { it to libelleApres(it) }, libre) { role = it }
+        OutlinedButton(onClick = { membre?.let { onTransmettre(it, role) } }, enabled = libre && membre != null) {
+            Text(translate("membres.securite.transmettre"))
+        }
+    }
+}
+
+@Composable
+private fun MenuChoix(texte: String, choix: List<Pair<String, String>>, libre: Boolean, onChoisir: (String) -> Unit) {
+    var ouvert by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { ouvert = true }, enabled = libre) {
+            Text(texte)
+            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+        }
+        DropdownMenu(expanded = ouvert, onDismissRequest = { ouvert = false }) {
+            choix.forEach { (valeur, libelle) -> DropdownMenuItem(onClick = { ouvert = false; onChoisir(valeur) }) { Text(libelle) } }
+        }
+    }
 }
 
 /** Rappel, pour tous les membres, que l'espace sera effacé ; un responsable peut l'annuler. */
@@ -140,7 +187,10 @@ private fun DialogueIdentite(action: ActionProtegee, espace: EspaceApi, ecran: E
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
                     Text(
-                            translate("membres.securite.${action.cle}.confirmer", espace.name, (ecran.apercu?.closureDelayDays ?: 0).toString()),
+                            translate(
+                                    "membres.securite.${action.cle}.confirmer", espace.name,
+                                    ecran.transmission?.membre?.displayName ?: (ecran.apercu?.closureDelayDays ?: 0).toString()
+                            ),
                             style = MaterialTheme.typography.body2
                     )
                     OutlinedTextField(

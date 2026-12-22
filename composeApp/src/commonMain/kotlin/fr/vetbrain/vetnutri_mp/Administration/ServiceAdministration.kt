@@ -85,6 +85,18 @@ interface ServiceAdministration {
 
     suspend fun demanderComplement(propositionId: String, versionLue: Int, reponse: String)
 
+    /** Fiches en vigueur de la base partagée dont le nom contient [texte] (vide : les premières). 404 : serveur antérieur. */
+    suspend fun fichesPartagees(table: String, texte: String): FichesPartagees
+
+    /** Fiche partagée entière, pour la corriger. */
+    suspend fun fichePartagee(table: String, rowId: String): ContenuFichePartagee
+
+    /** Nouvelle version d'une fiche partagée ([contenu] : `{table, rowId, rows}`), en attente de publication. */
+    suspend fun nouvelleVersionFiche(table: String, rowId: String, contenu: JsonObject)
+
+    /** Retrait d'une fiche partagée, sans remplaçante, en attente de publication ; [motif] facultatif. */
+    suspend fun retirerFiche(table: String, rowId: String, motif: String)
+
     /** Changements décidés mais pas encore publiés. */
     suspend fun changementsEnAttente(): List<ChangementEnAttente>
 
@@ -180,6 +192,9 @@ interface ServiceAdministration {
 
     /** Envoie un courriel d'essai à l'administrateur ; faux si l'envoi a échoué. */
     suspend fun essayerCourriel(): Boolean
+
+    /** Note qu'une sauvegarde vient d'être restaurée avec succès sur une base d'essai. */
+    suspend fun noterEssaiRestauration(): EssaiRestauration?
 
     /** Active ou coupe le résumé quotidien de l'administrateur connecté. */
     suspend fun reglerResume(actif: Boolean): ResumeQuotidien?
@@ -426,6 +441,24 @@ data class ChangementEnAttente(
         val createdAt: String? = null
 )
 
+/** Fiche de la base partagée trouvée par une recherche ; [pending] : un changement attend la publication. */
+@Serializable
+data class FichePartageeResume(
+        val table: String,
+        val rowId: String,
+        val label: String = "",
+        val detail: String? = null,
+        val version: Int = 0,
+        val pending: Boolean = false
+)
+
+/** [more] : d'autres fiches correspondent, la recherche est à préciser. */
+@Serializable
+data class FichesPartagees(val fiches: List<FichePartageeResume> = emptyList(), val more: Boolean = false)
+
+@Serializable
+data class ContenuFichePartagee(val content: JsonObject, val version: Int = 0, val pending: Boolean = false)
+
 @Serializable
 data class Publication(val version: Int = 0, val publishedAt: String? = null, val changes: Int = 0)
 
@@ -531,6 +564,23 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
     override suspend fun changementsEnAttente(): List<ChangementEnAttente> =
             lire("GET", "/admin/catalog/pending", ReponseChangements.serializer()).changes
 
+    override suspend fun fichesPartagees(table: String, texte: String): FichesPartagees =
+            lire("GET", "/admin/catalog/fiches?table=${table.encodeURLParameter()}&q=${texte.trim().encodeURLParameter()}&limit=50", FichesPartagees.serializer())
+
+    private fun cheminFiche(table: String, rowId: String) = "/admin/catalog/fiches/${id(table)}/${id(rowId)}"
+
+    override suspend fun fichePartagee(table: String, rowId: String): ContenuFichePartagee =
+            lire("GET", cheminFiche(table, rowId), ContenuFichePartagee.serializer())
+
+    override suspend fun nouvelleVersionFiche(table: String, rowId: String, contenu: JsonObject) {
+        api.appelJson("POST", cheminFiche(table, rowId) + "/new-version", buildJsonObject { put("content", contenu) }.toString())
+    }
+
+    override suspend fun retirerFiche(table: String, rowId: String, motif: String) {
+        api.appelJson("POST", cheminFiche(table, rowId) + "/deprecate",
+                buildJsonObject { motif.trim().takeIf { it.isNotEmpty() }?.let { put("reason", it) } }.toString())
+    }
+
     override suspend fun annulerChangement(changementId: Long) {
         api.appelJson("DELETE", "/admin/catalog/pending/$changementId", null)
     }
@@ -616,6 +666,9 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
     override suspend fun essayerCourriel(): Boolean =
             lire("POST", "/admin/server/mail-test", ReponseCourriel.serializer(), "{}").sent
 
+    override suspend fun noterEssaiRestauration(): EssaiRestauration? =
+            lire("POST", "/admin/server/restore-test", ReponseEssai.serializer(), "{}").restoreTest
+
     override suspend fun reglerResume(actif: Boolean): ResumeQuotidien? =
             lire("POST", "/admin/server/digest", ReponseResume.serializer(),
                     corps(CorpsResume.serializer(), CorpsResume(if (actif) ResumeQuotidien.QUOTIDIEN else ResumeQuotidien.AUCUN))).digest
@@ -637,6 +690,9 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
 
     @Serializable
     private data class ReponseCourriel(val sent: Boolean = false)
+
+    @Serializable
+    private data class ReponseEssai(val restoreTest: EssaiRestauration? = null)
 
     @Serializable
     private data class CorpsResume(val mail: String)

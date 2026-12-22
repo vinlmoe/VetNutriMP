@@ -339,7 +339,12 @@ avant / après (`Data/RevueProposition`, moteur pur, construit de la comparaison
 `accepter` envoie la fiche décidée (`content`) dès qu'elle diffère de la proposition ; contenu illisible :
 comparaison seule, décision d'un bloc. Noms des colonnes : `fiche.colonne.<colonne>` (à défaut, le nom brut).
 Le serveur refuse (403) un compte non administrateur ou une session sans TOTP : `accesRefuse`, expliqué à
-l'écran. Non porté : création, nouvelle version directe et retrait d'une fiche partagée (`/admin/catalog/fiches`). Accès : bouton de « Mon compte » (`SectionMonCompte`), montré aux administrateurs,
+l'écran. **Correction directe d'une fiche partagée** : carte « Fiches de la base partagée » (`View/FichePartageeView.kt` ;
+`fichesPartagees` = `GET /admin/catalog/fiches?table=&q=`, 404 : carte masquée), fiche en pleine page dont chaque valeur se
+corrige (`RevueProposition.edition`, `CelluleRevue.editable` ; saisie au type de la colonne par `CodecLigne.saisie`) ;
+`enregistrerFiche` crée une nouvelle version, `retirerFiche` un retrait, publiés avec les changements en attente ; un
+changement déjà en attente : lecture seule. Non porté : création directe et ajout ou retrait d'une ligne enfant (passer par
+sa propre fiche, puis la proposition). Accès : bouton de « Mon compte » (`SectionMonCompte`), montré aux administrateurs,
 par `LocalOuvrirAdministrationSite` (fourni par `AppNavHost` autour de Paramètres). Double authentification :
 `ServiceCompte.securite()` (`EtatSecurite` : rôle, TOTP actif, session validée), `preparerTotp` (mot de passe →
 secret), `confirmerTotp` (code → codes de secours, montrés une seule fois ; `DialogueActivationTotp`). Le premier
@@ -366,6 +371,9 @@ Migration 0028 (`workspace_log`, `maintenance_runs` ; aucune table Room). Serveu
   tâche planifiée et purge, essai de courriel. Alertes `AlerteServeur` (`CODES` = `ServerStatus::alertes`, à changer
   ensemble avec `admin.serveur.alerte.<code>` et `MailTemplates::ALERTES`), aussi en tête du Pilotage. Ni secret,
   ni chemin, ni nom d'hôte.
+- **Essai de restauration** (migration 0033, `restore_tests`) : noté par un administrateur (`POST
+  /admin/server/restore-test`, `noterEssaiRestauration`, carte de l'onglet Serveur) ; alerte `restore_test_due` après
+  180 jours ou jamais fait, jointe au résumé quotidien sans le déclencher. Le site ne teste rien lui-même.
 - **Résumé quotidien** (migration 0029, `Admin/AdminDigest`, appelé par `bin/cron.php` après la purge) : un courriel
   par jour et par administrateur, après 7 h à Paris, seulement si une décision attend ou si le serveur alerte
   (`single_admin` et les changements à publier ne suffisent pas) ; des nombres et des anciennetés, jamais un nom.
@@ -454,6 +462,12 @@ puis oublié. Textes `admin.extraction.…` (`admin.recherche.…` = champ de re
   `confirmerIdentite` ; code seulement si le serveur répond `totp_required`). `closingAt` est montré à tous les membres,
   dans le bandeau et aux étudiants. Serveur antérieur : `totpGraceDays` absent, section masquée. Tests :
   `MembresEspaceTest`, `WorkspaceClosureTest`, `StudentGroupsTest`.
+- **Transmettre une organisation** (`WorkspaceService::transfer`, `POST /workspaces/{id}/transfer`, même section) : un
+  membre devient responsable et le compte prend un autre rôle ou part (`RoleEspace.DEPART`), en une transaction, mot de
+  passe redemandé (`ActionProtegee.TRANSMETTRE`, `demanderTransmission`) ; partir de l'espace utilisé est refusé sur le
+  poste. Journal `workspace_transfer`, courriel au nouveau responsable et aux autres responsables.
+- **Archive des copies** (`Examens/ArchiveCopies`, sans route nouvelle) : « Télécharger les copies » d'un examen
+  (`ExamensEnLigneViewModel.telechargerCopies`) : un JSON par copie et `copies.csv` (`Utils/Csv`) dans un ZIP.
 - **Annonces du site** (migration 0032, `Admin/SiteNotices`) : écrites dans l'onglet Serveur (`CarteAnnonces`), servies
   **publiquement** par `GET /notices` pendant leur période ; texte brut, français obligatoire. Client :
   `Compte/AnnoncesSite.kt`, `AnnoncesViewModel` (relu toutes les 15 min), `View/BandeauAnnonces.kt` en tête
@@ -573,7 +587,11 @@ dans `SignupScreening::POIDS`, cas dans `SignupScreeningTest`, libellé dans les
   administrateur décide (`/admin/profession-requests`, `POST /admin/accounts/{id}/profession {accept}`, courriel,
   journal `profession_accept` / `profession_refuse`). Un enseignant déclare son école : obligatoire à
   l'inscription (`school`, 422 sinon) et pour demander ce type ; il ne peut pas l'effacer. L'adresse de connexion
-  ne se modifie pas. Client : `ProfilCompte`, `ServiceCompte.profil` / `modifierProfil`, `DialogueProfil` dans
+  se change par confirmation (migration 0033, `User/EmailChanges` : `POST` / `DELETE /account/email`, lien de 24 h vers
+  `public/confirmer-changement.html`, `POST /auth/confirm-email-change` ; mot de passe et code redemandés, même réponse si
+  l'adresse est prise, ancienne adresse prévenue, toutes les sessions fermées). Client : `ServiceCompte.changerAdresse`,
+  `ProfilCompte.emailChange` / `emailModifiable` (clé `emailChange` absente : serveur antérieur, bouton masqué),
+  `DialogueAdresse`. Client du profil : `ProfilCompte`, `ServiceCompte.profil` / `modifierProfil`, `DialogueProfil` dans
   « Mon compte », cartes en tête de l'onglet Comptes de l'administration. Tests : `AdministrationTest`,
   `server/tests/Integration/ProfilTest.php`.
 - **Auteur d'une consultation** : le serveur pose `created_by` / `updated_by` à chaque écriture synchronisée ;

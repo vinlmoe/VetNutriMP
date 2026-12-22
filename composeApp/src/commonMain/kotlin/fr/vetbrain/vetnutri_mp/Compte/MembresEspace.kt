@@ -31,6 +31,12 @@ object RoleEspace {
     const val ASSISTANT = "assistant"
     const val LECTURE = "lecture"
 
+    /** Transmission : le responsable sortant quitte l'espace au lieu de prendre un autre rôle. */
+    const val DEPART = "leave"
+
+    /** Ce que devient le responsable qui transmet l'espace. */
+    val APRES_TRANSMISSION = listOf(VETERINAIRE, ASSISTANT, LECTURE, DEPART)
+
     /** Clé d'une école : inscription d'un étudiant aux examens, sans accès à l'espace. */
     const val ETUDIANT = "etudiant"
 
@@ -209,6 +215,12 @@ interface ServiceMembres {
     suspend fun fermer(espaceId: String, identite: Identite): EspaceApi
     suspend fun annulerFermeture(espaceId: String): EspaceApi
 
+    /**
+     * Transmet l'espace : [userId] en devient responsable, le compte connecté prend [monRole]
+     * ([RoleEspace.DEPART] : il quitte l'espace, et le retour est null).
+     */
+    suspend fun transmettre(espaceId: String, userId: String, monRole: String, identite: Identite): EspaceApi?
+
     /** Entre dans une clinique ou une école avec une clé ; le rôle rendu est celui de la clé ([RoleEspace.ETUDIANT] : inscrit, pas membre). */
     suspend fun rejoindre(cle: String): EspaceApi
 }
@@ -334,6 +346,11 @@ class ClientMembres(private val api: AppelApi) : ServiceMembres {
     override suspend fun annulerFermeture(espaceId: String): EspaceApi =
             lire("DELETE", "/workspaces/${s(espaceId)}/closure", ReponseEntree.serializer()).workspace
 
+    override suspend fun transmettre(espaceId: String, userId: String, monRole: String, identite: Identite): EspaceApi? = lire(
+            "POST", "/workspaces/${s(espaceId)}/transfer", ReponseTransmission.serializer(),
+            buildJsonObject { put("userId", userId); put("myRole", monRole); identite(identite) }.toString()
+    ).workspace
+
     override suspend fun rejoindre(cle: String): EspaceApi =
             lire("POST", "/invitations/redeem", ReponseEntree.serializer(), buildJsonObject { put("key", cle.trim()) }.toString()).workspace
 
@@ -345,6 +362,9 @@ class ClientMembres(private val api: AppelApi) : ServiceMembres {
 
     @Serializable
     private data class ReponseJournal(val entries: List<EntreeJournalEspace> = emptyList())
+
+    @Serializable
+    private data class ReponseTransmission(val workspace: EspaceApi? = null)
 
     @Serializable
     private data class ReponseEntree(val workspace: EspaceApi)

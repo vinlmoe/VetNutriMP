@@ -225,7 +225,7 @@ private fun EnTeteRevue(
 }
 
 @Composable
-private fun EnTeteTable(table: String, cellules: List<CelluleRevue>) {
+internal fun EnTeteTable(table: String, cellules: List<CelluleRevue>, cleAvant: String = "admin.revue.avant", cleApres: String = "admin.revue.apres") {
     Column(Modifier.padding(top = AppSizes.paddingSmall)) {
         val ecarts = cellules.count { it.changee }
         Text(
@@ -235,8 +235,8 @@ private fun EnTeteTable(table: String, cellules: List<CelluleRevue>) {
         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
             Box(Modifier.width(LARGEUR_CASE))
             Text(translate("admin.revue.champ"), Modifier.weight(1.2f), style = MaterialTheme.typography.caption, color = discretAdmin())
-            Text(translate("admin.revue.avant"), Modifier.weight(1f), style = MaterialTheme.typography.caption, color = discretAdmin())
-            Text(translate("admin.revue.apres"), Modifier.weight(1f), style = MaterialTheme.typography.caption, color = discretAdmin())
+            Text(translate(cleAvant), Modifier.weight(1f), style = MaterialTheme.typography.caption, color = discretAdmin())
+            Text(translate(cleApres), Modifier.weight(1f), style = MaterialTheme.typography.caption, color = discretAdmin())
             Box(Modifier.width(LARGEUR_CASE))
         }
         Divider()
@@ -244,6 +244,14 @@ private fun EnTeteTable(table: String, cellules: List<CelluleRevue>) {
 }
 
 private val LARGEUR_CASE = 44.dp
+
+/** Nom lisible d'une case : colonne de la fiche, ou ligne enfant (et sa colonne si elle en a plusieurs). */
+internal fun nomCellule(racine: String, cellule: CelluleRevue): String =
+        if (cellule.table == racine) libelleColonneFiche(cellule.colonne.orEmpty())
+        else listOfNotNull(
+                libelleLigneFiche(cellule.table, cellule.ligne),
+                cellule.colonne?.takeIf { it != "value" }?.let { libelleColonneFiche(it) }
+        ).filter { it.isNotBlank() }.joinToString(" · ")
 
 /** Valeur d'une case : colonne lisible, ou présence de la ligne (« ✓ ») quand elle n'a pas de valeur. */
 private fun valeurCellule(cellule: CelluleRevue, valeur: JsonElement?, presente: Boolean): String = when {
@@ -254,27 +262,27 @@ private fun valeurCellule(cellule: CelluleRevue, valeur: JsonElement?, presente:
 
 /**
  * Une case de la fiche : nom, valeur actuelle, valeur proposée. Un écart porte une case à
- * cocher (retenu ou écarté) et un crayon pour retoucher la valeur proposée.
+ * cocher (retenu ou écarté) et un crayon pour retoucher la valeur proposée. [lireSaisie] :
+ * valeur d'une saisie, null si elle ne convient pas.
  */
 @Composable
-private fun LigneCellule(
+internal fun LigneCellule(
         racine: String,
         cellule: CelluleRevue,
         decision: DecisionCellule,
         modifiable: Boolean,
         onRetenir: (Boolean) -> Unit,
-        onRetoucher: (JsonElement?) -> Unit
+        onRetoucher: (JsonElement?) -> Unit,
+        lireSaisie: (String) -> JsonElement? = { RevueProposition.valeurSaisie(it, cellule.apres ?: cellule.avant) }
 ) {
     val retenue = !cellule.refusable || decision.retenue
     var saisie by remember(cellule.index) { mutableStateOf<String?>(null) }
     var saisieInvalide by remember(cellule.index) { mutableStateOf(false) }
-    val nom = if (cellule.table == racine) libelleColonneFiche(cellule.colonne.orEmpty())
-    else listOfNotNull(
-            libelleLigneFiche(cellule.table, cellule.ligne),
-            cellule.colonne?.takeIf { it != "value" }?.let { libelleColonneFiche(it) }
-    ).filter { it.isNotBlank() }.joinToString(" · ")
+    val nom = nomCellule(racine, cellule)
+    // Fiche corrigée directement : la case devient un écart dès qu'elle est corrigée
+    val ecart = cellule.changee || (cellule.editable && decision.retouche != null)
     val fond = when {
-        !cellule.changee -> Color.Transparent
+        !ecart -> Color.Transparent
         !retenue -> MaterialTheme.colors.onSurface.copy(alpha = 0.04f)
         cellule.nature == NatureCellule.RETIREE -> VetNutriColors.Error.copy(alpha = 0.07f)
         else -> VetNutriColors.Primary.copy(alpha = 0.07f)
@@ -291,7 +299,7 @@ private fun LigneCellule(
         }
         Text(
                 nom, Modifier.weight(1.2f).padding(end = 6.dp), style = MaterialTheme.typography.body2,
-                fontWeight = if (cellule.changee) FontWeight.Medium else FontWeight.Normal
+                fontWeight = if (ecart) FontWeight.Medium else FontWeight.Normal
         )
         Text(
                 valeurCellule(cellule, cellule.avant, cellule.nature != NatureCellule.AJOUTEE),
@@ -307,7 +315,7 @@ private fun LigneCellule(
                         textStyle = MaterialTheme.typography.body2,
                         modifier = Modifier.fillMaxWidth()
                 )
-            } else if (!cellule.changee) {
+            } else if (!ecart) {
                 Text(valeurCellule(cellule, cellule.apres, true), style = MaterialTheme.typography.body2, color = discretAdmin())
             } else {
                 val retouche = decision.retouche?.takeIf { cellule.retouchable && retenue }
@@ -325,6 +333,7 @@ private fun LigneCellule(
                     )
                     val note = when {
                         !retenue -> translate("admin.revue.ecarte")
+                        cellule.editable -> null
                         retouche != null -> translate("admin.revue.retouche", valeurLisible(cellule.apres))
                         cellule.nature == NatureCellule.AJOUTEE && cellule.refusable -> translate("admin.propositions.ligne.added")
                         cellule.nature == NatureCellule.RETIREE -> translate("admin.propositions.ligne.removed")
@@ -339,7 +348,7 @@ private fun LigneCellule(
             if (edition != null) {
                 Column {
                     IconButton(onClick = {
-                        val valeur = RevueProposition.valeurSaisie(edition, cellule.apres ?: cellule.avant)
+                        val valeur = lireSaisie(edition)
                         if (valeur == null) saisieInvalide = true
                         else {
                             onRetoucher(valeur)
