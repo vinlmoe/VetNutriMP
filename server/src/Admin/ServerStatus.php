@@ -64,6 +64,21 @@ final class ServerStatus
     }
 
     /**
+     * Ce qui demande une intervention, sans le reste de l'état (résumé quotidien).
+     *
+     * @return list<array{code: string, count: int|null}>
+     */
+    public function alerts(): array
+    {
+        return $this->alertes(
+            array_map('strval', array_keys($this->migrator->pending())),
+            $this->dernierePurge(),
+            $this->config->string('mail.transport', 'mail'),
+            $this->disqueLibre(),
+        );
+    }
+
+    /**
      * Purge (voir Purger) dont le passage est noté. $origine : cron | admin.
      *
      * @return array<string, int>

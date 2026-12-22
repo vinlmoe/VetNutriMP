@@ -171,6 +171,18 @@ server/
   réglages ; identifiants seulement, 730 jours) ; `POST /workspaces/{id}/invitations` avec `email` envoie la
   clé, alors d'une seule utilisation, à cette adresse, qui n'est pas conservée (`emailed` dans la réponse ;
   50 par jour et par compte, 3 par adresse).
+- **Invitation d'une promotion** (migration 0029 ; responsable d'une école) : `POST
+  /workspaces/{id}/invitations/batch` `{emails, expiresAt, batchId?}`, 20 adresses par appel (nombre annoncé par
+  `classInviteSize` de la vue d'ensemble) → `{batchId, results: [{email, status}]}`, `status` : `sent`,
+  `enrolled` (déjà inscrite dans cette école), `invalid`, `limited`, `failed`. Chaque adresse reçoit une clé
+  `etudiant` personnelle ; aucune n'est conservée, et rien ne dit si elle a un compte. Les clés d'un envoi
+  (`invitation_keys.batch_id`) comptent pour une seule entrée dans les listes et se révoquent d'un bloc.
+  Plafond : `invitations.class_daily_max` (300 courriels par responsable et par jour), 3 par adresse ; vérifier
+  aussi la limite d'envoi de l'hébergement avant une grande promotion. Tests : `ClassInvitationsTest`.
+- **Résumé quotidien des administrateurs** (migration 0029, `Admin/AdminDigest`) : la tâche planifiée envoie à
+  chaque administrateur actif, au premier passage après 7 h (heure de Paris), les files d'attente et les alertes
+  du serveur ; rien s'il n'y a rien à faire. Des nombres et des anciennetés, aucun nom. Réglage par compte :
+  `POST /admin/server/digest` `{mail: daily|none}` (`digest` de `GET /admin/server`). Tests : `AdminDigestTest`.
 - **Pilotage et statistiques** : `GET /admin/stats?months=12` (administrateur validé par TOTP ; 1 à 36 mois)
   rend les files d'attente de l'administration (`pending` : nombre et date du plus ancien élément) et des
   statistiques d'usage (`accounts`, `workspaces`, `data`, `catalog`, `teaching`, `research`, `sessions`, et
@@ -703,7 +715,7 @@ jour, voir « Mise à jour » plus bas.
    localement avec `php bin/genkey.php` puis envoyée par SFTP), droits 0600. Copier le
    fichier **hors ligne** (coffre, support chiffré) avant toute mise en service : sans
    elle, les données chiffrées de la base sont perdues.
-7. **Migrations** (voir ci-dessous) : `0001` à `0028` ; `php bin/migrate.php --status`
+7. **Migrations** (voir ci-dessous) : `0001` à `0029` ; `php bin/migrate.php --status`
    doit les montrer toutes appliquées.
 8. **Premier administrateur** (voir ci-dessous) : sans lui, personne ne peut valider
    les inscriptions.
@@ -711,7 +723,7 @@ jour, voir « Mise à jour » plus bas.
    `vetnutri/bin/cron.php`, langage PHP 8.x, toutes les heures, journal activé. Purge
    les sessions expirées, les jetons, les anciennes tentatives de connexion, les comptes
    non validés depuis 30 jours et l'historique ancien du catalogue ; vide le contenu des
-   anciennes lignes supprimées (`deletedRows`). Vérifier son journal
+   anciennes lignes supprimées (`deletedRows`) ; envoie le résumé quotidien des administrateurs. Vérifier son journal
    après le premier passage (« Purge : … »).
 10. **Base partagée** : premier import du catalogue (voir « Catalogue partagé : import et
     instantané ») : `exportCatalogRows` sur un poste, envoi du fichier, puis

@@ -71,6 +71,7 @@ class AdministrationTest {
         var serveurRecent = true
         val migrations = mutableListOf("0027_administration")
         var courrielPart = true
+        var resume: String? = "daily"
         var cleRevoquee = false
         /** Membres de la clinique w-1 : compte → rôle. */
         val membres = linkedMapOf("u-9" to "veterinaire")
@@ -86,8 +87,13 @@ class AdministrationTest {
                     "migrations": {"applied": 26, "last": "0026_connexion_externe", "pending": [${migrations.joinToString(",") { "\"$it\"" }}]},
                     "purge": {"at": "2026-12-15T09:00:00Z", "origin": "cron", "result": {"sessions": 3, "tokens": 0}, "lastCronAt": "2026-12-15T09:00:00Z"},
                     "mail": {"transport": "mail", "from": "no-reply@test.invalid"}, "accountValidation": true, "workspaceValidation": true,
+                    "digest": ${if (resume == null) "null" else """{"mail": "$resume", "lastSentAt": null}"""},
                     "alerts": [{"code": "single_admin", "count": null}${if (migrations.isEmpty()) "" else """, {"code": "migrations_pending", "count": 1}"""}]}"""
             route == "/admin/server/purge" -> """{"result": {"sessions": 2, "tokens": 5}}"""
+            route == "/admin/server/digest" -> {
+                resume = o!!["mail"]!!.jsonPrimitive.content
+                """{"digest": {"mail": "$resume", "lastSentAt": null}}"""
+            }
             route == "/admin/server/mail-test" -> """{"sent": $courrielPart}"""
             route == "/admin/server/migrate" -> {
                 if (o!!["code"]!!.jsonPrimitive.content != "123456") throw ApiException(403, "totp_invalid", "Code invalide.")
@@ -394,6 +400,21 @@ class AdministrationTest {
     }
 
     @Test
+    fun leResumeQuotidienSeCoupePourSoi() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        assertTrue(assertNotNull(vm.ecran.value.serveur!!.digest).actif)
+        vm.reglerResume(false).join()
+        assertEquals("none", api.resume)
+        assertEquals(false, vm.ecran.value.serveur!!.digest!!.actif)
+
+        // Migration pas encore appliquée, ou serveur antérieur : pas de réglage.
+        api.resume = null
+        vm.chargerServeur().join()
+        assertNull(vm.ecran.value.serveur!!.digest)
+    }
+
+    @Test
     fun lesCodesDuServeurOntLeurLibelleDansLesTroisLangues() {
         val sources = { chemin: String -> java.io.File(racineDepot(), "server/src/$chemin").readText() }
         val alertes = Regex("ajouter\\('([a-z_]+)'").findAll(sources("Admin/ServerStatus.php")).map { it.groupValues[1] }.toList()
@@ -409,9 +430,9 @@ class AdministrationTest {
         val espace = java.io.File(racineDepot(), "server/src").walkTopDown().filter { it.extension == "php" }.flatMap { f ->
             Regex("(?:log|workspaceLog\\(\\))->record\\(([^;]*);").findAll(f.readText())
                     .filter { f.name != "WorkspaceRequests.php" }
-                    .flatMap { m -> Regex("'((?:member|key|student|workspace|logo)_[a-z]+)'").findAll(m.groupValues[1]).map { it.groupValues[1] } }
+                    .flatMap { m -> Regex("'((?:member|key|class|student|workspace|logo)_[a-z]+)'").findAll(m.groupValues[1]).map { it.groupValues[1] } }
         }.toSet() - "workspace_id"
-        assertTrue(espace.containsAll(setOf("member_join", "member_leave", "key_create", "student_remove", "logo_set", "workspace_update")), "$espace")
+        assertTrue(espace.containsAll(setOf("member_join", "class_invite", "class_revoke", "member_leave", "key_create", "student_remove", "logo_set", "workspace_update")), "$espace")
         val cles = alertes.map { "admin.serveur.alerte.$it" } + purge.map { "admin.serveur.purge.nature.$it" } +
                 site.map { "admin.journal.action.$it" } + espace.filterNot { it.startsWith("workspace_member") }.map { "membres.journal.action.$it" } +
                 StatutCompte.TOUS.map { "admin.comptes.etat.$it" } + "admin.comptes.statut.all"

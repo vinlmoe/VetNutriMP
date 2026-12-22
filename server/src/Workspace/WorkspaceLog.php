@@ -15,6 +15,7 @@ use VetNutri\Support\Dates;
  * de nom ni d'adresse) ; les noms sont relus dans les comptes à l'affichage.
  *
  * Actions : member_join, member_role, member_remove, member_leave, key_create, key_revoke,
+ * class_invite, class_revoke (promotion d'une école : nombre d'adresses, jamais lesquelles),
  * student_remove, workspace_update, logo_set, logo_remove. details.bySite vrai : action d'un
  * administrateur du site, pas d'un membre.
  */

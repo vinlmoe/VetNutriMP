@@ -46,7 +46,7 @@ final class WorkspaceOverview
             ),
             'students' => $this->nombre('SELECT COUNT(*) FROM school_students WHERE workspace_id = ?', [$workspaceId]),
             'activeKeys' => $this->nombre(
-                'SELECT COUNT(*) FROM invitation_keys WHERE workspace_id = ? AND revoked_at IS NULL AND expires_at > ? AND uses < max_uses',
+                'SELECT COUNT(DISTINCT COALESCE(batch_id, id)) FROM invitation_keys WHERE workspace_id = ? AND revoked_at IS NULL AND expires_at > ? AND uses < max_uses',
                 [$workspaceId, Dates::toDb($maintenant)]
             ),
             'animals' => $this->nombre('SELECT COUNT(*) FROM `ANIMALS` WHERE workspace_id = ? AND deleted = 0', [$workspaceId]),
@@ -55,6 +55,8 @@ final class WorkspaceOverview
                 'SELECT COUNT(*) FROM `CONSULTATIONS` WHERE workspace_id = ? AND deleted = 0 AND created_at >= ?',
                 [$workspaceId, $depuis30]
             ),
+            // Adresses acceptées par appel de …/invitations/batch (école) ; absent : serveur antérieur.
+            'classInviteSize' => ClassInvitations::PAR_APPEL,
             'exams' => $this->nombre('SELECT COUNT(*) FROM exams WHERE workspace_id = ?', [$workspaceId]),
             'lastActivityAt' => str_starts_with($derniere, '1970') ? null : Dates::dbToIso($derniere),
         ];

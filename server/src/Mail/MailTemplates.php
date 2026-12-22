@@ -260,6 +260,59 @@ final class MailTemplates
         ) . self::SIGNATURE);
     }
 
+    /**
+     * Résumé quotidien d'un administrateur : des nombres et des anciennetés, rien qui désigne
+     * quelqu'un.
+     *
+     * @param list<array{code: string, count: int, days: int}> $files
+     * @param list<array{code: string, count: int|null}> $alertes
+     */
+    public function adminDigest(string $to, ?string $nom, array $files, array $alertes): Message
+    {
+        $texte = self::salutation($nom);
+        if ($files !== []) {
+            $texte .= "\n\nEn attente sur VetNutri :\n";
+            foreach ($files as $f) {
+                $texte .= sprintf("\n- %s : %d", self::FILES[$f['code']] ?? $f['code'], $f['count'])
+                    . ($f['days'] > 0 ? sprintf(' (le plus ancien depuis %d jour%s)', $f['days'], $f['days'] > 1 ? 's' : '') : '');
+            }
+        }
+        if ($alertes !== []) {
+            $texte .= "\n\nLe serveur demande une intervention :\n";
+            foreach ($alertes as $a) {
+                $texte .= "\n- " . sprintf(self::ALERTES[$a['code']] ?? $a['code'], $a['count'] ?? 0);
+            }
+        }
+        $total = array_sum(array_column($files, 'count')) + count($alertes);
+        return new Message(
+            $to,
+            sprintf('Administration : %d élément%s à traiter — VetNutri', $total, $total > 1 ? 's' : ''),
+            $texte . "\n\nTout se traite dans « Mon compte », « Administration du site » :\n\n" . $this->baseUrl
+                . "/\n\nCe résumé part une fois par jour, seulement s'il y a quelque chose à faire. Il se coupe dans l'administration du site, onglet « Serveur »."
+                . self::SIGNATURE
+        );
+    }
+
+    private const FILES = [
+        'accounts' => 'inscriptions à valider',
+        'professionRequests' => 'changements de type de compte',
+        'workspaceRequests' => 'créations d\'organisation',
+        'proposals' => 'propositions pour la base partagée',
+        'catalogChanges' => 'changements de la base partagée à publier',
+    ];
+
+    /** Alertes de ServerStatus::alertes ; %d : leur nombre. */
+    private const ALERTES = [
+        'migrations_pending' => 'migrations de la base à appliquer : %d',
+        'cron_never' => 'la tâche planifiée n\'a jamais tourné',
+        'cron_late' => 'la tâche planifiée n\'a pas tourné depuis %d heures',
+        'debug_on' => 'le mode de mise au point est actif en production',
+        'mail_not_sent' => 'les courriels ne partent pas',
+        'single_admin' => 'un seul administrateur actif',
+        'organisations_without_manager' => 'organisations sans responsable actif : %d',
+        'disk_low' => 'espace disque bas : %d Mo libres',
+    ];
+
     public function professionDecision(string $to, ?string $nom, bool $accepte): Message
     {
         return new Message($to, 'Votre type de compte — VetNutri', sprintf(

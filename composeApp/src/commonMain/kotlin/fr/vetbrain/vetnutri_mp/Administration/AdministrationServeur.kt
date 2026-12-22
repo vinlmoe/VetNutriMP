@@ -42,6 +42,17 @@ data class PurgeServeur(
 @Serializable
 data class CourrielServeur(val transport: String = "", val from: String = "")
 
+/** Résumé quotidien de l'administrateur connecté ; [mail] : `daily` ou `none`. */
+@Serializable
+data class ResumeQuotidien(val mail: String = QUOTIDIEN, val lastSentAt: String? = null) {
+    val actif: Boolean get() = mail == QUOTIDIEN
+
+    companion object {
+        const val QUOTIDIEN = "daily"
+        const val AUCUN = "none"
+    }
+}
+
 /** État technique : ni secret, ni chemin, ni nom d'hôte. */
 @Serializable
 data class EtatServeur(
@@ -58,7 +69,9 @@ data class EtatServeur(
         val mail: CourrielServeur = CourrielServeur(),
         val accountValidation: Boolean = true,
         val workspaceValidation: Boolean = true,
-        val alerts: List<AlerteServeur> = emptyList()
+        val alerts: List<AlerteServeur> = emptyList(),
+        /** null : serveur antérieur, ou migration pas encore appliquée. */
+        val digest: ResumeQuotidien? = null
 )
 
 /** Cabinet ou école vu par l'administration : rien de ses données. */

@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.Button
 import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Card
+import androidx.compose.material.Checkbox
 import androidx.compose.material.Divider
 import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
@@ -28,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Administration.AlerteServeur
@@ -145,6 +148,17 @@ internal fun OngletServeur(viewModel: AdministrationSiteViewModel, ecran: EcranA
         LigneEtat("admin.serveur.courriel.expediteur", etat.mail.from)
         LigneEtat("admin.serveur.courriel.envoi", libelle("admin.serveur.courriel.transport", etat.mail.transport))
         OutlinedButton(onClick = { viewModel.essayerCourriel() }, enabled = libre) { Text(translate("admin.serveur.courriel.essayer")) }
+        etat.digest?.let { resume ->
+            Row(
+                    Modifier.fillMaxWidth().toggleable(resume.actif, enabled = libre, role = Role.Checkbox) { viewModel.reglerResume(it) },
+                    verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(resume.actif, onCheckedChange = null, enabled = libre, modifier = Modifier.padding(AppSizes.paddingSmall))
+                Text(translate("admin.serveur.resume"), style = MaterialTheme.typography.body2)
+            }
+            Text(translate("admin.serveur.resume.aide"), style = MaterialTheme.typography.caption, color = discretAdmin())
+            if (resume.actif) LigneEtat("admin.serveur.resume.dernier", dateOuJamais(resume.lastSentAt))
+        }
     }
 
     CarteAdmin(translate("admin.serveur.technique")) {

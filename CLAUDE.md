@@ -364,7 +364,13 @@ Migration 0028 (`workspace_log`, `maintenance_runs` ; aucune table Room). Serveu
 `Administration/AdministrationServeur.kt` (modèles), vues `View/AdministrationServeurView.kt`.
 - **Onglet Serveur** (`OngletServeur`) : versions, migrations en attente (application avec un code TOTP frais),
   tâche planifiée et purge, essai de courriel. Alertes `AlerteServeur` (`CODES` = `ServerStatus::alertes`, à changer
-  ensemble avec `admin.serveur.alerte.<code>`), aussi en tête du Pilotage. Ni secret, ni chemin, ni nom d'hôte.
+  ensemble avec `admin.serveur.alerte.<code>` et `MailTemplates::ALERTES`), aussi en tête du Pilotage. Ni secret,
+  ni chemin, ni nom d'hôte.
+- **Résumé quotidien** (migration 0029, `Admin/AdminDigest`, appelé par `bin/cron.php` après la purge) : un courriel
+  par jour et par administrateur, après 7 h à Paris, seulement si une décision attend ou si le serveur alerte
+  (`single_admin` et les changements à publier ne suffisent pas) ; des nombres et des anciennetés, jamais un nom.
+  Réglage du compte (`users.admin_digest`) dans la carte « Courriels » : `EtatServeur.digest`, null sur un serveur
+  antérieur. Tests : `server/tests/Integration/AdminDigestTest.php`.
 - **Onglet Organisations** : organisations existantes (`OrganisationsExistantes`, celles sans responsable actif en
   tête) ou demandes de création. Ajouter un compte par son adresse, changer un rôle, retirer : jamais soi-même,
   jamais un espace personnel, aucune donnée de l'espace lue ; journalisé des deux côtés, courriel aux responsables.
@@ -425,6 +431,13 @@ puis oublié. Textes `admin.extraction.…` (`admin.recherche.…` = champ de re
   tout membre peut le quitter, sauf l'espace utilisé (ouvert dans la page ou associé à l'appareil : refus sur le
   poste) ; le serveur refuse le départ du dernier responsable. Après l'un ou l'autre : `rechargerEspaces()`. Tests : `Compte/MembresEspaceTest`,
   `server/tests/Integration/GestionEspaceTest.php`.
+- **Inviter une promotion** (école, responsable ; migration 0029, `Workspace/ClassInvitations`) : liste collée ou CSV
+  (`Compte/ListeCourriels`, tout séparateur, noms ignorés), envoyée par parties de `ApercuEspace.classInviteSize`
+  adresses (0 : serveur antérieur, bouton masqué) ; clé `etudiant` personnelle par adresse, jamais un autre rôle,
+  adresses jamais conservées, bilan par état (`EtatInvitation`, libellés `membres.promotion.bilan.<état>`), ce qui
+  reste à faire gardé dans la liste. Les clés d'un envoi (`invitation_keys.batch_id`) sont **une seule** entrée
+  partout (`InvitationService::LISTE`, `CleInvitation.batch`), révoquée d'un bloc. Tests : `MembresEspaceTest`,
+  `server/tests/Integration/ClassInvitationsTest.php`.
 - **Recherche** : `ChampRechercheAdmin` filtre la liste chargée de chaque onglet de l'administration (sauf Pilotage et Serveur) par
   `Recherche.correspond` (aucun appel au serveur).
 - **Bouton de compte** (`Components/BoutonCompte`, barre du haut de la liste des animaux) : icône discrète qui

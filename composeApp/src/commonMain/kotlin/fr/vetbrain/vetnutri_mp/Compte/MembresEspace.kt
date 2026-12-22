@@ -12,9 +12,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /**
  * Rôles d'un membre dans un espace partagé (serveur : `Workspace/Role.php`). Le rôle décide des
@@ -67,7 +69,9 @@ data class CleInvitation(
         val createdAt: String? = null,
         val key: String? = null,
         /** Clé demandée pour une adresse : le courriel est-il parti ? null : clé sans courriel. */
-        val emailed: Boolean? = null
+        val emailed: Boolean? = null,
+        /** Clés personnelles envoyées à une promotion : [uses] et [maxUses] additionnés, révoquées d'un bloc. */
+        val batch: Boolean = false
 ) {
     val revoquee: Boolean get() = revokedAt != null
     val epuisee: Boolean get() = maxUses in 1..uses
@@ -84,6 +88,8 @@ data class ApercuEspace(
         val consultations: Int = 0,
         val consultations30: Int = 0,
         val exams: Int = 0,
+        /** Adresses acceptées par envoi d'une promotion ; 0 : serveur antérieur, sans cette invitation. */
+        val classInviteSize: Int = 0,
         val lastActivityAt: String? = null
 ) {
     val membres: Int get() = membersByRole.values.sum()
@@ -91,6 +97,25 @@ data class ApercuEspace(
     /** Un seul responsable actif : s'il part, plus personne ne gère l'espace. */
     val responsableUnique: Boolean get() = activeManagers <= 1
 }
+
+/** Ce qu'est devenue une adresse d'une promotion (serveur : `Workspace/ClassInvitations`). */
+object EtatInvitation {
+    const val ENVOYEE = "sent"
+    const val DEJA_INSCRITE = "enrolled"
+    const val INVALIDE = "invalid"
+    const val PLAFOND = "limited"
+    const val ECHEC = "failed"
+
+    /** À garder dans la liste pour un nouvel essai. */
+    val A_REPRENDRE = setOf(INVALIDE, PLAFOND, ECHEC)
+}
+
+@Serializable
+data class ResultatInvitation(val email: String, val status: String = "")
+
+/** Réponse à une partie de l'envoi ; [batchId] rattache la suite au même envoi (null : rien n'est encore parti). */
+@Serializable
+data class EnvoiPromotion(val batchId: String? = null, val results: List<ResultatInvitation> = emptyList())
 
 /** Entrée du journal d'un espace ; libellé `membres.journal.action.<action>`. */
 @Serializable
@@ -106,6 +131,9 @@ data class EntreeJournalEspace(
 ) {
     /** Rôle donné (changement de rôle, clé, entrée), s'il est noté. */
     val role: String? get() = listOf("to", "role").firstNotNullOfOrNull { (details?.get(it) as? JsonPrimitive)?.contentOrNull }
+
+    /** Nombre d'adresses d'une promotion invitée. */
+    val nombre: Int? get() = (details?.get("count") as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
 }
 
 /**
@@ -129,6 +157,12 @@ interface ServiceMembres {
      */
     suspend fun creerCle(espaceId: String, role: String, expireLe: String, utilisations: Int, courriel: String? = null): CleInvitation
     suspend fun revoquerCle(espaceId: String, cleId: String)
+
+    /**
+     * Envoie à chaque adresse (au plus [ApercuEspace.classInviteSize] par appel) une clé d'étudiant
+     * personnelle ; [lot] : envoi commencé par un appel précédent. École, responsable.
+     */
+    suspend fun inviterPromotion(espaceId: String, courriels: List<String>, expireLe: String, lot: String? = null): EnvoiPromotion
 
     /** Nombres de l'espace (responsable). 404 : serveur antérieur. */
     suspend fun apercu(espaceId: String): ApercuEspace
@@ -189,6 +223,15 @@ class ClientMembres(private val api: AppelApi) : ServiceMembres {
     override suspend fun revoquerCle(espaceId: String, cleId: String) {
         api.appelJson("DELETE", "/workspaces/${s(espaceId)}/invitations/${s(cleId)}", null)
     }
+
+    override suspend fun inviterPromotion(espaceId: String, courriels: List<String>, expireLe: String, lot: String?): EnvoiPromotion = lire(
+            "POST", "/workspaces/${s(espaceId)}/invitations/batch", EnvoiPromotion.serializer(),
+            buildJsonObject {
+                putJsonArray("emails") { courriels.forEach { add(it) } }
+                put("expiresAt", expireLe)
+                lot?.let { put("batchId", it) }
+            }.toString()
+    )
 
     override suspend fun apercu(espaceId: String): ApercuEspace =
             lire("GET", "/workspaces/${s(espaceId)}/overview", ReponseApercu.serializer()).overview

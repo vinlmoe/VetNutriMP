@@ -9,6 +9,11 @@ declare(strict_types=1);
  *                                                                  email : la clé, d'une seule utilisation, est aussi
  *                                                                  envoyée à cette adresse (emailed dans la réponse),
  *                                                                  qui n'est pas conservée
+ *   POST   /workspaces/{id}/invitations/batch {emails,expiresAt,batchId?}  promotion d'une école (responsable) :
+ *                                                                  une clé étudiant personnelle par adresse, envoyée par
+ *                                                                  courriel → {batchId, results:[{email,status}]}
+ *                                                                  (Workspace\ClassInvitations) ; un lot compte pour
+ *                                                                  une seule clé dans la liste et à la révocation
  *   GET    /workspaces/{id}/invitations                           clés de l'espace, sans la clé brute (responsable)
  *   DELETE /workspaces/{id}/invitations/{invitationId}            révoque (responsable)
  *   POST   /invitations/redeem {key}                              un compte actif rejoint l'espace émetteur
@@ -76,6 +81,19 @@ return static function (Router $r): void {
             $envoye = false; // la clé, dans la réponse, reste à transmettre autrement
         }
         return Response::json($cree['invitation'] + ['key' => $cree['key'], 'emailed' => $envoye], 201);
+    });
+
+    $r->post('/workspaces/{id}/invitations/batch', static function (Request $req, App $app): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
+        $expiration = Dates::parseIso((string) $req->string('expiresAt', true, 64))
+            ?? throw ApiException::validation('Date d\'expiration invalide (ISO 8601 attendu).', 'expiresAt');
+        return $app->classInvitations()->send(
+            $membre,
+            $req->requireUser()->displayName,
+            $req->json()['emails'] ?? null,
+            $expiration,
+            $req->string('batchId', false, 36),
+        );
     });
 
     $r->get('/workspaces/{id}/invitations', static function (Request $req, App $app): array {

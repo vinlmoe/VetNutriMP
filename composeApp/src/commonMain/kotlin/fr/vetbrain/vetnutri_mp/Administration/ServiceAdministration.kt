@@ -170,6 +170,9 @@ interface ServiceAdministration {
     /** Envoie un courriel d'essai à l'administrateur ; faux si l'envoi a échoué. */
     suspend fun essayerCourriel(): Boolean
 
+    /** Active ou coupe le résumé quotidien de l'administrateur connecté. */
+    suspend fun reglerResume(actif: Boolean): ResumeQuotidien?
+
     /** Applique les migrations en attente ; [code] : code de double authentification frais (403 `totp_invalid`). */
     suspend fun appliquerMigrations(code: String): List<String>
 }
@@ -586,6 +589,10 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
     override suspend fun essayerCourriel(): Boolean =
             lire("POST", "/admin/server/mail-test", ReponseCourriel.serializer(), "{}").sent
 
+    override suspend fun reglerResume(actif: Boolean): ResumeQuotidien? =
+            lire("POST", "/admin/server/digest", ReponseResume.serializer(),
+                    corps(CorpsResume.serializer(), CorpsResume(if (actif) ResumeQuotidien.QUOTIDIEN else ResumeQuotidien.AUCUN))).digest
+
     override suspend fun appliquerMigrations(code: String): List<String> =
             lire("POST", "/admin/server/migrate", ReponseMigrations.serializer(), corps(CorpsCode.serializer(), CorpsCode(code.trim()))).applied
 
@@ -603,6 +610,12 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
 
     @Serializable
     private data class ReponseCourriel(val sent: Boolean = false)
+
+    @Serializable
+    private data class CorpsResume(val mail: String)
+
+    @Serializable
+    private data class ReponseResume(val digest: ResumeQuotidien? = null)
 
     @Serializable
     private data class ReponseMigrations(val applied: List<String> = emptyList())

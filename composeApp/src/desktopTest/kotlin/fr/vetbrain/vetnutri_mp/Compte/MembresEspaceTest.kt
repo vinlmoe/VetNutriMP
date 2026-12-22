@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -36,6 +37,9 @@ class MembresEspaceTest {
         var roleEcole = "veterinaire"
         val etudiants = mutableListOf("e1", "e2")
         var courrielPart = true
+        /** Parties reçues d'une promotion : lot et adresses ; [panneApres] : le réseau tombe ensuite. */
+        val parties = mutableListOf<Pair<String?, List<String>>>()
+        var panneApres = Int.MAX_VALUE
 
         override suspend fun appelJson(methode: String, chemin: String, corps: String?): String {
             appels += "$methode $chemin"
@@ -87,7 +91,7 @@ class MembresEspaceTest {
                     throw ApiException(404, "not_found", "Route inconnue")
                 methode == "GET" && chemin.endsWith("/overview") ->
                     """{"overview":{"membersByRole":{"responsable":1,"veterinaire":0,"assistant":1,"lecture":0},"activeManagers":1,"students":2,
-                        "activeKeys":0,"animals":12,"consultations":30,"consultations30":4,"exams":1,"lastActivityAt":"2026-12-14T10:00:00Z"}}"""
+                        "activeKeys":0,"animals":12,"consultations":30,"consultations30":4,"exams":1,"classInviteSize":2,"lastActivityAt":"2026-12-14T10:00:00Z"}}"""
                 methode == "GET" && chemin == "/workspaces/cli/log" -> """{"entries":[""" + (100 downTo 51).joinToString(",") {
                     """{"id":$it,"action":"member_role","actorName":"Nom moi","targetName":"Nom prof","bySite":false,"details":{"from":"lecture","to":"assistant"},"createdAt":"2026-12-10T10:00:00Z"}"""
                 } + "]}"
@@ -100,6 +104,15 @@ class MembresEspaceTest {
                 methode == "DELETE" && chemin.startsWith("/workspaces/eco/students/") -> {
                     etudiants.remove(chemin.substringAfterLast('/'))
                     ""
+                }
+                methode == "POST" && chemin == "/workspaces/eco/invitations/batch" -> {
+                    if (parties.size >= panneApres) throw SyncException("Serveur injoignable.")
+                    val o = Json.parseToJsonElement(corps!!).jsonObject
+                    val emails = o.getValue("emails").jsonArray.map { it.jsonPrimitive.content }
+                    parties += o["batchId"]?.jsonPrimitive?.content to emails
+                    """{"batchId":"lot-1","results":[${emails.joinToString(",") {
+                        """{"email":"$it","status":"${if (it.startsWith("inscrit")) "enrolled" else if (it.startsWith("plafond")) "limited" else "sent"}"}"""
+                    }}]}"""
                 }
                 methode == "POST" && chemin == "/invitations/redeem" -> {
                     val cle = Json.parseToJsonElement(corps!!).jsonObject.getValue("key").jsonPrimitive.content
@@ -314,6 +327,57 @@ class MembresEspaceTest {
         assertNull(vm2.ecran.value.erreur)
         assertEquals(SectionEspace.MEMBRES, vm2.ecran.value.section)
         assertEquals(listOf(SectionEspace.MEMBRES, SectionEspace.INVITATIONS, SectionEspace.IDENTITE), vm2.ecran.value.sections)
+    }
+
+    @Test
+    fun adressesDUneListeColleeOuDUnCsv() {
+        val csv = "\uFEFFNom;Prénom;N°;Courriel\r\nO'Neil;Léa;42;\"lea.o'neil@etu.test.invalid\"\r\nPetit;Tom;43;'tom@etu.test.invalid\r\n"
+        val colle = "Zoé <zoe+cours@test.invalid>, TOM@etu.test.invalid; mailto:max@test.invalid. ana@test max@@test.invalid"
+        val liste = ListeCourriels.lire(csv + colle)
+        assertEquals(listOf("lea.o'neil@etu.test.invalid", "tom@etu.test.invalid", "zoe+cours@test.invalid", "max@test.invalid"), liste.valides)
+        assertEquals(listOf("ana@test", "max@@test.invalid"), liste.invalides)
+        assertEquals(ListeCourriels(emptyList(), emptyList()), ListeCourriels.lire("Nom;Prénom\nPetit;Tom"))
+    }
+
+    @Test
+    fun inviterUnePromotionParPartiesEtReprendreCeQuiReste() = runBlocking {
+        val serveur = FauxServeurMembres().apply { roleEcole = "responsable" }
+        val vm = modele(serveur)
+        vm.charger().join()
+        vm.ouvrir(vm.ecran.value.espaces!!.first()).join()
+        assertFalse(vm.ecran.value.promotionPossible, "une clinique n'a pas de promotion")
+        vm.ouvrir(vm.ecran.value.espaces!!.last()).join()
+        assertTrue(vm.ecran.value.promotionPossible)
+
+        vm.inviterPromotion(60).join()
+        assertNotNull(vm.ecran.value.erreur)
+        assertTrue(serveur.parties.isEmpty(), "rien à inviter : rien ne part")
+
+        vm.lirePromotion { "Nom;Courriel\nA;a@test.invalid\nB;inscrit@test.invalid" }.join()
+        vm.lirePromotion { "C;c@test.invalid\nD;plafond@test.invalid\nE;e@test.invalid\nF;f@faux" }.join()
+        vm.lirePromotion { null }.join()
+        vm.inviterPromotion(60).join()
+        assertNull(vm.ecran.value.erreur)
+        assertEquals(listOf(null, "lot-1", "lot-1"), serveur.parties.map { it.first }, "un seul envoi, par parties")
+        assertEquals(listOf(2, 2, 1), serveur.parties.map { it.second.size })
+        val promotion = vm.ecran.value.promotion
+        assertEquals(mapOf("sent" to 3, "enrolled" to 1, "limited" to 1), promotion.bilan)
+        assertEquals("plafond@test.invalid\nf@faux", promotion.texte, "seulement ce qui reste à faire")
+        assertNull(promotion.avancement)
+
+        // Panne après la première partie : le bilan dit ce qui est parti, la suite reste dans la liste.
+        serveur.panneApres = serveur.parties.size + 1
+        vm.saisirPromotion("g@test.invalid h@test.invalid i@test.invalid")
+        vm.inviterPromotion(60).join()
+        assertEquals("Serveur injoignable.", vm.ecran.value.erreur)
+        assertEquals(mapOf("sent" to 2), vm.ecran.value.promotion.bilan)
+        assertEquals("i@test.invalid", vm.ecran.value.promotion.texte)
+
+        // Un serveur antérieur n'a pas cette invitation.
+        val ancien = modele(FauxServeurMembres().apply { roleEcole = "responsable"; recent = false })
+        ancien.charger().join()
+        ancien.ouvrir(ancien.ecran.value.espaces!!.last()).join()
+        assertFalse(ancien.ecran.value.promotionPossible)
     }
 
     @Test

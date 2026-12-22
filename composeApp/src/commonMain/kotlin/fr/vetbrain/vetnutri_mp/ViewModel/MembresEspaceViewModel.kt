@@ -4,7 +4,10 @@ import androidx.lifecycle.ViewModel
 import fr.vetbrain.vetnutri_mp.Compte.ApercuEspace
 import fr.vetbrain.vetnutri_mp.Compte.CleInvitation
 import fr.vetbrain.vetnutri_mp.Compte.EntreeJournalEspace
+import fr.vetbrain.vetnutri_mp.Compte.EtatInvitation
+import fr.vetbrain.vetnutri_mp.Compte.ListeCourriels
 import fr.vetbrain.vetnutri_mp.Compte.MembreEspace
+import fr.vetbrain.vetnutri_mp.Compte.ResultatInvitation
 import fr.vetbrain.vetnutri_mp.Compte.RoleEspace
 import fr.vetbrain.vetnutri_mp.Compte.ServiceMembres
 import fr.vetbrain.vetnutri_mp.Compte.TypeOrganisation
@@ -33,6 +36,18 @@ enum class SectionEspace(val cle: String) {
     APERCU("apercu"), MEMBRES("membres"), INVITATIONS("invitations"), ETUDIANTS("etudiants"), IDENTITE("identite"), JOURNAL("journal")
 }
 
+/** Invitation d'une promotion (école) : liste saisie, avancement, bilan du dernier envoi. */
+data class EcranPromotion(
+        /** Texte collé ou lu dans un fichier ; après un envoi, seulement les adresses à reprendre. */
+        val texte: String = "",
+        /** Adresses traitées et à traiter pendant un envoi ; null : aucun envoi en cours. */
+        val avancement: Pair<Int, Int>? = null,
+        /** Nombre d'adresses par état ([fr.vetbrain.vetnutri_mp.Compte.EtatInvitation]) du dernier envoi. */
+        val bilan: Map<String, Int> = emptyMap()
+) {
+    val liste: ListeCourriels by lazy { ListeCourriels.lire(texte) }
+}
+
 data class EcranMembresEspace(
         /** Espaces partagés du compte ; null avant la première lecture. */
         val espaces: List<EspaceApi>? = null,
@@ -52,12 +67,17 @@ data class EcranMembresEspace(
         /** Journal de l'espace ; null avant la première lecture. */
         val journal: List<EntreeJournalEspace>? = null,
         val journalASuivre: Boolean = false,
+        val promotion: EcranPromotion = EcranPromotion(),
         val chargement: Boolean = false,
         val erreur: String? = null,
         val message: String? = null
 ) {
     /** Le compte gère-t-il l'espace ouvert (rôles, retraits, clés) ? */
     val gestion: Boolean get() = espace?.role == RoleEspace.RESPONSABLE
+
+    /** Une école dont le serveur sait inviter une promotion. */
+    val promotionPossible: Boolean
+        get() = gestion && espace?.type == TypeOrganisation.ENSEIGNEMENT && (apercu?.classInviteSize ?: 0) > 0
 
     /** Sections du responsable ; vue d'ensemble et journal seulement si le serveur les donne. */
     val sections: List<SectionEspace> get() = SectionEspace.entries.filter {
@@ -303,7 +323,66 @@ class MembresEspaceViewModel(
         _ecran.update { it.copy(message = translate("membres.cle.revoquee")) }
     }
 
+    fun saisirPromotion(texte: String) {
+        _ecran.update { it.copy(promotion = EcranPromotion(texte.take(MAX_TEXTE))) }
+    }
+
+    /** Ajoute à la liste le contenu d'un fichier choisi ([ouvrir] : null si rien n'est choisi). */
+    fun lirePromotion(ouvrir: suspend () -> String?): Job = action {
+        val contenu = ouvrir() ?: return@action
+        if (ListeCourriels.lire(contenu).valides.isEmpty()) {
+            _ecran.update { it.copy(erreur = translate("membres.promotion.fichierVide")) }
+        } else {
+            saisirPromotion(listOf(_ecran.value.promotion.texte.trim(), contenu.trim()).filter { it.isNotEmpty() }.joinToString("\n"))
+        }
+    }
+
+    /**
+     * Invite la promotion saisie, clés valables [jours] jours, par parties : une panne en cours de
+     * route garde le bilan de ce qui est parti et laisse dans la liste ce qui reste à envoyer.
+     */
+    fun inviterPromotion(jours: Int): Job = action { s ->
+        val espace = _ecran.value.espace ?: return@action
+        val taille = _ecran.value.apercu?.classInviteSize?.takeIf { it > 0 } ?: return@action
+        val adresses = _ecran.value.promotion.liste.valides
+        val refus = when {
+            adresses.isEmpty() -> translate("membres.promotion.vide")
+            adresses.size > ListeCourriels.MAX -> translate("membres.promotion.tropLongue", ListeCourriels.MAX.toString())
+            jours !in 1..365 -> translate("membres.promotion.jours")
+            else -> null
+        }
+        if (refus != null) {
+            _ecran.update { it.copy(erreur = refus) }
+            return@action
+        }
+        fun noter(promotion: (EcranPromotion) -> EcranPromotion) =
+                _ecran.update { if (it.espace?.id == espace.id) it.copy(promotion = promotion(it.promotion)) else it }
+
+        val expiration = (maintenant() + jours.days).toString()
+        val aCorriger = _ecran.value.promotion.liste.invalides
+        val resultats = mutableListOf<ResultatInvitation>()
+        var lot: String? = null
+        var traitees = 0
+        noter { it.copy(avancement = 0 to adresses.size, bilan = emptyMap()) }
+        try {
+            for (partie in adresses.chunked(taille)) {
+                val envoi = s.inviterPromotion(espace.id, partie, expiration, lot)
+                lot = envoi.batchId ?: lot
+                resultats += envoi.results
+                traitees += partie.size
+                noter { it.copy(avancement = traitees to adresses.size) }
+            }
+        } finally {
+            val aReprendre = resultats.filter { it.status in EtatInvitation.A_REPRENDRE }.map { it.email } + adresses.drop(traitees) + aCorriger
+            noter { EcranPromotion(aReprendre.joinToString("\n"), null, resultats.groupingBy { r -> r.status }.eachCount()) }
+        }
+        lire(s)
+    }
+
     private companion object {
+        /** Un fichier plus long n'est pas la liste d'une promotion. */
+        const val MAX_TEXTE = 200_000
+
         /** Taille d'une page du journal (serveur : `/workspaces/{id}/log`). */
         const val PAGE_JOURNAL = 50
     }

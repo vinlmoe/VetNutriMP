@@ -472,6 +472,20 @@ final class App
         ));
     }
 
+    /** Invitation d'une promotion par une liste d'adresses. */
+    public function classInvitations(): \VetNutri\Workspace\ClassInvitations
+    {
+        return $this->service('classInvitations', fn (): \VetNutri\Workspace\ClassInvitations => new \VetNutri\Workspace\ClassInvitations(
+            $this->invitations(),
+            $this->workspaces(),
+            $this->schoolStudents(),
+            $this->rateLimiter(),
+            $this->mailer(),
+            $this->mailTemplates(),
+            $this->config->int('invitations.class_daily_max', 300),
+        ));
+    }
+
     public function schoolStudents(): SchoolStudents
     {
         return $this->service('schoolStudents', fn (): SchoolStudents => new SchoolStudents(
@@ -638,6 +652,20 @@ final class App
             $this->purger(),
             $this->organisations(),
             $this->config,
+            $this->clock(),
+        ));
+    }
+
+    /** Résumé quotidien des administrateurs (tâche planifiée). */
+    public function adminDigest(): \VetNutri\Admin\AdminDigest
+    {
+        return $this->service('adminDigest', fn (): \VetNutri\Admin\AdminDigest => new \VetNutri\Admin\AdminDigest(
+            $this->db(),
+            $this->siteStatistics(),
+            $this->serverStatus(),
+            $this->users(),
+            $this->mailer(),
+            $this->mailTemplates(),
             $this->clock(),
         ));
     }

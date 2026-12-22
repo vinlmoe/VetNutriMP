@@ -132,7 +132,8 @@ class ConnexionExterneTest {
         assertNotNull(vm.connexionExterne.value?.erreur, "établissement requis pour un enseignant")
         vm.inscrireExterne(InscriptionExterne("Dr Camille Martin", "enseignant", ecole = "École vétérinaire", conditionsAcceptees = true))
         attendre("connecté") { manager.etat.value.sessionOuverte }
-        assertNull(vm.connexionExterne.value)
+        // L'écran se ferme juste après l'ouverture de la session, sur un autre fil
+        attendre("écran refermé") { vm.connexionExterne.value == null }
         assertEquals("École vétérinaire", serveur.connexionsExternes.last()["school"]!!.jsonPrimitive.content)
     }
 }

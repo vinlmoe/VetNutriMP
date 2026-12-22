@@ -114,6 +114,12 @@ return [
         'max_row_bytes' => 8388608,
     ],
 
+    'invitations' => [
+        // Courriels d'invitation d'une promotion par responsable et par jour
+        // (l'hébergeur peut limiter les envois d'un site : voir son offre).
+        'class_daily_max' => 300,
+    ],
+
     'admin' => [
         // Secondes pendant lesquelles les agrégats du pilotage (nombres de tout le
         // site) sont gardés dans var/cache ; les files d'attente se relisent

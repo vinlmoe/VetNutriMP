@@ -213,6 +213,11 @@ class AdministrationSiteViewModel(
         else _ecran.update { it.copy(erreur = translate("admin.serveur.courriel.echec")) }
     }
 
+    fun reglerResume(actif: Boolean): Job = action { s ->
+        val resume = s.reglerResume(actif)
+        _ecran.update { it.copy(serveur = it.serveur?.copy(digest = resume)) }
+    }
+
     /** Applique les migrations en attente avec un [code] de double authentification frais. */
     fun appliquerMigrations(code: String): Job {
         if (code.isBlank()) return saisieRefusee("admin.extraction.erreur.code")

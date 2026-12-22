@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -40,10 +41,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
 import fr.vetbrain.vetnutri_mp.Compte.CleInvitation
+import fr.vetbrain.vetnutri_mp.Compte.EtatInvitation
 import fr.vetbrain.vetnutri_mp.Compte.MembreEspace
 import fr.vetbrain.vetnutri_mp.Compte.RoleEspace
 import fr.vetbrain.vetnutri_mp.Compte.TypeOrganisation
 import fr.vetbrain.vetnutri_mp.Examens.EtudiantInscrit
+import fr.vetbrain.vetnutri_mp.ExcelPlatform.openCsvFileForImport
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Sync.EspaceApi
 import fr.vetbrain.vetnutri_mp.Sync.SynchronisationService
@@ -340,12 +343,13 @@ private fun SectionInvitations(espace: EspaceApi, ecran: EcranMembresEspace, vie
         }
     }
     FormulaireCle(espace, ecran, viewModel)
+    if (ecran.promotionPossible) FormulairePromotion(espace, ecran, viewModel)
     if (ecran.cles.isNotEmpty()) Text(translate("membres.cle.titre"), style = MaterialTheme.typography.subtitle2, fontWeight = FontWeight.Bold)
     ecran.cles.forEach { cle ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                     listOfNotNull(
-                            libelleRole(cle.role, espace.type),
+                            if (cle.batch) translate("membres.promotion.cles", dateHeureIsoLisible(cle.createdAt)) else libelleRole(cle.role, espace.type),
                             translate("membres.cle.utilisations", cle.uses.toString(), cle.maxUses.toString()),
                             when {
                                 cle.revoquee -> translate("membres.cle.etat.revoquee")
@@ -363,7 +367,7 @@ private fun SectionInvitations(espace: EspaceApi, ecran: EcranMembresEspace, vie
         }
     }
     aRevoquer?.let { cle ->
-        Confirmation("membres.cle.revoquer", translate("membres.cle.revoquer.confirmer"), { aRevoquer = null }) { viewModel.revoquerCle(cle) }
+        Confirmation("membres.cle.revoquer", translate(if (cle.batch) "membres.promotion.revoquer" else "membres.cle.revoquer.confirmer"), { aRevoquer = null }) { viewModel.revoquerCle(cle) }
     }
 }
 
@@ -416,7 +420,8 @@ private fun SectionJournal(espace: EspaceApi, ecran: EcranMembresEspace, viewMod
                     listOfNotNull(
                             libelle("membres.journal.action", entree.action),
                             entree.targetName,
-                            entree.role?.let { libelleRole(it, espace.type) }
+                            entree.role?.let { libelleRole(it, espace.type) },
+                            entree.nombre?.let { translate("membres.promotion.adresses", it.toString()) }
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.body2
             )
@@ -500,6 +505,74 @@ private fun LigneMembre(
                 }
             }
             TextButton(onClick = onRetirer, enabled = !ecran.chargement) { Text(translate("membres.retirer"), color = VetNutriColors.Error) }
+        }
+    }
+}
+
+/** Invitation d'une promotion : liste collée ou lue dans un CSV, vérifiée avant l'envoi, puis bilan. */
+@Composable
+private fun FormulairePromotion(espace: EspaceApi, ecran: EcranMembresEspace, viewModel: MembresEspaceViewModel) {
+    val promotion = ecran.promotion
+    var ouvert by remember(espace.id) { mutableStateOf(false) }
+    var jours by remember(espace.id) { mutableStateOf("60") }
+    var aConfirmer by remember(espace.id) { mutableStateOf(false) }
+    if (!ouvert) {
+        OutlinedButton(onClick = { ouvert = true }) { Text(translate("membres.promotion.titre")) }
+        return
+    }
+    val libre = !ecran.chargement
+    val nombre = promotion.liste.valides.size
+    Card(elevation = 0.dp, border = BorderStroke(1.dp, VetNutriColors.Primary.copy(alpha = 0.4f)), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(AppSizes.paddingSmall), verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+            Text(translate("membres.promotion.titre"), style = MaterialTheme.typography.subtitle2, fontWeight = FontWeight.Bold)
+            Text(translate("membres.promotion.aide"), style = MaterialTheme.typography.caption)
+            OutlinedTextField(
+                    value = promotion.texte, onValueChange = viewModel::saisirPromotion, enabled = libre,
+                    label = { Text(translate("membres.promotion.liste")) }, modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp, max = 220.dp)
+            )
+            FlowRow(
+                    Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall),
+                    itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(onClick = { viewModel.lirePromotion { openCsvFileForImport() } }, enabled = libre) {
+                    Text(translate("membres.promotion.fichier"))
+                }
+                OutlinedTextField(
+                        value = jours, onValueChange = { jours = it.filter(Char::isDigit).take(3) }, singleLine = true,
+                        label = { Text(translate("membres.cle.jours")) }, modifier = Modifier.width(110.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+                Button(
+                        onClick = { aConfirmer = true }, enabled = libre && nombre > 0,
+                        colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
+                ) { Text(translate("membres.promotion.envoyer", nombre.toString())) }
+            }
+            promotion.liste.invalides.takeIf { it.isNotEmpty() }?.let { invalides ->
+                Text(
+                        translate("membres.promotion.aCorriger", invalides.take(5).joinToString(", ") + if (invalides.size > 5) "…" else ""),
+                        style = MaterialTheme.typography.caption, color = VetNutriColors.Error
+                )
+            }
+            promotion.avancement?.let { (faites, total) ->
+                LinearProgressIndicator(faites / total.toFloat(), Modifier.fillMaxWidth(), color = VetNutriColors.Primary)
+                Text(translate("membres.promotion.avancement", faites.toString(), total.toString()), style = MaterialTheme.typography.caption)
+            }
+            if (promotion.avancement == null) {
+                promotion.bilan.forEach { (etat, n) ->
+                    Text(
+                            translate("membres.promotion.bilan.$etat", n.toString()), style = MaterialTheme.typography.body2,
+                            color = if (etat in EtatInvitation.A_REPRENDRE) VetNutriColors.Error else MaterialTheme.colors.onSurface
+                    )
+                }
+                if (promotion.bilan.isNotEmpty() && promotion.texte.isNotBlank()) {
+                    Text(translate("membres.promotion.reste"), style = MaterialTheme.typography.caption)
+                }
+            }
+        }
+    }
+    if (aConfirmer) {
+        Confirmation("membres.promotion.titre", translate("membres.promotion.confirmer", nombre.toString(), espace.name), { aConfirmer = false }) {
+            viewModel.inviterPromotion(jours.toIntOrNull() ?: 0)
         }
     }
 }
