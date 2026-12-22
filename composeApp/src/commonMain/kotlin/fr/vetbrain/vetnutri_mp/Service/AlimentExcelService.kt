@@ -47,6 +47,7 @@ class AlimentExcelService {
     fun importFromCsv(csvContent: String, dataB: String? = null): ImportResult {
         val errors = mutableListOf<String>()
         val warnings = mutableListOf<String>()
+        val valeursIgnorees = linkedMapOf<String, MutableList<ValeurIgnoree>>()
         
         try {
             logInfo("=== DÉBUT IMPORT CSV ===")
@@ -88,7 +89,7 @@ class AlimentExcelService {
                     logInfo("--- Traitement ligne ${index + 2} ---")
                     logInfo("Contenu ligne: ${line.take(100)}${if (line.length > 100) "..." else ""}")
                     
-                    val row = parseCsvLine(line, headers, index + 2, dataB)
+                    val row = parseCsvLine(line, headers, index + 2, dataB, valeursIgnorees)
                     // Ligne où seules des colonnes recopiées (marque, groupe, type) sont remplies :
                     // sans nom, ce n'est pas un aliment.
                     if (row.nom.isNullOrBlank()) {
@@ -120,7 +121,7 @@ class AlimentExcelService {
             logInfo("⚠️ Avertissements: ${warnings.size}")
             logInfo("Total aliments importés: ${aliments.size}")
 
-            return ImportResult(aliments, errors + warnings)
+            return ImportResult(aliments, errors + messagesValeursIgnorees(valeursIgnorees) + warnings)
             
         } catch (e: Exception) {
             e.rethrowIfCancellation()
@@ -160,44 +161,12 @@ class AlimentExcelService {
         // Ajouter les colonnes de nutriments avec unité dans l'en-tête
         AlimentExcelRow.ALL_NUTRIENTS.forEach { nutrient ->
             // Trouver le nutriment correspondant pour obtenir son unité
-            val nutrientEnum = findNutrientByLabel(nutrient)
+            val nutrientEnum = AlimentExcelRow.nutrimentExact(nutrient)
             val unitName = nutrientEnum?.ue?.displayName ?: ""
             headers.add("$nutrient ($unitName)")
         }
 
         return headers
-    }
-
-    /**
-     * Trouve un nutriment par son label dans tous les enums
-     */
-    private fun findNutrientByLabel(label: String): Nutrient? {
-        // Chercher dans NutrientMain
-        NutrientMain.values().forEach { nutrient ->
-            if (nutrient.label == label) return nutrient
-        }
-        
-        // Chercher dans NutrientVitam
-        NutrientVitam.values().forEach { nutrient ->
-            if (nutrient.label == label) return nutrient
-        }
-        
-        // Chercher dans NutrientMin
-        NutrientMin.values().forEach { nutrient ->
-            if (nutrient.label == label) return nutrient
-        }
-        
-        // Chercher dans NutrientLipid
-        NutrientLipid.values().forEach { nutrient ->
-            if (nutrient.label == label) return nutrient
-        }
-        
-        // Chercher dans AAEnum
-        AAEnum.values().forEach { nutrient ->
-            if (nutrient.label == label) return nutrient
-        }
-        
-        return null
     }
 
     /**
@@ -247,8 +216,15 @@ class AlimentExcelService {
      * @param headers Les en-têtes de colonnes
      * @param lineNumber Le numéro de ligne (pour les logs)
      * @param dataBPriority La base de données à utiliser en priorité (null pour utiliser celle du CSV)
+     * @param valeursIgnorees Reçoit, par colonne, les valeurs de nutriment qui ne sont pas des nombres
      */
-    private fun parseCsvLine(line: String, headers: List<String>, lineNumber: Int, dataBPriority: String? = null): AlimentExcelRow {
+    private fun parseCsvLine(
+        line: String,
+        headers: List<String>,
+        lineNumber: Int,
+        dataBPriority: String?,
+        valeursIgnorees: MutableMap<String, MutableList<ValeurIgnoree>>
+    ): AlimentExcelRow {
         logInfo("Parsing ligne $lineNumber: ${line.take(50)}...")
         
         val values = parseCsvValues(line)
@@ -429,7 +405,7 @@ class AlimentExcelService {
                         
                         logInfo("Traitement nutriment: '$rawName' = $rawValue (unité: '$unitInHeader' -> converti: $convertedValue)")
                         
-                        val resolved = fr.vetbrain.vetnutri_mp.Enumer.NutrientResolver.AllNutrientResolver(rawName)
+                        val resolved = AlimentExcelRow.getNutrientFromLabel(rawName)
                         if (resolved != null) {
                             nutrimentsMap[resolved.label] = convertedValue
                             nutrimentCount++
@@ -437,7 +413,7 @@ class AlimentExcelService {
                         } else {
                             // Fallback: essayer aussi sans espaces/avec normalisation simple
                             val alt = rawName.replace("_", " ").replace("-", " ").trim()
-                            val resolvedAlt = fr.vetbrain.vetnutri_mp.Enumer.NutrientResolver.AllNutrientResolver(alt)
+                            val resolvedAlt = AlimentExcelRow.getNutrientFromLabel(alt)
                             if (resolvedAlt != null) {
                                 nutrimentsMap[resolvedAlt.label] = convertedValue
                                 nutrimentCount++
@@ -449,6 +425,10 @@ class AlimentExcelService {
                         }
                     } else if (valueStr?.isNotBlank() == true) {
                         logError("❌ Valeur nutriment non numérique: '$rawName' = '$valueStr'")
+                        if (estSurementUnNutriment(rawName, unitInHeader)) {
+                            valeursIgnorees.getOrPut(header) { mutableListOf() }
+                                .add(ValeurIgnoree(lineNumber, valueStr))
+                        }
                     }
                 } else {
                     logInfo("Colonne ignorée (non-nutriment): '$rawName' = '$valueStr'")
@@ -738,6 +718,31 @@ class AlimentExcelService {
     }
 
     /**
+     * Libellé connu ou unité dans l'en-tête. [isNutrientColumn] accepte presque tout (le résolveur crée
+     * un nutriment personnalisé) : le texte d'une colonne « Brand » ou « Remarques » n'est pas une erreur.
+     */
+    private fun estSurementUnNutriment(nom: String, unite: String?): Boolean =
+        unite != null ||
+            AlimentExcelRow.nutrimentExact(nom) != null ||
+            AlimentExcelRow.nutrimentExact(NutrientResolver.normalizeLabel(nom)) != null
+
+    private data class ValeurIgnoree(val ligne: Int, val texte: String)
+
+    /** Un message par colonne : « 12 % » ou « < 0,1 » n'est pas un nombre, la valeur manque à l'aliment. */
+    private fun messagesValeursIgnorees(ignorees: Map<String, List<ValeurIgnoree>>): List<String> =
+        ignorees.map { (colonne, valeurs) ->
+            val lignes = valeurs.take(LIGNES_CITEES).joinToString(", ") { it.ligne.toString() } +
+                if (valeurs.size > LIGNES_CITEES) "…" else ""
+            val exemple = valeurs.first().texte.trim().take(30)
+            if (valeurs.size == 1) {
+                "Colonne « $colonne » : « $exemple » n'est pas un nombre, valeur ignorée (ligne $lignes)"
+            } else {
+                "Colonne « $colonne » : ${valeurs.size} valeurs ignorées, ce ne sont pas des nombres " +
+                    "(lignes $lignes ; par exemple « $exemple »)"
+            }
+        }
+
+    /**
      * Fonctions de logging pour le débogage
      */
     private fun logInfo(@Suppress("UNUSED_PARAMETER") message: String) = Unit
@@ -753,6 +758,9 @@ class AlimentExcelService {
     )
 
     companion object {
+        /** Nombre de lignes citées dans le message d'une colonne aux valeurs ignorées. */
+        private const val LIGNES_CITEES = 10
+
         /**
          * Génère un exemple de fichier CSV avec toutes les colonnes
          */

@@ -23,5 +23,14 @@ internal class AppNavController {
     /** Onglet où s'ouvre Paramètres la prochaine fois (6 : compte et synchronisation), puis 0. */
     var ongletParametres by mutableStateOf(0)
 
+    /** Écran d'où Paramètres a été ouvert : son bouton Retour y ramène. */
+    var retourParametres by mutableStateOf<Screen>(Screen.List)
+
     fun navigate(target: Screen) { screen = target }
+
+    /** Ouvre Paramètres depuis l'écran affiché (les sous-écrans de Paramètres y reviennent par [navigate]). */
+    fun ouvrirParametres() {
+        if (screen != Screen.Settings) retourParametres = screen
+        screen = Screen.Settings
+    }
 }

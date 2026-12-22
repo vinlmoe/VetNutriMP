@@ -105,7 +105,9 @@ fun AnalyseNutritionnelleCard(
         // Paramètre pour adapter la hauteur selon la vue (large ou compacte)
         isLargeView: Boolean = false,
         // Références de maladies pour le contrôle et les graphes
-        referencesMaladies: List<ReferenceEv> = emptyList()
+        referencesMaladies: List<ReferenceEv> = emptyList(),
+        // Énergie loin du besoin : les alertes sur les autres nutriments passent au second plan
+        alertesAttenuees: Boolean = false
 ) {
     // Etat pour basculer entre affichage filtré et complet
     var afficherTousLesNutriments by remember { mutableStateOf(false) }
@@ -515,7 +517,8 @@ fun AnalyseNutritionnelleCard(
                                                             typeExpressionBesoin =
                                                                     finalTypeExpressionBesoin,
                                                             preferencesLoaded = preferencesLoaded,
-                                                            referencesMaladies = referencesMaladies
+                                                            referencesMaladies = referencesMaladies,
+                                                            alertesAttenuees = alertesAttenuees
                                                     )
                                                 }
                                                 repeat(3 - rangeeNutriments.size) {
@@ -589,7 +592,7 @@ fun AnalyseNutritionnelleCard(
                                                 poidsMetabolique = poidsMetabolique,
                                                 referencesMaladies = referencesMaladies,
                                                 besoinEnergetiqueCible = besoinEnergetiqueCible
-                                        )
+                                        )?.attenuee(alertesAttenuees && valeur.nutriment != NutrientMain.ENERGIE)
                                         
                                         Row(
                                                 verticalAlignment = Alignment.CenterVertically,
@@ -607,6 +610,7 @@ fun AnalyseNutritionnelleCard(
                                             
                                             // Couleur selon l'icône de conformité : violet pour maladie, bleu si une flèche, rouge si deux
                                             val couleurTexte = when {
+                                                iconeConformiteBullet?.enSecondPlan == true -> MaterialTheme.colors.onSurface.copy(alpha = 0.6f)
                                                 iconeConformiteBullet?.isMaladie == true -> Color(0xFF9C27B0) // Violet pour références de maladies
                                                 iconeConformiteBullet?.isCritical == true -> VetNutriColors.Error // Rouge pour deux flèches
                                                 iconeConformiteBullet != null -> Color(0xFF2196F3) // Bleu pour une flèche
@@ -702,10 +706,11 @@ fun AnalyseNutritionnelleCard(
                                                 poidsMetabolique = poidsMetabolique,
                                                 referencesMaladies = referencesMaladies,
                                                 besoinEnergetiqueCible = besoinEnergetiqueCible
-                                        )
+                                        )?.attenuee(alertesAttenuees && valeur.nutriment != NutrientMain.ENERGIE)
                                         
                                         // Couleur selon l'icône de conformité : violet pour maladie, bleu si une flèche, rouge si deux
                                         val couleurTexte = when {
+                                            iconeConformiteBullet?.enSecondPlan == true -> MaterialTheme.colors.onSurface.copy(alpha = 0.6f)
                                             iconeConformiteBullet?.isMaladie == true -> Color(0xFF9C27B0) // Violet pour références de maladies
                                             iconeConformiteBullet?.isCritical == true -> VetNutriColors.Error // Rouge pour deux flèches
                                             iconeConformiteBullet != null -> Color(0xFF2196F3) // Bleu pour une flèche
@@ -824,7 +829,8 @@ private fun NutrimentCard(
         onClick: () -> Unit,
         typeExpressionBesoin: TypeExpressionBesoin?,
         preferencesLoaded: Boolean = false,
-        referencesMaladies: List<ReferenceEv> = emptyList()
+        referencesMaladies: List<ReferenceEv> = emptyList(),
+        alertesAttenuees: Boolean = false
 ) {
     // Vérifier la conformité aux références
     val iconeConformite =
@@ -836,7 +842,7 @@ private fun NutrimentCard(
                     poidsMetabolique,
                     referencesMaladies,
                     besoinEnergetiqueCible
-            )
+            )?.attenuee(alertesAttenuees && valeurNutritionnelle.nutriment != NutrientMain.ENERGIE)
 
     Card(
             modifier = modifier.fillMaxWidth().clickable { onClick() },
@@ -922,6 +928,7 @@ private fun NutrimentCard(
                         )
                 // Couleur selon l'icône de conformité : violet pour maladie, bleu si une flèche, rouge si deux
                 val couleurTexte = when {
+                    iconeConformite?.enSecondPlan == true -> MaterialTheme.colors.onSurface.copy(alpha = 0.6f)
                     iconeConformite?.isMaladie == true -> Color(0xFF9C27B0) // Violet pour références de maladies
                     iconeConformite?.isCritical == true -> VetNutriColors.Error // Rouge pour deux flèches
                     iconeConformite != null -> Color(0xFF2196F3) // Bleu pour une flèche
@@ -955,8 +962,12 @@ private data class IconeConformite(
         val isCritical:
                 Boolean, // true pour MIN/MAX (double icône), false pour OPTIMIN/OPTIMAX (simple
 // icône)
-        val isMaladie: Boolean = false // true pour les références de maladies (couleur violette)
-)
+        val isMaladie: Boolean = false, // true pour les références de maladies (couleur violette)
+        val enSecondPlan: Boolean = false
+) {
+        fun attenuee(oui: Boolean): IconeConformite =
+                if (oui) copy(couleur = Color.Gray.copy(alpha = 0.6f), enSecondPlan = true) else this
+}
 
 /**
  * Détermine l'icône de conformité aux références nutritionnelles. Délègue le calcul pur (sans

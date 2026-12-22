@@ -247,6 +247,27 @@ virtuelle et en lecture seule) et la consultation d'analyse `consultationAnalyse
 poids, référentiel, K du groupe), pour réutiliser l'analyse de ration existante. Moteur pur dans
 `Data/Troupeau.kt` (`facteursRepartitionTroupeau`, `AnalyseurTroupeau`).
 
+### Saisies jamais perdues en silence
+Étude et suivi : `docs/ETUDE_ERGONOMIE_PARCOURS_2026-12-22.tex`. L'éditeur de consultation s'enregistre lui-même
+en quittant l'écran (`shouldAutoSave`, faux seulement après un enregistrement réel ou un abandon confirmé) : ne pas
+enregistrer aussi `selectedConsultation` depuis la fiche, elle écraserait la saisie. Quantité tapée d'un aliment :
+`View/AnalNut/SaisieQuantite`, validée quand on passe à autre chose (pas à la perte du focus). Duplication d'une
+consultation : `ConsultationEv.dupliquer` (`Data/DuplicationConsultation.kt`) ; un champ ajouté qui cite une ration y
+est traduit. Création d'un animal : validation dans `CreateAnimalViewModel` (nom obligatoire, date facultative).
+Paramètres s'ouvre par `AppNavController.ouvrirParametres()` (son retour ramène à l'écran d'origine).
+- **Brouillon** : une consultation incomplète s'enregistre toujours (coche, flèche, menu : `enregistrerEtQuitter`) ;
+  seul « Abandonner », confirmé, perd la saisie ; une nouvelle consultation sans saisie n'est pas créée. Ce qui
+  manque : `ConsultationEv.manques` (`Data/EtatConsultation.kt`, calcul pur), montré « À compléter » dans la liste.
+- **Annuler** : tout geste qui retire ou recalcule des aliments passe par `AnimalDetailViewModel.proposerAnnulation`
+  (`Data/AnnulationRation.kt` : ne défait que ce geste, garde les changements faits depuis).
+- **Consultation de suivi** : `ConsultationEv.consultationDeSuivi` (reprend objectif, référentiels, K et rations ; vide
+  les mesures du jour). Un champ de mesure ajouté à la consultation s'y vide aussi.
+- **Énergie d'abord** : hors de 80 à 120 % du besoin (`energieLoinDuBesoin`), `BandeauEnergie` et alertes estompées
+  (`alertesAttenuees`), jamais masquées.
+- Champ qui ouvre une liste : `Components/ChampListe` ; actions rares ou dangereuses d'une ligne :
+  `Components/MenuActions`. Sous 600 dp, commandes de 48 dp. Tests : `SaisieConsultationRationTest`,
+  `EtatConsultationTest`, `AnnulationRationTest`.
+
 ### Races (catalogue hors ligne)
 `Data/CatalogueRaces.kt` + `Data/CatalogueRacesDonnees.kt` (une ligne `fr|en|zh|synonymes;…` par race,
 chiens FCI et chats LOOF) : suggestions du champ race via `Components/ChampRace` (création, modification,
@@ -520,6 +541,9 @@ lien reçu d'un tiers ne suffit pas à lui ouvrir une session. Tests :
   appareil du visiteur en premier), liée depuis le formulaire de connexion web et `LiensLegaux` (version web :
   `LocalModeEnLigne`), adresse `PagesLegales.telechargement`. Adresses par `GET /downloads` (configuration
   `downloads.*`) : GitHub, App Store et Google Play par défaut ; `null` dans la configuration masque un lien.
+- **Guide d'utilisation** : `siteWeb` copie les deux PDF de `docs/guide_utilisateur/` (`/guide-utilisateur.pdf`,
+  `/user-guide.pdf` hors français, `PagesLegales.guide`) ; liens : formulaire de connexion web, `LiensLegaux` (version
+  web) et `/telecharger`. Recompiler le guide suffit à mettre le site à jour à la construction suivante.
 - **« Se connecter avec le navigateur »** (applications installées, sans migration) : fournisseur `vetnutri`
   (`ExternalLogins::SITE`, `FournisseursIdentite.NAVIGATEUR`) dans la table `external_logins`, même mécanisme que
   Google / Apple (secret « handoff », code de contrôle, 10 minutes, 5 essais, usage unique). L'application ouvre
@@ -973,6 +997,13 @@ Tous héritent de `androidx.lifecycle.ViewModel` et sont créés par `rememberVi
 l'appelant quitte la composition, ce qui appelle `onCleared()`. Pas de `clear()` public à appeler
 à la main ; un scope propre (dispatcher injecté pour les tests) s'annule dans `onCleared()`.
 Exceptions : `ConseilsViewModel` et `LegacyMigrationViewModel` reçoivent un scope de composition.
+
+### Import CSV des aliments
+Paramètres > Excel (`ExcelImportExportSection`) : le choix du fichier ne fait que lire
+(`ExcelFoodService.previewCsvImport` : nouveaux, déjà dans la base) ; seul « Confirmer l'import » écrit, une fois
+(une ligne sans UUID crée un aliment à chaque écriture). Colonne de nutriment : `AlimentExcelRow.getNutrientFromLabel`,
+libellé exact avant `NutrientResolver` (qui prend RETINOL pour VITA). Une valeur qui n'est pas un nombre (« 12 % »,
+« < 0,1 ») est ignorée et signalée, un message par colonne. Tests : `AlimentExcelServiceTest`, `ImportExcelAlimentsTest`.
 
 ### Préférences
 Une seule instance de `PreferencesRepository` (celle d'`AppContainer`). Les vues lisent

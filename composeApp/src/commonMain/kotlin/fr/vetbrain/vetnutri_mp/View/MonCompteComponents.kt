@@ -57,14 +57,15 @@ val LocalOuvrirAdministrationSite = androidx.compose.runtime.compositionLocalOf<
 /**
  * Liens vers les conditions générales d'utilisation et la politique de confidentialité publiées
  * par le site [site] (adresse du serveur ; à défaut, [PagesLegales.SITE_PAR_DEFAUT]), dans la
- * langue de l'interface (anglais pour une autre langue que le français).
+ * langue de l'interface (anglais pour une autre langue que le français). [avecLiensDuSite] : aussi
+ * le guide d'utilisation et le téléchargement des applications (version web).
  */
 @Composable
 fun LiensLegaux(
         site: String?,
         modifier: Modifier = Modifier,
         avecIntro: Boolean = false,
-        avecTelechargement: Boolean = fr.vetbrain.vetnutri_mp.LocalModeEnLigne.current
+        avecLiensDuSite: Boolean = fr.vetbrain.vetnutri_mp.LocalModeEnLigne.current
 ) {
     val uri = LocalUriHandler.current
     val langue = LocalizationManager.currentLocale
@@ -80,7 +81,10 @@ fun LiensLegaux(
     Column(modifier) {
         if (avecIntro) Text(translate("legal.serviceEnLigne"), style = MaterialTheme.typography.caption)
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
-            if (avecTelechargement) TextButton(onClick = { ouvrir(PagesLegales.telechargement(site)) }) { Text(translate("legal.telecharger")) }
+            if (avecLiensDuSite) {
+                TextButton(onClick = { ouvrir(PagesLegales.guide(site, langue)) }) { Text(translate("legal.guide")) }
+                TextButton(onClick = { ouvrir(PagesLegales.telechargement(site)) }) { Text(translate("legal.telecharger")) }
+            }
             TextButton(onClick = { ouvrir(PagesLegales.conditions(site, langue)) }) { Text(translate("legal.cgu")) }
             TextButton(onClick = { ouvrir(PagesLegales.confidentialite(site, langue)) }) { Text(translate("legal.confidentialite")) }
         }

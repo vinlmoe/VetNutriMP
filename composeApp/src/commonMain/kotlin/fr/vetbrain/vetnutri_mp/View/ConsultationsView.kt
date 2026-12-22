@@ -10,6 +10,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import fr.vetbrain.vetnutri_mp.Data.ConsultationEv
+import fr.vetbrain.vetnutri_mp.Data.dernierPoidsConnu
+import fr.vetbrain.vetnutri_mp.Data.manques
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.Consultation
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.General
 import fr.vetbrain.vetnutri_mp.Localization.translate
@@ -82,7 +84,7 @@ fun ConsultationsView(
     if (showFullScreenEdit) {
         val availableReferences by viewModel.availableReferences.collectAsState()
         val availableKeywords by viewModel.availableKeywords.collectAsState()
-        var showNoReferenceDialog by remember { mutableStateOf(false) }
+        val consultationSuivie by viewModel.consultationSuivie.collectAsState()
 
         ConsultationFullScreenEditView(
                 consultation = selectedConsultation,
@@ -99,24 +101,11 @@ fun ConsultationsView(
                 onLoadReferences = { viewModel.chargerReferencesDisponibles() },
                 onLoadKeywords = { viewModel.chargerMotsClesConsultation() },
                 onCreateKeyword = { keyword -> viewModel.ajouterMotCleConsultation(keyword) },
-                typesTroupeau = animal?.typesTroupeau
+                typesTroupeau = animal?.typesTroupeau,
+                nouvelle = animal?.consultations?.none { it.uuid == selectedConsultation?.uuid } != false,
+                suivi = consultationSuivie != null && consultationSuivie == selectedConsultation?.uuid,
+                poidsPrecedent = selectedConsultation?.let { dernierPoidsConnu(animal?.consultations.orEmpty(), it) }
         )
-
-        // Dialog uniquement après clic sur Valider: on le pilote ici via la sélection
-        if (showNoReferenceDialog) {
-            AlertDialog(
-                    onDismissRequest = { showNoReferenceDialog = false },
-                    title = { Text(translate(Consultation.MISSING_REF_TITLE)) },
-                    text = {
-                        Text(
-                                translate(Consultation.MISSING_REF_MESSAGE)
-                        )
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { showNoReferenceDialog = false }) { Text(translate(General.OK)) }
-                    }
-            )
-        }
     } else {
         // Vue normale avec layout en colonnes
         ConsultationsMainView(
@@ -225,6 +214,15 @@ private fun ConsultationsMainView(
                             )
                         }
                     } else {
+                // Ce qui manque à chaque consultation pour calculer les besoins
+                val references by viewModel.availableReferences.collectAsState()
+                LaunchedEffect(Unit) { viewModel.chargerReferencesDisponibles() }
+                val manques = remember(sortedConsultations, references, animalDetails.typesTroupeau) {
+                    val connues = references.takeIf { it.isNotEmpty() }?.map { it.uuid }?.toSet()
+                    sortedConsultations.associate { c ->
+                        c.uuid to c.manques(references, animalDetails.typesTroupeau?.let { groupesIncompletsTroupeau(it, c, connues) }).enTexte()
+                    }
+                }
                         // Déterminer si la suppression est autorisée (plus d'une consultation)
                         val canDeleteConsultation = animalDetails.consultations.size > 1
 
@@ -248,6 +246,8 @@ private fun ConsultationsMainView(
                                         onDuplicate = {
                                             viewModel.duplicateConsultation(consultation)
                                         },
+                                        onSuivi = { viewModel.creerConsultationDeSuivi(consultation) },
+                                        aCompleter = if (lectureSeuleFiche) emptyList() else manques[consultation.uuid].orEmpty(),
                                         isDeleteEnabled = canDeleteConsultation,
                                         lectureSeule = lectureSeuleFiche,
                                         onClick = {

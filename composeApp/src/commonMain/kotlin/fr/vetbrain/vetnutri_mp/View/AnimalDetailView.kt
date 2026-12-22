@@ -108,19 +108,6 @@ fun AnimalDetailView(
         // État pour les messages Snackbar
         val snackbarHostState = remember { SnackbarHostState() }
 
-        // Effet pour détecter les changements de section et sauvegarder automatiquement
-        LaunchedEffect(currentSection) {
-                // Si on quitte la section consultation et qu'une édition plein écran est en cours
-                val currentConsultation = selectedConsultation
-                if (currentSection != AnimalDetailSection.CONSULTATIONS &&
-                                showFullScreenEdit &&
-                                currentConsultation != null
-                ) {
-                        // Sauvegarder automatiquement la consultation en cours d'édition
-                        viewModel.saveFromFullScreen(currentConsultation)
-                }
-        }
-
         // Cas vivants tirés de cette fiche : elle leur est renvoyée telle qu'elle est maintenant
         val synchronisationCas = fr.vetbrain.vetnutri_mp.Components.LocalSynchronisation.current
         val actualiserCasVivants: () -> Unit = {
@@ -132,34 +119,12 @@ fun AnimalDetailView(
                 }
         }
 
-        // Fonction pour gérer la navigation avec sauvegarde automatique
+        // Une consultation en cours d'édition s'enregistre d'elle-même quand son éditeur est quitté
+        // (ConsultationFullScreenEditView) : l'enregistrer aussi d'ici écraserait la saisie par la
+        // consultation telle qu'elle était à l'ouverture
         val handleNavigateBack: () -> Unit = {
-                val currentConsultation = selectedConsultation
-                if (showFullScreenEdit && currentConsultation != null) {
-                        // Sauvegarder avant de naviguer
-                        scope.launch {
-                                viewModel.saveFromFullScreen(currentConsultation)
-                                actualiserCasVivants()
-                                onNavigateBack()
-                        }
-                } else {
-                        actualiserCasVivants()
-                        onNavigateBack()
-                }
-        }
-
-        // Fonction pour gérer l'ouverture des paramètres avec sauvegarde automatique
-        val handleOpenSettings: () -> Unit = {
-                val currentConsultation = selectedConsultation
-                if (showFullScreenEdit && currentConsultation != null) {
-                        // Sauvegarder avant d'ouvrir les paramètres
-                        scope.launch {
-                                viewModel.saveFromFullScreen(currentConsultation)
-                                onOpenSettings()
-                        }
-                } else {
-                        onOpenSettings()
-                }
+                actualiserCasVivants()
+                onNavigateBack()
         }
 
         // Options du menu
@@ -256,7 +221,7 @@ fun AnimalDetailView(
                                 currentSection = currentSection,
                                 menuOptions = menuOptions,
                                 onNavigateBack = handleNavigateBack,
-                                onOpenSettings = handleOpenSettings,
+                                onOpenSettings = onOpenSettings,
                                 viewModel = viewModel,
                                 settingsViewModel = settingsViewModel,
                                 isEditing = isEditing,
@@ -392,6 +357,30 @@ private fun AnimalDetailLayout(
         // État pour les messages Snackbar
         val snackbarHostState = remember { SnackbarHostState() }
         
+        // Un message remplace le précédent, sans toucher à celui qui propose d'annuler
+        var messageEnCours by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+        val afficherMessage: (String) -> Unit = { message ->
+                messageEnCours?.cancel()
+                messageEnCours = scope.launch { snackbarHostState.showSnackbar(message) }
+        }
+        val annulation by viewModel.annulationRation.collectAsState()
+        LaunchedEffect(annulation, currentSection) {
+                val modification = annulation ?: return@LaunchedEffect
+                if (currentSection != AnimalDetailSection.RATIONS) {
+                        viewModel.oublierAnnulation(modification)
+                        return@LaunchedEffect
+                }
+                messageEnCours?.cancel()
+                val resultat = snackbarHostState.showSnackbar(
+                        message = modification.alimentRetire?.let { translate("rations.alimentRetire", it) }
+                                ?: translate("rations.quantitesAjustees"),
+                        actionLabel = translate(fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.General.CANCEL),
+                        duration = SnackbarDuration.Long
+                )
+                if (resultat == SnackbarResult.ActionPerformed) viewModel.annulerModification(modification)
+                else viewModel.oublierAnnulation(modification)
+        }
+
         // État pour le partage en ligne
         var shareLink by remember { mutableStateOf<fr.vetbrain.vetnutri_mp.Service.ShareLink?>(null) }
         var showShareDialog by remember { mutableStateOf(false) }
@@ -758,8 +747,6 @@ private fun AnimalDetailLayout(
 
         // Contenu de la section courante, dialogues et messages
         val contenu: @Composable BoxScope.() -> Unit = {
-                SnackbarHost(hostState = snackbarHostState)
-
                 if (showEnvoyerCas && casViewModel != null) {
                         DialogueEnvoyerCas(
                                 viewModel = casViewModel,
@@ -871,7 +858,7 @@ private fun AnimalDetailLayout(
                         AnimalDetailSection.RATIONS -> {
                                 RationsView(
                                         viewModel = viewModel,
-                                        showSnackbar = { message -> },
+                                        showSnackbar = afficherMessage,
                                         equationRepository = equationRepository,
                                         isExamMode = isExamMode
                                 )
@@ -1531,6 +1518,8 @@ private fun AnimalDetailLayout(
                                 onDismiss = { showSearchDialog = false }
                         )
                 }
+                // En dernier : au-dessus du contenu, en bas
+                SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
         }
 
         val examBorderModifier =

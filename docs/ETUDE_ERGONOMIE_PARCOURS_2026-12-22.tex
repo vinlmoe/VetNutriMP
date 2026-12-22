@@ -1,0 +1,397 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{booktabs,longtable,array,xcolor,graphicx,float,hyperref,enumitem}
+\usepackage[htt]{hyphenat}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\lib}[1]{\og #1\fg{}}
+\newcommand{\constat}{\par\noindent\textbf{Constat.} }
+\newcommand{\effet}{\par\noindent\textbf{Effet.} }
+\newcommand{\proposition}{\par\noindent\textbf{Proposition.} }
+\newcommand{\ou}{\par\noindent\textbf{Où.} }
+\newcommand{\app}{\textsc{app}}
+\newcommand{\lu}{\textsc{code}}
+\setlist{nosep,leftmargin=*}
+% Captures non versionnées, comme celles du guide : elles sont dans le PDF voisin et se recréent par
+% pdfimages -png ETUDE_ERGONOMIE_PARCOURS_2026-12-22.pdf (à renommer dans ergonomie-captures/, ordre p02, p06, p01, p03, p04, p05).
+\newcommand{\capture}[2]{\IfFileExists{ergonomie-captures/#2}%
+  {\fbox{\includegraphics[#1]{ergonomie-captures/#2}}}{\fbox{\strut Capture \path{#2} : voir le PDF}}}
+\emergencystretch=5em
+
+\title{VetNutriMP --- Étude des étapes peu ergonomiques du parcours clinique}
+\author{Application Compose (\code{composeApp/}), version 3.4.1}
+\date{22 décembre 2026}
+
+\begin{document}
+\maketitle
+
+\section{Résumé}
+
+L'étude suit le travail quotidien du praticien, du premier lancement à l'ordonnance, sur le cas de Filou
+(Labrador de 38,5~kg, NEC 7/9), celui du guide utilisateur. Les études précédentes ne portaient que sur les cas
+référés et l'annuaire.
+
+Les étapes les plus pénibles sont, dans l'ordre, \textbf{la consultation}, \textbf{la composition de la
+ration} et \textbf{la création du dossier}. Le défaut commun n'est pas le nombre d'écrans : l'application laisse
+passer une erreur, ou perd une saisie, sans le dire. Sept constats sont à traiter en premier :
+
+\begin{enumerate}
+  \item après l'alerte \lib{variables supplémentaires requises}, quitter la consultation par le menu
+        \textbf{efface la saisie} et laisse une consultation vide (\ref{h:perte}) ;
+  \item le poids idéal estimé est affiché mais \textbf{n'est pas utilisé} : le besoin de Filou est calculé sur
+        38,5~kg, soit environ 15~\% de trop (\ref{h:ideal}) ;
+  \item une date de naissance oubliée ou refusée à l'écran est enregistrée \textbf{à la date du jour}
+        (\ref{h:date}) ;
+  \item dupliquer une consultation \textbf{casse son plan évolutif} (\ref{h:plan}) ;
+  \item la validation de la consultation se contourne par le menu (\ref{h:regles}) ;
+  \item une quantité tapée est perdue si l'on passe à l'aliment suivant sans valider (\ref{h:quantite}) ;
+  \item la corbeille d'un aliment, à 20~dp du crayon, supprime sans confirmation ni annulation
+        (\ref{h:corbeille}).
+\end{enumerate}
+
+Les constats décrivent l'application avant correction ; les numéros de ligne aussi. Les trois lots du plan
+d'action sont réalisés depuis : voir la section~\ref{s:suivi}.
+
+\section{Méthode et limites}
+
+Le parcours a été exécuté dans la vraie application, sur une base vierge, avec le pilote de captures du guide
+(\code{GuideScreenshotDriver}), en 1400~$\times$~900 et, pour la liste, la fiche et la ration, en
+400~$\times$~800. Chaque constat porte l'origine de sa preuve :
+\begin{itemize}
+  \item \app{} : reproduit dans l'application, et dans la base de données quand c'est précisé ;
+  \item \lu{} : lu dans le code, non reproduit.
+\end{itemize}
+
+\paragraph{Limites.} Il s'agit d'une inspection, pas d'un test avec des utilisateurs : les gravités sont un
+jugement, à confronter à trois ou quatre praticiens. Le rendu est celui de la cible desktop, hors écran et
+hors ligne ; le toucher réel, Android, iOS et la version web n'ont pas été essayés. Les graphiques, le troupeau,
+l'exploration multiration et la notation d'examen ne sont pas couverts. L'aperçu de l'ordonnance ne s'ouvre pas
+dans le pilote : il n'a pas été évalué.
+
+\paragraph{Hypothèses écartées par l'essai.} Deux défauts supposés à la lecture du code ne se produisent pas :
+la saisie d'un décimal dans une variable (\lib{32,5}, \lib{7,25} et \lib{0,75}, un caractère à la fois) aboutit à
+la bonne valeur, et le dernier texte tapé dans l'ordonnance survit à un changement d'onglet immédiat.
+
+\section{Vue d'ensemble par étape}
+
+\begin{center}
+\begin{tabular}{@{}p{4.1cm}cp{9.8cm}@{}}
+\toprule
+Étape & Pénibilité & Principale difficulté \\
+\midrule
+Premier lancement & moyenne & Dialogues superposés, bouton utile en bas de page \\
+Liste des animaux & faible & Fiche non cliquable, liste vide muette \\
+Création du dossier & \textbf{forte} & Aucune validation, date du jour par défaut \\
+Consultation & \textbf{forte} & Champs obligatoires cachés, règles d'enregistrement contradictoires \\
+Ration : ajout & \textbf{forte} & Aliments d'autres espèces, 100~g imposés, boutons ambigus \\
+Ration : ajustement & \textbf{forte} & Icônes minuscules, pas d'annulation \\
+Analyse & moyenne & Fausses carences tant que l'énergie n'est pas couverte \\
+Suivi (duplication) & moyenne & Copie silencieuse, plan évolutif cassé \\
+Ordonnance & faible & Coordonnées à saisir ailleurs \\
+Paramètres & moyenne & Le retour perd l'écran d'origine \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Constats prioritaires}
+
+\subsection{Saisie perdue après l'alerte des variables manquantes (\app)}\label{h:perte}
+\constat Consultation d'un chiot : poids 12~kg, objectif, référentiel \lib{Croissance grandes races}. À la
+validation, l'application demande le poids adulte. On ferme l'alerte puis on ouvre \lib{Rations} pour vérifier
+quelque chose : au retour, la consultation existe mais n'a plus ni poids ni objectif.
+\effet Perte de données silencieuse, juste après un message qui invite à compléter.
+\ou \code{View/ConsultationFullScreenEditView.kt:312} : \code{shouldAutoSave = false} est posé avant
+\code{saveAndGoBack()}, qui peut refuser l'enregistrement ; la sauvegarde de sortie reste alors désactivée.
+\proposition Ne désactiver la sauvegarde de sortie qu'une fois l'enregistrement fait. Correction de quelques
+lignes, à couvrir par un test.
+
+\subsection{Poids idéal estimé, affiché mais non utilisé (\app)}\label{h:ideal}
+\constat Avec 38,5~kg et une NEC de 7/9, le formulaire affiche \lib{Estimation 32.08~kg} à côté du champ vide
+\lib{Poids idéal}. Après validation, l'écran des rations indique \lib{Poids idéal 38.5~kg} et un besoin de
+2009~kcal/j.
+\effet Sur 32,08~kg, la même équation ($130 \times P^{0{,}75}$) donne environ 1752~kcal/j : la ration d'un chien
+à faire maigrir est surestimée de 15~\%. L'utilisateur a pourtant vu la bonne valeur à l'écran.
+\ou \code{View/ConsultationFullScreenEditView.kt:506}.
+\proposition Bouton \lib{Utiliser 32,1~kg} dans l'encadré d'estimation ; si la NEC s'écarte de l'idéal et que
+le champ reste vide, le signaler dans le formulaire et dans le bandeau des rations (\lib{besoin calculé
+sur le poids actuel}).
+
+\subsection{Date de naissance fausse enregistrée en silence (\app)}\label{h:date}
+\constat Le champ est prérempli à la date du jour : si on l'oublie, Filou a \lib{0~ans}. Si l'on tape
+\code{31/02/2020}, le champ passe en rouge (figure~\ref{f:date}) mais l'enregistrement réussit, avec la date du
+jour. Le nom peut aussi rester vide : la fiche s'ouvre alors sans titre.
+\effet Un âge faux entre dans le dossier et ses documents ; l'erreur n'est visible que si l'on relit la fiche.
+\ou \code{ViewModel/CreateAnimalViewModel.kt:70} ; \code{View/CreateAnimalView.kt}.
+\proposition Champ vide par défaut et facultatif (\lib{âge inconnu}), saisie possible d'un âge approximatif ;
+nom obligatoire comme dans la modification ; bouton d'enregistrement inactif tant qu'un champ est en erreur.
+
+\begin{figure}[H]\centering
+\capture{width=.72\linewidth}{p02-creation-date-invalide.png}
+\caption{Nom vide et date refusée : le bouton de validation reste actif et enregistre.}\label{f:date}
+\end{figure}
+
+\subsection{Plan évolutif cassé par la duplication (\app, base)}\label{h:plan}
+\constat Une ration et une étape \lib{Mois~1} ont été dupliquées avec leur consultation. Dans la base, l'étape
+copiée désigne toujours comme ration parente celle de l'\textbf{ancienne} consultation.
+\effet L'étape n'est plus rattachée à la ration de sa propre consultation. La duplication est justement le geste
+recommandé par le guide pour un suivi. La sélection des rations de l'ordonnance n'est pas non plus
+traduite (\lu).
+\ou \code{ViewModel/AnimalDetailViewModel.kt:1106} (\code{refRationParente},
+\code{prescriptionSelectedRationIds}).
+\proposition Établir la table ancien~$\rightarrow$~nouvel identifiant, puis traduire toutes les références.
+
+\subsection{Trois règles d'enregistrement pour un même formulaire (\app)}\label{h:regles}
+\constat Dans la consultation, la coche refuse d'enregistrer sans poids ni référentiel ; la flèche annonce que la
+saisie \lib{sera perdue} ; le menu latéral enregistre sans rien vérifier. On obtient ainsi une consultation sans
+référentiel, dont les rations affichent \lib{Non calculé}.
+\effet L'utilisateur ne peut pas prévoir ce que devient sa saisie.
+\proposition Une seule règle : enregistrer toujours un brouillon et marquer la consultation \lib{à compléter}
+dans la liste, avec ce qui manque.
+
+\subsection{Quantité tapée puis abandonnée sans avertissement (\app)}\label{h:quantite}
+\constat On remplace 100~g par 350~g pour le premier aliment, puis on touche le crayon du second : le premier
+revient à 100~g. Seuls \lib{OK} et la touche Entrée valident.
+\effet Ajuster plusieurs aliments d'affilée, le geste le plus fréquent de l'écran, perd les valeurs.
+\ou \code{View/AnalNut/AlimentsRationSection.kt:359}.
+\proposition Valider à la perte du focus ; à terme, champs de quantité toujours ouverts, boutons
+$-$ et $+$ et passage au suivant par Entrée.
+
+\subsection{Suppression immédiate par une icône de 16~dp (\app)}\label{h:corbeille}
+\constat Composition, crayon et corbeille mesurent 16~dp et se suivent tous les 20~dp, y compris sur un écran de
+400~dp (figure~\ref{f:tel}). Les zones tactiles de 48~dp se recouvrent : il reste environ 20~dp utiles par
+icône, contre 48 recommandés. Un appui sur la corbeille retire l'aliment aussitôt, sans confirmation ni
+annulation.
+\effet Un doigt décalé supprime l'aliment et sa quantité au lieu de l'éditer.
+\ou \code{Components/AlimentItem.kt:232-263} ; \code{AnimalDetailViewModel.kt:1270}.
+\proposition Message \lib{Aliment retiré --- Annuler} pendant quelques secondes ; corbeille écartée du crayon
+ou placée dans un menu ; icônes de 24~dp espacées de 48~dp sous 600~dp de large.
+
+\begin{figure}[H]\centering
+\capture{height=.5\textheight}{p06-ration-telephone.png}
+\caption{Ration à 400~dp de large : jusqu'à six actions de 16~dp côte à côte.}\label{f:tel}
+\end{figure}
+
+\section{Autres difficultés, étape par étape}
+
+\subsection{Premier lancement}
+\begin{itemize}
+  \item \textbf{Deux dialogues superposés} (\app). Hors ligne, l'échec de la recherche de mise à jour ouvre une
+        erreur rouge par-dessus la proposition d'installer les données (figure~\ref{f:lancement}). L'erreur est
+        sans conséquence, mais c'est la première chose que voit l'utilisateur. \emph{Proposition} : échec
+        silencieux ou simple mention dans la page.
+  \item \textbf{Vocabulaire} (\app). La première installation s'appelle \lib{Mise à jour des données} et se
+        refuse par \lib{Plus tard}, alors que l'application est inutilisable sans aliments ni référentiels.
+        \emph{Proposition} : \lib{Installer la base d'aliments}, sans alternative trompeuse.
+  \item \textbf{Bouton utile en bas} (\app). Les conditions à accepter sont sous la ligne de flottaison en
+        1400~$\times$~900 et \lib{Continuer} s'affiche tout en bas (ordonnée 829 sur 900) : sur un écran moins haut, il
+        faut défiler à chaque démarrage. \emph{Proposition} : bouton fixe, présentation repliée ensuite ;
+        passage direct à la liste quand il n'y a rien à décider.
+\end{itemize}
+
+\begin{figure}[H]\centering
+\capture{width=.72\linewidth}{p01-premier-lancement-deux-dialogues.png}
+\caption{Premier écran d'un poste hors ligne.}\label{f:lancement}
+\end{figure}
+
+\subsection{Liste des animaux et création}
+\begin{itemize}
+  \item La carte d'un animal n'est pas cliquable : seule la flèche l'ouvre, à côté de la corbeille rouge (\lu{} pour
+        l'absence de clic, \app{} pour la disposition). \emph{Proposition} : toute la carte ouvre la fiche.
+  \item Base vide : \lib{Aucun animal trouvé}, comme après une recherche infructueuse (\app).
+        \emph{Proposition} : \lib{Créer le premier dossier} et \lib{Importer}.
+  \item Ouvrir Paramètres pendant la création fait perdre la saisie sans prévenir (\app).
+  \item L'ID est le premier champ du formulaire, mais il est absent de la modification : une erreur ne se
+        corrige pas (\lu). Création et modification n'ont ni le même ordre ni les mêmes boutons.
+\end{itemize}
+
+\subsection{Consultation}
+\begin{itemize}
+  \item \textbf{Champs obligatoires invisibles} (\app). Le référentiel est exigé, mais il se trouve sous la
+        NEC, les mots-clés et l'observation, hors de l'écran (figure~\ref{f:consult}). Rien ne le
+        signale. L'alerte de validation n'y conduit pas et se ferme par \lib{Confirmer}.
+        \emph{Proposition} : poids et référentiel en tête, marqués obligatoires ; référentiels proposés d'après
+        l'espèce, l'âge et le poids ; l'alerte amène au champ.
+  \item \textbf{Cinq coefficients vides} (\app) K1 à K5 sont affichés d'office, avant même le choix du
+        référentiel. \emph{Proposition} : section repliée, résumée par \lib{K~=~1,00}.
+  \item \textbf{Codes internes} (\app). La variable manquante s'appelle \lib{AW} dans l'alerte et
+        \lib{AW (adultWeight)} dans le formulaire. \emph{Proposition} : \lib{Poids adulte (kg)}.
+  \item Une consultation nouvelle porte le titre \lib{Modifier consultation} (\app).
+  \item NEC et BCS désignent la même note selon l'écran, affichée \lib{7.0/9} ; \lib{Poids} n'a pas
+        d'unité (\app). Sur téléphone, les champs numériques demandent le clavier complet (\lu).
+  \item Les listes ne s'ouvrent que par leur petite icône de droite, pas par le champ (\lu).
+\end{itemize}
+
+\begin{figure}[H]\centering
+\capture{width=.72\linewidth}{p03-consultation-sans-reference-visible.png}
+\caption{Nouvelle consultation : ni le référentiel, ni son caractère obligatoire ne sont visibles.}\label{f:consult}
+\end{figure}
+
+\subsection{Ajout d'un aliment}
+\begin{itemize}
+  \item \textbf{Espèce ignorée} (\app). Pour un chien, la recherche \lib{satiety} donne d'abord trois aliments pour
+        chat ; \lib{Satiety} pour chien est cinquième. \emph{Proposition} : filtre d'espèce prérempli avec celle de
+        l'animal, retirable d'un geste.
+  \item \textbf{Boutons ambigus} (\app, figure~\ref{f:ajout}). Deux \lib{Retour} : celui du menu quitte l'animal, la
+        flèche revient à la ration. Deux \lib{+} : en haut, créer un aliment dans la base ; en bas, ajouter à la
+        ration. \lib{+R} n'est pas expliqué. La roue des Paramètres ne fait rien.
+        \emph{Proposition} : libellés \lib{Ajouter à la ration} et \lib{Nouvel aliment} ; menu
+        \lib{Liste des animaux} au lieu de \lib{Retour} ; roue retirée.
+  \item \textbf{100~g pour tous} (\app), quelle que soit l'espèce ou la taille, sans demande de quantité ni
+        mention dans le message de succès ; le contenu de la ration n'est pas visible. Il faut revenir et éditer chaque
+        ligne. \emph{Proposition} : champ de quantité à côté du bouton, et panier \lib{2 aliments, 336~kcal, 17~\% du
+        besoin}.
+\end{itemize}
+
+\begin{figure}[H]\centering
+\capture{width=.72\linewidth}{p04-ajout-aliment-deux-retours-deux-plus.png}
+\caption{Ajout d'un aliment : deux \lib{Retour}, deux \lib{+}, une roue inactive, des aliments pour chat en
+tête.}\label{f:ajout}
+\end{figure}
+
+\subsection{Ajustement et analyse}
+\begin{itemize}
+  \item \textbf{Ajustement rapide sans retour} (\app). Un appui a fait passer les deux aliments de 100 et 100~g à
+        725 et 160~g, sans aperçu ni annulation. \emph{Proposition} : même message \lib{Annuler} que pour la
+        suppression.
+  \item \textbf{Fausses carences} (\app, figure~\ref{f:carence}). À 17~\% de couverture énergétique, protéines et
+        calcium sont en rouge et la plupart des autres nutriments en alerte. \lib{g/1000~kcal} se rapporte ici au
+        \emph{besoin} de l'animal et non à la ration : la valeur varie donc avec la quantité, au contraire de l'usage
+        habituel de cette unité. Le guide l'explique (\lib{l'énergie d'abord}), pas l'écran.
+        \emph{Proposition} : tant que la couverture est loin de 100~\%, bandeau \lib{Ajustez d'abord l'énergie}
+        avec un bouton, alertes atténuées ; unité écrite \lib{pour 1000~kcal de besoin}.
+  \item Le panneau d'analyse affiche brièvement \lib{Sélectionner une référence dans la consultation} pendant
+        le chargement, alors qu'elle est choisie (\app ; durée réelle non mesurée). \emph{Proposition} : indicateur
+        de chargement.
+\end{itemize}
+
+\begin{figure}[H]\centering
+\capture{width=.72\linewidth}{p05-ration-100-g-carences.png}
+\caption{Même ration, quantités par défaut : les alertes traduisent le manque d'énergie, non la qualité des
+aliments.}\label{f:carence}
+\end{figure}
+
+\subsection{Suivi, ordonnance, base d'aliments et Paramètres}
+\begin{itemize}
+  \item \textbf{Duplication silencieuse} (\app). La copie reprend le poids de l'ancienne consultation, à la date du
+        jour, sans s'ouvrir ni rien demander ; deux consultations du même jour sont indiscernables.
+        \emph{Proposition} : \lib{Consultation de suivi}, ouverte aussitôt, poids à ressaisir et ancien poids
+        rappelé.
+  \item La seule consultation d'un animal ne peut pas être supprimée, sans explication (\lu).
+  \item \textbf{Paramètres} (\app). Leur retour mène toujours à la liste des animaux, même depuis une ration.
+        \emph{Proposition} : revenir à l'écran d'origine. Les coordonnées de l'ordonnance s'y trouvent :
+        proposer de les saisir depuis l'ordonnance quand elles manquent.
+  \item \textbf{Fiche d'aliment} (\app). \lib{Retour} abandonne la saisie sans avertir, alors que la consultation et
+        les référentiels préviennent.
+  \item Quelques textes restent en français dans les autres langues (\lib{Reprendre une ration d'une autre
+        consultation}, messages du troupeau, export) (\lu).
+\end{itemize}
+
+\section{Plan d'action proposé}
+
+L'effort est une estimation relative : \textbf{S}, quelques lignes ; \textbf{M}, un écran ; \textbf{L}, une refonte
+partielle.
+
+\begin{longtable}{@{}p{.6cm}p{11.2cm}cc@{}}
+\toprule
+Lot & Action & Effort & Constat \\
+\midrule
+\endhead
+1 & Ne plus perdre la consultation après l'alerte & S & \ref{h:perte} \\
+1 & Traduire les références à la duplication & S & \ref{h:plan} \\
+1 & Date vide par défaut, enregistrement bloqué en cas d'erreur, nom obligatoire & S & \ref{h:date} \\
+1 & Valider la quantité quand on passe à autre chose & S & \ref{h:quantite} \\
+1 & Bouton \lib{Utiliser} l'estimation du poids idéal & S & \ref{h:ideal} \\
+1 & Filtre d'espèce prérempli à l'ajout d'un aliment & S & sec.~5.4 \\
+1 & Retour des Paramètres à l'écran d'origine, roue inactive retirée & S & sec.~5.4, 5.6 \\
+\multicolumn{4}{@{}l}{\emph{Lots 1 à 3 réalisés le 22 décembre 2026 (section~\ref{s:suivi}).}} \\
+\midrule
+2 & \lib{Annuler} après une suppression ou un ajustement rapide & M & \ref{h:corbeille} \\
+2 & Consultation : obligatoires en tête, coefficients repliés, alerte menant au champ & M & sec.~5.3 \\
+2 & Quantité demandée à l'ajout, aperçu de la ration & M & sec.~5.4 \\
+2 & Bandeau \lib{énergie d'abord} et unité explicite & M & sec.~5.5 \\
+2 & Démarrage sans dialogue d'erreur, bouton fixe & M & sec.~5.1 \\
+\midrule
+3 & Brouillon systématique et état \lib{à compléter} & L & \ref{h:regles} \\
+3 & Barre d'actions et lignes d'aliments repensées pour le toucher & L & \ref{h:corbeille} \\
+3 & \lib{Consultation de suivi} guidée & M & sec.~5.6 \\
+\bottomrule
+\end{longtable}
+
+Le lot~1 supprime les erreurs silencieuses et précède toute retouche visuelle. Il serait utile de faire suivre
+les corrections d'un essai avec trois ou quatre praticiens sur le cas de Filou, en relevant la durée, les retours en
+arrière et les demandes d'aide, sans leur montrer le guide.
+
+\section{Suivi des corrections}\label{s:suivi}
+
+\subsection{Lot 1 : saisies perdues et erreurs silencieuses}
+
+\begin{itemize}
+  \item \textbf{Consultation} (\ref{h:perte}). Un enregistrement refusé laisse la sauvegarde de sortie active. Le
+        nouvel essai a révélé une seconde cause : en changeant d'onglet, la fiche réenregistrait la consultation
+        telle qu'à l'ouverture, par-dessus la saisie. Les deux sont corrigées.
+  \item \textbf{Duplication} (\ref{h:plan}). Étapes, rations de l'ordonnance et rations de la prévision du poids
+        désignent celles de la copie. Les copies faites avant la correction ne sont pas réparées.
+  \item \textbf{Création} (\ref{h:date}). Date vide et facultative, date illisible ou nom manquant : enregistrement
+        refusé, avec l'erreur sous le champ. Le bouton reste actif, pour que l'appui montre ce qui manque. L'âge
+        approximatif n'est pas traité.
+  \item \textbf{Quantité} (\ref{h:quantite}). La valeur tapée est enregistrée en passant à un autre aliment, à une
+        autre ration ou à un autre écran, et par les boutons de la liste ; Échap l'abandonne. La simple perte du
+        focus ne l'enregistre pas : refermer le champ pendant un clic décalait la liste sous le pointeur.
+  \item \textbf{Poids idéal} (\ref{h:ideal}). Bouton \lib{Utiliser ce poids} sous l'estimation : pour Filou, le besoin
+        passe de 2009 à 1752~kcal/j. Champ laissé vide : le formulaire rappelle que les calculs portent sur le
+        poids actuel (lot~2).
+  \item \textbf{Ajout d'un aliment}. Filtre sur l'espèce de l'animal, retiré par \lib{Toutes les espèces} ; les aliments
+        sans espèce restent proposés, et un troupeau de plusieurs espèces n'est pas filtré.
+  \item \textbf{Paramètres}. Retour à l'écran d'origine, saisie d'un nouvel animal conservée, roue inactive retirée.
+        Une fiche d'aliment en cours de modification perd toujours sa saisie en ouvrant Paramètres.
+\end{itemize}
+
+\subsection{Lot 2 : consultation, ajout, analyse, démarrage}
+
+\begin{itemize}
+  \item \textbf{Annuler} (\ref{h:corbeille}). Après le retrait d'un aliment ou un ajustement des quantités, un message
+        propose \lib{Annuler}. Seul ce geste est défait : une quantité corrigée ou un aliment ajouté depuis sont gardés.
+  \item \textbf{Consultation}. Poids, référentiel et variables passent en tête, avec un astérisque. Les coefficients
+        sont repliés sur leur produit (\lib{K = 1,00}). \lib{Compléter maintenant} conduit au premier champ manquant,
+        et une liste s'ouvre en cliquant n'importe où dans son champ.
+  \item \textbf{Ajout d'un aliment}. Une barre en bas de l'écran demande la quantité et montre la ration avant et
+        après l'ajout (énergie, part du besoin). Les boutons sont nommés \lib{Ajouter à la ration} et
+        \lib{Nouvelle ration}.
+  \item \textbf{Énergie d'abord}. Entre 80 et 120~\% du besoin, rien ne change. En dehors, un bandeau propose
+        \lib{Ajuster l'énergie} et les écarts au référentiel sont estompés, sans être masqués. L'unité se lit
+        \lib{pour 1000 kcal de besoin}.
+  \item \textbf{Démarrage}. Le bouton \lib{Continuer} reste en bas de l'écran. Une recherche de mise à jour impossible
+        tient en une ligne, sans dialogue. La présentation de l'application est repliée.
+\end{itemize}
+
+\subsection{Lot 3 : brouillon, toucher, suivi}
+
+\begin{itemize}
+  \item \textbf{Une seule règle d'enregistrement} (\ref{h:regles}). Coche, flèche et menu enregistrent tous la saisie,
+        même incomplète ; la liste affiche alors \lib{À compléter} et ce qui manque. \lib{Abandonner}, confirmé, est
+        la seule façon de perdre la saisie. Une nouvelle consultation sans aucune saisie n'est pas créée.
+  \item \textbf{Aliments au doigt} (\ref{h:corbeille}). Boutons moins et plus de part et d'autre de la quantité ; Entrée
+        valide et passe à l'aliment suivant. Sous 600~dp, les commandes font 48~dp, la suppression va dans un
+        menu, et l'écran d'ajout passe en une colonne avec des filtres repliés.
+  \item \textbf{Consultation de suivi}. Le menu d'une consultation en crée une nouvelle à la date du jour, avec
+        objectif, référentiel, coefficients et rations. Les mesures du jour sont vides et le dernier poids est
+        rappelé sous le champ.
+\end{itemize}
+
+\subsection{Vérification et limites}
+
+Ces parcours ont été rejoués dans l'application desktop, en 1400~$\times$~900 et 400~$\times$~800 ; les règles
+d'enregistrement, d'annulation, de quantité et de suivi ont leurs
+tests. Le toucher réel, Android, iOS et la version web n'ont pas été essayés. Restent à faire :
+\begin{itemize}
+  \item l'essai avec trois ou quatre praticiens, seul à même de dire si le parcours est devenu plus simple ;
+  \item la fiche d'un aliment en cours de modification, qui perd sa saisie en ouvrant Paramètres ;
+  \item sur téléphone, la composition de l'aliment avant son ajout : elle ne se lit qu'une fois l'aliment dans la
+        ration.
+\end{itemize}
+Le guide d'utilisation (français et anglais) décrit les nouveaux écrans, captures comprises.
+
+\end{document}

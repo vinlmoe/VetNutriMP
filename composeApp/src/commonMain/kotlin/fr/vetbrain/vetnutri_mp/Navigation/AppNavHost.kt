@@ -58,7 +58,7 @@ internal fun AppNavHost(
                 } ?: translate("animalList.titre")
                 TopBar(
                     title = examInfoTitle,
-                    onSettingsClick = { nav.navigate(Screen.Settings) },
+                    onSettingsClick = { nav.ouvrirParametres() },
                     // Petit écran : Paramètres passe dans le menu ⋮
                     boutonParametres = !barreCompacte || examSession != null,
                     actions = {
@@ -111,7 +111,7 @@ internal fun AppNavHost(
                                 synchronisation = synchronisation,
                                 enLigne = fr.vetbrain.vetnutri_mp.LocalActionsCompteEnLigne.current,
                                 // « Compte et synchronisation… » : Paramètres ouvert sur cet onglet
-                                onOuvrirParametres = { nav.ongletParametres = 6; nav.navigate(Screen.Settings) }
+                                onOuvrirParametres = { nav.ongletParametres = 6; nav.ouvrirParametres() }
                             )
                             if (barreCompacte) {
                                 var menuOutils by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -130,7 +130,7 @@ internal fun AppNavHost(
                                         androidx.compose.material.DropdownMenuItem(onClick = { menuOutils = false; nav.navigate(Screen.CrossAnalysis) }) {
                                             androidx.compose.material.Text(translate("animalList.crossAnalysis"))
                                         }
-                                        androidx.compose.material.DropdownMenuItem(onClick = { menuOutils = false; nav.navigate(Screen.Settings) }) {
+                                        androidx.compose.material.DropdownMenuItem(onClick = { menuOutils = false; nav.ouvrirParametres() }) {
                                             androidx.compose.material.Text(translate("topBar.settings"))
                                         }
                                     }
@@ -171,7 +171,7 @@ internal fun AppNavHost(
                     },
                     onEditAnimal = { animal: AnimalEv ->
                         nav.selectedAnimal = animal
-                        models.createAnimalViewModel.updateAnimal(animal)
+                        models.createAnimalViewModel.ouvrirAnimal(animal)
                         nav.isEditing = true
                         nav.navigate(Screen.Create)
                     },
@@ -195,7 +195,7 @@ internal fun AppNavHost(
                         nav.selectedAnimal = null
                         nav.navigate(Screen.List)
                     },
-                    onSettingsClick = { nav.navigate(Screen.Settings) }
+                    onSettingsClick = { nav.ouvrirParametres() }
                 )
                 CreateAnimalView(
                     viewModel = models.createAnimalViewModel,
@@ -233,7 +233,7 @@ internal fun AppNavHost(
                         }
                         nav.navigate(retour)
                     },
-                    onOpenSettings = { nav.navigate(Screen.Settings) },
+                    onOpenSettings = { nav.ouvrirParametres() },
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     equationRepository = repos.equationRepository,
                     recipeRepository = repos.recipeRepository,
@@ -249,7 +249,7 @@ internal fun AppNavHost(
             FoodListView(
                 viewModel = models.foodListViewModel,
                 onNavigateBack = { nav.navigate(Screen.List) },
-                onOpenSettings = { nav.navigate(Screen.Settings) },
+                onOpenSettings = { nav.ouvrirParametres() },
                 onEditFood = { foodUuid ->
                     nav.selectedFoodUuid = foodUuid
                     nav.navigate(Screen.FoodEdit)
@@ -269,7 +269,7 @@ internal fun AppNavHost(
                     nav.selectedFoodUuid = null
                     nav.navigate(Screen.FoodList)
                 },
-                onNavigateToSettings = { nav.navigate(Screen.Settings) },
+                onNavigateToSettings = { nav.ouvrirParametres() },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -458,11 +458,24 @@ internal fun AppNavHost(
         }
 
         Screen.Settings -> {
+            // Retour à l'écran d'origine ; la fiche animal est relue (préférences ou données changées)
+            val quitterParametres: () -> Unit = {
+                val retour = nav.retourParametres
+                nav.retourParametres = Screen.List
+                if (retour == Screen.Detail) {
+                    models.animalDetailViewModel.relireAnimal(
+                        onAbsent = { nav.navigate(Screen.List) },
+                        onPret = { nav.navigate(Screen.Detail) }
+                    )
+                } else {
+                    nav.navigate(retour)
+                }
+            }
             Scaffold(
                 topBar = {
                     TopBarSimple(
                         title = translate("settings.title"),
-                        onNavigateBack = { nav.navigate(Screen.List) }
+                        onNavigateBack = quitterParametres
                     )
                 }
             ) { paddingValues ->
@@ -473,7 +486,7 @@ internal fun AppNavHost(
                     viewModel = models.settingsViewModel,
                     importViewModel = models.importViewModel,
                     onImportAnimals = { models.importViewModel.importAnimalsFromFileUI() },
-                    onBack = { nav.navigate(Screen.List) },
+                    onBack = quitterParametres,
                     onAnimalListRefresh = { models.animalListViewModel.loadAnimals() },
                     onFoodListRefresh = {},
                     modifier = Modifier.padding(paddingValues),
@@ -732,7 +745,7 @@ internal fun AppNavHost(
                 duplicatas = duplicatas,
                 onOuvrirDuplicata = ouvrirDuplicata,
                 onNavigateBack = { nav.navigate(Screen.List) },
-                onSettings = { nav.navigate(Screen.Settings) },
+                onSettings = { nav.ouvrirParametres() },
                 onOuvrir = ouvrirCas,
                 // Duplicata : fiche ordinaire du compte, visible dans la liste des animaux
                 onDupliquer = { cas -> dansLEspaceDesCas(cas) {

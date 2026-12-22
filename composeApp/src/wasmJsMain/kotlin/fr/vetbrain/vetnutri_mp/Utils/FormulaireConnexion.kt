@@ -29,7 +29,7 @@ private fun afficherJs(
         introTotp: String, libelleTotp: String, totpDemande: Boolean, erreur: String, enCours: Boolean,
         libelleConnexion: String, libelleInscription: String,
         libelleConditions: String, adresseConditions: String, libelleConfidentialite: String, adresseConfidentialite: String,
-        libelleTelecharger: String, adresseTelecharger: String,
+        libelleGuide: String, adresseGuide: String, libelleTelecharger: String, adresseTelecharger: String,
         libelleOu: String, libelleGoogle: String, adresseGoogle: String, libelleApple: String, adresseApple: String
 ): Unit = js(
         """{
@@ -57,6 +57,7 @@ private fun afficherJs(
         const lien = (id, libelle, adresse) => { const a = el(id); a.textContent = libelle; a.href = adresse; };
         lien('connexion-conditions', libelleConditions, adresseConditions);
         lien('connexion-confidentialite', libelleConfidentialite, adresseConfidentialite);
+        lien('connexion-guide', libelleGuide, adresseGuide);
         lien('connexion-telecharger', libelleTelecharger, adresseTelecharger);
         // Continuer avec Google / Apple : la page part chez le fournisseur (même onglet).
         const externe = (id, libelle, adresse) => {
@@ -122,7 +123,7 @@ private class FormulairePage : FormulaireConnexionNavigateur {
                 etat.introTotp, etat.libelleTotp, etat.totpDemande, etat.erreur.orEmpty(), etat.enCours,
                 etat.libelleConnexion, etat.libelleInscription,
                 etat.libelleConditions, etat.adresseConditions, etat.libelleConfidentialite, etat.adresseConfidentialite,
-                etat.libelleTelecharger, etat.adresseTelecharger,
+                etat.libelleGuide, etat.adresseGuide, etat.libelleTelecharger, etat.adresseTelecharger,
                 etat.libelleOu, etat.libelleGoogle, etat.adresseGoogle, etat.libelleApple, etat.adresseApple
         )
     }

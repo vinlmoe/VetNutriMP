@@ -8,6 +8,7 @@
         document.documentElement.lang = langue === 'zh' ? 'zh' : 'en';
         document.title = langue === 'zh' ? '下载 VetNutri' : 'Download VetNutri';
         document.querySelectorAll('[data-en]').forEach(function (e) { e.textContent = e.getAttribute(cle); });
+        document.querySelectorAll('[data-href-en]').forEach(function (e) { e.href = e.getAttribute('data-href-en'); });
     }
 
     function lien(id, adresse) {

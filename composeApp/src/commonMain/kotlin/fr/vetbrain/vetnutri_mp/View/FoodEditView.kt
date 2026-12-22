@@ -48,7 +48,8 @@ import fr.vetbrain.vetnutri_mp.Utils.Recherche
 fun FoodEditView(
         viewModel: FoodEditViewModel,
         onNavigateBack: () -> Unit,
-        onNavigateToSettings: () -> Unit,
+        /** Null : écran ouvert par-dessus un autre, sans accès aux Paramètres. */
+        onNavigateToSettings: (() -> Unit)?,
         onFoodSaved: (AlimentEv) -> Unit = {},
         modifier: Modifier = Modifier
 ) {
