@@ -117,6 +117,8 @@ fun AdministrationSiteView(viewModel: AdministrationSiteViewModel, onNavigateBac
         if (onglet == ONGLET_JOURNAL && ecran.journal.isEmpty()) viewModel.chargerJournal()
         if (onglet == ONGLET_CLES && ecran.invitations.isEmpty()) viewModel.chargerInvitations()
         if (onglet == ONGLET_ORGANISATIONS && ecran.organisations == null) viewModel.chargerOrganisations()
+        // Ouvert depuis le pilotage, l'état du serveur est déjà lu, mais pas les annonces.
+        if (onglet == ONGLET_SERVEUR && ecran.annonces == null) viewModel.chargerServeur()
     }
     // Onglet Organisations : les demandes de création, ou les organisations existantes
     var demandesAffichees by remember { mutableStateOf(false) }

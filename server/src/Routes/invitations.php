@@ -34,6 +34,7 @@ use VetNutri\Http\Router;
 use VetNutri\Support\Dates;
 use VetNutri\Support\Log;
 use VetNutri\Workspace\InvitationService;
+use VetNutri\Workspace\ClassInvitations;
 use VetNutri\Workspace\Role;
 
 return static function (Router $r): void {
@@ -64,7 +65,7 @@ return static function (Router $r): void {
         $limiteur = $app->rateLimiter();
         $adresse = BlindIndex::normalizeEmail($courriel);
         if (!$limiteur->reserve('workspace_invite', $membre->userId, $parJour, 86400)
-            || !$limiteur->reserve('workspace_invite_to', $adresse, $parAdresseEtParJour, 86400)) {
+            || !$limiteur->reserve('workspace_invite_to', ClassInvitations::boite($adresse), $parAdresseEtParJour, 86400)) {
             throw ApiException::tooManyRequests(86400, 'Trop d\'invitations envoyées par courriel aujourd\'hui. Créez une clé et transmettez-la vous-même.');
         }
         $cree = $app->invitations()->create($membre->workspaceId, $membre->userId, $role, $expiration, 1, true, $groupe);

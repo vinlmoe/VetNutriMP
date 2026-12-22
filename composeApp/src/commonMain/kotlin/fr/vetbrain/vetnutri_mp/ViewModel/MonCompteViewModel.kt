@@ -246,7 +246,7 @@ class MonCompteViewModel(
             if (e.code == "totp_required") {
                 _ecran.update { it.copy(totpDemande = true) }
             }
-            if (e.code == "sole_responsible" || e.code == "sole_group_responsible" || e.code == "last_admin") {
+            if (e.code == "sole_responsible" || e.code == "organisation_to_close" || e.code == "sole_group_responsible" || e.code == "last_admin") {
                 // Situation changée depuis l'ouverture : conséquences relues.
                 val nouveau = s.impactSuppression()
                 _ecran.update { it.copy(impact = nouveau) }

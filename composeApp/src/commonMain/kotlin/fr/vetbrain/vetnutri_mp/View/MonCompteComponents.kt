@@ -60,7 +60,12 @@ val LocalOuvrirAdministrationSite = androidx.compose.runtime.compositionLocalOf<
  * langue de l'interface (anglais pour une autre langue que le français).
  */
 @Composable
-fun LiensLegaux(site: String?, modifier: Modifier = Modifier, avecIntro: Boolean = false) {
+fun LiensLegaux(
+        site: String?,
+        modifier: Modifier = Modifier,
+        avecIntro: Boolean = false,
+        avecTelechargement: Boolean = fr.vetbrain.vetnutri_mp.LocalModeEnLigne.current
+) {
     val uri = LocalUriHandler.current
     val langue = LocalizationManager.currentLocale
     val ouvrir: (String) -> Unit = { adresse ->
@@ -74,7 +79,8 @@ fun LiensLegaux(site: String?, modifier: Modifier = Modifier, avecIntro: Boolean
     }
     Column(modifier) {
         if (avecIntro) Text(translate("legal.serviceEnLigne"), style = MaterialTheme.typography.caption)
-        Row(horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+            if (avecTelechargement) TextButton(onClick = { ouvrir(PagesLegales.telechargement(site)) }) { Text(translate("legal.telecharger")) }
             TextButton(onClick = { ouvrir(PagesLegales.conditions(site, langue)) }) { Text(translate("legal.cgu")) }
             TextButton(onClick = { ouvrir(PagesLegales.confidentialite(site, langue)) }) { Text(translate("legal.confidentialite")) }
         }
@@ -304,7 +310,8 @@ private fun ContenuMonCompte(synchronisation: SynchronisationService, site: Stri
                         }
                         impact.blockers.forEach { o ->
                             Text(
-                                    translate("compte.suppression.obstacle", o.name, o.otherMembers.toString(), o.students.toString()),
+                                    if (o.mustClose) translate("compte.suppression.aFermer", o.name)
+                                    else translate("compte.suppression.obstacle", o.name, o.otherMembers.toString(), o.students.toString()),
                                     color = VetNutriColors.Error, style = MaterialTheme.typography.body2
                             )
                         }

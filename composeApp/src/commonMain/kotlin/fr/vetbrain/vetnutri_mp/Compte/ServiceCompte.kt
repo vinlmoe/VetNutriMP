@@ -96,6 +96,8 @@ data class ObstacleSuppression(
         val type: String,
         val name: String = "",
         val otherMembers: Int = 0,
+        /** Membres ou étudiants retirés récemment : l'organisation se ferme d'abord (délai de 30 jours). */
+        val mustClose: Boolean = false,
         val students: Int = 0
 )
 
@@ -265,6 +267,9 @@ object PagesLegales {
 
     fun confidentialite(site: String?, langue: String): String =
             racine(site) + if (langue == "fr") "/confidentialite.html" else "/privacy.html"
+
+    /** Téléchargement des applications (GitHub, App Store, Google Play), sans compte. */
+    fun telechargement(site: String?): String = racine(site) + "/telecharger"
 
     /** Adresse du site : celle du serveur configuré, sinon [SITE_PAR_DEFAUT]. */
     fun site(site: String?): String = racine(site)

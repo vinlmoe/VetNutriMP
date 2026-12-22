@@ -36,11 +36,12 @@ final class ExternalLoginController
     private const NUMERO_ORDRE_MAX = 50;
     private const REGISTER_MAX_PAR_IP = 10;
     private const HEURE = 3600;
+    private const APP_LINK_MAX = 20;
 
-    /** GET /auth/external/providers → {providers: ["google", "apple"]} (fournisseurs configurés). */
+    /** GET /auth/external/providers → {providers: ["google", "apple"], appLink: true} (fournisseurs configurés ; connexion par le site). */
     public static function providers(Request $req, App $app): array
     {
-        return ['providers' => $app->externalLogins()->providers()];
+        return ['providers' => $app->externalLogins()->providers(), 'appLink' => true];
     }
 
     /**
@@ -51,7 +52,9 @@ final class ExternalLoginController
     {
         $mode = $req->query('mode') === 'app' ? 'app' : 'web';
         $connexions = $app->externalLogins();
-        $resultat = $connexions->start($req->param('provider'), $mode, $req->query('handoff'), self::adresseRetour($app, $req->param('provider')));
+        $nom = $req->param('provider');
+        $retour = $nom === ExternalLogins::SITE ? $app->config()->baseUrl() . '/connecter-application' : self::adresseRetour($app, $nom);
+        $resultat = $connexions->start($nom, $mode, $req->query('handoff'), $retour);
         $reponse = (new Response(303))->withHeader('Location', $resultat['url']);
         return $resultat['cookie'] === null ? $reponse : $reponse->withCookie($connexions->cookieHeader($resultat['cookie']));
     }
@@ -87,6 +90,30 @@ final class ExternalLoginController
             return (new Response(303))->withHeader('Location', $site . '/#externe=' . $resultat['token']);
         }
         return self::pageDeConfirmation($app, (string) $resultat['token'], false);
+    }
+
+    /**
+     * POST /auth/app-link {handoff, code} (compte connecté dans le navigateur, page
+     * /connecter-application) : connecte l'application qui affiche ce code. 422 invalid_code ;
+     * 410 external_login_expired. Un courriel prévient le titulaire.
+     */
+    public static function appLink(Request $req, App $app): array
+    {
+        $user = $req->user();
+        $empreinte = (string) $req->string('handoff', true, 64);
+        $code = (string) $req->string('code', true, 40);
+        if (!$app->rateLimiter()->reserve('app_link', $user->id, self::APP_LINK_MAX, self::HEURE)) {
+            throw ApiException::tooManyRequests(self::HEURE, 'Trop d\'essais. Réessayez plus tard.');
+        }
+        $resultat = $app->externalLogins()->approveApp($empreinte, $code, $user->id, $req->session()->totpVerified);
+        if ($resultat === 'code') {
+            throw new ApiException(422, 'invalid_code', 'Ce code n\'est pas celui de l\'application. Vérifiez-le et recommencez.', ['field' => 'code']);
+        }
+        if ($resultat !== 'ok') {
+            throw ApiException::gone('external_login_expired', 'Cette connexion a expiré : recommencez depuis l\'application.');
+        }
+        self::envoyer($app, $app->mailTemplates()->appLinked($user->email, $user->displayName));
+        return ['linked' => true];
     }
 
     /** Page où la personne saisit le code affiché par son application. */
@@ -139,7 +166,7 @@ final class ExternalLoginController
             $secret
         );
         $users = $app->users();
-        $userId = $connexions->userIdFor($identite['provider'], $identite['subject']);
+        $userId = $identite['userId'] ?? $connexions->userIdFor($identite['provider'], $identite['subject']);
         $nouveau = false;
         if ($userId === null) {
             $email = $identite['emailVerified'] ? $identite['email'] : null;
@@ -169,8 +196,9 @@ final class ExternalLoginController
         $user = $users->requireById($userId);
         self::refuserCompteBloque($user);
 
-        $totpVerifie = false;
-        if ($user->isAdmin() || $user->totpEnabled) {
+        // Second facteur déjà donné dans le navigateur ; un administrateur le redonne toujours.
+        $totpVerifie = $identite['totpVerified'] && $user->totpEnabled && !$user->isAdmin();
+        if (!$totpVerifie && ($user->isAdmin() || $user->totpEnabled)) {
             $code = $req->string('totp', false, 64);
             if ($code === null) {
                 throw ApiException::unauthorized('totp_required', 'Saisissez le code de votre application d\'authentification ou un code de secours.');

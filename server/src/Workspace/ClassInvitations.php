@@ -131,9 +131,16 @@ final class ClassInvitations
         }
     }
 
+    /** Boîte à laquelle mène l'adresse : « nom+suffixe@… » arrive chez « nom@… », et compte avec elle. */
+    public static function boite(string $adresse): string
+    {
+        return (string) preg_replace('/^([^+@]+)\+[^@]*@/', '$1@', $adresse);
+    }
+
     /** Compte l'envoi pour le responsable et pour l'adresse (plafond commun avec l'invitation d'une personne). */
     private function reserver(string $userId, string $adresse): bool
     {
+        $adresse = self::boite($adresse);
         if (!$this->limiteur->reserve('workspace_invite_class', $userId, $this->parJour, self::JOUR)) {
             $this->limiteur->release('workspace_invite_class', $userId);
             return false;
@@ -147,6 +154,7 @@ final class ClassInvitations
 
     private function rendre(string $userId, string $adresse): void
     {
+        $adresse = self::boite($adresse);
         $this->limiteur->release('workspace_invite_class', $userId);
         $this->limiteur->release('workspace_invite_to', $adresse);
     }

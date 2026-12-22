@@ -98,10 +98,10 @@ class SyncApiClient(
         return profil
     }
 
-    /** Fournisseurs d'identité proposés par le serveur (Google, Apple) ; aucun s'il est plus ancien. */
+    /** Connexions par le navigateur proposées par le serveur (compte VetNutri, Google, Apple) ; aucun s'il est plus ancien. */
     suspend fun fournisseursExternes(): List<String> = try {
         appel(HttpMethod.Get, "/auth/external/providers", null, fr.vetbrain.vetnutri_mp.Compte.ReponseFournisseurs.serializer(), csrf = false)
-                .providers
+                .pourApplication()
     } catch (e: ApiException) {
         if (e.status == 404) emptyList() else throw e
     }

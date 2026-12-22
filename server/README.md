@@ -232,7 +232,7 @@ server/
   vétérinaire et responsable ; écriture : responsable), `…/{groupId}/students {add?, remove?}`,
   `POST …/students/remove {userIds}` pour désinscrire une promotion. `groupId` dans une clé ou une invitation de
   promotion inscrit directement dans le groupe. `groupIds` d'un examen le réserve (absent : inchangé ; vide : toute
-  l'école) : un étudiant d'un autre groupe ne le voit pas et ne peut pas y remettre de copie. Un groupe auquel un examen
+  l'école) : un étudiant d'un autre groupe ne le voit pas et ne peut pas y remettre de copie (sorti du groupe après avoir rendu : il garde sa remise, sans pouvoir la remplacer). Un groupe auquel un examen
   non terminé est réservé ne se supprime pas (409). Tests : `StudentGroupsTest`.
 - **Double authentification exigée** (migration 0031) : `PUT /workspaces/{id}/security {requireTotp, password?, totp?}`
   (responsable). L'exiger demande de l'avoir soi-même (409 `totp_own_required`) et prend effet 7 jours plus tard
@@ -243,7 +243,11 @@ server/
 - **Fermeture** : `POST /workspaces/{id}/closure {password, totp?}` puis effacement définitif après 30 jours par
   `bin/cron.php` (rappel 7 jours avant) ; `DELETE …/closure` l'annule. Sans tâche planifiée, rien n'est effacé. Un
   espace retenu (fiches citées ailleurs, groupe de partage sans autre responsable) reste en place et lève l'alerte
-  `closure_blocked` de l'onglet Serveur. Tests : `WorkspaceClosureTest`.
+  `closure_blocked` de l'onglet Serveur (`closure_requested` : fermetures à venir). Jamais d'effacement sans un rappel
+  vieux d'au moins 6 jours : l'échéance est repoussée si la tâche planifiée était arrêtée. Responsables retirés ou
+  rétrogradés depuis 30 jours prévenus aussi ; 5 demandes par jour. Une organisation dont des membres ou des étudiants
+  ont été retirés depuis moins de 30 jours ne s'efface pas avec le compte de son responsable (409
+  `organisation_to_close`). Tests : `WorkspaceClosureTest`.
 - **Annonces** (migration 0032, `Admin/SiteNotices`) : `GET /notices` est **public** (page de connexion) et ne rend que
   les annonces en cours ; `/admin/notices` les liste, les publie (`kind` `info` ou `maintenance`, `fr` obligatoire,
   `en`, `zh`, `startsAt`, `endsAt`) et les retire. Ne rien y écrire de confidentiel. Tests : `SiteNoticesTest`.
@@ -307,6 +311,16 @@ connexions échues sont purgées (`Purger`, `externalLogins`). Adresses de retou
 `<base_url>/api/v1/auth/external/google/callback` (ID client OAuth « Application Web » de Google) et
 `…/apple/callback` (Services ID « Sign in with Apple », domaine du site déclaré). Tests :
 `tests/Integration/ConnexionExterneTest.php` (faux fournisseur `tests/Support/FauxFournisseurIdentite`).
+
+### Téléchargement et connexion d'une application par le navigateur
+
+- `/telecharger` (page publique) : liens de `GET /downloads`, configuration `downloads` (`latest`, `releases` : GitHub par
+  défaut ; `app_store`, `google_play` : à renseigner une fois l'application publiée, masqués sinon).
+- « Se connecter avec le navigateur » : l'application ouvre `GET /auth/external/vetnutri/start?mode=app&handoff=<empreinte>`,
+  renvoyé vers `/connecter-application`. La personne s'y connecte, saisit le code affiché par l'application :
+  `POST /auth/app-link {handoff, code}` (422 `invalid_code`, 410 après 5 essais ou 10 minutes ; courriel au titulaire).
+  L'application termine par `POST /auth/external/complete`. Rien à configurer ; les deux pages sont servies par
+  `public/.htaccess`. Tests : `ConnexionExterneTest`.
 
 ### Plafond du nombre de requêtes
 

@@ -192,6 +192,8 @@ private fun ConnexionWebView(
                 adresseConditions = PagesLegales.conditions(site, langue),
                 libelleConfidentialite = translate("legal.confidentialite"),
                 adresseConfidentialite = PagesLegales.confidentialite(site, langue),
+                libelleTelecharger = translate("legal.telecharger"),
+                adresseTelecharger = PagesLegales.telechargement(site),
                 libelleOu = translate("externe.ou"),
                 libelleGoogle = translate("externe.continuerAvec", "Google"),
                 adresseGoogle = adresse(fr.vetbrain.vetnutri_mp.Compte.FournisseursIdentite.GOOGLE),

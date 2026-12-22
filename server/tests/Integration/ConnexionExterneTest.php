@@ -112,10 +112,71 @@ final class ConnexionExterneTest extends IntegrationTestCase
 
     public function testFournisseursConfiguresSeulement(): void
     {
-        self::assertSame(['providers' => ['google', 'apple']], $this->client()->get('/auth/external/providers')->json());
+        self::assertSame(['providers' => ['google', 'apple'], 'appLink' => true], $this->client()->get('/auth/external/providers')->json());
         $this->app = $this->appExterne(['external_login' => ['apple' => ['client_id' => null]]]);
-        self::assertSame(['providers' => ['google']], $this->client()->get('/auth/external/providers')->json());
+        self::assertSame(['providers' => ['google'], 'appLink' => true], $this->client()->get('/auth/external/providers')->json());
         self::assertSame(404, $this->client()->get('/auth/external/apple/start?mode=web')->status());
+    }
+
+    public function testApplicationConnecteeParLaSessionDuNavigateur(): void
+    {
+        $veto = $this->createUser('veto@example.org');
+        $secret = str_repeat('ab', 32);
+        $empreinte = hash('sha256', $secret);
+        $appli = $this->client();
+        $r = $appli->get('/auth/external/vetnutri/start?mode=app&handoff=' . $empreinte);
+        self::assertSame([303, 'https://vetnutri.test/connecter-application#h=' . $empreinte], [$r->status(), $r->header('Location')]);
+        self::assertSame(404, $appli->get('/auth/external/vetnutri/start?mode=web')->status());
+        $finir = fn (array $plus = []): TestResponse => $appli->post('/auth/external/complete', ['handoff' => $secret, 'remember' => true] + $plus);
+        self::assertSame('external_login_pending', $finir()->error());
+
+        $code = ExternalLogins::codeDeControle($empreinte);
+        self::assertSame(401, $this->client()->post('/auth/app-link', ['handoff' => $empreinte, 'code' => $code])->status(), 'compte connecté seulement');
+        $navigateur = $this->client()->actingAs($veto);
+        $r = $navigateur->post('/auth/app-link', ['handoff' => $empreinte, 'code' => '0000-0000']);
+        self::assertSame([422, 'invalid_code'], [$r->status(), $r->error()]);
+        self::assertSame(200, $navigateur->post('/auth/app-link', ['handoff' => $empreinte, 'code' => strtolower($code)])->status());
+        self::assertCount(1, $this->mailer->sentTo('veto@example.org'));
+
+        $r = $finir();
+        self::assertSame(200, $r->status(), $r->body());
+        self::assertSame('veto@example.org', $r->json()['user']['email']);
+        self::assertSame(1, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM sessions WHERE persistent = 1'));
+        self::assertSame(410, $finir()->status(), 'une seule fois');
+        self::assertSame(0, (int) $this->db()->fetchValue('SELECT COUNT(*) FROM user_identities'), 'rien n\'est lié au compte');
+    }
+
+    public function testApplicationConnecteeEssaisLimitesEtSecondFacteur(): void
+    {
+        [$admin] = $this->createAdmin();
+        $secret = str_repeat('cd', 32);
+        $empreinte = hash('sha256', $secret);
+        $debut = fn () => $this->client()->get('/auth/external/vetnutri/start?mode=app&handoff=' . $empreinte);
+        $debut();
+        $navigateur = $this->client()->actingAs($admin, true);
+        $code = ExternalLogins::codeDeControle($empreinte);
+        self::assertSame(200, $navigateur->post('/auth/app-link', ['handoff' => $empreinte, 'code' => $code])->status());
+        $r = $this->client()->post('/auth/external/complete', ['handoff' => $secret]);
+        self::assertSame([401, 'totp_required'], [$r->status(), $r->error()], 'un administrateur redonne son code');
+        // Mot de passe réinitialisé entre-temps : l'accord ne vaut plus
+        $this->app->externalLogins()->unlink($admin->id);
+        self::assertSame(410, $this->client()->post('/auth/external/complete', ['handoff' => $secret])->status());
+
+        $debut();
+        foreach ([422, 422, 422, 422, 410] as $attendu) {
+            self::assertSame($attendu, $navigateur->post('/auth/app-link', ['handoff' => $empreinte, 'code' => 'FFFF-FFFF'])->status());
+        }
+        self::assertSame(410, $navigateur->post('/auth/app-link', ['handoff' => $empreinte, 'code' => $code])->status(), 'demande close');
+    }
+
+    public function testTelechargementsPublics(): void
+    {
+        $d = $this->client()->get('/downloads')->json();
+        self::assertStringStartsWith('https://github.com/', $d['latest']);
+        self::assertNull($d['appStore']);
+        $this->app = $this->appExterne(['downloads' => ['app_store' => 'https://apps.apple.com/app/id1', 'google_play' => 'javascript:alert(1)']]);
+        $d = $this->client()->get('/downloads')->json();
+        self::assertSame(['https://apps.apple.com/app/id1', null], [$d['appStore'], $d['googlePlay']]);
     }
 
     public function testDemandeEnvoyeeAuFournisseur(): void

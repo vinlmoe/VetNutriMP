@@ -186,6 +186,15 @@ return [
         'jwks_cache_dir' => '',
     ],
 
+    // Page publique /telecharger. Les magasins ne sont proposés qu'une fois leur adresse
+    // renseignée (application publiée) : https://apps.apple.com/…, https://play.google.com/….
+    'downloads' => [
+        'latest' => 'https://github.com/vinlmoe/VetNutriMP/releases/latest',
+        'releases' => 'https://github.com/vinlmoe/VetNutriMP/releases',
+        'app_store' => null,
+        'google_play' => null,
+    ],
+
     'maintenance' => [
         // Migrations par HTTP (hébergement sans SSH), désactivées si null.
         // Mettre l'empreinte SHA-256 d'un jeton aléatoire le temps de

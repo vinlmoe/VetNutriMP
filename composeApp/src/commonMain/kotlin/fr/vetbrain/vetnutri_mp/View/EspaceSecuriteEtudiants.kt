@@ -17,11 +17,14 @@ import androidx.compose.material.Checkbox
 import androidx.compose.material.Divider
 import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
+import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.OutlinedButton
 import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -291,7 +294,10 @@ private fun libelleGroupe(groupe: GroupeEtudiants) = "${groupe.name} (${groupe.s
 internal fun MenuGroupes(libelle: String, groupes: List<GroupeEtudiants>, libre: Boolean, aucun: String? = null, onChoisir: (GroupeEtudiants?) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = { menu = true }, enabled = libre) { Text(libelle) }
+        OutlinedButton(onClick = { menu = true }, enabled = libre) {
+            Text(libelle)
+            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+        }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             aucun?.let { DropdownMenuItem(onClick = { menu = false; onChoisir(null) }) { Text(it) } }
             groupes.forEach { groupe -> DropdownMenuItem(onClick = { menu = false; onChoisir(groupe) }) { Text(libelleGroupe(groupe)) } }

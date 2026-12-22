@@ -227,6 +227,10 @@ return static function (Router $r): void {
     $r->post('/workspaces/{id}/closure', static function (Request $req, App $app): array {
         $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
         AuthController::exigerIdentite($req, $app, $req->requireUser());
+        // Chaque demande écrit à tous les membres : fermer et annuler en boucle ne les inonde pas.
+        if (!$app->rateLimiter()->reserve('workspace_closure', $membre->workspaceId, 5, 86400)) {
+            throw ApiException::tooManyRequests(86400, 'Trop de demandes de fermeture aujourd\'hui.');
+        }
         return ['workspace' => $app->workspaceClosure()->request($membre) + ['role' => $membre->role]];
     });
 
@@ -239,7 +243,11 @@ return static function (Router $r): void {
     $r->patch('/workspaces/{id}/members/{userId}', static function (Request $req, App $app): array {
         $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
         $role = (string) $req->enum('role', Role::ALL);
+        $avant = $app->workspaces()->membership($membre->workspaceId, $req->param('userId'));
         $modifie = $app->workspaces()->changeRole($membre->workspaceId, $req->param('userId'), $role, $membre->userId);
+        if ($avant?->role === Role::RESPONSABLE && $modifie->role !== Role::RESPONSABLE && $modifie->userId !== $membre->userId) {
+            $app->workspaceClosure()->notifyFormerManager($membre, $modifie->userId, false);
+        }
         return ['userId' => $modifie->userId, 'role' => $modifie->role];
     });
 
@@ -248,7 +256,11 @@ return static function (Router $r): void {
         $cible = $req->param('userId');
         // Quitter l'espace : tout membre ; retirer quelqu'un d'autre : responsable.
         $membre = $app->access()->requireForRequest($req, $req->param('id'), $cible === $moi ? [] : Role::MANAGERS, $cible === $moi);
+        $avant = $app->workspaces()->membership($membre->workspaceId, $cible);
         $app->workspaces()->removeMember($membre->workspaceId, $cible, $moi);
+        if ($avant?->role === Role::RESPONSABLE && $cible !== $moi) {
+            $app->workspaceClosure()->notifyFormerManager($membre, $cible, true);
+        }
         return null;
     });
 };

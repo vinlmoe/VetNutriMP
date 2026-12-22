@@ -632,7 +632,7 @@ final class App
     /** Contacts proposés pour adresser un cas : correspondants récents, collègues. */
     public function caseContacts(): \VetNutri\Cases\CaseContacts
     {
-        return $this->service('caseContacts', fn (): \VetNutri\Cases\CaseContacts => new \VetNutri\Cases\CaseContacts($this->db(), $this->cipher()));
+        return $this->service('caseContacts', fn (): \VetNutri\Cases\CaseContacts => new \VetNutri\Cases\CaseContacts($this->db(), $this->cipher(), $this->clock()));
     }
 
     /** Annuaire des référents et des enseignants (inscription volontaire). */

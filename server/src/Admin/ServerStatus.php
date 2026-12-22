@@ -145,6 +145,13 @@ final class ServerStatus
             'SELECT COUNT(*) FROM workspaces WHERE closing_at < ?',
             [Dates::toDb($this->clock->now()->modify('-1 day'))]
         );
+        $fermeturesAVenir = $migrations !== [] ? 0 : (int) $this->db->fetchValue(
+            'SELECT COUNT(*) FROM workspaces WHERE closing_at >= ?',
+            [Dates::toDb($this->clock->now()->modify('-1 day'))]
+        );
+        if ($fermeturesAVenir > 0) {
+            $ajouter('closure_requested', $fermeturesAVenir);
+        }
         if ($fermeturesBloquees > 0) {
             $ajouter('closure_blocked', $fermeturesBloquees);
         }

@@ -91,11 +91,71 @@ final class WorkspaceClosureTest extends IntegrationTestCase
         $this->clock->advance(32 * 86400);
         self::assertSame(0, $this->app->workspaceClosure()->run());
         self::assertNotNull($this->app->workspaces()->find($this->ecole), 'gardée');
+        $recus = count($this->mailer->sentTo('chef@example.org'));
+        $this->app->workspaceClosure()->run();
+        self::assertCount($recus, $this->mailer->sentTo('chef@example.org'), 'obstacle signalé une seule fois');
         self::assertContains('closure_blocked', array_column($this->app->serverStatus()->alerts(), 'code'));
         $r = $this->client()->actingAs($this->chef);
         $r->delete($this->url('/closure'));
         $r = $r->post($this->url('/closure'), ['password' => self::PASSWORD]);
         self::assertSame([409, 'sole_group_responsible'], [$r->status(), $r->error()]);
+    }
+
+    public function testOrganisationVideeNePartPasAvecLeCompte(): void
+    {
+        $this->app->workspaces()->changeRole($this->ecole, $this->membre->id, 'responsable');
+        self::assertSame(204, $this->http->delete($this->url("/members/{$this->membre->id}"))->status());
+        self::assertCount(1, $this->mailer->sentTo('membre@example.org'), 'un responsable retiré l\'apprend');
+
+        $corps = ['password' => self::PASSWORD];
+        $apercu = $this->http->get('/account/deletion')->json();
+        self::assertSame([false, true], [$apercu['canDelete'], $apercu['blockers'][0]['mustClose']]);
+        $r = $this->http->post('/account/delete', $corps);
+        self::assertSame([409, 'organisation_to_close'], [$r->status(), $r->error()], $r->body());
+
+        // La fermeture prévient aussi le responsable retiré ; le site la voit
+        self::assertSame(200, $this->http->post($this->url('/closure'), ['password' => self::PASSWORD])->status());
+        self::assertCount(2, $this->mailer->sentTo('membre@example.org'));
+        self::assertContains('closure_requested', array_column($this->app->serverStatus()->alerts(), 'code'));
+        self::assertNotNull($this->app->workspaces()->find($this->ecole));
+
+        // Retrait ancien : plus d'obstacle
+        $this->http->delete($this->url('/closure'));
+        $this->clock->advance(31 * 86400);
+        $r = $this->client()->actingAs($this->chef)->post('/account/delete', $corps);
+        self::assertContains($r->status(), [200, 204], $r->body());
+        self::assertNull($this->app->workspaces()->find($this->ecole));
+    }
+
+    public function testJamaisEffaceSansRappel(): void
+    {
+        $this->http->post($this->url('/closure'), ['password' => self::PASSWORD]);
+        $avant = count($this->mailer->sentTo('chef@example.org'));
+        $this->clock->advance(45 * 86400); // tâche planifiée arrêtée tout ce temps
+        self::assertSame(0, $this->app->workspaceClosure()->run(), 'rappel d\'abord');
+        self::assertCount($avant + 1, $this->mailer->sentTo('chef@example.org'));
+        $this->clock->advance(5 * 86400);
+        self::assertSame(0, $this->app->workspaceClosure()->run());
+        $this->clock->advance(86400 + 60);
+        self::assertSame(1, $this->app->workspaceClosure()->run());
+    }
+
+    public function testDemandesDeFermeturePlafonnees(): void
+    {
+        for ($i = 0; $i < 5; $i++) {
+            self::assertSame(200, $this->http->post($this->url('/closure'), ['password' => self::PASSWORD])->status());
+            $this->http->delete($this->url('/closure'));
+        }
+        self::assertSame(429, $this->http->post($this->url('/closure'), ['password' => self::PASSWORD])->status());
+    }
+
+    public function testNomSansLienNiRetourALaLigne(): void
+    {
+        foreach (["École\n\nVotre compte est suspendu", 'École https://exemple.test', 'www.exemple.test'] as $nom) {
+            self::assertSame(422, $this->http->patch($this->url(''), ['name' => $nom])->status(), $nom);
+        }
+        self::assertSame(200, $this->http->patch($this->url(''), ['name' => 'École d\'Alfort – site n° 2'])->status());
+        self::assertSame('nom@ecole.fr', \VetNutri\Workspace\ClassInvitations::boite('nom+essai+2@ecole.fr'));
     }
 
     public function testEspacePersonnelJamaisFerme(): void
@@ -148,6 +208,8 @@ final class WorkspaceClosureTest extends IntegrationTestCase
             self::assertSame([403, 'workspace_totp_required'], [$r->status(), $r->error()], $chemin);
         }
         self::assertSame([], $membre->get('/catalog/groups')->json()['groups'], 'ni par ses groupes de partage');
+        self::assertSame([], $membre->get('/cases/contacts')->json()['colleagues'], 'ni par les contacts des cas');
+        self::assertSame(422, $membre->put('/cases/settings', ['importWorkspaceId' => $this->ecole])->status());
         self::assertArrayHasKey('École du Lac', $this->espaces($this->membre), 'l\'espace reste dans sa liste');
         $this->db()->execute('UPDATE users SET totp_enabled = 1 WHERE id = ?', [$this->membre->id]);
         self::assertSame(200, $membre->get($this->url('/sync'))->status());

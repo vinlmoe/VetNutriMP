@@ -447,7 +447,9 @@ puis oublié. Textes `admin.extraction.…` (`admin.recherche.…` = champ de re
   `WorkspaceExport`) : section `SectionEspace.SECURITE`. Double authentification exigée des membres après 7 jours
   (`totpRequiredFrom`, 403 `workspace_totp_required` ; toujours possible de partir ; les étudiants ne sont pas
   concernés), export JSON de tout l'espace (sans les copies), fermeture : effacement 30 jours après la demande par la
-  tâche planifiée, annulable, mêmes garanties que la suppression d'un compte ; un obstacle garde l'espace (alerte
+  tâche planifiée, annulable, jamais sans un rappel d'au moins 6 jours (échéance repoussée), responsables retirés depuis
+  30 jours prévenus, 5 demandes par jour ; une organisation dont on a retiré des membres ou des étudiants depuis moins de
+  30 jours ne part pas avec le compte de son responsable (409 `organisation_to_close`) ; mêmes garanties que la suppression d'un compte ; un obstacle garde l'espace (alerte
   `closure_blocked`). Exporter, fermer et lever l'exigence redemandent le mot de passe (`ActionProtegee`,
   `confirmerIdentite` ; code seulement si le serveur répond `totp_required`). `closingAt` est montré à tous les membres,
   dans le bandeau et aux étudiants. Serveur antérieur : `totpGraceDays` absent, section masquée. Tests :
@@ -498,6 +500,20 @@ Client : `Compte/ConnexionExterne.kt` (corps de `complete`, `resultat(ApiExcepti
 fait **saisir** le code de contrôle montré par l'application (5 essais, `external_logins.code_attempts`) : un
 lien reçu d'un tiers ne suffit pas à lui ouvrir une session. Tests :
 `Compte/ConnexionExterneTest`, `server/tests/Integration/ConnexionExterneTest.php`.
+
+### Téléchargement des applications et connexion par le navigateur
+- **Téléchargement** : page publique `/telecharger` (`server/public/telecharger.html` et `.js`, sans compte, fr/en/zh,
+  appareil du visiteur en premier), liée depuis le formulaire de connexion web et `LiensLegaux` (version web :
+  `LocalModeEnLigne`), adresse `PagesLegales.telechargement`. Adresses par `GET /downloads` (configuration
+  `downloads.*`) : GitHub par défaut ; App Store et Google Play **masqués tant que leur adresse n'est pas renseignée**.
+- **« Se connecter avec le navigateur »** (applications installées, sans migration) : fournisseur `vetnutri`
+  (`ExternalLogins::SITE`, `FournisseursIdentite.NAVIGATEUR`) dans la table `external_logins`, même mécanisme que
+  Google / Apple (secret « handoff », code de contrôle, 10 minutes, 5 essais, usage unique). L'application ouvre
+  `/connecter-application#h=<empreinte>` ; la personne s'y connecte (gestionnaire de mots de passe du navigateur),
+  **saisit** le code affiché par l'application (`POST /auth/app-link`, session et CSRF) et reçoit un courriel. Second
+  facteur : repris de la session du navigateur, redemandé à un administrateur. Serveur antérieur (`appLink` absent) :
+  bouton masqué. `BoutonsConnexionExterne(avantLeFormulaire = true)` : au-dessus du formulaire dans une application.
+  Tests : `ConnexionExterneTest` (serveur et client).
 
 ### Défi anti-robot de l'inscription et plafond de requêtes
 - **Défi de l'inscription** (pas d'énigme visuelle : un programme les résout mieux qu'une personne) : preuve de

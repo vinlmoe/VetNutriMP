@@ -34,6 +34,9 @@ return static function (Router $r): void {
     $r->post('/auth/external/confirm', ExternalLoginController::confirm(...), $public + ['formPost' => true]);
     $r->post('/auth/external/complete', ExternalLoginController::complete(...), $public);
 
+    // Application connectée par la session ouverte dans le navigateur (page /connecter-application)
+    $r->post('/auth/app-link', ExternalLoginController::appLink(...));
+
     $r->post('/auth/logout', AuthController::logout(...), ['auth' => Router::AUTH_SESSION]);
     $r->get('/auth/me', AuthController::me(...), ['auth' => Router::AUTH_SESSION]);
 

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!--
+  Page publique /telecharger : applications VetNutri (GitHub, App Store, Google Play), sans compte.
+  Les adresses des magasins viennent de GET /api/v1/downloads (configuration « downloads ») ; sans
+  JavaScript ou sans elles, le lien GitHub reste.
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Télécharger VetNutri pour Windows, macOS, Linux, Android, iPhone et iPad.">
+<title>Télécharger VetNutri</title>
+<link rel="stylesheet" href="/liens-courriel.css">
+</head>
+<body data-page="telecharger">
+<main class="large">
+<h1>VetNutri</h1>
+<h2 data-en="Download the application" data-zh="下载应用程序">Télécharger l'application</h2>
+<p data-en="The application works offline; with an account, it syncs with your workspace. The web version needs no installation." data-zh="应用程序可离线使用；登录账户后可与您的工作区同步。网页版无需安装。">L'application fonctionne hors ligne ; avec un compte, elle se synchronise avec votre espace. La version web, elle, ne s'installe pas.</p>
+<section data-appareil="ordinateur">
+<h3 data-en="Computer" data-zh="电脑">Ordinateur</h3>
+<p>Windows (.exe) · macOS (.dmg)</p>
+<a id="ordinateur" class="bouton" href="https://github.com/vinlmoe/VetNutriMP/releases/latest" rel="noopener noreferrer" data-en="Latest version on GitHub" data-zh="GitHub 上的最新版本">Dernière version sur GitHub</a>
+<p class="aide"><a id="versions" href="https://github.com/vinlmoe/VetNutriMP/releases" rel="noopener noreferrer" data-en="All versions (Linux .deb, Intel Mac…)" data-zh="所有版本（Linux .deb、Intel Mac 等）">Toutes les versions (Linux .deb, Mac Intel…)</a></p>
+</section>
+<section data-appareil="ios" id="bloc-ios" hidden>
+<h3 data-en="iPhone and iPad" data-zh="iPhone 和 iPad">iPhone et iPad</h3>
+<a id="ios" class="bouton" rel="noopener noreferrer">App Store</a>
+</section>
+<section data-appareil="android" id="bloc-android" hidden>
+<h3 data-en="Android" data-zh="Android">Android</h3>
+<a id="android" class="bouton" rel="noopener noreferrer">Google Play</a>
+</section>
+<section>
+<h3 data-en="Without installing" data-zh="无需安装">Sans installation</h3>
+<a class="bouton secondaire" href="/" data-en="Open the web version" data-zh="打开网页版">Ouvrir la version web</a>
+</section>
+<h3 data-en="Then sign in" data-zh="然后登录">Se connecter ensuite</h3>
+<p class="aide" data-en="In the application, open the account button and choose “Sign in with the browser”: this site opens, you type the code shown by the application, and it is connected. No server address to enter." data-zh="在应用程序中打开账户按钮，选择“通过浏览器登录”：本站会打开，输入应用程序显示的代码即可连接，无需填写服务器地址。">Dans l'application, ouvrez le bouton de compte et choisissez « Se connecter avec le navigateur » : ce site s'ouvre, vous saisissez le code affiché par l'application, et elle est connectée. Aucune adresse de serveur à recopier.</p>
+</main>
+<script src="/telecharger.js"></script>
+</body>
+</html>

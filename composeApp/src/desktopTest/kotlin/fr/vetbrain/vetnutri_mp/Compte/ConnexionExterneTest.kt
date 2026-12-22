@@ -93,6 +93,13 @@ class ConnexionExterneTest {
     }
 
     @Test
+    fun connexionParLeNavigateurProposeeAuxApplicationsSeulement() {
+        assertEquals(listOf("vetnutri", "google"), ReponseFournisseurs(listOf("google"), appLink = true).pourApplication())
+        assertEquals(listOf("google"), ReponseFournisseurs(listOf("google")).pourApplication(), "serveur antérieur")
+        assertEquals("https://vetnutri.fr/telecharger", PagesLegales.telechargement(null))
+    }
+
+    @Test
     fun retourEnErreurAfficheSurLaConnexion() = runBlocking {
         val c = ConteneurWeb(serveur.client(), "http://serveur.test")
         val session = SessionWebViewModel(c.api, c.magasin, Dispatchers.Unconfined)
@@ -113,7 +120,7 @@ class ConnexionExterneTest {
         fermetures += { vm.annulerConnexionExterne() }
 
         vm.chargerFournisseurs()
-        attendre("fournisseurs") { vm.fournisseurs.value == listOf("google", "apple") }
+        attendre("fournisseurs") { vm.fournisseurs.value == listOf(FournisseursIdentite.NAVIGATEUR, "google", "apple") }
 
         serveur.externePret = false
         val ouvertes = mutableListOf<String>()

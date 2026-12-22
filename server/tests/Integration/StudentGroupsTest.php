@@ -90,6 +90,8 @@ final class StudentGroupsTest extends IntegrationTestCase
         self::assertSame(409, $this->prof->delete($this->url("student-groups/$g"))->status(), 'examen en cours');
         $this->prof->post($this->url("student-groups/$g/students"), ['remove' => [$this->lea->id]]);
         self::assertContains($examen['id'], $this->examensDe($this->lea));
+        $r = $lea->post("/student/exams/{$examen['id']}/submission", ['copy' => self::copie()]);
+        self::assertSame([403, 'exam_group_restricted'], [$r->status(), $r->error()], 'sans pouvoir la remplacer');
 
         // Groupe supprimé une fois l'examen clos : l'examen ne s'ouvre pas à toute l'école
         $this->prof->patch($this->url("exams/{$examen['id']}"), ['status' => 'clos']);

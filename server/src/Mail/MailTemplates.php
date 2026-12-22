@@ -130,6 +130,15 @@ final class MailTemplates
         ) . self::SIGNATURE);
     }
 
+    public function appLinked(string $to, ?string $nom): Message
+    {
+        return new Message($to, 'Application connectée à votre compte — VetNutri', sprintf(
+            "%s\n\nUne application VetNutri vient d'être connectée à votre compte depuis votre navigateur, avec le code qu'elle affichait.\n\nSi ce n'est pas vous, changez votre mot de passe (« Mot de passe oublié ») : toutes les sessions sont alors fermées.\n\n%s",
+            self::salutation($nom),
+            $this->baseUrl . '/connexion'
+        ) . self::SIGNATURE);
+    }
+
     public function totpReset(string $to, ?string $nom): Message
     {
         return new Message($to, 'Double authentification réinitialisée — VetNutri', sprintf(
@@ -251,7 +260,36 @@ final class MailTemplates
         ) . self::SIGNATURE);
     }
 
-    /** Essai d'envoi lancé depuis l'administration du site. */
+    /** Responsable retiré ou rétrogradé peu avant la demande : il ne peut plus annuler lui-même. */
+    public function workspaceClosingFormerManager(string $to, ?string $nom, string $organisation, string $demandeur, string $date): Message
+    {
+        return new Message($to, 'Fermeture d\'une organisation dont vous étiez responsable — VetNutri', self::salutation($nom) . sprintf(
+            "\n\n%s a demandé la fermeture de « %s » sur VetNutri, dont vous étiez responsable il y a peu. Le %s, l'espace et tout son contenu seront effacés définitivement.\n\nSi cette fermeture n'est pas normale, prévenez sans attendre un responsable de l'organisation ou l'administrateur de VetNutri.",
+            $demandeur,
+            $organisation,
+            $date
+        ) . self::SIGNATURE);
+    }
+
+    /** Rôle de responsable retiré par un autre responsable. $retire : retiré de l'espace. */
+    public function managerRemoved(string $to, ?string $nom, string $organisation, string $auteur, bool $retire): Message
+    {
+        return new Message($to, 'Vous n\'êtes plus responsable d\'une organisation — VetNutri', self::salutation($nom) . sprintf(
+            "\n\n%s %s « %s » sur VetNutri.\n\nSi ce changement n'est pas normal, prévenez un autre responsable de l'organisation ou l'administrateur de VetNutri.",
+            $auteur,
+            $retire ? 'vous a retiré de l\'organisation' : 'a changé votre rôle : vous n\'êtes plus responsable de',
+            $organisation
+        ) . self::SIGNATURE);
+    }
+
+    public function workspaceClosingBlocked(string $to, ?string $nom, string $organisation): Message
+    {
+        return new Message($to, 'Fermeture en attente — VetNutri', self::salutation($nom) . sprintf(
+            "\n\n« %s » n'a pas pu être effacée à la date prévue : des fiches qu'elle partage sont encore citées par d'autres espaces, ou elle est seule responsable d'un groupe de partage. L'espace reste utilisable.\n\nUne fois l'obstacle levé, vous recevrez un nouveau rappel avant l'effacement. Vous pouvez aussi annuler la fermeture dans « Organisation », « Vue d'ensemble ».",
+            $organisation
+        ) . self::SIGNATURE);
+    }
+
     public function workspaceClosing(string $to, ?string $nom, string $organisation, string $demandeur, string $date): Message
     {
         return new Message($to, 'Fermeture d\'une organisation — VetNutri', self::salutation($nom) . sprintf(
@@ -297,6 +335,7 @@ final class MailTemplates
         ) . self::SIGNATURE);
     }
 
+    /** Essai d'envoi lancé depuis l'administration du site. */
     public function mailTest(string $to, ?string $nom): Message
     {
         return new Message($to, 'Essai d\'envoi — VetNutri', sprintf(
@@ -355,6 +394,7 @@ final class MailTemplates
         'mail_not_sent' => 'les courriels ne partent pas',
         'single_admin' => 'un seul administrateur actif',
         'organisations_without_manager' => 'organisations sans responsable actif : %d',
+        'closure_requested' => 'fermetures d\'organisation demandées, à venir : %d',
         'closure_blocked' => 'organisations à effacer, retenues par un obstacle : %d',
         'disk_low' => 'espace disque bas : %d Mo libres',
     ];

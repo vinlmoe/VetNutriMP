@@ -624,6 +624,10 @@ final class WorkspaceService
         if (mb_strlen($nom) > self::NOM_MAX) {
             throw ApiException::validation('Le nom de l\'espace est trop long.', 'name');
         }
+        // Le nom est cité dans des courriels du site : ni paragraphe ajouté, ni lien.
+        if (preg_match('/[\x00-\x1F\x7F\x{2028}\x{2029}]|:\/\/|\bwww\./iu', $nom) !== 0) {
+            throw ApiException::validation('Le nom de l\'espace ne peut contenir ni retour à la ligne ni adresse web.', 'name');
+        }
         return $nom;
     }
 

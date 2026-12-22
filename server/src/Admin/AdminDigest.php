@@ -37,6 +37,9 @@ final class AdminDigest
     /** Simple précaution, sans rien à faire aujourd'hui : ne justifie pas un courriel par jour. */
     private const ALERTES_TUES = ['single_admin'];
 
+    /** Citées dans un résumé qui part, sans le déclencher : elles durent un mois. */
+    private const ALERTES_JOINTES = ['closure_requested'];
+
     public function __construct(
         private readonly Database $db,
         private readonly SiteStatistics $statistics,
@@ -97,7 +100,8 @@ final class AdminDigest
             static fn (array $a): bool => !in_array($a['code'], self::ALERTES_TUES, true)
         ));
         $decisions = array_sum(array_map(static fn (string $f): int => $files[$f]['count'], self::DECISIONS));
-        if ($decisions === 0 && $alertes === []) {
+        $declenchent = array_filter($alertes, static fn (array $a): bool => !in_array($a['code'], self::ALERTES_JOINTES, true));
+        if ($decisions === 0 && $declenchent === []) {
             return 0;
         }
         $lignes = $this->lignes($files, $maintenant);

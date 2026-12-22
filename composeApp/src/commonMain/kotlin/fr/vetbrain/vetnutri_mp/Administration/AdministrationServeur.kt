@@ -21,7 +21,7 @@ data class AlerteServeur(val code: String = "", val count: Int? = null) {
         /** Codes connus de cette version (`ServerStatus::alertes`). */
         val CODES = listOf(
                 MIGRATIONS, "cron_never", "cron_late", "debug_on", "mail_not_sent", "single_admin",
-                ORGANISATIONS_SANS_RESPONSABLE, "closure_blocked", "disk_low"
+                ORGANISATIONS_SANS_RESPONSABLE, "closure_requested", "closure_blocked", "disk_low"
         )
         private val URGENTES = setOf(MIGRATIONS, "cron_never", "cron_late", "debug_on", "mail_not_sent", "disk_low")
     }

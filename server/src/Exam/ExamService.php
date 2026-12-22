@@ -370,6 +370,7 @@ final class ExamService
             $examen = $this->examenEtudiant($userId, $examId, true);
             $ecole = (string) $examen['workspace_id'];
             $this->exigerOuvert($examen);
+            $this->exigerDansUnGroupe($examen, $userId);
             $this->students->refresh($ecole, $userId, $numero);
             $maintenant = Dates::toDb($this->clock->now());
             $existante = $this->db->fetchOne(
@@ -423,6 +424,25 @@ final class ExamService
         $this->db->execute('DELETE FROM exam_groups WHERE exam_id = ?', [$examId]);
         foreach ($groupes as $groupe) {
             $this->db->insert('exam_groups', ['exam_id' => $examId, 'group_id' => $groupe]);
+        }
+    }
+
+    /**
+     * Examen réservé : un étudiant sorti des groupes garde la vue de sa remise, sans pouvoir la
+     * remplacer.
+     *
+     * @param array<string, mixed> $examen
+     */
+    private function exigerDansUnGroupe(array $examen, string $userId): void
+    {
+        if ((int) $examen['group_restricted'] === 0) {
+            return;
+        }
+        if ($this->db->fetchValue(
+            'SELECT 1 FROM exam_groups eg JOIN student_group_members gm ON gm.group_id = eg.group_id WHERE eg.exam_id = ? AND gm.user_id = ? LIMIT 1',
+            [(string) $examen['id'], $userId]
+        ) === null) {
+            throw ApiException::forbidden('exam_group_restricted', 'Cet examen est réservé à un groupe dont vous ne faites plus partie : votre copie déjà rendue est gardée.');
         }
     }
 
