@@ -995,6 +995,13 @@ l'appelant quitte la composition, ce qui appelle `onCleared()`. Pas de `clear()`
 à la main ; un scope propre (dispatcher injecté pour les tests) s'annule dans `onCleared()`.
 Exceptions : `ConseilsViewModel` et `LegacyMigrationViewModel` reçoivent un scope de composition.
 
+### Import CSV des aliments
+Paramètres > Excel (`ExcelImportExportSection`) : le choix du fichier ne fait que lire
+(`ExcelFoodService.previewCsvImport` : nouveaux, déjà dans la base) ; seul « Confirmer l'import » écrit, une fois
+(une ligne sans UUID crée un aliment à chaque écriture). Colonne de nutriment : `AlimentExcelRow.getNutrientFromLabel`,
+libellé exact avant `NutrientResolver` (qui prend RETINOL pour VITA). Une valeur qui n'est pas un nombre (« 12 % »,
+« < 0,1 ») est ignorée et signalée, un message par colonne. Tests : `AlimentExcelServiceTest`, `ImportExcelAlimentsTest`.
+
 ### Préférences
 Une seule instance de `PreferencesRepository` (celle d'`AppContainer`). Les vues lisent
 `viewModel.preferences` (`StateFlow`, null avant la première lecture) ou appellent

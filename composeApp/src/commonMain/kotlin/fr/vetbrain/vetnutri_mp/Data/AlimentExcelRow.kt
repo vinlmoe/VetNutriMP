@@ -278,11 +278,23 @@ data class AlimentExcelRow(
         }
         }
 
-        /** Trouve un nutriment par son label dans tous les enums */
-        private fun getNutrientFromLabel(label: String): Nutrient? {
-            // Utiliser le NutrientResolver qui gère tous les cas spéciaux et la normalisation
-            return NutrientResolver.AllNutrientResolver(label)
+        private val nutrimentsParLabel: Map<String, Nutrient> by lazy {
+            (NutrientMain.entries + NutrientMacro.entries + NutrientMin.entries +
+                    NutrientVitam.entries + NutrientLipid.entries + AAEnum.entries +
+                    NutrientOther.entries)
+                .associateBy { it.label.uppercase() }
         }
+
+        /** Nutriment dont [label] est exactement le libellé d'export, ou null. */
+        fun nutrimentExact(label: String): Nutrient? = nutrimentsParLabel[label.trim().uppercase()]
+
+        /**
+         * Nutriment d'une colonne : libellé exact d'abord, sinon les variantes de [NutrientResolver].
+         * Le résolveur seul prend RETINOL pour un synonyme de VITA : la colonne du rétinol (µg)
+         * écrasait alors celle de la vitamine A (UI).
+         */
+        fun getNutrientFromLabel(label: String): Nutrient? =
+            nutrimentExact(label) ?: NutrientResolver.AllNutrientResolver(label)
 
         /**
          * Encode une map d'énergie par espèce dans une seule cellule CSV, au format
