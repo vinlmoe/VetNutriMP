@@ -35,7 +35,6 @@ import fr.vetbrain.vetnutri_mp.Data.ParametresFabrication
 import fr.vetbrain.vetnutri_mp.Data.PublicationThermique
 import fr.vetbrain.vetnutri_mp.Data.SourcesThermiques
 import fr.vetbrain.vetnutri_mp.Data.TraceConstante
-import fr.vetbrain.vetnutri_mp.Data.TypeEtape
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Utils.Recherche
 import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel
@@ -105,9 +104,7 @@ internal fun OngletPublications(viewModel: FabricationAlimentViewModel, p: Param
             }
         }
     }
-    val types = p.procede.etapes.map { it.type }
-    val sanitaires = listOfNotNull(SourcesThermiques.F0.takeIf { TypeEtape.STERILISATION in types }, SourcesThermiques.P70.takeIf { TypeEtape.PASTEURISATION in types },
-            SourcesThermiques.PENETRATION.takeIf { p.procede.etapes.any { e -> e.retard > 1.0 } })
+    val sanitaires = SourcesThermiques.reperes(p.procede, p.conservation)
     val comparaisons = SourcesThermiques.APPUIS.filter { a -> a.parametres.isEmpty() && p.cinetiques.any { it.active && it.nutriment in a.nutriments } }
     (sanitaires + comparaisons).forEach { a -> CartePublication(a.publication) { Constat(a) } }
 }

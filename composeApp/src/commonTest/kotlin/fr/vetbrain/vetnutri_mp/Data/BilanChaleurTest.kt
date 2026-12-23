@@ -100,15 +100,21 @@ class BilanChaleurTest {
     }
 
     @Test
-    fun chaleur_etapeQuiGele_nonCalculee() {
-        val procede = ProcedeFabrication(4.0, listOf(
-                EtapeFabrication(type = TypeEtape.MELANGE, consigne = 10.0, duree = 10.0, inertie = 5.0),
-                EtapeFabrication(type = TypeEtape.CONGELATION, consigne = -20.0, duree = 60.0, inertie = 10.0)
-        ))
-        val bilan = bilanMatiere(procede.etapes, listOf(listOf(EntreeMatiere("m", "m", 10.0, 7.0))))
-        val chaleur = bilanChaleur(simulerProcede(procede), bilan, CompositionProduit.HUMIDE, 4.0)
-        assertTrue(chaleur[0]!!.total > 0.0)
-        assertNull(chaleur[1])
+    fun chaleur_etapeQuiGele_rendLaChaleurDeLaGlace() {
+        fun chaleur(duree: Double): List<ChaleurEtape?> {
+            val procede = ProcedeFabrication(4.0, listOf(
+                    EtapeFabrication(type = TypeEtape.MELANGE, consigne = 10.0, duree = 10.0, inertie = 5.0),
+                    EtapeFabrication(type = TypeEtape.CONGELATION, consigne = -30.0, duree = duree, inertie = 10.0, tempsCongelation = 60.0)
+            ))
+            val bilan = bilanMatiere(procede.etapes, listOf(listOf(EntreeMatiere("m", "m", 10.0, 7.0))))
+            return bilanChaleur(simulerProcede(procede), bilan, CompositionProduit.HUMIDE, 4.0)
+        }
+        // À 70 % d'eau, de 9 à −30 °C : 204 kJ/kg pour 61 % de glace, 37 avant la prise et 61 après
+        val (melange, gel) = chaleur(400.0)
+        assertTrue(melange!!.total > 0.0)
+        assertEquals(-10.0 * 302.0 / 3600.0, gel!!.total, 0.03)
+        // Sorti avant d'être pris à cœur : la part de glace n'est pas connue, rien n'est affiché
+        assertNull(chaleur(30.0)[1])
     }
 
     @Test

@@ -62,7 +62,7 @@ internal fun ResultatsFabrication(viewModel: FabricationAlimentViewModel, explor
     val erreur by viewModel.erreur.collectAsState()
     val message by viewModel.message.collectAsState()
     var onglet by remember { mutableStateOf(0) }
-    val onglets = listOf("formule", "diagramme", "temperatures", "pertes", "conformite", "publications")
+    val onglets = listOf("formule", "diagramme", "temperatures", "bacteries", "pertes", "conformite", "publications")
     val r = resultat
     val perime = r != null && parametresDuResultat != p
 
@@ -96,7 +96,11 @@ internal fun ResultatsFabrication(viewModel: FabricationAlimentViewModel, explor
                     // Le procédé se lit sans attendre la formule : le diagramme et les courbes suivent la saisie
                     "diagramme" -> DiagrammeFabrication(p.procede, profil, r.takeIf { it?.configuration?.procede == p.procede })
                     "temperatures" -> CourbesFabrication(viewModel, p, profil)
-                    "pertes" -> if (r == null) SansResultat() else OngletPertes(viewModel, r)
+                    "bacteries" -> OngletBacteries(viewModel, p, profil, r)
+                    "pertes" -> if (r == null) SansResultat() else {
+                        OngletPertes(viewModel, r)
+                        CarteConservation(r)
+                    }
                     // Les sources ne dépendent que de la saisie
                     "publications" -> OngletPublications(viewModel, p)
                     else -> if (r == null) SansResultat() else OngletConformite(r)

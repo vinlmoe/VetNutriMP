@@ -72,10 +72,19 @@ data class EtapeFabrication(
         /** Humidité visée en sortie (%) ; null : l'étape ne change pas l'eau. */
         val humiditeSortie: Double? = null,
         /** Facteur de retard du cœur ; 1 : produit homogène. */
-        val retard: Double = 1.0
+        val retard: Double = 1.0,
+        /**
+         * Congélation : minutes pour que le cœur aille de sa température d'entrée à [cibleCongelation],
+         * dans un milieu déjà à [consigne] ; null : estimé d'après l'inertie.
+         */
+        val tempsCongelation: Double? = null
 ) {
     val dureeTotale: Double
         get() = montee + duree
+
+    /** L'étape gèle le produit : le cœur attend que son eau soit prise en glace. */
+    val gele: Boolean
+        get() = type == TypeEtape.CONGELATION && consigne <= MILIEU_CONGELATION_MAX
 }
 
 data class ProcedeFabrication(
@@ -88,7 +97,7 @@ data class ProcedeFabrication(
 )
 
 /** Ce qui rend une étape incalculable ; vide : l'étape est valable. */
-enum class ErreurEtape { CONSIGNE, DUREE, INERTIE, RETARD, HUMIDITE }
+enum class ErreurEtape { CONSIGNE, DUREE, INERTIE, RETARD, HUMIDITE, CONGELATION }
 
 fun erreursEtape(e: EtapeFabrication): List<ErreurEtape> = buildList {
     if (!e.consigne.isFinite() || e.consigne < -60.0 || e.consigne > 300.0) add(ErreurEtape.CONSIGNE)
@@ -98,6 +107,8 @@ fun erreursEtape(e: EtapeFabrication): List<ErreurEtape> = buildList {
     if (!e.retard.isFinite() || e.retard < 1.0 || e.retard > RETARD_MAX) add(ErreurEtape.RETARD)
     val h = e.humiditeSortie
     if (h != null && (!h.isFinite() || h < 0.0 || h > 95.0)) add(ErreurEtape.HUMIDITE)
+    val g = e.tempsCongelation
+    if (e.type == TypeEtape.CONGELATION && g != null && (!g.isFinite() || g <= 0.0 || g > 100_000.0)) add(ErreurEtape.CONGELATION)
 }
 
 /** Facteur de retard le plus grand accepté : une boîte pleine reste près de 2. */
@@ -334,9 +345,12 @@ private val COUCHES = doubleArrayOf(0.0122, 0.0488, 0.0987, 0.1643, 0.2491, 0.36
  * il n'écarte pas davantage les bords du cœur.
  */
 private fun retardsDesCouches(j: Double): DoubleArray {
-    val part = ((j - 1.0) / (RETARD_CONDUCTION - 1.0)).coerceAtMost(1.0)
+    val part = partConduction(j)
     return DoubleArray(COUCHES.size) { (1.0 + part * (RETARD_CONDUCTION * COUCHES[it] - 1.0)).coerceAtLeast(0.0) }
 }
+
+/** Part de la conduction dans le retard du cœur : 0 pour un produit homogène, 1 à [RETARD_CONDUCTION]. */
+private fun partConduction(j: Double): Double = ((j - 1.0) / (RETARD_CONDUCTION - 1.0)).coerceAtMost(1.0)
 
 /** Points par phase (montée, palier) : resserrés au début, où la température change le plus vite. */
 private const val POINTS_PAR_PHASE = 120
@@ -359,7 +373,7 @@ fun simulerProcede(procede: ProcedeFabrication): ProfilThermique {
         coeur.entrer(e.retard)
         couches.forEachIndexed { c, x -> x.entrer(retards[c]) }
         fun noter(t: Double) {
-            if (instantane) {
+            if (instantane && !e.gele) {
                 coeur.placer(milieu)
                 couches.forEach { it.placer(milieu) }
             }
@@ -367,6 +381,7 @@ fun simulerProcede(procede: ProcedeFabrication): ProfilThermique {
             couches.forEachIndexed { c, x -> temperatures[c] += x.temperature }
         }
         noter(temps)
+        val gel = if (e.gele) CourbeCongelation(e, depart) else null
 
         fun phase(duree: Double, pente: Double) {
             if (duree <= 0.0) return
@@ -382,7 +397,17 @@ fun simulerProcede(procede: ProcedeFabrication): ProfilThermique {
                 }
                 milieu += pente * h
                 ecoule = t
-                noter(origine + t)
+                if (gel == null) noter(origine + t)
+                else {
+                    // Le cœur attend la glace ; les couches le suivent, plus près du froid
+                    if (instantane) {
+                        coeur.placer(milieu)
+                        couches.forEach { it.placer(milieu) }
+                    }
+                    val c = gel.avancer(h, milieu, coeur.temperature)
+                    points += PointThermique(origine + t, i, milieu, c)
+                    couches.forEachIndexed { k, x -> temperatures[k] += gel.couche(COUCHES[k], partConduction(e.retard), milieu, x.temperature) }
+                }
             }
             temps = origine + duree
         }
@@ -390,6 +415,10 @@ fun simulerProcede(procede: ProcedeFabrication): ProfilThermique {
         milieu = e.consigne
         phase(e.duree, 0.0)
         bornes += temps
+        if (gel != null && gel.commencee) {
+            coeur.placer(points.last().produit)
+            couches.forEachIndexed { k, x -> x.placer(temperatures[k].last()) }
+        }
         if (e.type == TypeEtape.EXTRUSION) {
             // L'étape d'après reçoit le produit refroidi par l'évaporation
             val t = temperatureApresDetente(coeur.temperature, humidite, e.humiditeSortie)

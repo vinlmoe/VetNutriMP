@@ -179,10 +179,18 @@ restent au cœur. `Data/PenetrationChaleur.kt` : `penetrationEmballage` (dimensi
 `View/FabricationPenetrationView.kt`.
 **Chaleur** : `Data/ProprietesThermiques.kt` (Choi et Okos : conductivité, masse volumique, chaleur massique selon la
 composition ; `temperatureApresDetente` : l'eau évaporée à la filière refroidit le produit, `simulerProcede` fait partir
-l'étape d'après de là), `Data/BilanChaleur.kt` (`bilanChaleur` : kWh utiles par étape, null si elle gèle ;
+l'étape d'après de là), `Data/BilanChaleur.kt` (`bilanChaleur` : kWh utiles par étape, null si le cœur sort d'une congélation avant d'être pris ;
 `ResultatFabrication.chaleur`). Un réglage de procédé type vient de `penetrationEmballage` (vérifié par
 `FabricationAlimentViewModelTest`). Avis `refroidissementLent` / `refroidissementIncomplet` : pasteurisation sans
 stérilisation, `ProfilThermique.FROID_*`.
+**Congélation** : `Data/Congelation.kt` (Pham 1986 ; `tempsCongelation`, `CourbeCongelation`), pour une étape `gele`
+(type CONGELATION, milieu à −10 °C ou moins) ; `EtapeFabrication.tempsCongelation` null = estimé de l'inertie.
+**Conservation** : `Data/Conservation.kt` (`ConservationProduit`, `VitesseConservation.PAR_DEFAUT` non modifiable à l'écran,
+`ActiviteEau` GAB) ; minimums jugés à la fin du stockage, maximums sur le produit frais ; 0 mois = sortie d'usine.
+**Bactéries** : `Data/ReductionBacteries.kt` (`GermeCible`, `AnalyseBacteries.analyser` : au cœur, rien sous 55 °C ni sous 20 %
+d'eau ; `atteint` null = on ne sait pas ; objectifs du règlement (UE) n° 142/2011, lu par extraits). `BandeauPedagogique` et le
+texte `fabrication.bacteries.pedagogique` accompagnent tout affichage ou export de sécurité sanitaire. Publications de ces
+calculs : `SourcesThermiques.reperes`.
 **Validation** : `ValidationThermiqueTest` compare le calcul à des essais publiés (six emballages, F0 de boîtes, aliments
 secs). Une constante ou une formule changée s'y vérifie ; ne pas élargir une tolérance sans mettre à jour la section
 « Confrontation à des mesures publiées » du document et les textes `fabrication.source.*` qui citent ces écarts.
@@ -194,7 +202,7 @@ identifiant d'étape) ; `retentions` et `courbeRetention` finissent sur la valeu
 d'`AlimentExcelService`, PDF `DocumentType.FICHE_ALIMENT`), préparé par `preparerExport` sans écrire dans la base ; même
 identifiant d'un export à l'autre. La fiche dit toujours les seuils non respectés et les teneurs partielles.
 `Utils/LinearProgrammingSolver` est partagé avec `RationConstraintAdjuster` : pas de Big-M, tableau recalculé tous les
-40 pivots. Tests : `ProcedeThermiqueTest`, `PenetrationChaleurTest`, `BilanChaleurTest`, `ValidationThermiqueTest`, `FabricationAlimentTest`, `FabricationEnregistreeTest`,
+40 pivots. Tests : `ProcedeThermiqueTest`, `PenetrationChaleurTest`, `BilanChaleurTest`, `CongelationTest`, `ConservationTest`, `ReductionBacteriesTest`, `ValidationThermiqueTest`, `FabricationAlimentTest`, `FabricationEnregistreeTest`,
 `SourcesThermiquesTest`, `FabricationAlimentViewModelTest`, `LinearProgrammingSolverTest`.
 
 ### Notation d'examen (analyses croisées)

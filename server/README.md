@@ -1683,7 +1683,7 @@ Code : `src/User/AccountService.php`, `src/Legal/Terms.php`, `src/Routes/account
 `0011_conditions_utilisation.sql` (`users.terms_version`, `users.terms_accepted_at`) ; tests :
 `tests/Integration/CompteRgpdTest.php`. Textes : source `docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex`,
 pages `public/cgu.html`, `public/confidentialite.html` (français), `public/terms.html`,
-`public/privacy.html` (anglais), toutes en version **2026-12-22**. Elles commencent par un commentaire
+`public/privacy.html` (anglais), toutes en version **2026-12-23**. Elles commencent par un commentaire
 HTML invisible rappelant de les faire relire par un juriste ou un DPO : le retirer après relecture.
 
 **Changer de version** : modifier le texte (source LaTeX et les quatre pages), puis la même date dans

@@ -18,6 +18,7 @@ import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
+import fr.vetbrain.vetnutri_mp.Data.AnalyseBacteries
 import fr.vetbrain.vetnutri_mp.Data.AvisFabrication
 import fr.vetbrain.vetnutri_mp.Data.Calage
 import fr.vetbrain.vetnutri_mp.Data.CinetiqueNutriment
@@ -335,7 +336,10 @@ class FabricationAlimentViewModel(
     fun reglerPenetration(reglages: Map<String, Penetration>) {
         modifierEtapes { etapes ->
             etapes.map { e ->
-                reglages[e.id]?.let { e.copy(inertie = round(it.inertie * 10.0) / 10.0, retard = round(it.retard * 100.0) / 100.0) } ?: e
+                reglages[e.id]?.let {
+                    e.copy(inertie = round(it.inertie * 10.0) / 10.0, retard = round(it.retard * 100.0) / 100.0,
+                            tempsCongelation = it.congelation?.let { t -> round(t * 10.0) / 10.0 } ?: e.tempsCongelation)
+                } ?: e
             }
         }
         _revision.update { it + 1 }
@@ -362,6 +366,12 @@ class FabricationAlimentViewModel(
 
     /** Avis du procédé seul (stérilisation, pasteurisation), sans attendre la formule. */
     fun avisProcede(p: ParametresFabrication, profil: ProfilThermique): List<AvisFabrication> = FabricantAliment.avisProcede(p.procede, profil)
+
+    /** Bactéries : avec la formule calculée si elle est à jour, sinon d'après le seul procédé saisi. */
+    fun bacteries(p: ParametresFabrication, profil: ProfilThermique, resultat: ResultatFabrication?): AnalyseBacteries =
+            resultat?.takeIf { it.configuration.procede == p.procede && it.configuration.contaminationDepart == p.contaminationDepart }?.bacteries
+                    ?: AnalyseBacteries.analyser(profil, AnalyseBacteries.humidites(p.procede.etapes, null),
+                            p.matieres.map { (it.aliment.nom ?: it.aliment.uuid) to p.rangEtape(it) }, p.contaminationDepart.takeIf { it.isFinite() } ?: AnalyseBacteries.CONTAMINATION_PROPOSEE)
 
     // --- Cinétiques --------------------------------------------------------------------------------
 
@@ -438,9 +448,12 @@ class FabricationAlimentViewModel(
         val bibliographie = biblioRefRepository.getAllBiblioRefs().first()
         val traces = traces(p, bibliographie)
         var ajoutees = 0
-        val publiees = SourcesThermiques.parPublication(traces).map { (publication, appuis) ->
+        val conservation = if (p.conservation.agit) SourcesThermiques.CONSERVATION else emptyList()
+        val parPublication = (SourcesThermiques.parPublication(traces).mapValues { (_, l) -> l.map { it.second } }.toList() + conservation.map { it.publication to listOf(it) })
+                .groupBy({ it.first }, { it.second }).mapValues { it.value.flatten() }
+        val publiees = parPublication.map { (publication, appuis) ->
             dansLaBibliographie(publication, bibliographie) ?: publication.versBiblioRef(uuidPublications.getOrPut(publication.id) { genUUID() },
-                    appuis.map { it.second }.distinct().joinToString(" ") { translate("fabrication.source.${it.cle}") }
+                    appuis.distinct().joinToString(" ") { translate("fabrication.source.${it.cle}") }
             ).also {
                 if (enregistrer) biblioRefRepository.insertBiblioRef(it)
                 ajoutees++
@@ -478,6 +491,8 @@ class FabricationAlimentViewModel(
         if (cinetiques.isNotEmpty()) add(translate("fabrication.erreur.cinetiqueInvalide", cinetiques.joinToString { nomNutrimentDe(it.nutriment) }))
         if (!p.tailleLot.isFinite() || p.tailleLot <= 0.0) add(translate("fabrication.erreur.lotInvalide"))
         if (!p.margeSecurite.isFinite() || p.margeSecurite < 0.0) add(translate("fabrication.erreur.margeInvalide"))
+        if (!p.conservation.valable) add(translate("fabrication.erreur.conservationInvalide"))
+        if (!p.contaminationDepart.isFinite()) add(translate("fabrication.erreur.contaminationInvalide"))
         if (p.matieres.isNotEmpty() && invalides.isEmpty()) when (p.mode) {
             ModeFormule.MOINDRE_COUT -> {
                 val sansPrix = p.matieres.filter { it.prix == null }
@@ -523,7 +538,9 @@ class FabricationAlimentViewModel(
                                     margeSecurite = p.margeSecurite,
                                     tailleLot = p.tailleLot,
                                     besoinsIgnores = p.animaux.besoinsIgnores,
-                                    ignorerOptimax = p.animaux.ignorerOptimax
+                                    ignorerOptimax = p.animaux.ignorerOptimax,
+                                    conservation = p.conservation,
+                                    contaminationDepart = p.contaminationDepart
                             )
                     )
                 }
@@ -739,10 +756,15 @@ class FabricationAlimentViewModel(
                     r.chaleur.getOrNull(b.etape)?.let { nombre(it.total, 2) } ?: "")
         }
         lignes += emptyList<String>()
-        lignes += listOf("nutriment", "unite", "teneur_100g", "sans_perte_100g", "conserve_pct", "teneur_1000kcal", "part_non_renseignee_pct")
+        lignes += listOf("bacterie", "reductions_decimales", "objectif", "avertissement")
+        r.bacteries.germes.forEach { g ->
+            lignes += listOf(translate("fabrication.germe.${g.germe.name}"), nombreReductions(g.total), g.objectif?.let { nombre(it, 1) } ?: "", translate("fabrication.bacteries.pedagogique"))
+        }
+        lignes += emptyList<String>()
+        lignes += listOf("nutriment", "unite", "teneur_100g", "sans_perte_100g", "conserve_pct", "teneur_1000kcal", "part_non_renseignee_pct", "fin_de_conservation_100g")
         r.teneurs.sortedBy { nomTraduitNutriment(it.nutriment) }.forEach { t ->
             lignes += listOf(nomTraduitNutriment(t.nutriment), t.nutriment.ue.displayName, nombre(t.valeur, 5), nombre(t.sansPerte, 5), nombre(t.retention * 100.0, 2),
-                    if (r.energie > 0.0) nombre(t.valeur / r.energie * 1000.0, 5) else "", nombre(t.partInconnue, 2))
+                    if (r.energie > 0.0) nombre(t.valeur / r.energie * 1000.0, 5) else "", nombre(t.partInconnue, 2), nombre(t.enFinDeConservation, 5))
         }
         lignes += emptyList<String>()
         lignes += listOf("constante", "nutriment", "valeur", "valeur_proposee", "source", "lecture", "adresse", "note")
@@ -771,6 +793,10 @@ class FabricationAlimentViewModel(
         private const val HUMIDITE_SEC = 40.0
 
         fun nomEtape(e: EtapeFabrication): String = e.nom.trim().ifEmpty { translate("fabrication.etape.${e.type.name}") }
+
+        /** Réductions décimales ; au-delà de douze, un nombre n'a plus de sens mesurable. */
+        fun nombreReductions(v: Double): String =
+                if (v > AnalyseBacteries.REDUCTIONS_MONTREES) "> " + nombre(AnalyseBacteries.REDUCTIONS_MONTREES, 0) else nombre(v, 1)
 
         /** Trois chiffres significatifs, sans notation scientifique. */
         fun nombreSignificatif(v: Double): String {

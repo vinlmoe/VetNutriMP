@@ -31,9 +31,16 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 - Fabrication : avis quand un produit pasteurisé refroidit trop lentement (plus de 2 h entre 63 et 10 °C) ou reste tiède,
   et quand l'humidité demandée à la sortie de l'extrudeuse n'est pas possible.
 - Fabrication : chaleur utile de chaque étape, en kWh par tonne dans le diagramme et en kWh dans le CSV.
+- Fabrication : congélation (temps calculé d'après l'emballage, palier de prise en glace, chaleur de la glace), pertes de
+  vitamines pendant la conservation (les minimums sont tenus jusqu'à la fin de la durée choisie) et activité de l'eau des
+  aliments secs.
+- Fabrication : réduction des salmonelles, de Listeria, d'E. coli O157, de Campylobacter et des spores de C. botulinum,
+  face aux objectifs du règlement (UE) n° 142/2011. Lecture uniquement pédagogique, rappelée à l'écran et dans les exports.
 
 ### Modifié
 
+- Conditions d'utilisation (version du 23 décembre 2026, à accepter de nouveau) : outil gratuit et libre d'accès, fourni
+  sans garantie ni responsabilité dans la mesure permise par la loi ; calculs de fabrication uniquement pédagogiques.
 - Fabrication : le cœur d'un produit épais chauffe avec retard, et les pertes sont la moyenne de tout le contenu, bords
   compris. L'extrusion et le refroidissement évaporent de l'eau. Constantes revues d'après cinq articles lus en entier
   (B2, B5, B6, B9, B12 surtout). Une fabrication déjà enregistrée garde ses étapes et ses constantes.

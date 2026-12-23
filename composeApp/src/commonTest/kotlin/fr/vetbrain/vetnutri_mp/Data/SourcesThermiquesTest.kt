@@ -154,4 +154,20 @@ class SourcesThermiquesTest {
         assertEquals("Auteur inconnu", sansAuteur.firstAuthor)
         assertEquals(BiblioRef.EMPTY.year, sansAuteur.year)
     }
+
+    @Test
+    fun reperes_suiventLeProcede() {
+        fun cles(p: ProcedeFabrication, mois: Double = 0.0) = SourcesThermiques.reperes(p, ConservationProduit(mois)).map { it.cle }
+        val croquettes = cles(procedeType(ProcedeType.CROQUETTES), 12.0)
+        assertTrue(listOf("reglement", "bacteries", "bacteriesExtrusion", "activiteEau", "conservationCroquettes", "conservationB1").all { it in croquettes }, "$croquettes")
+        val humide = cles(procedeType(ProcedeType.HUMIDE))
+        assertTrue("penetration" in humide && listOf("activiteEau", "conservationCroquettes", "bacteriesExtrusion", "congelation").none { it in humide }, "$humide")
+        assertTrue("congelation" in cles(ProcedeFabrication(4.0, listOf(EtapeFabrication(type = TypeEtape.CONGELATION, consigne = -30.0, duree = 100.0)))))
+        assertEquals(croquettes.size, croquettes.distinct().size)
+        // Chaque vitesse de perte au stockage a sa publication
+        VitesseConservation.PAR_DEFAUT.forEach { v -> assertTrue(SourcesThermiques.CONSERVATION.any { v.nutriment in it.nutriments }, v.nutriment) }
+        val publications = SourcesThermiques.reperes(procedeType(ProcedeType.CROQUETTES), ConservationProduit(12.0)).map { it.publication }.distinct()
+        assertEquals(publications.size, publications.map { it.id }.distinct().size)
+        publications.forEach { assertTrue(it.adresse.startsWith("https://") && it.titre.isNotBlank(), it.id) }
+    }
 }

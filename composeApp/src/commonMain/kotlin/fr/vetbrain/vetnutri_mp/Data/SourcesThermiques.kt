@@ -89,7 +89,7 @@ object SourcesThermiques {
             "https://asas.confex.com/asas/jam2014/webprogram/Paper7571.html")
     private val ariahu = PublicationThermique("ariahu2000", "Ariahu C. C., Ogunsua A. O.", 2000,
             "Thermal degradation kinetics of thiamine in periwinkle based formulated low acidity foods",
-            "International Journal of Food Science & Technology, 35(3), 315-321", "https://academic.oup.com/ijfst/article/35/3/315/7912807")
+            "International Journal of Food Science & Technology, 35(3), 315-321", "https://academic.oup.com/ijfst/article/35/3/315/7912807", "10.1046/j.1365-2621.2000.00366.x")
     private val simpson = PublicationThermique("simpson1993", "Simpson R., Torres J. A., Bouzas J., Nasri H.", 1993,
             "An unsteady-state method to determine kinetic parameters for heat inactivation of quality factors: conduction-heated foods", "",
             "https://katalog.lib.cas.cz/KNAV/EdsRecord/edsair,edsair.doi...........66f5e3e20e48ce459d7619e31eb40bf4")
@@ -104,15 +104,16 @@ object SourcesThermiques {
             "https://doi.org/10.1002/jsfa.3247", "10.1002/jsfa.3247")
     private val morin = PublicationThermique("morin2021", "Morin P., Gorman A., Lambrakis L.", 2021,
             "A literature review on vitamin retention during the extrusion of dry pet food", "Animal Feed Science and Technology",
-            "https://www.sciencedirect.com/science/article/abs/pii/S0377840121001619")
+            "https://www.sciencedirect.com/science/article/abs/pii/S0377840121001619", "10.1016/j.anifeedsci.2021.114975")
     private val petitsPois = PublicationThermique("pois1981", "", null,
             "A kinetic study of the loss of vitamin C, color, and firmness during thermal processing of canned peas", "Journal of Food Science",
             "https://www.researchgate.net/publication/229994954_A_Kinetic_Study_of_the_Loss_of_Vitamin_C_Color_and_Firmness_During_Thermal_Processing_of_Canned_Peas")
     private val lathrop = PublicationThermique("lathrop1980", "Lathrop, Leung", 1980,
             "Rates of ascorbic acid degradation during thermal processing of canned peas", "Journal of Food Science, 45(1), 152-153",
             "https://scilit.com/publications/3a7f22cd30833bd56f6f9dde401c1a59")
-    private val riaz = PublicationThermique("riaz2009", "Riaz, Asif et al.", 2009,
-            "Stability of vitamins during extrusion", "Critical Reviews in Food Science and Nutrition", "https://pubmed.ncbi.nlm.nih.gov/19234945/")
+    private val riaz = PublicationThermique("riaz2009", "Riaz M., Asif M., Ali R.", 2009,
+            "Stability of vitamins during extrusion", "Critical Reviews in Food Science and Nutrition, 49, 361-368", "https://pubmed.ncbi.nlm.nih.gov/19234945/",
+            "10.1080/10408390802067290")
     private val sheraz = PublicationThermique("sheraz2014", "Sheraz M. A., Kazi S. H., Ahmed S., Anwar Z., Ahmad I.", 2014,
             "Photo, thermal and chemical degradation of riboflavin", "Beilstein Journal of Organic Chemistry, 10, 1999-2012",
             "https://doi.org/10.3762/bjoc.10.208", "10.3762/bjoc.10.208")
@@ -131,8 +132,8 @@ object SourcesThermiques {
     private val regimes = PublicationThermique("regimes", "", null,
             "Thermal sterilization affects the content of selected compounds in diets for laboratory animals", "Acta Scientiarum Polonorum Technologia Alimentaria",
             "https://www.jafs.com.pl/Thermal-sterilization-affects-the-content-of-selected-compounds-in-diets-for-laboratory-animals,65672,0,2.html")
-    private val mooney = PublicationThermique("mooney", "Mooney", null,
-            "Stability of essential nutrients in pet food manufacturing and storage", "Kansas State University",
+    private val mooney = PublicationThermique("mooney", "Mooney A.", 2016,
+            "Stability of essential nutrients in pet food manufacturing and storage", "Mémoire de master, Kansas State University",
             "https://krex.k-state.edu/server/api/core/bitstreams/a9e2da80-4b1f-48a5-93a4-37a7c0e81801/content")
     private val yang = PublicationThermique("yang2020", "Yang P., Wang H., Zhu M., Ma Y.", 2020,
             "Evaluation of extrusion temperatures, pelleting parameters, and vitamin forms on vitamin stability in feed", "Animals, 10(5), 894",
@@ -153,6 +154,26 @@ object SourcesThermiques {
             "https://www.fao.org/4/x6932e/X6932E03.htm")
     private val mapaq = PublicationThermique("mapaq", "MAPAQ", null, "Barème de pasteurisation équivalent à 70 °C (intitulé descriptif)", "Gouvernement du Québec",
             "https://www.mapaq.gouv.qc.ca/SiteCollectionDocuments/TransformationPortail/PRIS/Baremedepasteurisationequivalent70-2.pdf")
+
+    private val disabatino = PublicationThermique("disabatino2021", "DiSabatino B., Parr J. M., Kritikos G., Monteith G., Verbrugghe A.", 2021,
+            "In extruded feline diets, thiamine degraded at a similar rate when stored at -20°C, compared to room temperature",
+            "The Canadian Veterinary Journal, 62(4), 374-378", "https://pmc.ncbi.nlm.nih.gov/articles/PMC7953928/")
+    private val pham = PublicationThermique("pham1986", "Pham Q. T.", 1986, "Simplified equation for predicting the freezing time of foodstuffs",
+            "Journal of Food Technology, 21(2), 209-219", "https://doi.org/10.1111/j.1365-2621.1986.tb00442.x", "10.1111/j.1365-2621.1986.tb00442.x")
+    private val silva = PublicationThermique("silva2025", "da Silva M. U., Bernardino A. C. R., Henríquez L. B. F., Janeiro V., Vasconcellos R. S.", 2025,
+            "Sorption isotherm curves in dry extruded pet foods: evaluation and comparison with the drying curve",
+            "Journal of Animal Physiology and Animal Nutrition", "https://doi.org/10.1111/jpn.70040", "10.1111/jpn.70040")
+    private val horn = PublicationThermique("horn2016", "Horn, Olsen, Hasell, Cook", 2016, "Standardising D and Z values for cooking raw meat",
+            "MPI Technical Paper 2016/05, New Zealand", "https://www.mpi.govt.nz/dmsdocument/44044/direct")
+    private val campylobacter = PublicationThermique("campylobacter2024", "", 2024,
+            "Résistance à la chaleur de Salmonella et de Campylobacter dans le foie de poulet (intitulé descriptif)", "Poultry Science",
+            "https://wpcdn.web.wsu.edu/wp-labs/uploads/sites/1254/2024/06/1-s2.0-S0032579124005406-main.pdf")
+    private val bianchini = PublicationThermique("bianchini2014", "Bianchini et al.", 2014,
+            "Use of Enterococcus faecium as a surrogate for Salmonella enterica during extrusion of a balanced carbohydrate-protein meal",
+            "Journal of Food Protection", "https://agris.fao.org/search/en/records/65de77fb4c5aef494fdc82f3")
+    private val reglement = PublicationThermique("ue142", "Commission européenne", 2011,
+            "Règlement (UE) n° 142/2011, annexe XIII, chapitre II (aliments pour animaux familiers), modifié par le règlement (UE) 2020/762", "EUR-Lex",
+            "https://eur-lex.europa.eu/eli/reg/2011/142")
 
     private fun appui(cle: String, publication: PublicationThermique, lecture: LectureSource, nutriments: List<String>, vararg parametres: ParametreCinetique) =
             AppuiPublication(cle, publication, nutriments.toSet(), parametres.toSet(), lecture)
@@ -204,7 +225,7 @@ object SourcesThermiques {
             appui("eAutoclave", regimes, LectureSource.CITATION, e, ParametreCinetique.D),
             appui("eExtrusion", tran, LectureSource.EXTRAIT, e, ParametreCinetique.EXTRUSION),
             appui("eAliment", yang, LectureSource.TEXTE_INTEGRAL, e),
-            appui("dExtrusion", mooney, LectureSource.RESUME, d, ParametreCinetique.EXTRUSION),
+            appui("dExtrusion", mooney, LectureSource.TEXTE_INTEGRAL, d, ParametreCinetique.EXTRUSION),
             appui("dAliment", yang, LectureSource.TEXTE_INTEGRAL, d, ParametreCinetique.EXTRUSION, ParametreCinetique.PRESSAGE),
             appui("kAliment", yang, LectureSource.TEXTE_INTEGRAL, k, ParametreCinetique.EXTRUSION, ParametreCinetique.PRESSAGE)
     )
@@ -215,6 +236,36 @@ object SourcesThermiques {
     /** Repères sanitaires : F0 minimal et 70 °C pendant 2 min. */
     val F0: AppuiPublication = appui("f0", fao, LectureSource.EXTRAIT, emptyList())
     val P70: AppuiPublication = appui("p70", mapaq, LectureSource.EXTRAIT, emptyList())
+
+    /** Temps de congélation, et activité de l'eau d'un aliment sec. */
+    val CONGELATION: AppuiPublication = appui("congelation", pham, LectureSource.TEXTE_INTEGRAL, emptyList())
+    val ACTIVITE_EAU: AppuiPublication = appui("activiteEau", silva, LectureSource.TEXTE_INTEGRAL, emptyList())
+
+    /** Vitesses de [VitesseConservation.PAR_DEFAUT]. */
+    val CONSERVATION: List<AppuiPublication> = listOf(
+            appui("conservationCroquettes", mooney, LectureSource.TEXTE_INTEGRAL, a + d + e + b9 + b1),
+            appui("conservationB1", disabatino, LectureSource.TEXTE_INTEGRAL, b1)
+    )
+
+    /** Résistance à la chaleur des bactéries de [GermeCible] et objectifs du règlement. */
+    val BACTERIES: List<AppuiPublication> = listOf(
+            appui("reglement", reglement, LectureSource.EXTRAIT, emptyList()),
+            appui("bacteries", horn, LectureSource.EXTRAIT, emptyList()),
+            appui("campylobacter", campylobacter, LectureSource.EXTRAIT, emptyList()),
+            appui("bacteriesExtrusion", bianchini, LectureSource.EXTRAIT, emptyList())
+    )
+
+    /** Publications des repères et des calculs, hors constantes des nutriments, que ce procédé utilise. */
+    fun reperes(procede: ProcedeFabrication, conservation: ConservationProduit): List<AppuiPublication> = buildList {
+        val types = procede.etapes.map { it.type }
+        addAll(BACTERIES.filter { it.cle != "bacteriesExtrusion" || TypeEtape.EXTRUSION in types })
+        add(F0)
+        if (TypeEtape.PASTEURISATION in types) add(P70)
+        if (procede.etapes.any { it.retard > 1.0 }) add(PENETRATION)
+        if (procede.etapes.any { it.gele }) add(CONGELATION)
+        if (conservation.agit) addAll(CONSERVATION)
+        procede.etapes.lastOrNull { it.humiditeSortie != null }?.humiditeSortie?.let { if (it <= ActiviteEau.HUMIDITE_MAX) add(ACTIVITE_EAU) }
+    }
 
     fun appuis(nutriment: String): List<AppuiPublication> = APPUIS.filter { nutriment in it.nutriments }
 

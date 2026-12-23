@@ -133,4 +133,26 @@ class FabricationEnregistreeTest {
         assertFalse(MatiereSaisie(aliment("a"), prix = Double.NaN).valable)
         assertFalse(MatiereSaisie(aliment("a"), cible = -1.0).valable)
     }
+
+    /** Une fabrication d'avant la conservation est jugée à la sortie de l'usine, comme elle l'avait été. */
+    @Test
+    fun conservationEtCongelation_gardeesEtAbsentesDUneAncienneFabrication() {
+        val etape = EtapeFabrication("g", TypeEtape.CONGELATION, consigne = -30.0, duree = 200.0, tempsCongelation = 168.5)
+        val p = parametres.copy(procede = parametres.procede.copy(etapes = listOf(etape)), conservation = ConservationProduit(12.0, 25.0), contaminationDepart = 2.0)
+        fun relire(json: String) = FabricationJson.depuisJson(json).versParametres(emptyMap(), emptySet()).first
+        val json = p.versJson().versJson()
+        relire(json).let { r ->
+            assertEquals(p.procede, r.procede)
+            assertEquals(p.conservation, r.conservation)
+            assertEquals(2.0, r.contaminationDepart)
+        }
+        val ancien = json.replace(Regex(""","(conservationMois|conservationTemperature|contaminationDepart|tempsCongelation)":[0-9.]+"""), "")
+        assertFalse("onservation" in ancien || "ongelation\":" in ancien, ancien.take(1500))
+        val relue = relire(ancien)
+        assertEquals(ConservationProduit(), relue.conservation)
+        assertEquals(AnalyseBacteries.CONTAMINATION_PROPOSEE, relue.contaminationDepart)
+        assertNull(relue.procede.etapes.single().tempsCongelation)
+        // Un champ vidé reste à compléter
+        assertFalse(relire(p.copy(conservation = ConservationProduit(Double.NaN)).versJson().versJson()).conservation.valable)
+    }
 }

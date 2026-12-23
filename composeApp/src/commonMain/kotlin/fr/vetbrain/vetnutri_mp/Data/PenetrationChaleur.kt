@@ -13,8 +13,8 @@ import kotlin.math.sqrt
 // Comment régler l'inertie et le facteur de retard d'une étape : d'après les dimensions de
 // l'emballage, ou d'après des températures mesurées au cœur. Calcul pur, sans interface ni base.
 
-/** Inertie (min) et facteur de retard du cœur, au sens d'[EtapeFabrication]. */
-data class Penetration(val inertie: Double, val retard: Double)
+/** Inertie (min) et facteur de retard du cœur, au sens d'[EtapeFabrication] ; [congelation] : temps de congélation (min) d'un milieu qui gèle. */
+data class Penetration(val inertie: Double, val retard: Double, val congelation: Double? = null)
 
 // --- D'après l'emballage ------------------------------------------------------------------------
 
@@ -96,7 +96,7 @@ fun penetrationEmballage(
  */
 private const val PART_REFERENCE = 0.3
 
-/** [penetrationEmballage] pour un produit de [composition] connue, qui part de [depart] dans un milieu à [consigne] (°C). */
+/** [penetrationEmballage] pour un produit de [composition] connue, qui part de [depart] dans un milieu à [consigne] (°C) ; assez froid, le milieu le gèle. */
 fun penetrationEmballage(
         forme: FormeEmballage,
         dimensions: List<Double>,
@@ -106,6 +106,10 @@ fun penetrationEmballage(
         milieu: MilieuEchange
 ): Penetration? = proprietesThermiques(composition, consigne + PART_REFERENCE * (depart - consigne))
         ?.let { penetrationEmballage(forme, dimensions, it, milieu.coefficient) }
+        ?.let { p ->
+            p.copy(congelation = if (consigne > MILIEU_CONGELATION_MAX) null
+            else chaleursCongelation(composition)?.let { tempsCongelation(forme, dimensions, it, milieu.coefficient, depart, consigne) })
+        }
 
 /** Termes gardés dans chaque série ; les suivants s'éteignent bien avant 30 % d'écart. */
 private const val TERMES = 5
@@ -239,7 +243,8 @@ private const val EFFET_NEGLIGEABLE = 0.1
  */
 fun calerSurMesures(procede: ProcedeFabrication, etapeId: String, mesures: List<MesureTemperature>): Calage? {
     val premiere = procede.etapes.indexOfFirst { it.id == etapeId }
-    if (premiere < 0 || !procede.temperatureInitiale.isFinite()) return null
+    // Une congélation suit une autre loi : elle se règle par son temps, pas par l'inertie
+    if (premiere < 0 || procede.etapes[premiere].gele || !procede.temperatureInitiale.isFinite()) return null
     // L'inertie à régler peut être illisible : elle est remplacée
     val etapes = procede.etapes.mapIndexed { i, e -> if (i < premiere) e else e.copy(inertie = e.inertie.takeIf { it.isFinite() } ?: 0.0, retard = e.retard.takeIf { it.isFinite() } ?: 1.0) }
     if (etapes.any { erreursEtape(it).isNotEmpty() }) return null
@@ -259,6 +264,7 @@ fun calerSurMesures(procede: ProcedeFabrication, etapeId: String, mesures: List<
         val e = etapes[i]
         val fin = debut + e.dureeTotale
         val dedans = mesures.filter { it.temps > debut && it.temps <= fin + 1e-9 }
+        if (e.gele) break
         if (dedans.size >= MESURES_MINIMUM) {
             val instants = dedans.map { it.temps - debut }
             val voulu = effet(dedans, tRef, z)

@@ -22,6 +22,7 @@ import fr.vetbrain.vetnutri_mp.Data.MESURES_MINIMUM
 import fr.vetbrain.vetnutri_mp.Data.MilieuEchange
 import fr.vetbrain.vetnutri_mp.Data.Penetration
 import fr.vetbrain.vetnutri_mp.Data.TypeEtape
+import fr.vetbrain.vetnutri_mp.Data.cibleCongelation
 import fr.vetbrain.vetnutri_mp.Data.lireMesures
 import fr.vetbrain.vetnutri_mp.Data.milieuCourant
 import fr.vetbrain.vetnutri_mp.Data.proprietesThermiques
@@ -40,9 +41,9 @@ import kotlinx.coroutines.delay
 internal fun OutilsPenetration(viewModel: FabricationAlimentViewModel, e: EtapeFabrication, cle: String) {
     var outil by remember(cle) { mutableStateOf<Int?>(null) }
     FlowRow(mainAxisSpacing = 6.dp, crossAxisSpacing = 0.dp) {
-        // Une congélation suit une autre loi : la chaleur dégagée par la glace
-        if (e.type != TypeEtape.CONGELATION) OutlinedButton(onClick = { outil = 0 }) { Text(translate("fabrication.emballage.ouvrir"), fontSize = 12.sp) }
-        OutlinedButton(onClick = { outil = 1 }) { Text(translate("fabrication.calage.ouvrir"), fontSize = 12.sp) }
+        OutlinedButton(onClick = { outil = 0 }) { Text(translate("fabrication.emballage.ouvrir"), fontSize = 12.sp) }
+        // Une congélation se règle par son temps : la glace impose son rythme au cœur
+        if (!e.gele) OutlinedButton(onClick = { outil = 1 }) { Text(translate("fabrication.calage.ouvrir"), fontSize = 12.sp) }
     }
     when (outil) {
         0 -> DialogueEmballage(viewModel, e) { outil = null }
@@ -109,6 +110,9 @@ private fun DialogueEmballage(viewModel: FabricationAlimentViewModel, e: EtapeFa
                 (proprietes?.let { " " + translate("fabrication.emballage.proprietes", nombre(it.diffusivite * 1e7, 2), nombre(it.conductivite, 2)) } ?: ""))
         ChoixMilieu(e, choisi) { milieu = it }
         if (chauffage != null) ValeursPenetration(chauffage)
+        chauffage?.congelation?.let {
+            Text(translate("fabrication.emballage.congelation", nombre(cibleCongelation(e.consigne), 0), nombre(it, 0)), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
         if (suivante != null) {
             Row(
                     verticalAlignment = Alignment.CenterVertically,

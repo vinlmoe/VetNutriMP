@@ -13,6 +13,7 @@ import fr.vetbrain.vetnutri_mp.Enumer.NutrientMin
 import fr.vetbrain.vetnutri_mp.Enumer.Reflevel
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
 import kotlin.math.abs
+import kotlin.math.round
 
 /**
  * Fabrication d'un aliment complet à partir de matières premières : formule (programme linéaire),
@@ -49,7 +50,11 @@ data class ConfigurationFabrication(
         /** Masse de produit fini à fabriquer (kg). */
         val tailleLot: Double = 100.0,
         val besoinsIgnores: Set<String> = emptySet(),
-        val ignorerOptimax: Boolean = true
+        val ignorerOptimax: Boolean = true,
+        /** Stockage au bout duquel les minimums doivent encore être couverts. */
+        val conservation: ConservationProduit = ConservationProduit(),
+        /** Salmonelles supposées dans les matières premières (log10 UFC/g). */
+        val contaminationDepart: Double = AnalyseBacteries.CONTAMINATION_PROPOSEE
 )
 
 /** Une matière de la formule. */
@@ -73,8 +78,13 @@ data class TeneurProduit(
         /** Part (%) du mélange dont la teneur n'est pas renseignée : elle compte pour zéro. */
         val partInconnue: Double,
         /** Perte à chaque étape, en % de la quantité apportée par les matières premières. */
-        val pertesParEtape: List<Double>
+        val pertesParEtape: List<Double>,
+        /** Fraction de [valeur] encore là à la fin du stockage. */
+        val retentionConservation: Double = 1.0
 ) {
+    /** Teneur pour 100 g à la fin du stockage. */
+    val enFinDeConservation: Double
+        get() = valeur * retentionConservation
     val partielle: Boolean
         get() = partInconnue > 1e-6
     /** Fraction conservée (1 : aucune perte). */
@@ -121,8 +131,11 @@ data class ResultatFabrication(
         val seuils: List<SeuilEvalue>,
         val conformites: List<ConformiteProfil>,
         val avis: List<AvisFabrication>,
-        /** Produit fini : aliment complet, teneurs pour 100 g. */
-        val produit: AlimentEv
+        /** Produit fini : aliment complet, teneurs pour 100 g, à la sortie de l'usine. */
+        val produit: AlimentEv,
+        /** Estimée de l'humidité ; null pour un produit humide. */
+        val activiteEau: ActiviteEau?,
+        val bacteries: AnalyseBacteries
 ) {
     val seuilsManques: List<SeuilEvalue>
         get() = seuils.filter { !it.respecte }
@@ -229,10 +242,14 @@ class FabricantAliment(private val equationRepository: EquationSource) {
             if (energies[r].none { it > 0.0 }) throw FabricationException("energieAbsente", listOf(ref.nom))
         }
 
-        fun conservees(r: Int, nutriment: Nutrient): DoubleArray {
+        /** Pertes pendant le stockage, les mêmes pour toutes les matières : elles touchent le produit fini. */
+        fun stockage(nutriment: Nutrient): Double = VitesseConservation.pour(nutriment.label)?.retention(config.conservation) ?: 1.0
+
+        fun conservees(r: Int, nutriment: Nutrient, stocke: Boolean = false): DoubleArray {
             val t = teneurs[r].getValue(nutriment.label).connues
             val c = retentions.getValue(nutriment.label)
-            return DoubleArray(n) { t[it] * c[it] }
+            val reste = if (stocke) stockage(nutriment) else 1.0
+            return DoubleArray(n) { t[it] * c[it] * reste }
         }
 
         // --- Bilan de matière pour 100 kg de matières premières
@@ -246,11 +263,11 @@ class FabricantAliment(private val equationRepository: EquationSource) {
                 })
 
         /** Produit fini pour 100 g, avec les équations du référentiel [r]. */
-        fun produit(parts: DoubleArray, r: Int): AlimentEv {
+        fun produit(parts: DoubleArray, r: Int, stocke: Boolean = false): AlimentEv {
             val sortie = bilan(parts, 100.0).last()
             val aliment = AlimentEv(nom = "", typeAliment = FoodKind.COMPLET)
             fun total(nutriment: Nutrient): Double {
-                val c = conservees(r, nutriment)
+                val c = conservees(r, nutriment, stocke)
                 return parts.indices.sumOf { parts[it] * 100.0 * c[it] } / sortie.masse
             }
             val proteines = total(NutrientMain.PROTEINE)
@@ -288,11 +305,11 @@ class FabricantAliment(private val equationRepository: EquationSource) {
                 val valeur = if (s.minimum) s.valeur * (if (s.ratio) 1.0 else marge) * (1.0 + SERRAGE) else s.valeur * (1.0 - SERRAGE)
                 val ligne = if (s.ratio) {
                     val (haut, bas) = composantsRatios[s.nutriment] ?: return@forEach
-                    ligneRatio(nom, valeur, s.minimum, s.prioritaire, conservees(r, haut), conservees(r, bas))
+                    ligneRatio(nom, valeur, s.minimum, s.prioritaire, conservees(r, haut, s.minimum), conservees(r, bas, s.minimum))
                 } else {
                     if (!teneurs[r].getValue(s.nutriment.label).renseignee) return@forEach
                     val e = DoubleArray(n) { energies[r][it] * facteurs[r] }
-                    ligneTeneur(nom, valeur, s.minimum, s.prioritaire, conservees(r, s.nutriment), e)
+                    ligneTeneur(nom, valeur, s.minimum, s.prioritaire, conservees(r, s.nutriment, s.minimum), e)
                 } ?: return@forEach
                 if (!atteignable(ligne, matieres)) {
                     horsPortee += s.nutriment
@@ -385,18 +402,22 @@ class FabricantAliment(private val equationRepository: EquationSource) {
                     valeur = parts.indices.sumOf { parts[it] * 100.0 * conserve[it] } / masseFinale,
                     sansPerte = total / masseFinale,
                     partInconnue = partInconnue(0, nutriment),
-                    pertesParEtape = pertes
+                    pertesParEtape = pertes,
+                    retentionConservation = stockage(nutriment)
             )
         }
 
         // Valeurs pour 100 g par l'analyse de ration de l'application (rapports et équations compris)
-        val analyses = config.references.mapIndexed { r, ref ->
-            val ration = Ration(espece = ref.espece.label, alimentMutableList = mutableListOf(AlimentRation(aliment = produits[r], quantite = 100.0)))
+        suspend fun analyser(aliments: List<AlimentEv>) = config.references.mapIndexed { r, ref ->
+            val ration = Ration(espece = ref.espece.label, alimentMutableList = mutableListOf(AlimentRation(aliment = aliments[r], quantite = 100.0)))
             analyserValeursNutritionnellesRationSelective(ration, nutrimentsAvecSeuil(ref).map { it.label }, equationRepository, ref)
         }
+        val analyses = analyser(produits)
+        // Un manque se juge à la fin du stockage, un excès sur le produit frais
+        val analysesStockees = if (config.conservation.agit) analyser(config.references.indices.map { produit(parts, it, stocke = true) }) else analyses
         val seuilsEvalues = seuils.mapNotNull { s ->
             val r = config.references.indexOfFirst { it.uuid == s.reference.uuid }
-            val valeur = analyses[r][s.nutriment.label]?.valeur ?: return@mapNotNull null
+            val valeur = (if (s.minimum) analysesStockees else analyses)[r][s.nutriment.label]?.valeur ?: return@mapNotNull null
             val comparable = if (s.ratio) valeur else valeur / energiesProduit[r] * 1000.0
             SeuilEvalue(
                     seuil = s,
@@ -408,7 +429,7 @@ class FabricantAliment(private val equationRepository: EquationSource) {
         val conformites = config.references.flatMapIndexed { r, ref ->
             config.coefficientsK.flatMap { k ->
                 config.poids.map { poids ->
-                    evaluerProfil(ref, poids, k, energiesProduit[r], analyses[r], config) { partInconnue(r, it) > 1e-6 }
+                    evaluerProfil(ref, poids, k, energiesProduit[r], analyses[r], analysesStockees[r], config) { partInconnue(r, it) > 1e-6 }
                 }
             }
         }
@@ -417,6 +438,12 @@ class FabricantAliment(private val equationRepository: EquationSource) {
             teneurs[r][nutriment.label]?.renseignee ?: true
         }
         if (horsPortee.isNotEmpty()) avis += AvisFabrication("seuilsHorsPortee", listOf(horsPortee.joinToString { nomTraduitNutriment(it) }))
+        val activite = ActiviteEau.depuisHumidite(bilanLot.last().humidite)
+        val bacteries = AnalyseBacteries.analyser(
+                profil, AnalyseBacteries.humidites(etapes, bilanLot),
+                matieres.indices.filter { parts[it] > 0.0 }.map { matieres[it].nom to matieres[it].etape }, config.contaminationDepart
+        )
+        avis += avisConservation(config.conservation, activite, teneursProduit)
         val prixComplet = recette.all { it.part <= 0.0 || it.cout != null }
         return ResultatFabrication(
                 configuration = config.copy(matieres = matieres),
@@ -432,7 +459,9 @@ class FabricantAliment(private val equationRepository: EquationSource) {
                 seuils = seuilsEvalues,
                 conformites = conformites,
                 avis = avis.distinct(),
-                produit = produits.first().copy(energieParEspece = mapOf(config.references.first().espece.name to energiesProduit.first()))
+                produit = produits.first().copy(energieParEspece = mapOf(config.references.first().espece.name to energiesProduit.first())),
+                activiteEau = activite,
+                bacteries = bacteries
         )
     }
 
@@ -442,7 +471,8 @@ class FabricantAliment(private val equationRepository: EquationSource) {
             poids: Double,
             k: Double,
             energie: Double,
-            analyse: Map<String, ValeurNutritionnelle>,
+            frais: Map<String, ValeurNutritionnelle>,
+            stocke: Map<String, ValeurNutritionnelle>,
             config: ConfigurationFabrication,
             partielle: (Nutrient) -> Boolean
     ): ConformiteProfil {
@@ -453,9 +483,13 @@ class FabricantAliment(private val equationRepository: EquationSource) {
         val nonRenseignes = mutableListOf<String>()
         nutrimentsAvecSeuil(reference).forEach { nutriment ->
             if (nutriment.label in config.besoinsIgnores) return@forEach
-            val pour100g = analyse[nutriment.label] ?: return@forEach
-            val valeur = if (estNutrimentAnalysisRatio(nutriment)) pour100g else pour100g.copy(valeur = pour100g.valeur * quantite / 100.0)
-            val conformite = calculerConformite(valeur, reference, bee, poids, metabolique, besoinEnergetiqueCible = bee * k) ?: return@forEach
+            fun conformite(analyse: Map<String, ValeurNutritionnelle>): ConformiteResult? {
+                val pour100g = analyse[nutriment.label] ?: return null
+                val valeur = if (estNutrimentAnalysisRatio(nutriment)) pour100g else pour100g.copy(valeur = pour100g.valeur * quantite / 100.0)
+                return calculerConformite(valeur, reference, bee, poids, metabolique, besoinEnergetiqueCible = bee * k)
+            }
+            val conformite = conformite(stocke)?.takeIf { it.status == ConformiteStatus.CARENCE }
+                    ?: conformite(frais)?.takeIf { it.status != ConformiteStatus.CARENCE } ?: return@forEach
             val carence = conformite.status == ConformiteStatus.CARENCE
             if (config.ignorerOptimax && !carence && !conformite.isCritical) return@forEach
             val niveau = if (carence) (if (conformite.isCritical) "MIN" else "OPTIMIN") else (if (conformite.isCritical) "MAX" else "OPTIMAX")
@@ -473,6 +507,8 @@ class FabricantAliment(private val equationRepository: EquationSource) {
         if (config.procede.etapes.isEmpty()) throw FabricationException("sansEtape")
         if (config.procede.etapes.any { erreursEtape(it).isNotEmpty() }) throw FabricationException("etapeInvalide")
         if (!config.tailleLot.isFinite() || config.tailleLot <= 0.0) throw FabricationException("lotInvalide")
+        if (!config.conservation.valable) throw FabricationException("conservationInvalide")
+        if (!config.contaminationDepart.isFinite()) throw FabricationException("contaminationInvalide")
         if (!config.margeSecurite.isFinite() || config.margeSecurite < 0.0) throw FabricationException("margeInvalide")
         config.matieres.forEach { m ->
             if (!m.minPct.isFinite() || !m.maxPct.isFinite() || m.minPct < 0.0 || m.maxPct > 100.0 || m.minPct > m.maxPct)
@@ -488,6 +524,16 @@ class FabricantAliment(private val equationRepository: EquationSource) {
             val sansPrix = config.matieres.filter { it.prixKg == null }
             if (sansPrix.isNotEmpty()) throw FabricationException("prixManquant", listOf(sansPrix.joinToString { it.nom }))
         }
+    }
+
+    private fun avisConservation(c: ConservationProduit, activite: ActiviteEau?, teneurs: List<TeneurProduit>): List<AvisFabrication> = buildList {
+        if (activite != null && activite.moyenne > ActiviteEau.SEUIL_SUR)
+            add(AvisFabrication("activiteEau", listOf((round(activite.moyenne * 100.0) / 100.0).toString(), formaterQuantite(ActiviteEau.humiditePour(ActiviteEau.SEUIL_SUR)))))
+        if (!c.agit) return@buildList
+        // Les vitesses viennent de croquettes : un aliment humide a une autre chimie
+        if (activite == null) add(AvisFabrication("conservationHumide"))
+        val sansMesure = teneurs.filter { it.nutriment is NutrientVitam && it.sansPerte > 0.0 && VitesseConservation.pour(it.nutriment.label) == null }
+        if (sansMesure.isNotEmpty()) add(AvisFabrication("conservationSansMesure", listOf(sansMesure.joinToString { nomTraduitNutriment(it.nutriment) }), alerte = false))
     }
 
     private fun avisProduit(
@@ -543,6 +589,12 @@ class FabricantAliment(private val equationRepository: EquationSource) {
                 add(AvisFabrication("f0Insuffisant", listOf(formaterQuantite(profil.f0))))
             if (procede.etapes.any { it.type == TypeEtape.PASTEURISATION } && profil.p70 < ProfilThermique.P70_REPERE)
                 add(AvisFabrication("p70Insuffisant", listOf(formaterQuantite(profil.p70))))
+            procede.etapes.forEachIndexed { i, e ->
+                if (e.type != TypeEtape.CONGELATION) return@forEachIndexed
+                val sortie = profil.temperatureSortie(i)
+                if (!e.gele) add(AvisFabrication("congelationTiede", listOf((i + 1).toString(), formaterQuantite(MILIEU_CONGELATION_MAX))))
+                else if (sortie > cibleCongelation(e.consigne) + 0.5) add(AvisFabrication("congelationIncomplete", listOf((i + 1).toString(), formaterQuantite(sortie))))
+            }
             // Sans stérilisation, des spores survivent : elles germent si le cœur reste tiède
             if (procede.etapes.any { it.type == TypeEtape.PASTEURISATION } && procede.etapes.none { it.type == TypeEtape.STERILISATION }) {
                 val fin = profil.points.last().produit

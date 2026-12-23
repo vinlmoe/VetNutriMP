@@ -38,24 +38,22 @@ fun compositionThermique(aliment: AlimentEv): CompositionProduit? {
 
 /**
  * Chaleur échangée à chaque étape, par conservation de l'énergie : ce qui sort (produit et vapeur)
- * moins ce qui entre (produit et matières ajoutées, prises à la température initiale). Null pour une
- * étape qui gèle le produit : la chaleur de congélation n'est pas calculée.
+ * moins ce qui entre (produit et matières ajoutées, prises à la température initiale). La glace qui se
+ * forme dégage de la chaleur ([enthalpie]). Null pour une étape de congélation qui finit avant que le
+ * cœur ait gelé : la part déjà prise en glace n'est pas connue.
  *
  * [composition] : produit fini ; seule son humidité change d'une étape à l'autre.
  */
 fun bilanChaleur(profil: ProfilThermique, bilan: List<BilanMatiere>, composition: CompositionProduit, temperatureInitiale: Double): List<ChaleurEtape?> {
     /** Chaleur contenue (kJ) dans [masse] kg à [humidite] %, comptée depuis 0 °C. */
-    fun contenue(masse: Double, humidite: Double, temperature: Double): Double {
-        val p = proprietesThermiques(composition.avecHumidite(humidite), temperature / 2.0) ?: return 0.0
-        return masse * p.chaleurMassique / 1000.0 * temperature
-    }
+    fun contenue(masse: Double, humidite: Double, temperature: Double): Double = masse * enthalpie(composition.avecHumidite(humidite), temperature)
     val eauSeule = CompositionProduit(100.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-    fun eau(masse: Double, temperature: Double) = masse * proprietesThermiques(eauSeule, temperature / 2.0)!!.chaleurMassique / 1000.0 * temperature
+    fun eau(masse: Double, temperature: Double) = if (masse == 0.0) 0.0 else masse * enthalpie(eauSeule, temperature.coerceAtLeast(0.0))
 
     return bilan.mapIndexed { i, b ->
         val debut = (if (i > 0) temperatureApresFiliere(profil, bilan, i - 1) else null) ?: profil.temperatureMoyenne(i, sortie = false)
         val fin = profil.temperatureMoyenne(i, sortie = true)
-        if (debut < 0.0 || fin < 0.0) return@mapIndexed null
+        if (profil.etapes[i].gele && profil.temperatureSortie(i) > POINT_CONGELATION - 1.0) return@mapIndexed null
         val ajouts = b.entrees.sumOf { contenue(it.masse, if (it.masse > 0.0) 100.0 * it.eau / it.masse else 0.0, temperatureInitiale) } + eau(b.eauAjoutee, temperatureInitiale)
         val avant = bilan.getOrNull(i - 1)?.let { contenue(it.masse, it.humidite, debut) } ?: 0.0
         // À la filière, l'eau s'évapore après l'étape, avec la chaleur du produit : rien à fournir de plus

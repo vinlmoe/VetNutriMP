@@ -171,4 +171,37 @@ class ValidationThermiqueTest {
             assertEquals(mesure, perte(n, granules), 5.0, n.label)
         }
     }
+
+    /**
+     * Mooney (2016) : croquettes extrudées à 90 °C au plus, séchées 20 min à 104 °C ou 12 min à 127 °C.
+     * Reste de chaque vitamine, teneur au séchoir sur teneur visée. Les pertes d'extrusion retenues
+     * viennent d'essais plus chauds (100 à 180 °C) : pour une extrusion douce, elles sont trop fortes.
+     */
+    @Test
+    fun croquettesExtrudeesDoucement_pertesSurestimees() {
+        val type = procedeType(ProcedeType.CROQUETTES)
+        val doux = simulerProcede(type.copy(etapes = type.etapes.map {
+            when (it.type) {
+                TypeEtape.PRECONDITIONNEMENT -> it.copy(consigne = 97.5)
+                TypeEtape.EXTRUSION -> it.copy(consigne = 90.0)
+                TypeEtape.SECHAGE -> it.copy(consigne = 104.0, duree = 20.0)
+                else -> it
+            }
+        }))
+        fun reste(n: NutrientVitam) = 100.0 - perte(n, doux)
+        // Dans l'intervalle mesuré, à cinq points près
+        assertTrue(reste(NutrientVitam.VITD) in 63.0..89.0, "D ${reste(NutrientVitam.VITD)}")
+        assertTrue(reste(NutrientVitam.VITB9) in 73.0..96.0, "B9 ${reste(NutrientVitam.VITB9)}")
+        assertTrue(reste(NutrientVitam.VITE) in 70.0..92.0, "E ${reste(NutrientVitam.VITE)}")
+        // Vitamine A : 71 % retrouvés ; thiamine : 89 à 94 %. Le calcul perd 20 à 30 points de trop
+        assertTrue(71.0 - reste(NutrientVitam.VITA) in 5.0..25.0, "A ${reste(NutrientVitam.VITA)}")
+        assertTrue(89.0 - reste(NutrientVitam.VITB1) in 10.0..30.0, "B1 ${reste(NutrientVitam.VITB1)}")
+    }
+
+    /** Bianchini et al. (2014) : cinq réductions de salmonelles dès 60,6 °C à l'extrudeuse. Le calcul en compte moins : il est prudent. */
+    @Test
+    fun salmonelles_extrusionJamaisSurestimee() {
+        val essai = simulerProcede(ProcedeFabrication(60.6, listOf(EtapeFabrication(type = TypeEtape.EXTRUSION, consigne = 60.6, duree = 1.0))))
+        assertTrue(AnalyseBacteries.analyser(essai, listOf(28.0)).germes.first { it.germe == GermeCible.SALMONELLA }.total < 5.0)
+    }
 }

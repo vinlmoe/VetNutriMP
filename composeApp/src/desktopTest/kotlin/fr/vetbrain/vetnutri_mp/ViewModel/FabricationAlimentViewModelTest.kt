@@ -7,6 +7,7 @@ import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Data.ApiEnvelope
 import fr.vetbrain.vetnutri_mp.Data.BiblioRef
 import fr.vetbrain.vetnutri_mp.Data.Equation
+import fr.vetbrain.vetnutri_mp.Data.EtapeFabrication
 import fr.vetbrain.vetnutri_mp.Data.FiabiliteCinetique
 import fr.vetbrain.vetnutri_mp.Data.MesureTemperature
 import fr.vetbrain.vetnutri_mp.Data.ModeFormule
@@ -320,5 +321,33 @@ class FabricationAlimentViewModelTest {
         assertTrue("<a href='https://asas.confex.com/" in html)
         val octets = ByteArrayOutputStream().also { PdfRendererBuilder().withHtmlContent(html, null).toStream(it).run() }.toByteArray()
         assertEquals("%PDF", octets.decodeToString(0, 4))
+    }
+
+    @Test
+    fun conservationEtBacteries_duReglageAuxExports() = runBlocking<Unit> {
+        installer()
+        val vm = viewModel()
+        vm.preparer()
+        vm.modifier { it.copy(conservation = it.conservation.copy(mois = Double.NaN)) }
+        assertEquals(1, vm.problemes().size)
+        vm.modifier { it.copy(conservation = it.conservation.copy(mois = 12.0, temperature = 35.0)) }
+        vm.lancerCalcul()
+        val r = attendre(vm.resultat)
+        assertTrue(r.teneurs.first { it.nutriment == NutrientVitam.VITB1 }.retentionConservation < 0.8)
+        val p = vm.parametres.value
+        // Avec ou sans formule à jour, le même procédé donne la même réduction
+        val profil = simulerProcede(p.procede)
+        assertEquals(r.bacteries, vm.bacteries(p, profil, r))
+        assertEquals(r.bacteries.germes.map { it.total > 7.0 }, vm.bacteries(p, profil, null).germes.map { it.total > 7.0 })
+        val csv = vm.csvFabrication()
+        listOf("bacterie;", "avertissement", "fin_de_conservation_100g").forEach { assertTrue(it in csv, it) }
+    }
+
+    @Test
+    fun congelation_tempsReprisDeLEmballage() = runBlocking<Unit> {
+        val vm = viewModel()
+        vm.modifier { it.copy(procede = it.procede.copy(etapes = listOf(EtapeFabrication("g", TypeEtape.CONGELATION, consigne = -30.0, duree = 240.0, inertie = 5.0)))) }
+        vm.reglerPenetration(mapOf("g" to Penetration(30.0, 1.5, 168.04)))
+        assertEquals(168.0, vm.parametres.value.procede.etapes.single().tempsCongelation)
     }
 }

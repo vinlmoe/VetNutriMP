@@ -62,6 +62,58 @@ private val CONSTITUANTS = listOf(
         Constituant(doubleArrayOf(3.2962e-1, 1.4011e-3, -2.9069e-6), doubleArrayOf(2423.8, -0.28063, 0.0), doubleArrayOf(1092.6, 1.8896, -3.6817e-3))
 )
 
+/** Glace : mêmes auteurs, mêmes formes. */
+private val GLACE = Constituant(doubleArrayOf(2.2196, -6.2489e-3, 1.0154e-4), doubleArrayOf(916.89, -0.13071, 0.0), doubleArrayOf(2062.3, 6.0769, 0.0))
+
+/** Température (°C) où une viande commence à geler ; une recette plus salée gèle plus bas. */
+const val POINT_CONGELATION = -1.7
+
+/** Chaleur (kJ/kg) dégagée par l'eau qui gèle. */
+const val CHALEUR_GLACE = 333.6
+
+/** Eau que les protéines retiennent et qui ne gèle pas (kg par kg de protéines). */
+private const val EAU_LIEE = 0.4
+
+/** Part de la masse du produit changée en glace à [temperature] °C : loi de Raoult, eau liée aux protéines déduite. */
+fun partGlace(composition: CompositionProduit, temperature: Double): Double {
+    if (!composition.valable || temperature >= POINT_CONGELATION) return 0.0
+    val libre = (composition.eau - EAU_LIEE * composition.proteines) / composition.parts.sum()
+    return (libre * (1.0 - POINT_CONGELATION / temperature)).coerceAtLeast(0.0)
+}
+
+/**
+ * Propriétés d'un aliment congelé. La glace forme un réseau continu qui conduit la chaleur, le
+ * reste y est dispersé (Maxwell-Eucken) ; la chaleur massique ne compte pas la glace qui se forme.
+ */
+fun proprietesCongelees(composition: CompositionProduit, temperature: Double): ProprietesThermiques? {
+    if (!composition.valable || !temperature.isFinite()) return null
+    val t = temperature.coerceIn(-40.0, POINT_CONGELATION)
+    fun valeur(c: DoubleArray) = c[0] + c[1] * t + c[2] * t * t
+    val glace = partGlace(composition, t)
+    val somme = composition.parts.sum()
+    val masses = composition.parts.mapIndexed { i, p -> p / somme - if (i == 0) glace else 0.0 }
+    val volumes = masses.indices.map { masses[it] / valeur(CONSTITUANTS[it].masseVolumique) }
+    val reste = volumes.sum()
+    val volume = reste + glace / valeur(GLACE.masseVolumique)
+    val dispersee = volumes.indices.sumOf { volumes[it] / reste * valeur(CONSTITUANTS[it].conductivite) }
+    val glacePure = valeur(GLACE.conductivite)
+    val part = reste / volume
+    return ProprietesThermiques(
+            conductivite = if (glace <= 0.0) dispersee
+            else glacePure * (2 * glacePure + dispersee - 2 * part * (glacePure - dispersee)) / (2 * glacePure + dispersee + part * (glacePure - dispersee)),
+            masseVolumique = 1.0 / volume,
+            chaleurMassique = masses.indices.sumOf { masses[it] * valeur(CONSTITUANTS[it].chaleurMassique) } + glace * valeur(GLACE.chaleurMassique)
+    )
+}
+
+/** Chaleur contenue (kJ/kg) comptée depuis 0 °C ; sous le point de congélation, la glace formée est déduite. */
+fun enthalpie(composition: CompositionProduit, temperature: Double): Double {
+    fun sensible(t: Double) = (proprietesThermiques(composition, t / 2.0)?.chaleurMassique ?: 0.0) / 1000.0 * t
+    if (temperature >= POINT_CONGELATION) return sensible(temperature)
+    val gele = proprietesCongelees(composition, (temperature + POINT_CONGELATION) / 2.0) ?: return 0.0
+    return sensible(POINT_CONGELATION) + gele.chaleurMassique / 1000.0 * (temperature - POINT_CONGELATION) - CHALEUR_GLACE * partGlace(composition, temperature)
+}
+
 /**
  * Propriétés d'un aliment non congelé d'après sa composition : la chaleur massique est la moyenne
  * des constituants selon leur masse, la conductivité selon leur volume. Null si la composition

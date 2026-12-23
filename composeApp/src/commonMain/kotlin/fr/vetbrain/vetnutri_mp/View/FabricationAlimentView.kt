@@ -437,7 +437,9 @@ private fun CarteEtape(
                         ChampMesure(translate("fabrication.humiditeSortie"), e.humiditeSortie, cle, Modifier.weight(1f), facultatif = true,
                                 invalide = ErreurEtape.HUMIDITE in erreurs) { v -> modifier { it.copy(humiditeSortie = v) } }
                 }
-                Aide(translate("fabrication.inertieAide"))
+                if (e.gele) ChampMesure(translate("fabrication.tempsCongelation"), e.tempsCongelation, cle, Modifier.fillMaxWidth(), facultatif = true,
+                        invalide = ErreurEtape.CONGELATION in erreurs) { v -> modifier { it.copy(tempsCongelation = v) } }
+                Aide(translate(if (e.gele) "fabrication.congelationAide" else "fabrication.inertieAide"))
                 OutilsPenetration(viewModel, e, cle)
                 erreurs.forEach { Text(translate("fabrication.erreurEtape.${it.name}"), fontSize = 11.sp, color = MaterialTheme.colors.error) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -555,6 +557,9 @@ private fun OngletOptionsFabrication(viewModel: FabricationAlimentViewModel, p: 
         }
     }
     Aide(translate("fabrication.margeAide"))
+    Divider()
+
+    ReglageConservation(viewModel, p, revision)
     Divider()
 
     TitreSection(translate("fabrication.energieTitre"))

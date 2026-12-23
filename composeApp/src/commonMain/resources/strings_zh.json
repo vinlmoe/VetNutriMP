@@ -493,6 +493,8 @@
         "terms.point_informative": "• 计算、分析、参考资料和建议仅作为决策辅助信息提供。",
         "terms.point_no_medical": "• VetNutri MP 不能替代临床检查、诊断、动物随访或兽医的专业判断。",
         "terms.point_responsibility": "• 用户对数据录入、结果核验以及所采取的营养决策承担全部责任。",
+        "terms.point_free": "• VetNutri 是免费、可自由使用的工具，按现状提供，不作任何保证。在法律允许的最大范围内，出版方和作者对使用本工具造成的任何损害不承担责任。",
+        "terms.point_educational": "• 食品制作计算（加热、细菌、储存、法规目标）仅用于教学，不能证明食品是安全的。",
         "terms.point_confidential": "• 输入的数据默认存储在本地，不会自动传输给 VetBrain。",
         "terms.point_data_export": "• 任何导出、备份、文件共享、二维码共享或第三方服务使用均由用户自行负责。",
         "terms.point_privacy_policy": "• 完整隐私政策见 https://vetbrain.fr/index.php/politique-de-confidentialite/。",
