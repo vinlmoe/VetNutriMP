@@ -28,7 +28,9 @@ use InvalidArgumentException;
  *  - csrf : vrai par défaut ; pour toute méthode autre que GET, l'en-tête
  *           X-CSRF-Token doit égaler le jeton de la session. À mettre à false
  *           seulement pour les routes publiques listées dans la spécification
- *           (register, login, verify-email, password/forgot, password/reset).
+ *           (register, login, verify-email, password/forgot, password/reset) ;
+ *  - externe : faux par défaut ; vrai pour le retour d'un fournisseur d'identité (formulaire
+ *           POST d'un autre site, voir Route::$externe), jamais pour une autre route.
  */
 final class Router
 {
@@ -43,37 +45,37 @@ final class Router
     /** @var list<Route> */
     private array $routes = [];
 
-    /** @param array{auth?: string, csrf?: bool} $options */
+    /** @param array{auth?: string, csrf?: bool, externe?: bool} $options */
     public function get(string $motif, callable $handler, array $options = []): void
     {
         $this->add('GET', $motif, $handler, $options);
     }
 
-    /** @param array{auth?: string, csrf?: bool} $options */
+    /** @param array{auth?: string, csrf?: bool, externe?: bool} $options */
     public function post(string $motif, callable $handler, array $options = []): void
     {
         $this->add('POST', $motif, $handler, $options);
     }
 
-    /** @param array{auth?: string, csrf?: bool} $options */
+    /** @param array{auth?: string, csrf?: bool, externe?: bool} $options */
     public function put(string $motif, callable $handler, array $options = []): void
     {
         $this->add('PUT', $motif, $handler, $options);
     }
 
-    /** @param array{auth?: string, csrf?: bool} $options */
+    /** @param array{auth?: string, csrf?: bool, externe?: bool} $options */
     public function patch(string $motif, callable $handler, array $options = []): void
     {
         $this->add('PATCH', $motif, $handler, $options);
     }
 
-    /** @param array{auth?: string, csrf?: bool} $options */
+    /** @param array{auth?: string, csrf?: bool, externe?: bool} $options */
     public function delete(string $motif, callable $handler, array $options = []): void
     {
         $this->add('DELETE', $motif, $handler, $options);
     }
 
-    /** @param array{auth?: string, csrf?: bool} $options */
+    /** @param array{auth?: string, csrf?: bool, externe?: bool} $options */
     public function add(string $methode, string $motif, callable $handler, array $options = []): void
     {
         $methode = strtoupper($methode);
@@ -115,6 +117,7 @@ final class Router
             Closure::fromCallable($handler),
             $auth,
             (bool) ($options['csrf'] ?? true),
+            (bool) ($options['externe'] ?? false),
         );
     }
 

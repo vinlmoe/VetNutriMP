@@ -224,6 +224,17 @@ final class Request
     }
 
     /**
+     * Champs d'un formulaire urlencoded (retour d'un fournisseur d'identité), chaînes seulement.
+     *
+     * @return array<string, string>
+     */
+    public function form(): array
+    {
+        parse_str($this->body, $champs);
+        return array_filter($champs, static fn (mixed $v, mixed $k): bool => is_string($k) && is_string($v), ARRAY_FILTER_USE_BOTH);
+    }
+
+    /**
      * Corps JSON décodé (objet). Corps vide : tableau vide. Corps invalide : 400.
      *
      * @return array<string, mixed>

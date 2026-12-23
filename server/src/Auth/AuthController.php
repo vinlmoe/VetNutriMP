@@ -463,7 +463,7 @@ final class AuthController
      *
      * @return array<string, mixed>
      */
-    private static function profil(App $app, User $user, Session $session): array
+    public static function profil(App $app, User $user, Session $session): array
     {
         return [
             'user' => $user->toArray(),
@@ -534,8 +534,12 @@ final class AuthController
         $limiteur->recordTotpSuccess($user->id);
     }
 
-    private static function exigerMotDePasse(Request $req, App $app, User $user): void
+    public static function exigerMotDePasse(Request $req, App $app, User $user): void
     {
+        if ($user->passwordHash === null) {
+            // Compte créé par Google ou Apple : la preuve d'identité par mot de passe n'existe pas encore.
+            throw ApiException::forbidden('password_not_set', 'Ce compte se connecte par Google ou Apple et n\'a pas de mot de passe : définissez-en un (« Mot de passe oublié » sur l\'écran de connexion), puis recommencez.');
+        }
         $motDePasse = (string) $req->rawString('password', true, PasswordHasher::MAX_BYTES);
         $limiteur = $app->rateLimiter();
         // Essai compté avant la vérification (requêtes simultanées), retiré si le mot de passe est bon.
@@ -553,13 +557,13 @@ final class AuthController
      * confirmée, sinon aucun (« Bonjour, ») : avant confirmation, le nom a été
      * choisi par quiconque a saisi l'adresse, peut-être pas son titulaire.
      */
-    private static function nomPourCourriel(User $user): ?string
+    public static function nomPourCourriel(User $user): ?string
     {
         return $user->emailVerifiedAt === null ? null : $user->displayName;
     }
 
     /** Envoie un courriel ; un échec est journalisé (sans adresse) et n'interrompt pas la requête. */
-    private static function envoyer(App $app, Message $message): void
+    public static function envoyer(App $app, Message $message): void
     {
         try {
             $app->mailer()->send($message);

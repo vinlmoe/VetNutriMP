@@ -107,6 +107,28 @@ final class MailTemplates
         ) . self::SIGNATURE);
     }
 
+    /** Courriel d'information : connexion par Google ou Apple ajoutée au compte. */
+    public function externalIdentityLinked(string $to, ?string $nom, string $fournisseur): Message
+    {
+        return new Message($to, 'Connexion par ' . $fournisseur . ' ajoutée — VetNutri', sprintf(
+            "%s\n\nVotre compte VetNutri accepte désormais la connexion par %s.\n\nSi vous n'êtes pas à l'origine de ce changement, retirez-la dans « Mon compte » et changez votre mot de passe (« Mot de passe oublié ») :\n\n%s",
+            self::salutation($nom),
+            $fournisseur,
+            $this->baseUrl . '/connexion'
+        ) . self::SIGNATURE);
+    }
+
+    /** Courriel d'information : connexion par Google ou Apple retirée du compte. */
+    public function externalIdentityUnlinked(string $to, ?string $nom, string $fournisseur): Message
+    {
+        return new Message($to, 'Connexion par ' . $fournisseur . ' retirée — VetNutri', sprintf(
+            "%s\n\nLa connexion par %s vient d'être retirée de votre compte VetNutri.\n\nSi vous n'êtes pas à l'origine de ce changement, changez votre mot de passe (« Mot de passe oublié ») :\n\n%s",
+            self::salutation($nom),
+            $fournisseur,
+            $this->baseUrl . '/connexion'
+        ) . self::SIGNATURE);
+    }
+
     public function totpReset(string $to, ?string $nom): Message
     {
         return new Message($to, 'Double authentification réinitialisée — VetNutri', sprintf(

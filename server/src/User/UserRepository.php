@@ -60,6 +60,63 @@ final class UserRepository
     }
 
     /**
+     * Compte créé par un fournisseur d'identité (Google, Apple) : sans mot de passe, adresse
+     * vérifiée par le fournisseur. Une inscription jamais confirmée (pending_email) avec la même
+     * adresse est remplacée, comme par une nouvelle inscription : la personne qui saisit une
+     * adresse ne garde pas le compte que le titulaire ouvre. Le statut suit ensuite la
+     * confirmation de l'adresse (confirmEmail : clé d'invitation, domaine validé, administrateur).
+     * 409 email_taken si un compte confirmé a déjà l'adresse.
+     */
+    public function createExternal(
+        string $email,
+        string $displayName,
+        string $profession,
+        ?string $ordinalNumber,
+        ?string $invitationId,
+        ?string $school,
+    ): User {
+        $email = self::validerEmail($email);
+        $school = self::validateSchool($school);
+        $displayName = self::validateDisplayName($displayName);
+        if (!in_array($profession, User::PROFESSIONS, true)) {
+            throw ApiException::validation('Profession inconnue.', 'profession');
+        }
+        $ordinalNumber = self::validateOrdinalNumber($ordinalNumber);
+        $id = $this->db->transaction(function () use ($email, $displayName, $profession, $ordinalNumber, $invitationId, $school): string {
+            $this->db->execute(
+                "DELETE FROM users WHERE email_bidx = ? AND status = 'pending_email'",
+                [$this->blindIndex->email($email)]
+            );
+            $id = Uuid::v4();
+            $maintenant = Dates::toDb($this->clock->now());
+            try {
+                $this->db->insert('users', [
+                    'id' => $id,
+                    'email_enc' => $this->cipher->encrypt(null, 'users', 'email_enc', $id, $email),
+                    'email_bidx' => $this->blindIndex->email($email),
+                    'display_name_enc' => $this->cipher->encrypt(null, 'users', 'display_name_enc', $id, $displayName),
+                    'ordinal_number_enc' => $this->cipher->encryptNullable(null, 'users', 'ordinal_number_enc', $id, $ordinalNumber),
+                    'school_enc' => $this->cipher->encryptNullable(null, 'users', 'school_enc', $id, $school),
+                    'profession' => $profession,
+                    'password_hash' => null,
+                    'status' => User::STATUS_PENDING_EMAIL,
+                    'role' => User::ROLE_USER,
+                    'pending_invitation_id' => $invitationId,
+                    'created_at' => $maintenant,
+                    'updated_at' => $maintenant,
+                ]);
+            } catch (\PDOException $e) {
+                if (Database::isDuplicateKey($e)) {
+                    throw ApiException::conflict('email_taken', 'Un compte existe déjà avec cette adresse.');
+                }
+                throw $e;
+            }
+            return $id;
+        });
+        return $this->confirmEmail($id);
+    }
+
+    /**
      * Crée un compte en statut pending_email. Valide les champs (422) et le
      * mot de passe. 409 email_taken si l'adresse existe déjà : le contrôleur
      * d'inscription doit le tester AVANT (findByEmail) et répondre comme si de
@@ -403,10 +460,10 @@ final class UserRepository
      * Après une connexion réussie : date de connexion et, si l'algorithme ou
      * le coût a changé, nouvelle empreinte du mot de passe.
      */
-    public function recordLogin(User $user, string $motDePasse): void
+    public function recordLogin(User $user, ?string $motDePasse): void
     {
         $maintenant = Dates::toDb($this->clock->now());
-        if ($this->passwords->needsRehash($user->passwordHash)) {
+        if ($motDePasse !== null && $user->passwordHash !== null && $this->passwords->needsRehash($user->passwordHash)) {
             $this->db->execute(
                 'UPDATE users SET password_hash = ?, last_login_at = ? WHERE id = ?',
                 [$this->passwords->hash($motDePasse), $maintenant, $user->id]
@@ -643,7 +700,7 @@ final class UserRepository
             (string) $l['status'],
             (string) $l['role'],
             (bool) $l['totp_enabled'],
-            (string) $l['password_hash'],
+            $date($l['password_hash']),
             $date($l['pending_invitation_id']),
             (string) $l['created_at'],
             $date($l['email_verified_at']),

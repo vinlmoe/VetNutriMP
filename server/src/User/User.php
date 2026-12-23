@@ -31,8 +31,11 @@ final class User
         public readonly string $status,
         public readonly string $role,
         public readonly bool $totpEnabled,
-        /** Empreinte du mot de passe : jamais renvoyée au client. */
-        public readonly string $passwordHash,
+        /**
+         * Empreinte du mot de passe : jamais renvoyée au client. Null : compte créé par Google ou
+         * Apple, sans mot de passe tant qu'il n'en définit pas un (« Mot de passe oublié »).
+         */
+        public readonly ?string $passwordHash,
         public readonly ?string $pendingInvitationId,
         public readonly string $createdAt,
         public readonly ?string $emailVerifiedAt,
@@ -94,6 +97,7 @@ final class User
             'status' => $this->status,
             'role' => $this->role,
             'totpEnabled' => $this->totpEnabled,
+            'hasPassword' => $this->passwordHash !== null,
             'createdAt' => Dates::dbToIso($this->createdAt),
             'emailVerifiedAt' => Dates::dbToIso($this->emailVerifiedAt),
             'validatedAt' => Dates::dbToIso($this->validatedAt),

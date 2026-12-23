@@ -20,6 +20,12 @@ final class Route
         public readonly Closure $handler,
         public readonly string $auth,
         public readonly bool $csrf,
+        /**
+         * Retour d'un site tiers (fournisseur d'identité) : formulaire urlencoded et requête
+         * intersite admis (Kernel::controlerOrigineEtType). La route se protège elle-même (état
+         * lié à un cookie du navigateur).
+         */
+        public readonly bool $externe = false,
     ) {
     }
 }
