@@ -1179,6 +1179,8 @@ object LocalizationKeys {
         val FULL_TITLE = "terms.full_title"
         val POINT_CONFIDENTIAL = "terms.point_confidential"
         val POINT_DATA_EXPORT = "terms.point_data_export"
+        val POINT_EDUCATIONAL = "terms.point_educational"
+        val POINT_FREE = "terms.point_free"
         val POINT_INFORMATIVE = "terms.point_informative"
         val POINT_NO_MEDICAL = "terms.point_no_medical"
         val POINT_PRIVACY_POLICY = "terms.point_privacy_policy"

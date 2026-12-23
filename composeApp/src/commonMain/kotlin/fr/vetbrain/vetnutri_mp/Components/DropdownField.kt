@@ -132,7 +132,7 @@ fun <T> DropdownField(
                                                                 Alignment.CenterVertically
                                                 ) {
                                                         // Label fixe (pas d'animation flottante)
-                                                        Text(
+                                                        if (label.isNotBlank()) Text(
                                                                 text = "$label : ",
                                                                 fontSize = labelFontSize,
                                                                 color =
@@ -359,7 +359,7 @@ fun <T> MultiSelectDropdownField(
                                                         verticalAlignment =
                                                                 Alignment.CenterVertically
                                                 ) {
-                                                        Text(
+                                                        if (label.isNotBlank()) Text(
                                                                 text = "$label : ",
                                                                 fontSize = labelFontSize,
                                                                 color =

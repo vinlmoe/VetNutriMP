@@ -385,6 +385,18 @@ internal fun TermsAndConditionsDialog(onAccept: () -> Unit, onDismiss: () -> Uni
                                 )
                                 Text(
                                         text =
+                                                translate(LocalizationKeys.Terms.POINT_FREE),
+                                        style = MaterialTheme.typography.body2,
+                                        modifier = Modifier.padding(bottom = 4.dp)
+                                )
+                                Text(
+                                        text =
+                                                translate(LocalizationKeys.Terms.POINT_EDUCATIONAL),
+                                        style = MaterialTheme.typography.body2,
+                                        modifier = Modifier.padding(bottom = 4.dp)
+                                )
+                                Text(
+                                        text =
                                                 translate(LocalizationKeys.Terms.POINT_CONFIDENTIAL),
                                         style = MaterialTheme.typography.body2,
                                         modifier = Modifier.padding(bottom = 4.dp)

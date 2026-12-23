@@ -184,7 +184,13 @@ class FabricationAlimentTest {
         assertTrue(humide.seuilsManques.isEmpty())
         assertTrue(humide.teneurs.first { it.nutriment == NutrientVitam.VITB1 }.retention < 0.7)
         // F0 suffisant ; le référentiel de test n'a pas d'équation d'aliment complet
-        assertEquals(listOf("equationAbsente"), humide.avis.map { it.cle })
+        assertEquals(listOf("equationAbsente", "vitaminesB9B12Conserve"), humide.avis.map { it.cle })
+        // Une perte saisie pour les deux vitamines : plus rien à signaler
+        val dosees = CinetiqueNutriment.PAR_DEFAUT.map {
+            if (it.nutriment == NutrientVitam.VITB9.label || it.nutriment == NutrientVitam.VITB12.label) it.copy(mode = ModePerte.TOTALE, perteTotale = 50.0) else it
+        }
+        val saisi = fabriquer(configuration(matieres = matieres().map { it.copy(etape = 0) }, procede = ProcedeType.HUMIDE).copy(cinetiques = dosees))
+        assertTrue(saisi.avis.none { it.cle == "vitaminesB9B12Conserve" })
     }
 
     @Test
@@ -221,5 +227,31 @@ class FabricationAlimentTest {
         sansExigence.recette.zip(avec.recette).forEach { (a, b) -> assertEquals(a.part, b.part, 0.01, a.matiere.nom) }
         // Le seuil reste évalué et compté comme non respecté
         assertTrue(avec.seuils.any { it.seuil.nutriment == NutrientVitam.VITD && !it.respecte })
+    }
+
+    @Test
+    fun conservation_lesMinimumsTiennentJusquALaFin() = runTest {
+        val frais = fabriquer(configuration())
+        val garde = fabriquer(configuration().copy(conservation = ConservationProduit(12.0, 35.0)))
+        fun premix(r: ResultatFabrication) = r.recette.first { it.matiere.aliment === premix }.part
+        fun thiamine(r: ResultatFabrication) = r.teneurs.first { it.nutriment == NutrientVitam.VITB1 }
+        // Plus de prémélange, pour que le minimum soit encore couvert au bout de douze mois
+        assertTrue(premix(garde) > premix(frais), "${premix(garde)} / ${premix(frais)}")
+        assertEquals(emptyList(), garde.seuilsManques.map { it.seuil.nutriment.label })
+        val attendu = VitesseConservation.pour(NutrientVitam.VITB1.label)!!.retention(ConservationProduit(12.0, 35.0))
+        assertEquals(attendu, thiamine(garde).retentionConservation, 1e-9)
+        assertEquals(thiamine(garde).valeur * attendu, thiamine(garde).enFinDeConservation, 1e-9)
+        assertTrue(thiamine(garde).enFinDeConservation / garde.energie >= 0.56 / 0.8 / 1000.0 - 1e-6)
+        assertEquals(1.0, thiamine(frais).retentionConservation)
+        // La recette de l'aliment frais, gardée telle quelle, ne tient pas douze mois
+        val recette = matieres().map { m -> m.copy(ciblePct = frais.recette.first { it.matiere.aliment === m.aliment }.part) }
+        val figee = fabriquer(configuration(recette, ModeFormule.RECETTE_FIXE).copy(conservation = ConservationProduit(12.0, 35.0)))
+        assertTrue(NutrientVitam.VITB1 in figee.seuilsManques.map { it.seuil.nutriment })
+        // Les croquettes à 8 % d'eau : activité de l'eau et bactéries sont rendues avec la formule
+        assertTrue(assertNotNull(frais.activiteEau).moyenne in 0.5..0.65)
+        assertEquals(true, frais.bacteries.germes.first { it.germe == GermeCible.SALMONELLA }.atteint)
+        assertEquals(listOf("graisse"), frais.bacteries.matieresPeuTraitees)
+        assertEquals("conservationInvalide", assertFailsWith<FabricationException> { fabriquer(configuration().copy(conservation = ConservationProduit(-1.0))) }.cle)
+        assertEquals("contaminationInvalide", assertFailsWith<FabricationException> { fabriquer(configuration().copy(contaminationDepart = Double.NaN)) }.cle)
     }
 }

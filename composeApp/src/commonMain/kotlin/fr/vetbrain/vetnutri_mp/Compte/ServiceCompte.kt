@@ -19,7 +19,7 @@ import kotlinx.serialization.json.put
  * et à l'acceptation d'une nouvelle version : une page dont le texte est plus ancien que celui du
  * serveur reçoit 409 `terms_outdated`. À changer avec `VetNutri\Legal\Terms::VERSION`.
  */
-const val VERSION_CONDITIONS = "2026-12-22"
+const val VERSION_CONDITIONS = "2026-12-23"
 
 /**
  * Droits du titulaire du compte connecté (RGPD) : export de toutes ses données, suppression du

@@ -30,9 +30,9 @@ Android à part). Room 3 (`androidx.room3`) et `androidx.sqlite` publient mainte
 ## Architecture — couches
 
 ```
-View/          ← Composables @Composable (99 fichiers)
+View/          ← Composables @Composable (110 fichiers)
   ↓
-ViewModel/     ← StateFlow, coroutineScope, logique présentation (26 fichiers)
+ViewModel/     ← StateFlow, coroutineScope, logique présentation (42 fichiers)
   ↓
 Repository/    ← Interfaces + implémentations Room Database* (24 fichiers)
   ↓
@@ -62,7 +62,7 @@ La navigation est manuelle (sans Voyager/Decompose). Les écrans sont décrits d
 
 | Fichier | Rôle |
 |---------|------|
-| `Screen.kt` | 28 destinations (sealed objects) |
+| `Screen.kt` | 30 destinations (sealed objects) |
 | `AppNavController.kt` | État mutable de navigation (`screen`, `selectedXxxId`, etc.) |
 | `AppNavHost.kt` | `when(nav.screen)` — dispatch vers les Composables d'écran |
 | `AppNavModels.kt` | `AppNavModels` (ViewModels) + `AppNavRepositories` (repos directs) |
@@ -158,10 +158,19 @@ fréquents, carte limitée à une combinaison) : moteur pur `Data/SyntheseExplor
 ViewModel après chaque calcul. Écran : configuration repliable à gauche, résultats en onglets Carte /
 Combinaisons / Courbes ; sous 600 dp, onglets Configuration / Résultats.
 
-### Fabrication d'un aliment complet (exploration multiration)
-Second mode de `Screen.MultiRation` (« Fabriquer un aliment complet »). Modèle, sources et limites :
-`docs/FABRICATION_ALIMENT_COMPLET.tex` (à tenir à jour avec les constantes). Moteurs purs : `Data/ProcedeThermique.kt`
-(étapes, température du produit en retard du premier ordre, F0 et P70, cinétiques D / z / perte d'extrusion, procédés
+### Fabrication d'un aliment complet
+Outil à part, `Screen.Fabrication` (icône « Fabrication d'un aliment » de la barre de la liste des animaux). Modèle, sources
+et limites : `docs/FABRICATION_ALIMENT_COMPLET.tex` (à tenir à jour avec les constantes).
+**Écran** : accueil (`View/FabricationAccueilView`, types d'aliments, fabrication en cours, fabrications enregistrées), puis
+atelier en quatre étapes (`EtapeAtelier`, `FabricationAlimentViewModel.etape`, null = accueil ; gardée quand on quitte
+l'écran) : `View/FabricationAlimentView` (en-tête, parcours, barre du bas), `FabricationSaisieView` (animaux, matières,
+procédé), `FabricationResultatsView`. `allerA(RESULTAT)` calcule si la formule manque ou si la saisie a changé ;
+`problemesParEtape` range ce qui manque sous l'étape où le compléter (un contrôle ajouté va dans la bonne étape) ;
+`modifiee` compare la saisie à celle commencée, ouverte ou enregistrée, et toute action qui la remplacerait est confirmée.
+La couleur d'une étape est la température du produit (`teinteChaleur`). Avec l'exploration multiration : seulement
+« Reprendre animaux et aliments » et « Ajouter à l'exploration ».
+Moteurs purs : `Data/ProcedeThermique.kt`
+(étapes, température du produit, F0 et P70 au cœur, cinétiques D / z / perte à l'extrusion et au pressage, procédés
 types, bilan de matière), `Data/FormulationAliment.kt` (seuils pour 1000 kcal, le plus exigeant de la grille ; programme
 linéaire à écarts pénalisés, minimums et maximums avant les optimums ; un seuil hors de portée de tout mélange est
 retiré et signalé), `Data/FabricationAliment.kt` (`FabricantAliment.fabriquer` : point fixe sur l'énergie, produit fini,
@@ -171,6 +180,29 @@ enregistrée : `Data/FabricationEnregistree.kt`, dans `MULTI_RATION_EXPLORATIONS
 (`fabrication.source.<cle>` = ce qu'elle dit, `LectureSource` = ce qui en a été lu). Une constante changée ou ajoutée :
 corriger l'appui, le texte et le document ; ne jamais deviner une donnée bibliographique (champ vide). Une valeur
 modifiée par l'utilisateur perd sa source ; il cite une référence de la bibliographie (`biblioRefId`).
+**Pénétration de la chaleur** : une étape a une `inertie` (τ) et un `retard` (facteur j ; 1 = produit homogène, le
+calcul d'avant ; 2,04 = cœur d'une boîte en conduction). `ReponseThermique` (quatre retards en série, solution exacte)
+suit la conduction complète ; les pertes sont la moyenne de huit couches (`ProfilThermique.lnRetention`), F0 et P70
+restent au cœur. `Data/PenetrationChaleur.kt` : `penetrationEmballage` (dimensions, `CompositionProduit`, départ, consigne,
+`MilieuEchange` = échange en surface, nombre de Biot), `lireMesures`, `calerSurMesures`, `comparerMesures` ; relevés gardés dans `ProcedeFabrication.mesures` / `etapeMesures`, retirés avec leur étape. Écran :
+`View/FabricationPenetrationView.kt`.
+**Chaleur** : `Data/ProprietesThermiques.kt` (Choi et Okos : conductivité, masse volumique, chaleur massique selon la
+composition ; `temperatureApresDetente` : l'eau évaporée à la filière refroidit le produit, `simulerProcede` fait partir
+l'étape d'après de là), `Data/BilanChaleur.kt` (`bilanChaleur` : kWh utiles par étape, null si le cœur sort d'une congélation avant d'être pris ;
+`ResultatFabrication.chaleur`). Un réglage de procédé type vient de `penetrationEmballage` (vérifié par
+`FabricationAlimentViewModelTest`). Avis `refroidissementLent` / `refroidissementIncomplet` : pasteurisation sans
+stérilisation, `ProfilThermique.FROID_*`.
+**Congélation** : `Data/Congelation.kt` (Pham 1986 ; `tempsCongelation`, `CourbeCongelation`), pour une étape `gele`
+(type CONGELATION, milieu à −10 °C ou moins) ; `EtapeFabrication.tempsCongelation` null = estimé de l'inertie.
+**Conservation** : `Data/Conservation.kt` (`ConservationProduit`, `VitesseConservation.PAR_DEFAUT` non modifiable à l'écran,
+`ActiviteEau` GAB) ; minimums jugés à la fin du stockage, maximums sur le produit frais ; 0 mois = sortie d'usine.
+**Bactéries** : `Data/ReductionBacteries.kt` (`GermeCible`, `AnalyseBacteries.analyser` : au cœur, rien sous 55 °C ni sous 20 %
+d'eau ; `atteint` null = on ne sait pas ; objectifs du règlement (UE) n° 142/2011, lu par extraits). `BandeauPedagogique` et le
+texte `fabrication.bacteries.pedagogique` accompagnent tout affichage ou export de sécurité sanitaire. Publications de ces
+calculs : `SourcesThermiques.reperes`.
+**Validation** : `ValidationThermiqueTest` compare le calcul à des essais publiés (six emballages, F0 de boîtes, aliments
+secs). Une constante ou une formule changée s'y vérifie ; ne pas élargir une tolérance sans mettre à jour la section
+« Confrontation à des mesures publiées » du document et les textes `fabrication.source.*` qui citent ces écarts.
 **Pertes saisies** : `CinetiqueNutriment.mode` (`ModePerte` : `CALCULEE`, `TOTALE` répartie comme le calcul, `PAR_ETAPE` par
 identifiant d'étape) ; `retentions` et `courbeRetention` finissent sur la valeur saisie ; `perteModifiable` exclut eau,
 énergie, rapports et sommes. Éditeur commun `View/FabricationPertesView.EditeurPerte` (réglages et crayon des résultats,
@@ -179,7 +211,7 @@ identifiant d'étape) ; `retentions` et `courbeRetention` finissent sur la valeu
 d'`AlimentExcelService`, PDF `DocumentType.FICHE_ALIMENT`), préparé par `preparerExport` sans écrire dans la base ; même
 identifiant d'un export à l'autre. La fiche dit toujours les seuils non respectés et les teneurs partielles.
 `Utils/LinearProgrammingSolver` est partagé avec `RationConstraintAdjuster` : pas de Big-M, tableau recalculé tous les
-40 pivots. Tests : `ProcedeThermiqueTest`, `FabricationAlimentTest`, `FabricationEnregistreeTest`,
+40 pivots. Tests : `ProcedeThermiqueTest`, `PenetrationChaleurTest`, `BilanChaleurTest`, `CongelationTest`, `ConservationTest`, `ReductionBacteriesTest`, `ValidationThermiqueTest`, `FabricationAlimentTest`, `FabricationEnregistreeTest`,
 `SourcesThermiquesTest`, `FabricationAlimentViewModelTest`, `LinearProgrammingSolverTest`.
 
 ### Notation d'examen (analyses croisées)
@@ -1012,6 +1044,10 @@ du bundle iOS (`iosApp/iosApp/` : données et `strings_fr/en/zh.json`) sont rafr
 `syncInitialDataIos` (appelée avant `embedAndSignAppleFrameworkForXcode`). `InitialDataSyncTest` échoue
 si elles divergent : après modification d'une source, lancer `./gradlew :composeApp:syncInitialDataIos`
 et commiter les copies.
+Teneurs livrées, pour 100 g dans l'unité de l'enum du nutriment : acides aminés en g pour 100 g de protéines, `VITA` en UI de
+rétinol seul (µg / 0,3 ; carotène dans `BETACAR`), `ENA` sans les fibres (`CELLULOSE` = fibres totales pour FCEN et Ciqual),
+`VITB9` = folates totaux, `O6` = `AG182` + `AG204`. Un aliment changé prend une nouvelle `lastUpdateDate` et le fichier une nouvelle `version`,
+sinon les bases installées ne le reprennent pas. `ValeursAlimentsInitiauxTest` refuse une colonne qui en recopie une autre.
 
 ### Sauvegarde automatique et exports
 `BackupService` ne refait la sauvegarde périodique que si `temoinDeChangement` a bougé : compteur des écritures

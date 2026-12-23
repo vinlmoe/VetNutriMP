@@ -4,6 +4,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.catch
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository
+import fr.vetbrain.vetnutri_mp.Data.penetrationEmballage
+import fr.vetbrain.vetnutri_mp.Data.compositionThermique
+import fr.vetbrain.vetnutri_mp.Data.MilieuEchange
+import fr.vetbrain.vetnutri_mp.Data.FormeEmballage
+import fr.vetbrain.vetnutri_mp.Data.CompositionProduit
 import fr.vetbrain.vetnutri_mp.Data.TraceConstante
 import fr.vetbrain.vetnutri_mp.Data.SourcesThermiques
 import fr.vetbrain.vetnutri_mp.Data.PublicationThermique
@@ -13,7 +18,9 @@ import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
+import fr.vetbrain.vetnutri_mp.Data.AnalyseBacteries
 import fr.vetbrain.vetnutri_mp.Data.AvisFabrication
+import fr.vetbrain.vetnutri_mp.Data.Calage
 import fr.vetbrain.vetnutri_mp.Data.CinetiqueNutriment
 import fr.vetbrain.vetnutri_mp.Data.ConfigurationFabrication
 import fr.vetbrain.vetnutri_mp.Data.EtapeFabrication
@@ -24,17 +31,20 @@ import fr.vetbrain.vetnutri_mp.Data.FabricationJson
 import fr.vetbrain.vetnutri_mp.Data.FiabiliteCinetique
 import fr.vetbrain.vetnutri_mp.Data.MatierePremiere
 import fr.vetbrain.vetnutri_mp.Data.MatiereSaisie
+import fr.vetbrain.vetnutri_mp.Data.MesureTemperature
 import fr.vetbrain.vetnutri_mp.Data.ModeFormule
 import fr.vetbrain.vetnutri_mp.Data.ModePerte
 import fr.vetbrain.vetnutri_mp.Data.ParametreCinetique
 import fr.vetbrain.vetnutri_mp.Data.ParametresExploration
 import fr.vetbrain.vetnutri_mp.Data.ParametresFabrication
+import fr.vetbrain.vetnutri_mp.Data.Penetration
 import fr.vetbrain.vetnutri_mp.Data.ProcedeFabrication
 import fr.vetbrain.vetnutri_mp.Data.ProcedeType
 import fr.vetbrain.vetnutri_mp.Data.ProfilThermique
 import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
 import fr.vetbrain.vetnutri_mp.Data.ResultatFabrication
 import fr.vetbrain.vetnutri_mp.Data.TypeEtape
+import fr.vetbrain.vetnutri_mp.Data.calerSurMesures
 import fr.vetbrain.vetnutri_mp.Data.erreursEtape
 import fr.vetbrain.vetnutri_mp.Data.etapeProposee
 import fr.vetbrain.vetnutri_mp.Data.grilleExploration
@@ -63,6 +73,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -71,13 +82,28 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.todayIn
+import kotlinx.serialization.SerializationException
 import kotlin.math.round
 import kotlin.time.Clock
 
+/** Les quatre temps de l'atelier, dans l'ordre où ils se remplissent. */
+enum class EtapeAtelier { ANIMAUX, MATIERES, PROCEDE, RESULTAT }
+
+/** Une fabrication enregistrée, telle que l'accueil la montre sans l'ouvrir. */
+data class FabricationResumee(
+        val uuid: String,
+        val nom: String,
+        val espece: Espece?,
+        val nombreMatieres: Int,
+        /** Vide si le procédé enregistré ne se lit pas. */
+        val temperatures: List<Double>,
+        val updatedAt: Long
+)
+
 /**
- * Fabrication d'un aliment complet (écran de l'exploration multiration) : matières premières,
- * procédé, pertes à la chaleur, calcul de la formule et enregistrement du produit fini parmi les
- * aliments. Les calculs sont dans [FabricantAliment] et [simulerProcede].
+ * Fabrication d'un aliment complet : matières premières, procédé, pertes à la chaleur, calcul de la
+ * formule et enregistrement du produit fini parmi les aliments. L'écran s'ouvre sur un accueil
+ * ([etape] null), puis suit les [EtapeAtelier]. Les calculs sont dans [FabricantAliment] et [simulerProcede].
  */
 class FabricationAlimentViewModel(
         private val foodRepository: FoodRepository,
@@ -121,9 +147,24 @@ class FabricationAlimentViewModel(
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
-    private val _fabrications = MutableStateFlow<List<ExplorationEnregistree>>(emptyList())
-    /** Fabrications enregistrées, la plus récente d'abord. */
-    val fabrications: StateFlow<List<ExplorationEnregistree>> = _fabrications.asStateFlow()
+    private val _fabrications = MutableStateFlow<List<FabricationResumee>?>(null)
+    /** Fabrications enregistrées, la plus récente d'abord ; null tant qu'elles ne sont pas lues. */
+    val fabrications: StateFlow<List<FabricationResumee>?> = _fabrications.asStateFlow()
+
+    private val _etape = MutableStateFlow<EtapeAtelier?>(null)
+    /** Étape affichée ; null : l'accueil. Gardée quand on quitte l'écran. */
+    val etape: StateFlow<EtapeAtelier?> = _etape.asStateFlow()
+
+    private val _ouverte = MutableStateFlow(false)
+    /** Une fabrication est commencée ou ouverte : l'accueil propose de la reprendre. */
+    val ouverte: StateFlow<Boolean> = _ouverte.asStateFlow()
+
+    /** Saisie telle qu'elle a été commencée, ouverte ou enregistrée ; null : il n'en reste de copie nulle part. */
+    private val reference = MutableStateFlow<FabricationJson?>(null)
+
+    /** Des changements ne sont pas enregistrés. */
+    val modifiee: StateFlow<Boolean> =
+            combine(_parametres, reference) { p, r -> p.versJson() != r }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val _fabricationCourante = MutableStateFlow<ExplorationEnregistree?>(null)
     val fabricationCourante: StateFlow<ExplorationEnregistree?> = _fabricationCourante.asStateFlow()
@@ -150,18 +191,17 @@ class FabricationAlimentViewModel(
     /** Identifiants donnés aux publications absentes de la bibliographie : les mêmes d'un export à l'autre. */
     private val uuidPublications = mutableMapOf<String, String>()
 
-    /** Tant que rien n'est saisi, les animaux sont ceux de l'exploration. */
-    fun ouvrir(exploration: ParametresExploration) {
-        val p = _parametres.value
-        if (p.animaux.referenceIds.isEmpty() && p.matieres.isEmpty() && exploration.referenceIds.isNotEmpty()) reprendreAnimaux(exploration)
-        charger()
+    /** Lit les référentiels et les fabrications enregistrées. */
+    fun ouvrir() {
+        lire { rechargerListe() }
+        // À part : les référentiels complets sont longs à lire, l'accueil n'en a pas besoin
+        lire { chargerReferences() }
     }
 
-    private fun charger() {
+    private fun lire(lecture: suspend () -> Unit) {
         viewModelScope.launch {
             try {
-                chargerReferences()
-                rechargerListe()
+                lecture()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 _erreur.value = translate("multiration.erreur.lecture", e.message ?: "")
@@ -175,8 +215,59 @@ class FabricationAlimentViewModel(
     }
 
     private suspend fun rechargerListe() {
-        _fabrications.value = explorationRepository.getAllExplorations().filter { FabricationJson.estFabrication(it) }
+        val explorations = explorationRepository.getAllExplorations()
+        _fabrications.value = withContext(AppDispatchers.Default) { explorations.filter { FabricationJson.estFabrication(it) }.map(::resumer) }
     }
+
+    private fun resumer(f: ExplorationEnregistree): FabricationResumee {
+        val json = try {
+            FabricationJson.depuisJson(f.configurationJson)
+        } catch (e: SerializationException) {
+            AppLog.w("FabricationAliment", "fabrication illisible : ${e.message}")
+            null
+        }
+        val procede = json?.versParametres(emptyMap(), emptySet())?.first?.procede
+        return FabricationResumee(f.uuid, f.nom, Espece.entries.firstOrNull { it.name == f.espece }, json?.matieres?.size ?: 0,
+                procede?.let(::temperaturesEtapes).orEmpty(), f.updatedAt)
+    }
+
+    /** Température la plus haute du produit à chaque étape ; vide si le procédé est incomplet. */
+    fun temperaturesEtapes(procede: ProcedeFabrication): List<Double> =
+            simuler(procede)?.let { profil -> profil.etapes.indices.map { profil.temperatureMax(it) } }.orEmpty()
+
+    // --- Accueil et étapes de l'atelier --------------------------------------------------------------
+
+    /** Nouvelle fabrication de ce type ; les animaux de la précédente sont gardés. */
+    fun commencer(type: ProcedeType) {
+        annulerCalcul()
+        effacerErreur()
+        effacerMessage()
+        val p = ParametresFabrication(animaux = _parametres.value.animaux, procede = procedeType(type))
+        _parametres.value = p
+        reference.value = p.versJson()
+        oublierResultat()
+        _fabricationCourante.value = null
+        _ouverte.value = true
+        _etape.value = EtapeAtelier.ANIMAUX
+    }
+
+    /** Affiche une étape ; la dernière calcule la formule si elle manque ou si la saisie a changé. */
+    fun allerA(etape: EtapeAtelier) {
+        _etape.value = etape
+        if (etape == EtapeAtelier.RESULTAT && _parametresDuResultat.value != _parametres.value && problemes().isEmpty()) lancerCalcul()
+    }
+
+    /** Reprend la fabrication en cours là où il reste quelque chose à compléter, sinon à son résultat. */
+    fun reprendre() = allerA(etapeIncomplete() ?: EtapeAtelier.RESULTAT)
+
+    /** Retour à l'accueil : la saisie en cours reste en mémoire. */
+    fun retourAccueil() {
+        _etape.value = null
+    }
+
+    /** Première étape où il manque quelque chose ; null si tout est prêt. */
+    fun etapeIncomplete(p: ParametresFabrication = _parametres.value): EtapeAtelier? =
+            problemesParEtape(p).entries.firstOrNull { it.value.isNotEmpty() }?.key
 
     // --- Saisie ------------------------------------------------------------------------------------
 
@@ -291,11 +382,61 @@ class FabricationAlimentViewModel(
     fun retirerEtape(id: String) = modifier { p ->
         val etapes = p.procede.etapes.filterNot { it.id == id }
         p.copy(
-                procede = p.procede.copy(etapes = etapes),
+                procede = p.procede.copy(etapes = etapes).let { if (it.etapeMesures == id) it.copy(mesures = emptyList(), etapeMesures = null) else it },
                 matieres = p.matieres.map { if (it.etapeId == id) it.copy(etapeId = etapes.firstOrNull()?.id) else it },
                 cinetiques = p.cinetiques.map { if (id in it.pertesEtapes) qualifier(it, it.copy(pertesEtapes = it.pertesEtapes - id)) else it }
         )
     }
+
+    /** Produit présent à une étape ; [calculee] faux : composition d'un aliment courant, faute de formule. */
+    data class ProduitEtape(val composition: CompositionProduit, val calculee: Boolean)
+
+    /** Le produit de la dernière formule calculée, à l'humidité de l'étape [id] ; à défaut, un aliment courant à l'humidité saisie. */
+    fun produitAEtape(id: String): ProduitEtape {
+        val etapes = _parametres.value.procede.etapes
+        val resultat = _resultat.value
+        val rangCalcule = resultat?.configuration?.procede?.etapes?.indexOfFirst { it.id == id } ?: -1
+        val calculee = if (rangCalcule >= 0) resultat?.produit?.let(::compositionThermique) else null
+        val humidite = if (calculee != null) resultat?.bilan?.getOrNull(rangCalcule)?.humidite
+        else etapes.take(etapes.indexOfFirst { it.id == id } + 1).lastOrNull { it.humiditeSortie != null }?.humiditeSortie
+        val composition = calculee ?: if (humidite != null && humidite < HUMIDITE_SEC) CompositionProduit.CROQUETTE else CompositionProduit.HUMIDE
+        return ProduitEtape(humidite?.takeIf { it.isFinite() && it in 0.0..99.0 }?.let(composition::avecHumidite) ?: composition, calculee != null)
+    }
+
+    /** Inertie et retard de l'étape [id] d'après l'emballage ; null si une saisie manque. */
+    fun penetrationEtape(id: String, forme: FormeEmballage, dimensions: List<Double>, composition: CompositionProduit, milieu: MilieuEchange): Penetration? {
+        val etapes = _parametres.value.procede.etapes
+        val rang = etapes.indexOfFirst { it.id == id }
+        val etape = etapes.getOrNull(rang) ?: return null
+        // Le produit arrive à la température où l'étape d'avant tend à l'amener
+        val depart = etapes.getOrNull(rang - 1)?.consigne ?: _parametres.value.procede.temperatureInitiale
+        return penetrationEmballage(forme, dimensions, composition, depart, etape.consigne, milieu)
+    }
+
+    /** Reporte sur des étapes (par identifiant) l'inertie et le retard d'un emballage. */
+    fun reglerPenetration(reglages: Map<String, Penetration>) {
+        modifierEtapes { etapes ->
+            etapes.map { e ->
+                reglages[e.id]?.let {
+                    e.copy(inertie = round(it.inertie * 10.0) / 10.0, retard = round(it.retard * 100.0) / 100.0,
+                            tempsCongelation = it.congelation?.let { t -> round(t * 10.0) / 10.0 } ?: e.tempsCongelation)
+                } ?: e
+            }
+        }
+        _revision.update { it + 1 }
+    }
+
+    /** Réglage de l'étape d'après des températures relevées au cœur ; rien ne change avant [appliquerCalage]. */
+    fun caler(id: String, mesures: List<MesureTemperature>): Calage? = calerSurMesures(_parametres.value.procede, id, mesures)
+
+    fun appliquerCalage(calage: Calage) {
+        modifier { it.copy(procede = calage.procede) }
+        _revision.update { it + 1 }
+        _message.value = translate("fabrication.message.calage")
+    }
+
+    /** Retire les relevés ; l'inertie et le retard qu'ils ont donnés restent. */
+    fun retirerMesures() = modifier { it.copy(procede = it.procede.copy(mesures = emptyList(), etapeMesures = null)) }
 
     private fun modifierEtapes(transformation: (List<EtapeFabrication>) -> List<EtapeFabrication>) =
             modifier { it.copy(procede = it.procede.copy(etapes = transformation(it.procede.etapes))) }
@@ -306,6 +447,12 @@ class FabricationAlimentViewModel(
 
     /** Avis du procédé seul (stérilisation, pasteurisation), sans attendre la formule. */
     fun avisProcede(p: ParametresFabrication, profil: ProfilThermique): List<AvisFabrication> = FabricantAliment.avisProcede(p.procede, profil)
+
+    /** Bactéries : avec la formule calculée si elle est à jour, sinon d'après le seul procédé saisi. */
+    fun bacteries(p: ParametresFabrication, profil: ProfilThermique, resultat: ResultatFabrication?): AnalyseBacteries =
+            resultat?.takeIf { it.configuration.procede == p.procede && it.configuration.contaminationDepart == p.contaminationDepart }?.bacteries
+                    ?: AnalyseBacteries.analyser(profil, AnalyseBacteries.humidites(p.procede.etapes, null),
+                            p.matieres.map { (it.aliment.nom ?: it.aliment.uuid) to p.rangEtape(it) }, p.contaminationDepart.takeIf { it.isFinite() } ?: AnalyseBacteries.CONTAMINATION_PROPOSEE)
 
     // --- Cinétiques --------------------------------------------------------------------------------
 
@@ -338,7 +485,7 @@ class FabricationAlimentViewModel(
         val active = cinetique.copy(active = true)
         // Aucune perte pour un nutriment déjà considéré comme stable : rien à retenir
         val utile = (active.perteTotale ?: 0.0) > 0.0 || active.pertesEtapes.values.any { it > 0.0 } ||
-                (active.mode != ModePerte.TOTALE && (active.dReference != null || active.perteExtrusion > 0.0))
+                (active.mode != ModePerte.TOTALE && (active.dReference != null || active.perteExtrusion > 0.0 || active.pertePressage > 0.0))
         modifier { p ->
             when {
                 p.cinetiques.any { it.nutriment == active.nutriment } ->
@@ -382,9 +529,12 @@ class FabricationAlimentViewModel(
         val bibliographie = biblioRefRepository.getAllBiblioRefs().first()
         val traces = traces(p, bibliographie)
         var ajoutees = 0
-        val publiees = SourcesThermiques.parPublication(traces).map { (publication, appuis) ->
+        val conservation = if (p.conservation.agit) SourcesThermiques.CONSERVATION else emptyList()
+        val parPublication = (SourcesThermiques.parPublication(traces).mapValues { (_, l) -> l.map { it.second } }.toList() + conservation.map { it.publication to listOf(it) })
+                .groupBy({ it.first }, { it.second }).mapValues { it.value.flatten() }
+        val publiees = parPublication.map { (publication, appuis) ->
             dansLaBibliographie(publication, bibliographie) ?: publication.versBiblioRef(uuidPublications.getOrPut(publication.id) { genUUID() },
-                    appuis.map { it.second }.distinct().joinToString(" ") { translate("fabrication.source.${it.cle}") }
+                    appuis.distinct().joinToString(" ") { translate("fabrication.source.${it.cle}") }
             ).also {
                 if (enregistrer) biblioRefRepository.insertBiblioRef(it)
                 ajoutees++
@@ -408,18 +558,35 @@ class FabricationAlimentViewModel(
     // --- Calcul ------------------------------------------------------------------------------------
 
     /** Ce qui empêche de lancer le calcul (vide = prêt). */
-    fun problemes(p: ParametresFabrication = _parametres.value): List<String> = buildList {
+    fun problemes(p: ParametresFabrication = _parametres.value): List<String> = problemesParEtape(p).values.flatten()
+
+    /** Ce qui manque, rangé par étape où le compléter. */
+    fun problemesParEtape(p: ParametresFabrication = _parametres.value): Map<EtapeAtelier, List<String>> = linkedMapOf(
+            EtapeAtelier.ANIMAUX to problemesAnimaux(p),
+            EtapeAtelier.MATIERES to problemesMatieres(p),
+            EtapeAtelier.PROCEDE to problemesProcede(p),
+            EtapeAtelier.RESULTAT to if (p.contaminationDepart.isFinite()) emptyList() else listOf(translate("fabrication.erreur.contaminationInvalide"))
+    )
+
+    private fun problemesAnimaux(p: ParametresFabrication): List<String> = buildList {
         if (p.animaux.referenceIds.isEmpty()) add(translate("multiration.probleme.referentiel", p.animaux.espece.translateEnum().lowercase()))
         val (poids, k) = grilleExploration(p.animaux)
         if (poids == null) add(translate("multiration.probleme.poids"))
         if (k == null) add(translate("multiration.probleme.k"))
-        if (p.matieres.isEmpty()) add(translate("fabrication.erreur.sansMatiere"))
-        val invalides = p.matieres.filter { !it.valable }
-        if (invalides.isNotEmpty()) add(translate("fabrication.erreur.bornesInvalides", invalides.joinToString { it.aliment.nom ?: it.aliment.uuid }))
+    }
+
+    private fun problemesProcede(p: ParametresFabrication): List<String> = buildList {
         if (p.procede.etapes.isEmpty()) add(translate("fabrication.erreur.sansEtape"))
         else if (!p.procede.temperatureInitiale.isFinite() || p.procede.etapes.any { erreursEtape(it).isNotEmpty() }) add(translate("fabrication.erreur.etapeInvalide"))
         val cinetiques = p.cinetiques.filter { it.active && !it.valable }
         if (cinetiques.isNotEmpty()) add(translate("fabrication.erreur.cinetiqueInvalide", cinetiques.joinToString { nomNutrimentDe(it.nutriment) }))
+        if (!p.conservation.valable) add(translate("fabrication.erreur.conservationInvalide"))
+    }
+
+    private fun problemesMatieres(p: ParametresFabrication): List<String> = buildList {
+        if (p.matieres.isEmpty()) add(translate("fabrication.erreur.sansMatiere"))
+        val invalides = p.matieres.filter { !it.valable }
+        if (invalides.isNotEmpty()) add(translate("fabrication.erreur.bornesInvalides", invalides.joinToString { it.aliment.nom ?: it.aliment.uuid }))
         if (!p.tailleLot.isFinite() || p.tailleLot <= 0.0) add(translate("fabrication.erreur.lotInvalide"))
         if (!p.margeSecurite.isFinite() || p.margeSecurite < 0.0) add(translate("fabrication.erreur.margeInvalide"))
         if (p.matieres.isNotEmpty() && invalides.isEmpty()) when (p.mode) {
@@ -467,7 +634,9 @@ class FabricationAlimentViewModel(
                                     margeSecurite = p.margeSecurite,
                                     tailleLot = p.tailleLot,
                                     besoinsIgnores = p.animaux.besoinsIgnores,
-                                    ignorerOptimax = p.animaux.ignorerOptimax
+                                    ignorerOptimax = p.animaux.ignorerOptimax,
+                                    conservation = p.conservation,
+                                    contaminationDepart = p.contaminationDepart
                             )
                     )
                 }
@@ -509,7 +678,6 @@ class FabricationAlimentViewModel(
             try {
                 val aliment = alimentFini(r, genUUID(), nomPropre, avecPartielles, if (citerPublications) publicationsCitees(p).first else emptyList())
                 foodRepository.insertFood(aliment)
-                _message.value = translate("fabrication.message.alimentEnregistre", nomPropre)
                 _alimentEnregistre.value = aliment
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
@@ -591,6 +759,7 @@ class FabricationAlimentViewModel(
         viewModelScope.launch {
             try {
                 explorationRepository.saveExploration(fabrication)
+                reference.value = p.versJson()
                 _fabricationCourante.value = fabrication
                 _message.value = translate("fabrication.message.enregistree", nomPropre)
                 rechargerListe()
@@ -610,12 +779,16 @@ class FabricationAlimentViewModel(
                 val aliments = foodRepository.getFoodsByUuids(json.matieres.map { it.alimentId }.distinct())
                 val (parametres, referencesPerdues, alimentsPerdus) = json.versParametres(aliments, _references.value.map { it.uuid }.toSet())
                 annulerCalcul()
+                effacerErreur()
+                effacerMessage()
                 _parametres.value = parametres
+                reference.value = parametres.versJson()
                 oublierResultat()
                 _fabricationCourante.value = fabrication
-                _message.value = translate("fabrication.message.chargee", fabrication.nom) +
-                        if (referencesPerdues + alimentsPerdus == 0) ""
-                        else " " + translate("fabrication.message.introuvables", referencesPerdues.toString(), alimentsPerdus.toString())
+                _ouverte.value = true
+                reprendre()
+                if (referencesPerdues + alimentsPerdus > 0)
+                    _erreur.value = translate("fabrication.message.introuvables", referencesPerdues.toString(), alimentsPerdus.toString())
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 _erreur.value = translate("multiration.erreur.chargement", e.message ?: "")
@@ -627,20 +800,18 @@ class FabricationAlimentViewModel(
         viewModelScope.launch {
             try {
                 explorationRepository.deleteExploration(uuid)
-                if (_fabricationCourante.value?.uuid == uuid) _fabricationCourante.value = null
+                if (_fabricationCourante.value?.uuid == uuid) {
+                    // Ouverte avec des changements : ils restent à l'écran, à enregistrer sous un nouveau nom
+                    _ouverte.value = modifiee.value
+                    reference.value = null
+                    _fabricationCourante.value = null
+                }
                 rechargerListe()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 _erreur.value = translate("multiration.erreur.suppression", e.message ?: "")
             }
         }
-    }
-
-    fun nouvelleFabrication() {
-        annulerCalcul()
-        _parametres.value = ParametresFabrication(animaux = _parametres.value.animaux)
-        oublierResultat()
-        _fabricationCourante.value = null
     }
 
     private fun oublierResultat() {
@@ -675,17 +846,23 @@ class FabricationAlimentViewModel(
             lignes += listOf(l.matiere.nom, nomEtape(etapes[l.matiere.etape]), nombre(l.part, 4), nombre(l.masse, 4), l.cout?.let { nombre(it, 2) } ?: "")
         }
         lignes += emptyList<String>()
-        lignes += listOf("etape", "milieu_C", "montee_min", "palier_min", "produit_max_C", "produit_sortie_C", "eau_ajoutee_kg", "eau_evaporee_kg", "masse_sortie_kg", "humidite_pct")
+        lignes += listOf("etape", "milieu_C", "montee_min", "palier_min", "produit_max_C", "produit_sortie_C", "eau_ajoutee_kg", "eau_evaporee_kg", "masse_sortie_kg", "humidite_pct", "chaleur_utile_kWh")
         r.bilan.forEach { b ->
             val e = etapes[b.etape]
             lignes += listOf(nomEtape(e), nombre(e.consigne, 1), nombre(e.montee, 2), nombre(e.duree, 2), nombre(r.profil.temperatureMax(b.etape), 1),
-                    nombre(r.profil.temperatureSortie(b.etape), 1), nombre(b.eauAjoutee, 3), nombre(b.eauRetiree, 3), nombre(b.masse, 3), nombre(b.humidite, 2))
+                    nombre(r.profil.temperatureSortie(b.etape), 1), nombre(b.eauAjoutee, 3), nombre(b.eauRetiree, 3), nombre(b.masse, 3), nombre(b.humidite, 2),
+                    r.chaleur.getOrNull(b.etape)?.let { nombre(it.total, 2) } ?: "")
         }
         lignes += emptyList<String>()
-        lignes += listOf("nutriment", "unite", "teneur_100g", "sans_perte_100g", "conserve_pct", "teneur_1000kcal", "part_non_renseignee_pct")
+        lignes += listOf("bacterie", "reductions_decimales", "objectif", "avertissement")
+        r.bacteries.germes.forEach { g ->
+            lignes += listOf(translate("fabrication.germe.${g.germe.name}"), nombreReductions(g.total), g.objectif?.let { nombre(it, 1) } ?: "", translate("fabrication.bacteries.pedagogique"))
+        }
+        lignes += emptyList<String>()
+        lignes += listOf("nutriment", "unite", "teneur_100g", "sans_perte_100g", "conserve_pct", "teneur_1000kcal", "part_non_renseignee_pct", "fin_de_conservation_100g")
         r.teneurs.sortedBy { nomTraduitNutriment(it.nutriment) }.forEach { t ->
             lignes += listOf(nomTraduitNutriment(t.nutriment), t.nutriment.ue.displayName, nombre(t.valeur, 5), nombre(t.sansPerte, 5), nombre(t.retention * 100.0, 2),
-                    if (r.energie > 0.0) nombre(t.valeur / r.energie * 1000.0, 5) else "", nombre(t.partInconnue, 2))
+                    if (r.energie > 0.0) nombre(t.valeur / r.energie * 1000.0, 5) else "", nombre(t.partInconnue, 2), nombre(t.enFinDeConservation, 5))
         }
         lignes += emptyList<String>()
         lignes += listOf("constante", "nutriment", "valeur", "valeur_proposee", "source", "lecture", "adresse", "note")
@@ -710,7 +887,14 @@ class FabricationAlimentViewModel(
                         if (label == NutrientVitam.RETINOL.label) " (" + translate("fabrication.retinol") + ")" else ""
 
         /** Nom donné à l'étape, sinon celui de son type. */
+        /** Au-dessous de cette humidité (%), l'aliment courant est une croquette. */
+        private const val HUMIDITE_SEC = 40.0
+
         fun nomEtape(e: EtapeFabrication): String = e.nom.trim().ifEmpty { translate("fabrication.etape.${e.type.name}") }
+
+        /** Réductions décimales ; au-delà de douze, un nombre n'a plus de sens mesurable. */
+        fun nombreReductions(v: Double): String =
+                if (v > AnalyseBacteries.REDUCTIONS_MONTREES) "> " + nombre(AnalyseBacteries.REDUCTIONS_MONTREES, 0) else nombre(v, 1)
 
         /** Trois chiffres significatifs, sans notation scientifique. */
         fun nombreSignificatif(v: Double): String {

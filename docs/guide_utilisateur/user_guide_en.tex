@@ -276,10 +276,11 @@ The main screen is the list of animals. Everything starts from here.
   \repere{1358}{162}{6}
   \repere{1240}{300}{7}
   \repere{1310}{856}{8}
-  \repere{1207}{72}{9}
-  \repere{1263}{72}{10}
-  \repere{1319}{72}{11}
-  \repere{1367}{72}{12}}
+  \repere{1151}{72}{9}
+  \repere{1207}{72}{10}
+  \repere{1263}{72}{11}
+  \repere{1319}{72}{12}
+  \repere{1367}{72}{13}}
 
 \begin{tabularx}{\linewidth}{@{}c X@{}}
 \rep{1} & \ui{Food list}: browse and edit the food database (section~\ref{sec:aliments}). \\
@@ -292,8 +293,9 @@ The main screen is the list of animals. Everything starts from here.
 \rep{8} & \ui{+} creates a new record. \\
 \rep{9} & The account: sign in, then open workspace and synchronisation (section~\ref{sec:synchronisation}). Optional. \\
 \rep{10} & \ui{Multi-ration exploration}: calculate rations in series (section~\ref{sec:multiration}). \\
-\rep{11} & \ui{Cross analysis}: compare the consultations of several animals (section~\ref{sec:analyses-croisees}). \\
-\rep{12} & Application settings (section~\ref{sec:parametres}). \\
+\rep{11} & \ui{Food making}: design a complete food and its process (section~\ref{sec:fabrication}). \\
+\rep{12} & \ui{Cross analysis}: compare the consultations of several animals (section~\ref{sec:analyses-croisees}). \\
+\rep{13} & Application settings (section~\ref{sec:parametres}). \\
 \end{tabularx}
 
 With a signed-in account, other icons join this bar (online exams, cases sent). On a phone, the
@@ -1037,59 +1039,86 @@ are recalculated each time they are opened.
 \label{sec:fabrication}
 
 \textbf{When to use it?} To design a single product, fed alone to a whole range of animals, from raw materials, and to
-see what the heat of the process destroys.
+see what the heat of the process destroys. This tool is \textbf{for teaching only}.
 
-In the multi-ration exploration, choose \ui{Make a complete food} at the top of the screen.
+Open it with the \ui{Food making} icon in the bar of the animal list. The home page offers four types of food (extruded
+kibble, sterilised wet, pasteurised fresh, pellets): choosing one starts a new food. Saved foods are listed below; opening
+one leads to its result, already calculated.
 
-\captureannotee{42_fabrication_diagramme.png}{Flow diagram of a kibble.}{fabrication}{%
-  \repere{470}{84}{1}
-  \repere{443}{225}{2}
-  \repere{405}{165}{3}
-  \repere{764}{105}{4}
-  \repere{1100}{455}{5}}
+The work follows four steps, at the top of the screen. A tick marks a complete step, orange what is left to fill in. They
+can be opened in any order.
+
+\captureannotee{42_fabrication_procede.png}{The ``Process'' step: a canned food, from raw materials to storage.}{fabrication}{%
+  \repere{330}{80}{1}
+  \repere{840}{268}{2}
+  \repere{1180}{154}{3}
+  \repere{520}{353}{4}
+  \repere{1350}{492}{5}
+  \repere{1150}{868}{6}}
 
 \begin{tabularx}{\linewidth}{@{}c X@{}}
-\rep{1} & The \ui{Make a complete food} mode; \ui{Ration exploration} goes back to rations. \\
-\rep{2} & The setup tabs: \ui{Animals}, \ui{Raw materials}, \ui{Process}, \ui{Losses}, \ui{Options}, \ui{Saved}. \\
-\rep{3} & \ui{Calculate the formula}, enabled once the setup is complete. \\
-\rep{4} & The result tabs. \\
-\rep{5} & A step: medium temperature, duration, product temperature, greatest loss. \\
+\rep{1} & The four steps: \ui{Animals}, \ui{Raw materials}, \ui{Process}, \ui{Result}. \\
+\rep{2} & The production line. The colour shows the product temperature; select a step to change its settings. \\
+\rep{3} & Add a step. On the left, start again from a typical process. \\
+\rep{4} & The settings of the selected step. \\
+\rep{5} & The temperatures of the medium and of the product follow each setting. \\
+\rep{6} & Move on; here, calculate the formula. \\
 \end{tabularx}
 
 \begin{enumerate}
   \item \ui{Animals}: the species, the references, the grid of weights and K. The food must suit all of them.
   \item \ui{Raw materials}: add foods from the database, with a minimum, maximum or target share and a price if
         needed. A material can be added at a later step: an oil or a premix added after cooking escapes the heat of
-        the previous steps. Choose the formula: \ui{Close to a recipe}, \ui{Lowest cost} or \ui{Fixed recipe}.
-  \item \ui{Process}: start from a typical process (kibble, sterilised wet food, pasteurised fresh food, pellets), then
-        adjust each step to your plant.
-  \item \ui{Losses}: the loss of each nutrient. \ui{Calculated} starts from its heat sensitivity, which you can change;
-        use \ui{Total loss} or \ui{By step} if you have measured it. The origin of each value is shown.
-  \item \ui{Calculate the formula}.
+        the previous steps. Choose the formula: \ui{Close to a recipe}, \ui{Lowest cost} or \ui{Fixed recipe}, then the
+        mass to produce.
+  \item \ui{Process}: adjust each step to your plant. The core of a thick product heats with a delay: \ui{From the container}
+        estimates it from the dimensions of the can, tray or roll, the recipe and what surrounds it (steam, water, blast
+        or still air): air cools far more slowly than water; \ui{Fit to measurements} adjusts the step to the
+        core temperatures you recorded (minutes then \textdegree C, pasted from a spreadsheet). \ui{Storage} counts the
+        vitamin losses during storage. \ui{Heat destruction} gives the loss of each nutrient: calculated, or entered if
+        you have measured it.
+  \item \ui{Result}: the formula is calculated when you open it, and again if you have changed a setting.
 \end{enumerate}
 
-\capture{43_fabrication_temperatures.png}{Medium and product temperatures, nutrients kept.}{fabricationtemp}
+\ui{Save}, at the top, keeps the food with all its settings.
+
+\captureannotee{43_fabrication_resultat.png}{The result: the formula, what is left to correct and what to do with it.}{fabricationresultat}{%
+  \repere{900}{135}{1}
+  \repere{590}{184}{2}
+  \repere{620}{238}{3}
+  \repere{700}{292}{4}
+  \repere{1350}{292}{5}}
+
+\begin{tabularx}{\linewidth}{@{}c X@{}}
+\rep{1} & Thresholds met, energy, moisture, protein and cost of the finished product. \\
+\rep{2} & \ui{Save as a food\dots} creates a complete food, losses deducted, ready to use in a ration.
+          \ui{Export the food\dots} gives it as a VetNutri file, a spreadsheet or a printable sheet. The menu holds the
+          production sheet as a CSV file. \\
+\rep{3} & The five sections, described below. \\
+\rep{4} & Shares and masses to weigh. \\
+\rep{5} & Thresholds not met, then the warnings of the calculation. \\
+\end{tabularx}
 
 \begin{description}[style=nextline,leftmargin=0pt,itemsep=4pt]
-  \item[\ui{Formula}] Shares and masses to weigh, thresholds not met and warnings. \ui{Save as a food\dots} creates a
-        complete food, losses deducted, ready to use in a ration. \ui{Export the food\dots} gives it as a VetNutri file
-        (to import on another computer), a spreadsheet or a printable sheet.
-  \item[\ui{Flow diagram}] The steps, the materials that enter, water added or evaporated, mass and moisture between
-        two steps.
-  \item[\ui{Temperatures}] The curves of the medium and the product, the share of each nutrient kept, and the
+  \item[\ui{Production}] The flow diagram: the steps, the materials that enter, water added or evaporated, mass and moisture
+        between two steps, heat to supply or remove (machine losses not included). Next to it, the temperature curves, your
+        readings and their deviation from the calculation, the share of each nutrient kept, and the
         cumulative effect of a sterilisation (F0) or a pasteurisation. Hover over a curve to read the values.
-  \item[\ui{Losses}] The content before and after processing; tap a nutrient to see the loss at each step. The
-        pencil replaces the loss of a nutrient with your own and recalculates the formula.
-  \item[\ui{Compliance}] The product fed alone, for each weight and each~K.
-  \item[\ui{Publications}] The paper behind each constant, what it says and what was read of it. A value you change has
-        no source until you cite a reference in the \ui{Losses} tab. The \ui{Copy to my bibliography} button adds
-        these papers to your references.
+  \item[\ui{Nutrients}] The product fed alone, for each weight and each~K, then the content before and after processing; tap a
+        nutrient to see the loss at each step. The pencil replaces the loss of a nutrient with your own and recalculates the
+        formula.
+  \item[\ui{Safety}] The calculated reduction of the main bacteria at the coldest point, against the objectives of the European
+        regulation. For teaching only: it does not prove that a food is safe.
+  \item[\ui{Sources}] The paper behind each constant, what it says and what was read of it. A value you change has
+        no source until you cite a reference, in the \ui{Process} step, under \ui{Heat destruction}. The
+        \ui{Copy to my bibliography} button adds these papers to your references.
 \end{description}
 
 \begin{attention}
-Losses are orders of magnitude measured in other foods, read in abstracts or excerpts. A sterilisation must be validated
-by temperature measurements at the coldest point of the product, a nutrient content by an assay. Storage losses are not
-calculated.
+In cans, the calculation matches the thiamine loss measured in a published trial within 7 points, usually below. The
+other losses are orders of magnitude, especially for vitamin~A in cans and for extrusion. A sterilisation must be validated
+by temperature measurements at the coldest point of the product, a nutrient content by an assay, the absence of a bacterium
+by a laboratory test. Do not use this calculation to decide to make, sell or feed a food.
 \end{attention}
 
 % ================================================================== 8

@@ -131,14 +131,6 @@ class MultiRationViewModel(
     /** Aliments du catalogue (version observée par le repository). */
     val aliments = foodRepository.observeAllFoods()
 
-    private val _fabricationAffichee = MutableStateFlow(false)
-    /** L'écran montre la fabrication d'un aliment complet au lieu de l'exploration des rations. */
-    val fabricationAffichee: StateFlow<Boolean> = _fabricationAffichee.asStateFlow()
-
-    fun afficherFabrication(affichee: Boolean) {
-        _fabricationAffichee.value = affichee
-    }
-
     private var calcul: Job? = null
 
     fun chargerReferences() {

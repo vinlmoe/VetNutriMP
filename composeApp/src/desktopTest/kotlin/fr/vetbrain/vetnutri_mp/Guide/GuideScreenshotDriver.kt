@@ -35,7 +35,7 @@ import kotlin.test.Test
  *   clicksub <texte>    clique le premier nœud contenant ce texte
  *   clickdesc <texte>   clique le premier nœud de cette contentDescription
  *   clickn <n> <texte>  clique le n-ième nœud (0 = premier) au texte exact
- *   type <champ>|<val>  saisit une valeur dans le champ portant ce libellé
+ *   type <champ>|<val>  saisit une valeur dans le champ portant ce libellé (\n : à la ligne)
  *   typen <n> <champ>|<val>  même chose dans le n-ième champ de ce libellé (0 = premier)
  *   shot <nom>          enregistre une capture <nom>.png
  *   dump <nom>          enregistre les textes visibles dans <nom>.txt
@@ -101,7 +101,7 @@ class GuideScreenshotDriver {
                                 .fetchSemanticsNodes()[rang].id
                             val field = onNode(SemanticsMatcher("id=$id") { it.id == id })
                             field.performTextClearance()
-                            field.performTextInput(value)
+                            field.performTextInput(value.replace("\\n", "\n"))
                         }
                         "shot" -> {
                             mainClock.advanceTimeBy(2_000)

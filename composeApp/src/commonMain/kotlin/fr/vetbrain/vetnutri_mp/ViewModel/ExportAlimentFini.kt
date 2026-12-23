@@ -21,6 +21,7 @@ import fr.vetbrain.vetnutri_mp.Service.AlimentExcelService
 import fr.vetbrain.vetnutri_mp.Utils.Recherche
 import fr.vetbrain.vetnutri_mp.Utils.instantNow
 import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel.Companion.nombre
+import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel.Companion.nombreReductions
 import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel.Companion.nombreSignificatif
 import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel.Companion.nomEtape
 
@@ -134,6 +135,26 @@ internal fun ficheAlimentFini(r: ResultatFabrication, aliment: AlimentEv): Fiche
                 listOf("${b.etape + 1}. ${nomEtape(e)}", nombre(e.consigne, 1) + " °C", nombre(e.dureeTotale, 1) + " min",
                         nombre(r.profil.temperatureMax(b.etape), 1) + " °C", nombre(b.humidite, 1) + " %")
             }
+    )
+
+    // --- Bactéries : une lecture pédagogique, dite comme telle
+    sections += SectionFiche(
+            translate("fabrication.bacteries.titre"),
+            entetes = listOf("bacterie", "reductions", "objectif").map { translate("fabrication.fiche.$it") },
+            lignes = r.bacteries.germes.map { g ->
+                listOf(translate("fabrication.germe.${g.germe.name}"), nombreReductions(g.total), g.objectif?.let { nombre(it, 1) } ?: "")
+            },
+            remarque = translate("fabrication.bacteries.pedagogique")
+    )
+    val stockage = config.conservation
+    if (stockage.agit) sections += SectionFiche(
+            translate("fabrication.conservation.resultat", nombre(stockage.mois, 1), nombre(stockage.temperature, 0)),
+            entetes = listOf("nutriment", "pour100g", "finConservation").map { translate("fabrication.fiche.$it") },
+            lignes = gardees.filter { it.retentionConservation < 1.0 }.sortedBy { it.retentionConservation }.map { t ->
+                val unite = " " + t.nutriment.ue.displayName
+                listOf(nomTraduitNutriment(t.nutriment), nombreSignificatif(t.valeur) + unite, nombreSignificatif(t.enFinDeConservation) + unite)
+            },
+            remarque = translate("fabrication.conservation.resultatAide")
     )
 
     // --- Ce qui reste à corriger ou à vérifier

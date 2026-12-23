@@ -76,7 +76,6 @@ import fr.vetbrain.vetnutri_mp.Utils.Recherche
 import fr.vetbrain.vetnutri_mp.View.Components.FoodSearchComponent
 import fr.vetbrain.vetnutri_mp.View.Components.FoodSearchConfig
 import fr.vetbrain.vetnutri_mp.View.Components.FoodSearchLayout
-import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.MultiRationViewModel
 import kotlinx.coroutines.launch
 
@@ -142,15 +141,9 @@ internal val bordure: Color get() = Color(0x1F000000)
 @Composable
 fun MultiRationExplorerView(
         viewModel: MultiRationViewModel,
-        fabrication: FabricationAlimentViewModel,
         onNavigateBack: () -> Unit,
         modifier: Modifier = Modifier
 ) {
-    val fabricationAffichee by viewModel.fabricationAffichee.collectAsState()
-    if (fabricationAffichee) {
-        FabricationAlimentView(fabrication, viewModel, onNavigateBack, modifier)
-        return
-    }
     LaunchedEffect(Unit) { viewModel.chargerReferences() }
     val rationsOuvertes by viewModel.rationsOuvertes.collectAsState()
     if (rationsOuvertes.isNotEmpty()) {
@@ -165,7 +158,6 @@ fun MultiRationExplorerView(
                 title = translate("multiration.titre") + (courante?.let { " — ${it.nom}" } ?: ""),
                 onNavigateBack = onNavigateBack
         )
-        ChoixModeMultiration(fabrication = false) { viewModel.afficherFabrication(it) }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             if (maxWidth < AppSizes.breakpointCompact) {
                 var onglet by remember { mutableStateOf(0) }
@@ -199,15 +191,6 @@ fun MultiRationExplorerView(
                 }
             }
         }
-    }
-}
-
-/** Les deux usages de l'écran : explorer des rations, ou fabriquer un aliment complet. */
-@Composable
-internal fun ChoixModeMultiration(fabrication: Boolean, onChoix: (Boolean) -> Unit) {
-    FlowRow(mainAxisSpacing = 8.dp, crossAxisSpacing = 4.dp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-        PuceFiltre(translate("fabrication.mode.exploration"), !fabrication, { onChoix(false) })
-        PuceFiltre(translate("fabrication.mode.fabrication"), fabrication, { onChoix(true) })
     }
 }
 

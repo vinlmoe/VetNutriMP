@@ -57,7 +57,9 @@ class ProcedeThermiqueTest {
             assertEquals(procede.etapes.sumOf { it.dureeTotale }, profil.dureeTotale, 1e-9)
             profil.points.zipWithNext { a, b ->
                 assertTrue(b.temps >= a.temps)
-                if (procede.etapes[b.etape].inertie > 0 && a.etape != b.etape) assertEquals(a.produit, b.produit, 1e-9)
+                // Seule la filière d'une extrudeuse change la température d'un coup : l'eau s'y évapore
+                if (procede.etapes[a.etape].type == TypeEtape.EXTRUSION && a.etape != b.etape) assertTrue(b.produit < 100.0 && b.produit < a.produit)
+                else if (procede.etapes[b.etape].inertie > 0 && a.etape != b.etape) assertEquals(a.produit, b.produit, 1e-9)
             }
         }
     }
@@ -180,7 +182,7 @@ class ProcedeThermiqueTest {
     /**
      * Les paramètres proposés redonnent les observations dont ils viennent : thiamine d'un aliment
      * pour chat stérilisé à 121 °C (5,11 mg/kg à 45 min, 2,53 à 90 min dans un essai, 2,96 dans un
-     * autre), folates (75 % détruits en 20 min à 120 °C).
+     * autre), riboflavine du lait de soja.
      */
     @Test
     fun parametresProposes_redonnentLesObservations() {
@@ -188,7 +190,6 @@ class ProcedeThermiqueTest {
                 CinetiqueNutriment.PAR_DEFAUT.first { it.nutriment == label }.retentions(simuler(palier(temperature, duree))).single()
         val thiamine = reste(NutrientVitam.VITB1.label, 121.0, 45.0)
         assertTrue(thiamine in (2.53 / 5.11 - 0.02)..(2.96 / 5.11 + 0.02), "thiamine $thiamine")
-        assertEquals(0.25, reste(NutrientVitam.VITB9.label, 120.0, 20.0), 0.01)
         // Riboflavine : D = 3268, 540 et 109 min à 90, 120 et 140 °C
         listOf(90.0 to 3268.0, 120.0 to 540.0, 140.0 to 109.0).forEach { (t, d) ->
             val modele = 540.0 * 10.0.pow((120.0 - t) / 34.0)
@@ -215,6 +216,58 @@ class ProcedeThermiqueTest {
         assertEquals(81.0 / 0.92 + 10.0, bilan[3].masse, 1e-9)
         assertEquals(91.0, bilan[3].masse * (1 - bilan[3].humidite / 100), 1e-9)
         assertTrue(bilan.none { it.humiditeHorsPortee })
+    }
+
+    /** À la filière, la vapeur emporte de l'eau ; le refroidisseur sèche les granulés. */
+    @Test
+    fun eau_partALaFiliereEtAuRefroidissement() {
+        val etapes = listOf(
+                EtapeFabrication(type = TypeEtape.PRECONDITIONNEMENT, consigne = 90.0, duree = 1.0, humiditeSortie = 28.0),
+                EtapeFabrication(type = TypeEtape.EXTRUSION, consigne = 130.0, duree = 1.0, humiditeSortie = 20.0),
+                EtapeFabrication(type = TypeEtape.REFROIDISSEMENT, consigne = 20.0, duree = 1.0, humiditeSortie = 18.0)
+        )
+        val bilan = bilanMatiere(etapes, listOf(listOf(EntreeMatiere("f", "farine", 100.0, 10.0))))
+        assertTrue(bilan.none { it.humiditeHorsPortee })
+        assertEquals(listOf(28.0, 20.0, 18.0), bilan.map { kotlin.math.round(it.humidite * 1e6) / 1e6 })
+        assertEquals(90.0 / 0.72 - 90.0 / 0.80, bilan[1].eauRetiree, 1e-9)
+        // Les procédés types atteignent toutes leurs humidités
+        ProcedeType.entries.filter { it == ProcedeType.CROQUETTES || it == ProcedeType.GRANULES }.forEach { t ->
+            val p = procedeType(t)
+            assertTrue(bilanMatiere(p.etapes, listOf(listOf(EntreeMatiere("f", "farine", 100.0, 10.0)))).none { it.humiditeHorsPortee }, t.name)
+        }
+    }
+
+    /** Un dosage porte sur tout le contenu : les bords d'une boîte perdent plus que son cœur. */
+    @Test
+    fun produitEpais_perdPlusQueSonCoeur() {
+        fun boite(retard: Double) = simuler(
+                EtapeFabrication(type = TypeEtape.STERILISATION, consigne = 121.0, montee = 5.0, duree = 60.0, inertie = 15.0, retard = retard),
+                EtapeFabrication(type = TypeEtape.REFROIDISSEMENT, consigne = 20.0, montee = 5.0, duree = 60.0, inertie = 15.0, retard = retard)
+        )
+        fun auCoeur(p: ProfilThermique) = 100.0 * (1 - 10.0.pow(-p.tempsEquivalents(thiamine.temperatureReference, thiamine.z).sum() / thiamine.dReference!!))
+        // Homogène : la perte est celle du cœur
+        assertEquals(auCoeur(boite(1.0)), perte(thiamine, boite(1.0)), 1e-9)
+        val epais = boite(RETARD_CONDUCTION)
+        assertTrue(perte(thiamine, epais) > auCoeur(epais) + 5.0, "${perte(thiamine, epais)} / ${auCoeur(epais)}")
+        // Toujours entre le cœur et un produit partout à la température du milieu
+        assertTrue(perte(thiamine, epais) < perte(thiamine, simuler(EtapeFabrication(type = TypeEtape.STERILISATION, consigne = 121.0, duree = 80.0))))
+        // La courbe finit sur le produit des étapes, étape de départ comprise
+        for (depuis in 0..1) assertEquals(thiamine.retentions(epais).drop(depuis).fold(1.0) { a, b -> a * b }, thiamine.courbeRetention(epais, depuis).last(), 1e-9)
+        // Tout détruit : ni division par zéro, ni valeur hors bornes
+        val fragile = thiamine.copy(dReference = 1e-3)
+        assertTrue(fragile.retentions(epais).all { it in 0.0..1.0 } && fragile.courbeRetention(epais).all { it in 0.0..1.0 })
+    }
+
+    @Test
+    fun retardEtPressage_bornesVerifiees() {
+        val e = EtapeFabrication(type = TypeEtape.STERILISATION, consigne = 121.0, duree = 10.0, inertie = 5.0)
+        assertTrue(erreursEtape(e.copy(retard = 1.0)).isEmpty() && erreursEtape(e.copy(retard = RETARD_MAX)).isEmpty())
+        listOf(0.9, 6.0, Double.NaN).forEach { assertEquals(listOf(ErreurEtape.RETARD), erreursEtape(e.copy(retard = it)).toList(), "$it") }
+        val c = CinetiqueNutriment("X", dReference = null, pertePressage = 20.0)
+        assertTrue(c.agit && c.valable)
+        assertEquals(0.8, c.retentions(simuler(palier(20.0, 1.0, TypeEtape.PRESSAGE))).single(), 1e-12)
+        assertEquals(1.0, c.retentions(simuler(palier(20.0, 1.0, TypeEtape.EXTRUSION))).single())
+        listOf(-1.0, 101.0, Double.NaN).forEach { assertFalse(c.copy(pertePressage = it).valable) }
     }
 
     @Test

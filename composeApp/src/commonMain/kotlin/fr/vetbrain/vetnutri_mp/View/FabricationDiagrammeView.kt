@@ -34,11 +34,14 @@ import fr.vetbrain.vetnutri_mp.Components.FlowRow
 import fr.vetbrain.vetnutri_mp.Components.PuceFiltre
 import fr.vetbrain.vetnutri_mp.Data.BilanMatiere
 import fr.vetbrain.vetnutri_mp.Data.EtapeFabrication
+import fr.vetbrain.vetnutri_mp.Data.MesureTemperature
 import fr.vetbrain.vetnutri_mp.Data.ParametresFabrication
 import fr.vetbrain.vetnutri_mp.Data.ProcedeFabrication
 import fr.vetbrain.vetnutri_mp.Data.ProfilThermique
 import fr.vetbrain.vetnutri_mp.Data.ResultatFabrication
 import fr.vetbrain.vetnutri_mp.Data.TypeEtape
+import fr.vetbrain.vetnutri_mp.Data.temperatureApresFiliere
+import fr.vetbrain.vetnutri_mp.Data.comparerMesures
 import fr.vetbrain.vetnutri_mp.Data.nomTraduitNutriment
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
 import fr.vetbrain.vetnutri_mp.Localization.translate
@@ -58,7 +61,7 @@ import kotlin.math.pow
 private val TeinteFleche = Color(0xFF7A8A8A)
 
 /** Chaleur du produit : une seule teinte, du clair (froid) au soutenu (stérilisation). */
-private fun teinteChaleur(temperature: Double): Color {
+internal fun teinteChaleur(temperature: Double): Color {
     val part = ((temperature - 20.0) / 110.0).coerceIn(0.0, 1.0).toFloat()
     val clair = Color(0xFFFBE3D6)
     val fort = Color(0xFFC4490E)
@@ -85,6 +88,10 @@ internal fun DiagrammeFabrication(procede: ProcedeFabrication, profil: ProfilThe
             else translate("fabrication.diagramme.aide", nombre(resultat.configuration.tailleLot, 1)),
             fontSize = 12.sp, color = couleurDiscrete()
     )
+    if (resultat != null) {
+        val fournie = resultat.chaleur.filterNotNull().sumOf { it.total.coerceAtLeast(0.0) }
+        if (fournie > 0.0) Text(translate("fabrication.diagramme.chaleurTotale", nombre(resultat.parTonne(fournie), 0)), fontSize = 12.sp, color = couleurDiscrete())
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val etroit = maxWidth < AppSizes.breakpointCompact
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
@@ -149,6 +156,13 @@ private fun CadreEtape(e: EtapeFabrication, i: Int, profil: ProfilThermique, res
             }
             Text(translate("fabrication.diagramme.milieu", nombre(e.consigne, 1), nombre(e.dureeTotale, 1)), fontSize = 12.sp)
             Text(translate("fabrication.diagramme.produitT", nombre(maximum, 0), nombre(profil.temperatureSortie(i), 0)), fontSize = 12.sp)
+            resultat?.let { temperatureApresFiliere(profil, it.bilan, i) }?.takeIf { it < profil.temperatureSortie(i) - 1.0 }?.let {
+                Text(translate("fabrication.diagramme.detente", nombre(it, 0)), fontSize = 12.sp)
+            }
+            resultat?.chaleur?.getOrNull(i)?.let { c ->
+                val parTonne = resultat.parTonne(c.total)
+                if (abs(parTonne) >= 0.5) Text(translate(if (parTonne > 0.0) "fabrication.diagramme.chaleurFournie" else "fabrication.diagramme.chaleurRetiree", nombre(abs(parTonne), 0)), fontSize = 12.sp)
+            }
             // Perte la plus forte de l'étape, tous nutriments
             resultat?.teneurs?.maxByOrNull { it.pertesParEtape.getOrElse(i) { 0.0 } }?.let { t ->
                 val perte = t.pertesParEtape.getOrElse(i) { 0.0 }
@@ -230,6 +244,9 @@ private val teintesCourbes = listOf(
 
 private class CourbeTemps(val nom: String, val valeurs: DoubleArray, val couleur: Color, val pointilles: Boolean = false)
 
+/** Relevés faits dans l'atelier : des points, jamais une courbe. */
+private class PointsMesures(val nom: String, val mesures: List<MesureTemperature>)
+
 private class RepereHorizontal(val valeur: Double, val nom: String)
 
 @Composable
@@ -256,11 +273,13 @@ internal fun CourbesFabrication(viewModel: FabricationAlimentViewModel, p: Param
         PuceFiltre(translate("fabrication.courbes.tempsReel"), tempsReel, { tempsReel = true })
     }
 
+    val comparaison = remember(p.procede, profil) { comparerMesures(p.procede, profil) }
     CarteResultat(translate("fabrication.courbes.temperature"), translate("fabrication.courbes.temperatureAide")) {
         GrapheTemps(profil, listOf(
                 CourbeTemps(translate("fabrication.courbes.produit"), DoubleArray(profil.points.size) { profil.points[it].produit }, teintesCourbes[0]),
                 CourbeTemps(translate("fabrication.courbes.milieu"), DoubleArray(profil.points.size) { profil.points[it].milieu }, teintesCourbes[1], pointilles = true)
-        ), "°C", tempsReel, curseur, { curseur = it })
+        ), "°C", tempsReel, curseur, { curseur = it }, mesures = comparaison?.let { PointsMesures(translate("fabrication.courbes.mesures"), it.mesures) })
+        comparaison?.let { Text(resumeComparaison(it), fontSize = 12.sp) }
     }
 
     // Pertes : une teinte par nutriment, gardée tant qu'il est affiché
@@ -366,7 +385,8 @@ private fun GrapheTemps(
         onCurseur: (Int?) -> Unit,
         minimum: Double? = null,
         maximum: Double? = null,
-        repere: RepereHorizontal? = null
+        repere: RepereHorizontal? = null,
+        mesures: PointsMesures? = null
 ) {
     val mesureur = rememberTextMeasurer()
     val points = profil.points
@@ -379,8 +399,13 @@ private fun GrapheTemps(
             else ((pt.etape + ((pt.temps - profil.bornes[pt.etape]) / etapes[pt.etape].dureeTotale)) / etapes.size).toFloat()
         }
     }
-    val limites = remember(courbes, minimum, maximum, repere?.valeur) {
-        val valeurs = courbes.flatMap { listOf(it.valeurs.min(), it.valeurs.max()) } + listOfNotNull(repere?.valeur)
+    fun abscisse(temps: Double): Float {
+        if (tempsReel) return (temps / profil.dureeTotale).toFloat()
+        val i = etapes.indices.last { profil.bornes[it] <= temps }
+        return ((i + (temps - profil.bornes[i]) / etapes[i].dureeTotale) / etapes.size).toFloat()
+    }
+    val limites = remember(courbes, minimum, maximum, repere?.valeur, mesures?.mesures) {
+        val valeurs = courbes.flatMap { listOf(it.valeurs.min(), it.valeurs.max()) } + listOfNotNull(repere?.valeur) + mesures?.mesures.orEmpty().map { it.temperature }
         val bas = minimum ?: valeurs.min()
         val haut = maximum ?: valeurs.max()
         val pas = pasEchelle((haut - bas).coerceAtLeast(1e-6))
@@ -400,6 +425,12 @@ private fun GrapheTemps(
                 Spacer(Modifier.width(5.dp))
                 Text(c.nom + if (lecture == null) "" else " : ${nombre(c.valeurs[lecture], 1)} $unite", fontSize = 12.sp)
             }
+        }
+        if (mesures != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            val trait = MaterialTheme.colors.onSurface
+            Canvas(Modifier.width(18.dp).height(10.dp)) { drawCircle(trait, 4.dp.toPx(), style = Stroke(1.5.dp.toPx())) }
+            Spacer(Modifier.width(5.dp))
+            Text(mesures.nom, fontSize = 12.sp)
         }
     }
     Text(
@@ -484,6 +515,11 @@ private fun GrapheTemps(
                         2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round,
                         pathEffect = if (c.pointilles) PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())) else null
                 ))
+            }
+            mesures?.mesures?.forEach { m ->
+                val centre = Offset(x(abscisse(m.temps)), y(m.temperature))
+                drawCircle(fond, 4.dp.toPx(), centre)
+                drawCircle(encre, 4.dp.toPx(), centre, style = Stroke(1.5.dp.toPx()))
             }
         }
         if (lecture != null) {

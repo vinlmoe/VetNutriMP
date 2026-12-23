@@ -29,8 +29,6 @@ class SourcesThermiquesTest {
         val kcal = 4.184
         // Énergies d'activation publiées → z proposé
         assertEquals(defaut(NutrientVitam.VITC).z, z(41.0 * kcal, 121.1), 0.5)
-        assertEquals(defaut(NutrientVitam.VITB9).z, z(79.98, 120.0), 0.5)
-        assertEquals(defaut(NutrientVitam.VITB12).z, z(130.0, 121.1), 0.5)
         assertEquals(defaut(NutrientVitam.VITB6).z, z(29.8 * kcal, 121.1), 0.5)
         assertTrue(defaut(NutrientVitam.VITB5).z in z(38.0 * kcal, 121.1)..z(20.0 * kcal, 121.1))
         // Constantes de vitesse publiées → D
@@ -44,6 +42,24 @@ class SourcesThermiquesTest {
         // Pertes d'extrusion dans l'intervalle publié
         assertTrue(defaut(NutrientVitam.VITA).perteExtrusion in 20.0..65.0)
         assertTrue(defaut(NutrientVitam.VITB9).perteExtrusion in 14.0..30.0)
+        // Yang et al. (2020), vitamines non enrobées : reste (%) après extrusion à 100, 140 et 180 °C
+        mapOf(NutrientVitam.VITD to listOf(74, 53, 40), NutrientVitam.VITK to listOf(7, 6, 12), NutrientVitam.VITB2 to listOf(99, 88, 90),
+                NutrientVitam.VITB5 to listOf(99, 84, 86), NutrientVitam.VITB6 to listOf(74, 78, 72)).forEach { (n, reste) ->
+            assertTrue(100.0 - defaut(n).perteExtrusion in reste.min().toDouble()..reste.max().toDouble(), n.label)
+        }
+    }
+
+    /** Une stabilité mesurée a sa source, comme une perte. */
+    @Test
+    fun absenceDePerteMesuree_aUnePublication() {
+        listOf(NutrientVitam.VITB9, NutrientVitam.VITB12).forEach { n ->
+            val d = SourcesThermiques.traces(defaut(n)).first { it.parametre == ParametreCinetique.D }
+            assertNull(d.valeur)
+            assertTrue(!d.modifiee && d.appuis.map { it.publication.id } == listOf("dainton2023"), n.label)
+            // Une perte à la chaleur saisie par l'utilisateur n'a plus cette source
+            assertTrue(SourcesThermiques.traces(defaut(n).copy(dReference = 60.0)).first { it.parametre == ParametreCinetique.D }.sansSource)
+        }
+        assertTrue(SourcesThermiques.traces(defaut(NutrientVitam.VITK)).none { it.parametre == ParametreCinetique.D })
     }
 
     @Test
@@ -96,7 +112,9 @@ class SourcesThermiquesTest {
     fun parPublication_regroupeLesConstantes() {
         val groupes = SourcesThermiques.parPublication(SourcesThermiques.traces(CinetiqueNutriment.PAR_DEFAUT))
         val chat = assertNotNull(groupes.entries.firstOrNull { it.key.id == "denoya2014" })
-        assertEquals(setOf(NutrientVitam.VITB1.label, NutrientVitam.VITB9.label, NutrientVitam.VITB12.label), chat.value.map { it.first.nutriment }.toSet())
+        assertEquals(setOf(NutrientVitam.VITB1.label), chat.value.map { it.first.nutriment }.toSet())
+        val extrusion = groupes.entries.first { it.key.id == "yang2020" }.value.map { it.first.nutriment to it.first.parametre }
+        assertTrue(NutrientVitam.VITK.label to ParametreCinetique.PRESSAGE in extrusion && NutrientVitam.VITB6.label to ParametreCinetique.EXTRUSION in extrusion)
         // Une publication donnée pour comparaison n'est la source d'aucune constante
         assertNull(groupes.keys.firstOrNull { it.id == "simpson1993" })
         // Un nutriment désactivé n'est pas utilisé par le calcul
@@ -135,5 +153,21 @@ class SourcesThermiquesTest {
         val sansAuteur = publications.first { it.id == "pois1981" }.versBiblioRef("u", "")
         assertEquals("Auteur inconnu", sansAuteur.firstAuthor)
         assertEquals(BiblioRef.EMPTY.year, sansAuteur.year)
+    }
+
+    @Test
+    fun reperes_suiventLeProcede() {
+        fun cles(p: ProcedeFabrication, mois: Double = 0.0) = SourcesThermiques.reperes(p, ConservationProduit(mois)).map { it.cle }
+        val croquettes = cles(procedeType(ProcedeType.CROQUETTES), 12.0)
+        assertTrue(listOf("reglement", "bacteries", "bacteriesExtrusion", "activiteEau", "conservationCroquettes", "conservationB1").all { it in croquettes }, "$croquettes")
+        val humide = cles(procedeType(ProcedeType.HUMIDE))
+        assertTrue("penetration" in humide && listOf("activiteEau", "conservationCroquettes", "bacteriesExtrusion", "congelation").none { it in humide }, "$humide")
+        assertTrue("congelation" in cles(ProcedeFabrication(4.0, listOf(EtapeFabrication(type = TypeEtape.CONGELATION, consigne = -30.0, duree = 100.0)))))
+        assertEquals(croquettes.size, croquettes.distinct().size)
+        // Chaque vitesse de perte au stockage a sa publication
+        VitesseConservation.PAR_DEFAUT.forEach { v -> assertTrue(SourcesThermiques.CONSERVATION.any { v.nutriment in it.nutriments }, v.nutriment) }
+        val publications = SourcesThermiques.reperes(procedeType(ProcedeType.CROQUETTES), ConservationProduit(12.0)).map { it.publication }.distinct()
+        assertEquals(publications.size, publications.map { it.id }.distinct().size)
+        publications.forEach { assertTrue(it.adresse.startsWith("https://") && it.titre.isNotBlank(), it.id) }
     }
 }

@@ -32,7 +32,9 @@ data class ParametresFabrication(
         val mode: ModeFormule = ModeFormule.PROCHE_RECETTE,
         val energie: ModeEnergie = ModeEnergie.EQUATION_COMPLET,
         val margeSecurite: Double = 0.0,
-        val tailleLot: Double = 100.0
+        val tailleLot: Double = 100.0,
+        val conservation: ConservationProduit = ConservationProduit(),
+        val contaminationDepart: Double = AnalyseBacteries.CONTAMINATION_PROPOSEE
 )
 
 /** Rang de l'étape où entre une matière. */
@@ -68,8 +70,14 @@ data class EtapeJson(
         val montee: Double? = null,
         val duree: Double? = null,
         val inertie: Double? = null,
-        val humiditeSortie: Double? = null
+        val humiditeSortie: Double? = null,
+        /** Absent d'une fabrication d'avant : produit homogène, comme elle a été calculée. */
+        val retard: Double? = 1.0,
+        val tempsCongelation: Double? = null
 )
+
+@Serializable
+data class MesureJson(val temps: Double, val temperature: Double)
 
 @Serializable
 data class CinetiqueJson(
@@ -84,7 +92,8 @@ data class CinetiqueJson(
         val note: String = "",
         val modePerte: String = ModePerte.CALCULEE.name,
         val perteTotale: Double? = null,
-        val pertesEtapes: Map<String, Double> = emptyMap()
+        val pertesEtapes: Map<String, Double> = emptyMap(),
+        val pertePressage: Double? = 0.0
 )
 
 /**
@@ -108,11 +117,17 @@ data class FabricationJson(
         val matieres: List<MatiereJson> = emptyList(),
         val temperatureInitiale: Double? = 20.0,
         val etapes: List<EtapeJson> = emptyList(),
+        val mesures: List<MesureJson> = emptyList(),
+        val etapeMesures: String? = null,
         val cinetiques: List<CinetiqueJson> = emptyList(),
         val mode: String = ModeFormule.PROCHE_RECETTE.name,
         val energie: String = ModeEnergie.EQUATION_COMPLET.name,
         val margeSecurite: Double? = 0.0,
-        val tailleLot: Double? = 100.0
+        val tailleLot: Double? = 100.0,
+        /** Absents d'une fabrication d'avant : jugée à la sortie de l'usine, comme elle a été calculée. */
+        val conservationMois: Double? = 0.0,
+        val conservationTemperature: Double? = ConservationProduit.TEMPERATURE_REFERENCE,
+        val contaminationDepart: Double? = AnalyseBacteries.CONTAMINATION_PROPOSEE
 ) {
     fun versJson(): String = format.encodeToString(serializer(), this)
 
@@ -153,16 +168,21 @@ fun ParametresFabrication.versJson(): FabricationJson =
                 matieres = matieres.map { MatiereJson(it.aliment.uuid, it.min.fini(), it.max.fini(), it.cible.fini(), it.prix.fini(), it.etapeId) },
                 temperatureInitiale = procede.temperatureInitiale.fini(),
                 etapes = procede.etapes.map {
-                    EtapeJson(it.id, it.type.name, it.nom, it.consigne.fini(), it.montee.fini(), it.duree.fini(), it.inertie.fini(), it.humiditeSortie.fini())
+                    EtapeJson(it.id, it.type.name, it.nom, it.consigne.fini(), it.montee.fini(), it.duree.fini(), it.inertie.fini(), it.humiditeSortie.fini(), it.retard.fini(), it.tempsCongelation.fini())
                 },
+                mesures = procede.mesures.map { MesureJson(it.temps, it.temperature) },
+                etapeMesures = procede.etapeMesures,
                 cinetiques = cinetiques.map {
                     CinetiqueJson(it.nutriment, it.dReference.fini(), it.temperatureReference.fini(), it.z.fini(), it.perteExtrusion.fini(), it.fiabilite.name, it.active,
-                            it.biblioRefId, it.note, it.mode.name, it.perteTotale.fini(), it.pertesEtapes.filterValues { v -> v.isFinite() })
+                            it.biblioRefId, it.note, it.mode.name, it.perteTotale.fini(), it.pertesEtapes.filterValues { v -> v.isFinite() }, it.pertePressage.fini())
                 },
                 mode = mode.name,
                 energie = energie.name,
                 margeSecurite = margeSecurite.fini(),
-                tailleLot = tailleLot.fini()
+                tailleLot = tailleLot.fini(),
+                conservationMois = conservation.mois.fini(),
+                conservationTemperature = conservation.temperature.fini(),
+                contaminationDepart = contaminationDepart.fini()
         )
 
 /**
@@ -190,21 +210,25 @@ fun FabricationJson.versParametres(aliments: Map<String, AlimentEv>, referencesC
                     etapes.mapNotNull { e ->
                         val type = TypeEtape.entries.firstOrNull { it.name == e.type } ?: return@mapNotNull null
                         EtapeFabrication(e.id.ifBlank { genUUID() }, type, e.nom, e.consigne ?: Double.NaN, e.montee ?: Double.NaN,
-                                e.duree ?: Double.NaN, e.inertie ?: Double.NaN, e.humiditeSortie)
-                    }
+                                e.duree ?: Double.NaN, e.inertie ?: Double.NaN, e.humiditeSortie, e.retard ?: Double.NaN, e.tempsCongelation)
+                    },
+                    mesures.map { MesureTemperature(it.temps, it.temperature) },
+                    etapeMesures
             ),
             cinetiques = cinetiques.map { c ->
                 CinetiqueNutriment(
                         c.nutriment, c.dReference, c.temperatureReference ?: Double.NaN, c.z ?: Double.NaN, c.perteExtrusion ?: Double.NaN,
                         FiabiliteCinetique.entries.firstOrNull { it.name == c.fiabilite } ?: FiabiliteCinetique.SAISIE, c.active,
                         c.biblioRefId, c.note,
-                        ModePerte.entries.firstOrNull { it.name == c.modePerte } ?: ModePerte.CALCULEE, c.perteTotale, c.pertesEtapes
+                        ModePerte.entries.firstOrNull { it.name == c.modePerte } ?: ModePerte.CALCULEE, c.perteTotale, c.pertesEtapes, c.pertePressage ?: Double.NaN
                 )
             },
             mode = ModeFormule.entries.firstOrNull { it.name == mode } ?: defaut.mode,
             energie = ModeEnergie.entries.firstOrNull { it.name == energie } ?: defaut.energie,
             margeSecurite = margeSecurite ?: Double.NaN,
-            tailleLot = tailleLot ?: Double.NaN
+            tailleLot = tailleLot ?: Double.NaN,
+            conservation = ConservationProduit(conservationMois ?: Double.NaN, conservationTemperature ?: Double.NaN),
+            contaminationDepart = contaminationDepart ?: Double.NaN
     )
     return Triple(parametres, referenceIds.size - references.size, matieres.size - trouvees.size)
 }
