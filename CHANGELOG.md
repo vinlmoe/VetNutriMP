@@ -7,7 +7,8 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 ### Corrigé
 
 - Archive iOS sur Xcode Cloud : Java installé avant la construction, signature automatique, icônes de l'application
-  sorties de Git LFS.
+  sorties de Git LFS. L'application se compile et s'archive ; Apple refuse encore l'envoi (ITMS-90035, sans doute à cause de
+  l'accent du nom du certificat) : publier depuis un Mac en signature manuelle.
 
 ## 3.4.2 — 2026-12-23
 

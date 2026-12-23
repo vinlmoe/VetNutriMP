@@ -1055,6 +1055,10 @@ projet Xcode demande, passe le projet en signature automatique dans le seul clon
 signature manuelle, pour publier depuis un Mac) et refuse une icône qui serait un pointeur Git LFS. Les icônes d'`iosApp/iosApp/Assets.xcassets` sont
 des fichiers ordinaires (`.gitattributes`) : les y laisser. Le rapport GitHub ne montre que le code de sortie du script,
 expliqué dans son en-tête.
+L'archive réussit, mais l'envoi est refusé (« Preparing build for App Store Connect failed », courriel ITMS-90035). Cause
+probable, hors du dépôt : l'accent du nom porté par le certificat d'Apple. Xcode l'écrit en deux caractères dans la
+signature, le certificat en un seul (fil 848968 des forums d'Apple). Xcode Cloud signe toujours avec le certificat géré par
+Apple : publier depuis un Mac, avec le certificat et le profil manuels, tant que le nom ou Xcode n'est pas corrigé.
 
 ### Sauvegarde automatique et exports
 `BackupService` ne refait la sauvegarde périodique que si `temoinDeChangement` a bougé : compteur des écritures
