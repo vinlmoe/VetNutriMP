@@ -1510,6 +1510,7 @@
         "auto.view.settingsview.definissez_pour_chaque_espece_comment_exprimer_l": "Définissez pour chaque espèce comment exprimer les besoins nutritionnels (sauvegarde automatique)",
         "auto.view.settingsview.persistance_active": "Persistance active",
         "auto.view.settingsview.vos_preferences_sont_automatiquement_sauvegardee": "Vos préférences sont automatiquement sauvegardées et seront restaurées au prochain démarrage.",
+        "preferences.enLigne": "Sur le site, vos préférences restent en vigueur jusqu'à la fin de la session : rien n'est gardé sur ce poste. Les applications installées les gardent.",
         "auto.view.settingsview.type_d_expression_des_besoins": "Type d'expression des besoins :",
         "auto.view.settingsview.ces_informations_ne_sont_pas_encore_persistees_d": "Ces informations ne sont pas encore persistées dans ce mode.",
         "auto.view.settingsview.definissez_pour_chaque_espece_comment_exprimer_l_3": "Définissez pour chaque espèce comment exprimer les besoins nutritionnels",

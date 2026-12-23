@@ -38,16 +38,8 @@ fun BiblioRefListView(
     // Compte associé : pas de suppression d'une fiche partagée ou de groupe
     val gardeSuppression = rememberGardeSuppressionCatalogue()
 
-    // Ajout d'un LaunchedEffect pour forcer le rechargement des données à chaque fois que la vue
-    // est affichée
+    // Relue à chaque affichage de la vue
     LaunchedEffect(Unit) { viewModel.refreshBiblioRefs() }
-
-    LaunchedEffect(biblioRefs) {}
-
-    LaunchedEffect(Unit) {
-        // Si la liste est vide, on peut ajouter des références de test (pour développement)
-        if (biblioRefs.isEmpty()) {}
-    }
 
     // Filtrage des références en fonction de la recherche
     val filteredRefs =
@@ -135,7 +127,7 @@ fun BiblioRefListView(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(AppSizes.cardSpacing)
                 ) {
-                    items(filteredRefs) { biblioRef ->
+                    items(filteredRefs, key = { it.uuid }) { biblioRef ->
                         BiblioRefCard(
                                 biblioRef = biblioRef,
                                 onDelete = { refToDelete = biblioRef },

@@ -39,8 +39,10 @@ fun FlowRow(
         measurables.forEach { measurable ->
             val placeable = measurable.measure(rowConstraints)
 
-            if (rowMainAxisSize + mainAxisSpacing.roundToPx() + placeable.width >
-                            constraints.maxWidth
+            // Un élément plus large que la place disponible n'ouvre pas de rangée vide avant lui
+            if (currentRow.isNotEmpty() &&
+                            rowMainAxisSize + mainAxisSpacing.roundToPx() + placeable.width >
+                                    constraints.maxWidth
             ) {
                 rows.add(currentRow.toMutableList())
                 rowMainAxisSize = 0
@@ -58,9 +60,10 @@ fun FlowRow(
             rows.add(currentRow)
         }
 
+        // Sans aucun élément : hauteur nulle (une hauteur négative arrêterait l'écran)
         val height =
                 rows.sumOf { row -> row.maxByOrNull { it.height }?.height ?: 0 } +
-                        (rows.size - 1) * crossAxisSpacing.roundToPx()
+                        (rows.size - 1).coerceAtLeast(0) * crossAxisSpacing.roundToPx()
 
         val width = constraints.maxWidth
 

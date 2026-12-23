@@ -5,6 +5,7 @@ import fr.vetbrain.vetnutri_mp.Localization.deuxPoints
 import fr.vetbrain.vetnutri_mp.Components.AppAlertDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
@@ -1070,12 +1072,10 @@ private fun SortChoice(
         onSelect: () -> Unit
 ) {
         Row(
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.selectable(selected, role = Role.RadioButton, onClick = onSelect).padding(AppSizes.paddingSmall)
         ) {
-                RadioButton(
-                        selected = selected,
-                        onClick = onSelect
-                )
-                Text(label, modifier = Modifier.padding(start = 2.dp))
+                RadioButton(selected = selected, onClick = null)
+                Text(label, modifier = Modifier.padding(start = AppSizes.paddingSmall))
         }
 }

@@ -387,7 +387,7 @@ private fun CarteConseils(
         selectedConseils.forEach { conseil ->
             LigneElement(
                     titre = conseil.title,
-                    detail = conseil.category.name,
+                    detail = conseil.category.libelle(),
                     onRemove = { onRemoveConseil(conseil) }
             )
         }
@@ -598,7 +598,7 @@ fun ConseilPickerDialog(
     val idsSelectionnes = selectedConseils.map { it.id }.toSet()
     val filtres =
             availableConseils.filter {
-                Recherche.correspond(recherche, it.title, it.category.name)
+                Recherche.correspond(recherche, it.title, it.category.libelle())
             }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -663,7 +663,7 @@ fun ConseilPickerDialog(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(conseil.title, style = MaterialTheme.typography.body1, fontWeight = FontWeight.Medium)
                                 Text(
-                                        conseil.category.name,
+                                        conseil.category.libelle(),
                                         style = MaterialTheme.typography.caption,
                                         color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f)
                                 )

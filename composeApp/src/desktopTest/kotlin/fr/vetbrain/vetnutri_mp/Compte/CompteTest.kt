@@ -313,7 +313,7 @@ class CompteTest {
         val base = BaseDeTest()
         val dossier = Files.createTempDirectory("vetnutri-compte").toString()
         val manager = SyncManager(base.store, MemoireSessionStore(), serveur::client, scope, antiRebondMs = 60_000, dossierTemporaire = dossier)
-        fermetures += { manager.arreter(); base.close(); File(dossier).deleteRecursively() }
+        fermetures += { manager.arreter(); base.fermerApres(scope); File(dossier).deleteRecursively() }
 
         assertNull(manager.compte(), "sans compte : fonction masquée")
         assertNull(manager.definirServeur("http://127.0.0.1:8080"))

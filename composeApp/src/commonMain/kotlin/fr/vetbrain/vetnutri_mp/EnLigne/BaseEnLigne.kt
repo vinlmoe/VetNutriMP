@@ -49,6 +49,19 @@ class EcritureEnLigne(
 }
 
 /**
+ * Import de fichier en cours (élément du contexte de coroutine) : un identifiant déjà pris par un
+ * autre espace est noté ici au lieu d'être montré, l'import recommence sous de nouveaux
+ * identifiants (`ExportImportRepository.importerFichier`).
+ */
+class SuiviImport : AbstractCoroutineContextElement(Cle) {
+    companion object Cle : CoroutineContext.Key<SuiviImport>
+
+    /** Espace où un identifiant du fichier a été refusé ; null : aucun refus de ce genre. */
+    var espaceDuRefus: String? = null
+        internal set
+}
+
+/**
  * Tables de l'application servies depuis l'espace en ligne (version web) : la base partagée
  * ([CatalogueEnLigne], lecture seule), les fiches de groupe (lecture seule) et les lignes de
  * l'espace ([MagasinEnLigne]), vues comme les tables Room par [DaosEnLigne].
@@ -439,7 +452,8 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
             } catch (e: RefusEnLigneException) {
                 val refusee = e.modification
                 if (e.code != "versioned_row_in_use" || refusee == null) {
-                    signaler(e)
+                    val suivi = if (e.code == "id_unavailable") coroutineContext[SuiviImport] else null
+                    if (suivi != null) suivi.espaceDuRefus = magasin.espace else signaler(e)
                     throw e
                 }
                 // Envoi tout ou rien : rien n'est écrit. La fiche citée devient une nouvelle

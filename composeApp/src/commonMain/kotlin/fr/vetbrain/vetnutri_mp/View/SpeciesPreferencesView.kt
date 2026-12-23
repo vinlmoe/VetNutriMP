@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.LocalModeEnLigne
 import fr.vetbrain.vetnutri_mp.ViewModel.SettingsViewModel
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
@@ -337,7 +338,7 @@ fun SpeciesPreferencesView(
                                                 Spacer(modifier = Modifier.height(8.dp))
                                                 Text(
                                                         text =
-                                                                LocalizationKeys.Preferences.AUTO_SAVE_DESC.translate(),
+                                                                (if (LocalModeEnLigne.current) "preferences.enLigne" else LocalizationKeys.Preferences.AUTO_SAVE_DESC).translate(),
                                                         style = MaterialTheme.typography.body2,
                                                         color = Color.Gray
                                                 )

@@ -287,7 +287,7 @@ fun calculerConformite(
                         return ConformiteResult(
                             status = ConformiteStatus.CARENCE,
                             isCritical = level == Reflevel.MIN,
-                            description = "Carence : apport inférieur au ${if (level == Reflevel.MIN) "minimum" else "optimal minimum"}"
+                            description = "Carence : apport inférieur ${if (level == Reflevel.MIN) "au minimum" else "à l'optimum minimum"}"
                         )
                     }
                 }
@@ -310,7 +310,7 @@ fun calculerConformite(
                         return ConformiteResult(
                             status = ConformiteStatus.EXCES,
                             isCritical = level == Reflevel.MAX,
-                            description = "Excès : apport supérieur au ${if (level == Reflevel.MAX) "maximum" else "optimal maximum"}"
+                            description = "Excès : apport supérieur ${if (level == Reflevel.MAX) "au maximum" else "à l'optimum maximum"}"
                         )
                     }
                 }

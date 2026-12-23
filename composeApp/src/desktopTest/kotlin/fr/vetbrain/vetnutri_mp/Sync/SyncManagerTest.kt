@@ -11,7 +11,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -28,8 +27,7 @@ class SyncManagerTest {
     @AfterTest
     fun fermer() {
         manager.arreter()
-        scope.cancel()
-        base.close()
+        base.fermerApres(scope)
         java.io.File(dossier).deleteRecursively()
     }
 

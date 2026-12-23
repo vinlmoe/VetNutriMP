@@ -19,13 +19,16 @@ import fr.vetbrain.vetnutri_mp.Data.Ration
 import fr.vetbrain.vetnutri_mp.Data.RationApi
 import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
 import fr.vetbrain.vetnutri_mp.Data.toApi
+import fr.vetbrain.vetnutri_mp.Data.sousNouveauxIdentifiants
 import fr.vetbrain.vetnutri_mp.Data.toApiRef
 import fr.vetbrain.vetnutri_mp.Data.toDomain
+import fr.vetbrain.vetnutri_mp.EnLigne.SuiviImport
 import fr.vetbrain.vetnutri_mp.Enumer.Espece
 import fr.vetbrain.vetnutri_mp.Enumer.StadePhysio
 import fr.vetbrain.vetnutri_mp.PlatformFile.PlatformFile
 import fr.vetbrain.vetnutri_mp.Utils.isDebugBuild
 import fr.vetbrain.vetnutri_mp.Utils.encodeEnvelopeToFile
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlin.time.Clock
 import kotlinx.serialization.decodeFromString
@@ -472,8 +475,12 @@ class ExportImportRepository(
         suspend fun importerSansReecrireLesFiches(
                 apiJson: String,
                 listener: ImportProgressListener? = null
+        ): ImportCounts = importerSansReecrireLesFiches(jsonPretty.decodeFromString<ApiEnvelope>(apiJson), listener)
+
+        private suspend fun importerSansReecrireLesFiches(
+                envelope: ApiEnvelope,
+                listener: ImportProgressListener?
         ): ImportCounts = withContext(AppDispatchers.IO) {
-                val envelope = jsonPretty.decodeFromString<ApiEnvelope>(apiJson)
                 val alimentsConnus = foodRepository
                         ?.getFoodsByUuids(envelope.foods.map { it.uuid }.distinct())?.keys.orEmpty()
                 val referencesConnues = envelope.references.map { it.uuid }
@@ -495,6 +502,42 @@ class ExportImportRepository(
                         ),
                         listener
                 )
+        }
+
+        /**
+         * Importe un fichier choisi par l'utilisateur. Version web : un identifiant appartient à
+         * l'espace qui l'a créé ; le fichier d'un autre compte (ou d'un autre espace du même compte)
+         * est alors repris sous de nouveaux identifiants ([sousNouveauxIdentifiants]), les fiches
+         * déjà dans cette base gardant les leurs. [sansReecrire] : fichier d'un tiers, voir
+         * [importerSansReecrireLesFiches].
+         */
+        suspend fun importerFichier(
+                apiJson: String,
+                sansReecrire: Boolean = false,
+                listener: ImportProgressListener? = null
+        ): ImportCounts = withContext(AppDispatchers.IO) {
+                val envelope = jsonPretty.decodeFromString<ApiEnvelope>(apiJson)
+                suspend fun importer(contenu: ApiEnvelope) =
+                        if (sansReecrire) importerSansReecrireLesFiches(contenu, listener) else importAll(contenu, listener)
+                val suivi = SuiviImport()
+                val nombres = withContext(suivi) { importer(envelope) }
+                val espace = suivi.espaceDuRefus ?: return@withContext nombres
+                listener?.onLog?.invoke("Fichier d'un autre compte ou d'un autre espace : import sous de nouveaux identifiants…")
+                importer(envelope.sousNouveauxIdentifiants("import-$espace-", fichesConnues(envelope)))
+        }
+
+        /** Fiches de [envelope] présentes dans la base, par identifiant. */
+        private suspend fun fichesConnues(envelope: ApiEnvelope): Set<String> {
+                val connues = mutableSetOf<String>()
+                animalRepository.getAllAnimals().mapTo(connues) { it.uuid }
+                connues += foodRepository?.getFoodsByUuids(envelope.foods.map { it.uuid }.distinct())?.keys.orEmpty()
+                envelope.references.map { it.uuid }.filterTo(connues) { referenceRepository?.getReferenceEvById(it) != null }
+                envelope.equations.map { it.uuid }.filterTo(connues) { equationRepository?.getEquationById(it) != null }
+                envelope.biblioRefs.map { it.uuid }.filterTo(connues) { biblioRepository?.getBiblioRefById(it) != null }
+                recipeRepository?.getAllRecipes()?.mapTo(connues) { it.uuid }
+                conseilRepository?.getConseilsActifs()?.getOrNull()?.mapTo(connues) { it.id }
+                consultationRepository?.getAllKeywords()?.mapTo(connues) { it.uuid }
+                return connues
         }
 
         /** Importe les données au format API et les sauvegarde via les repositories. */
@@ -964,6 +1007,8 @@ class ExportImportRepository(
                                         foodRepository.getAllFoodIds().toMutableSet()
                         }
                         for (animalApi in envelope.animals) {
+                                // Identifiants pris ailleurs : inutile d'essayer les autres, tout est repris
+                                if (currentCoroutineContext()[SuiviImport]?.espaceDuRefus != null) break
                                 try {
                                         val animal = animalApi.toDomain()
                                         // La représentation JSON des consultations ne porte pas

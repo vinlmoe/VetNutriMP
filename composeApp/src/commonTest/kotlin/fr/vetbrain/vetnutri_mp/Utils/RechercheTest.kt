@@ -56,4 +56,17 @@ class RechercheTest {
         assertFalse(Recherche.correspond("alca", "Royal", "Canin"))
         assertTrue(Recherche.correspond("al ca", "Royal", "Canin"))
     }
+
+    @Test
+    fun rang_nomQuiCommenceParLeMotDabord() {
+        val noms = listOf("Bœuf haché", "i/d Sensitive œuf & riz", "Jaune d'œuf", "Œuf entier")
+        val mots = Recherche.mots("oeuf")
+        assertEquals(
+                listOf("Œuf entier", "i/d Sensitive œuf & riz", "Jaune d'œuf", "Bœuf haché"),
+                noms.sortedBy { Recherche.rang(mots, Recherche.indexer(it, "marque")) }
+        )
+        // Trouvé seulement dans la marque ou les ingrédients : après les noms
+        assertEquals(2, Recherche.rang(mots, Recherche.indexer("Croquettes", "Œuf et compagnie")))
+        assertEquals(0, Recherche.rang(emptyList(), Recherche.indexer("Croquettes")))
+    }
 }

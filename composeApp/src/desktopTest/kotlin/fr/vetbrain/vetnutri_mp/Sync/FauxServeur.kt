@@ -73,6 +73,9 @@ class FauxServeur(val espace: String = "ws-1") {
     /** Tables dont toute écriture est refusée pour une donnée invalide (`rejected`, `validation_error`). */
     val tablesInvalides = mutableSetOf<String>()
 
+    /** Identifiants déjà pris par un autre espace (`id_unavailable`). */
+    val identifiantsPris = mutableSetOf<String>()
+
     /** Index uniques du serveur (mêmes que les index uniques Room), vérifiés sur les lignes vivantes. */
     private val indexUniques = mapOf(
             "ALIMENTS" to listOf("refAlimUnif", "refRation"),
@@ -552,6 +555,7 @@ class FauxServeur(val espace: String = "ws-1") {
                 when {
                     supprimer -> resultat("applied") { JsonObject(this + ("unchanged" to JsonPrimitive(true))) }
                     base != null -> resultat("rejected", "row_missing")
+                    def.cle.any { (row[it] as? JsonPrimitive)?.contentOrNull in identifiantsPris } -> resultat("rejected", "id_unavailable")
                     !parentVivant(def, row) -> resultat("rejected", "parent_missing")
                     violeUnicite(table, cle, row) -> resultat("rejected", "unique_violation")
                     else -> {

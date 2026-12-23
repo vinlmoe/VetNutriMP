@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Components.AppDatePicker
 import fr.vetbrain.vetnutri_mp.Components.AppTextField
+import fr.vetbrain.vetnutri_mp.Components.ChampListe
 import fr.vetbrain.vetnutri_mp.Components.NumberTextField
 import fr.vetbrain.vetnutri_mp.Data.ConsultationEv
 import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
@@ -416,9 +417,9 @@ fun AppConsultationDetailView(
                                 // Mode édition - affichage simple du nombre de rations
                                 val rationCount = editedConsultation.rations.size
                                 val rationCountActuelle =
-                                        editedConsultation.rations.count { !it.actual }
-                                val rationCountProposee =
                                         editedConsultation.rations.count { it.actual }
+                                val rationCountProposee =
+                                        editedConsultation.rations.count { !it.actual }
 
                                 Card(
                                         modifier = Modifier.fillMaxWidth(),
@@ -446,9 +447,9 @@ fun AppConsultationDetailView(
                                 // Mode affichage - nombre de rations en lecture seule
                                 val rationCount = consultation?.rations?.size ?: 0
                                 val rationCountActuelle =
-                                        consultation?.rations?.count { !it.actual } ?: 0
-                                val rationCountProposee =
                                         consultation?.rations?.count { it.actual } ?: 0
+                                val rationCountProposee =
+                                        consultation?.rations?.count { !it.actual } ?: 0
 
                                 Card(
                                         modifier = Modifier.fillMaxWidth(),
@@ -510,50 +511,37 @@ fun AppConsultationDetailView(
                                                         fontWeight = FontWeight.Bold
                                                 )
 
-                                                OutlinedTextField(
-                                                        value =
-                                                                editedConsultation
-                                                                        .referenceGeneraleId
-                                                                        ?.takeIf { it.isNotBlank() }
-                                                                        ?.let { getReferenceNameById(it, availableReferences) }
-                                                                        ?: ConsultationEdit.REF_GENERAL_NONE.translate(),
-                                                        onValueChange = {},
-                                                        label = { Text(ConsultationEdit.REF_GENERAL_SUBTITLE.translate()) },
-                                                        readOnly = true,
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        trailingIcon = {
-                                                                Box {
-                                                                IconButton(
-                                                                        onClick = { showRefGeneraleMenu = true }
-                                                                ) {
-                                                                        Icon(
-                                                                                AppIcons.ArrowDropDown,
-                                                                                contentDescription =
-                                                                                        ConsultationEdit.REF_SELECT_TOOLTIP.translate()
-                                                                        )
-                                                                }
-                                                                DropdownMenu(
-                                                                        expanded = showRefGeneraleMenu,
-                                                                        onDismissRequest = { showRefGeneraleMenu = false }
-                                                                ) {
+                                                Box {
+                                                        ChampListe(
+                                                                valeur =
+                                                                        editedConsultation.referenceGeneraleId?.takeIf { it.isNotBlank() }
+                                                                                ?.let { getReferenceNameById(it, availableReferences) }
+                                                                                ?: ConsultationEdit.REF_GENERAL_NONE.translate(),
+                                                                libelle = ConsultationEdit.REF_GENERAL_SUBTITLE.translate(),
+                                                                action = ConsultationEdit.REF_SELECT_TOOLTIP.translate(),
+                                                                onOuvrir = { showRefGeneraleMenu = true },
+                                                                modifier = Modifier.fillMaxWidth()
+                                                        )
+                                                        DropdownMenu(
+                                                                expanded = showRefGeneraleMenu,
+                                                                onDismissRequest = { showRefGeneraleMenu = false }
+                                                        ) {
+                                                                DropdownMenuItem(
+                                                                        onClick = {
+                                                                                editedConsultation = editedConsultation.copy(referenceGeneraleId = null)
+                                                                                showRefGeneraleMenu = false
+                                                                        }
+                                                                ) { Text(ConsultationEdit.REF_GENERAL_NONE.translate()) }
+                                                                referencesGenerales.forEach { reference ->
                                                                         DropdownMenuItem(
                                                                                 onClick = {
-                                                                                        editedConsultation = editedConsultation.copy(referenceGeneraleId = null)
+                                                                                        editedConsultation = editedConsultation.copy(referenceGeneraleId = reference.uuid)
                                                                                         showRefGeneraleMenu = false
                                                                                 }
-                                                                        ) { Text(ConsultationEdit.REF_GENERAL_NONE.translate()) }
-                                                                        referencesGenerales.forEach { reference ->
-                                                                                DropdownMenuItem(
-                                                                                        onClick = {
-                                                                                                editedConsultation = editedConsultation.copy(referenceGeneraleId = reference.uuid)
-                                                                                                showRefGeneraleMenu = false
-                                                                                        }
-                                                                                ) { Text(reference.nom) }
-                                                                        }
-                                                                }
+                                                                        ) { Text(reference.nom) }
                                                                 }
                                                         }
-                                                )
+                                                }
 
                                                 Spacer(
                                                         modifier =
