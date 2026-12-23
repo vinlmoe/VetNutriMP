@@ -41,7 +41,9 @@ internal fun resumePerte(c: CinetiqueNutriment): String = when {
     else -> listOfNotNull(
             if (c.perteSaisie) translate("fabrication.parametre.PERTE.etapes") else null,
             c.dReference?.let { translate("fabrication.dResume", nombre(it, 1), nombre(c.temperatureReference, 1), nombre(c.z, 1)) },
-            if (c.perteExtrusion > 0.0) translate("fabrication.extrusionResume", nombre(c.perteExtrusion, 0)) else null
+            if (c.perteExtrusion > 0.0) translate("fabrication.extrusionResume", nombre(c.perteExtrusion, 0)) else null,
+            if (c.pertePressage > 0.0) translate("fabrication.pressageResume", nombre(c.pertePressage, 0)) else null,
+            if (!c.agit) translate("fabrication.sansPerte") else null
     )
 }.plus(translate("fabrication.fiabilite.${c.fiabilite.name}")).joinToString(" · ")
 
@@ -113,11 +115,14 @@ private fun ChampsConstantes(c: CinetiqueNutriment, cle: String, onModifier: ((C
         ChampMesure(translate("fabrication.tRef"), c.temperatureReference, cle, Modifier.weight(1f)) { v ->
             onModifier { it.copy(temperatureReference = v ?: Double.NaN) }
         }
+        ChampMesure(translate("fabrication.z"), c.z, cle, Modifier.weight(1f), invalide = invalide) { v -> onModifier { it.copy(z = v ?: Double.NaN) } }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        ChampMesure(translate("fabrication.z"), c.z, cle, Modifier.weight(1f), invalide = invalide) { v -> onModifier { it.copy(z = v ?: Double.NaN) } }
         ChampMesure(translate("fabrication.perteExtrusion"), c.perteExtrusion, cle, Modifier.weight(1f), invalide = invalide) { v ->
             onModifier { it.copy(perteExtrusion = v ?: Double.NaN) }
+        }
+        ChampMesure(translate("fabrication.pertePressage"), c.pertePressage, cle, Modifier.weight(1f), invalide = invalide) { v ->
+            onModifier { it.copy(pertePressage = v ?: Double.NaN) }
         }
     }
     Aide(translate("fabrication.dAide"))

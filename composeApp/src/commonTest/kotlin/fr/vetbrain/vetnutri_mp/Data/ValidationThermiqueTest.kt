@@ -1,0 +1,143 @@
+package fr.vetbrain.vetnutri_mp.Data
+
+import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * Le calcul face à des mesures publiées. Essais indépendants des constantes, sauf indication
+ * contraire. Détail et limites : `docs/FABRICATION_ALIMENT_COMPLET.tex`, « Confrontation à des
+ * mesures publiées ».
+ */
+class ValidationThermiqueTest {
+
+    /**
+     * Dainton, Molnar et Aldrich (2023), doi 10.3389/fvets.2023.1175819 : aliment pour chat stérilisé
+     * à 122 °C. [coeur] : température au centre toutes les 5 min, relevée sur la figure ; [f0],
+     * [pertes] : valeurs publiées (texte et tableau complémentaire 2).
+     */
+    private class Emballage(
+            val nom: String, val montee: Double, val finChauffage: Double, val descente: Double, val froid: Double,
+            val f0: Double, val b1: Double, val b2: Double, val coeur: List<Double>
+    ) {
+        val mesures = coeur.mapIndexed { i, t -> MesureTemperature(5.0 * i, t) }
+        val procede = ProcedeFabrication(coeur.first(), listOf(
+                EtapeFabrication("s", TypeEtape.STERILISATION, consigne = 122.3, montee = montee, duree = finChauffage - montee, inertie = 8.0),
+                EtapeFabrication("r", TypeEtape.REFROIDISSEMENT, consigne = froid, montee = descente, duree = mesures.last().temps - finChauffage - descente, inertie = 8.0)
+        ))
+    }
+
+    private val emballages = listOf(
+            Emballage("boîte 85 g", 3.0, 35.5, 4.5, 25.0, 9.23 + 3.45, 30.5, 16.3,
+                    listOf(30.3, 45.5, 76.8, 98.8, 110.4, 116.6, 119.5, 120.8, 117.5, 90.9, 67.7, 51.2, 41.0)),
+            Emballage("boîte 156 g", 3.0, 45.6, 7.0, 27.0, 9.76 + 3.06, 35.6, 16.3,
+                    listOf(33.2, 37.4, 54.2, 73.4, 91.7, 102.3, 110.2, 114.8, 117.5, 119.5, 119.9, 111.3, 90.3, 74.0, 61.6, 52.4, 45.4, 40.4)),
+            Emballage("barquette petite", 15.0, 36.1, 28.0, 25.0, 9.28 + 5.87, 30.2, 23.1,
+                    listOf(30.0, 43.0, 65.4, 89.5, 106.3, 115.2, 119.6, 121.3, 121.0, 112.6, 101.1, 87.0, 70.4, 54.9, 44.0, 36.2, 31.1, 28.6, 27.5, 26.7)),
+            Emballage("barquette moyenne", 15.0, 46.4, 30.0, 25.0, 9.49 + 5.88, 31.9, 19.6,
+                    listOf(33.8, 41.7, 58.1, 80.9, 97.4, 106.4, 112.3, 116.0, 118.3, 120.2, 120.9, 115.7, 105.1, 89.4, 74.0, 60.4, 49.7, 41.8)),
+            Emballage("sachet petit", 17.0, 29.5, 32.0, 24.0, 10.23 + 4.79, 25.6, 20.1,
+                    listOf(28.9, 47.4, 76.5, 95.8, 114.9, 121.0, 122.3, 118.0, 102.1, 87.6, 74.5, 60.7, 44.6, 33.9, 27.4, 24.8)),
+            Emballage("sachet moyen", 17.0, 32.8, 32.0, 24.0, 10.42 + 4.01, 28.6, 13.1,
+                    listOf(31.2, 47.0, 73.3, 95.5, 111.3, 118.5, 120.9, 121.4, 113.1, 97.8, 84.6, 72.3, 57.6, 43.8, 34.4, 28.8, 26.6, 25.8))
+    )
+
+    private fun perte(n: NutrientVitam, profil: ProfilThermique) =
+            CinetiqueNutriment.perteCumulee(CinetiqueNutriment.PAR_DEFAUT.first { it.nutriment == n.label }.retentions(profil))
+
+    private val cales = emballages.map { e ->
+        val c = checkNotNull(calerSurMesures(e.procede, "s", e.mesures)) { e.nom }
+        Triple(e, c, simulerProcede(c.procede))
+    }
+
+    @Test
+    fun temperaturesAuCoeur_suiviesAMoinsDeTroisDegres() {
+        cales.forEach { (e, c, _) ->
+            assertEquals(2, c.etapesReglees.size, e.nom)
+            assertTrue(c.comparaison.ecart < 2.5, "${e.nom} : ${c.comparaison.ecart} °C")
+        }
+        // Sans facteur de retard, une boîte ne peut pas être suivie : c'est ce qui manquait
+        val boite = cales.first()
+        val homogene = (10..200).minOf { x ->
+            val p = boite.first.procede.let { p -> p.copy(etapes = p.etapes.map { it.copy(inertie = x / 10.0) }, mesures = boite.first.mesures, etapeMesures = "s") }
+            comparerMesures(p, simulerProcede(p))!!.ecart
+        }
+        assertTrue(homogene > 4.0 && boite.second.comparaison.ecart < 1.0, "$homogene / ${boite.second.comparaison.ecart}")
+    }
+
+    @Test
+    fun valeurSterilisatrice_procheDesValeursPubliees() {
+        // Un degré d'écart au palier change F0 de 26 % : trois degrés sur l'échelle de z couvrent ±30 %
+        cales.forEach { (e, _, p) -> assertTrue(p.f0 / e.f0 in 0.7..1.3, "${e.nom} : ${p.f0} pour ${e.f0}") }
+        assertEquals(1.0, cales.sumOf { it.third.f0 } / emballages.sumOf { it.f0 }, 0.1)
+    }
+
+    @Test
+    fun thiamine_perdueCommeMesure() {
+        cales.forEach { (e, _, p) ->
+            val calcul = perte(NutrientVitam.VITB1, p)
+            assertTrue(abs(calcul - e.b1) < 7.0, "${e.nom} : $calcul % pour ${e.b1} %")
+        }
+        // En moyenne 27 % calculés pour 30 % mesurés : le calcul reste un peu en dessous
+        assertEquals(emballages.sumOf { it.b1 } / 6, cales.sumOf { perte(NutrientVitam.VITB1, it.third) } / 6, 4.0)
+    }
+
+    @Test
+    fun autresVitaminesB_stablesOuUnPeuSousEstimees() {
+        cales.forEach { (e, _, p) ->
+            // Riboflavine : 13 à 23 % mesurés ; le calcul reste en dessous, sans s'en éloigner de plus de 14 points
+            val b2 = perte(NutrientVitam.VITB2, p)
+            assertTrue(b2 in e.b2 - 14.0..e.b2 + 2.0, "${e.nom} : $b2 % pour ${e.b2} %")
+            // Aucune perte mesurée ; B9 et B12 : la constante vient de cet essai
+            listOf(NutrientVitam.VITB5, NutrientVitam.VITB6, NutrientVitam.VITB9, NutrientVitam.VITB12).forEach { assertTrue(perte(it, p) < 4.0, "${e.nom} ${it.label}") }
+        }
+    }
+
+    /** Hagen-Plantinga et al. (2017), doi 10.1017/jns.2017.17 : F0 de 30, 30 et 39 min. Les dimensions seules, mais la diffusivité proposée a été choisie sur cet essai. */
+    @Test
+    fun boiteDe400g_f0RetrouveParSesDimensions() {
+        val p = penetrationEmballage(FormeEmballage.BOITE, listOf(72.0, 104.0))!!
+        val f0 = listOf(Triple(113.0, 23.8, 232.0), Triple(120.0, 27.9, 103.0), Triple(127.0, 35.7, 60.0)).map { (t, montee, palier) ->
+            simulerProcede(ProcedeFabrication(20.0, listOf(
+                    EtapeFabrication(type = TypeEtape.STERILISATION, consigne = t, montee = montee, duree = palier, inertie = p.inertie, retard = p.retard),
+                    EtapeFabrication(type = TypeEtape.REFROIDISSEMENT, consigne = 20.0, montee = 6.0, duree = 60.0, inertie = p.inertie, retard = p.retard)
+            ))).f0
+        }
+        listOf(30.0, 30.0, 39.0).forEachIndexed { i, publie -> assertTrue(f0[i] / publie in 0.85..1.15, "$f0") }
+    }
+
+    /**
+     * Dainton, Dogan et Aldrich (2021), doi 10.3390/foods10102506 : boîte 300 × 407 (76 mm, 98 mm de
+     * contenu sous 14 mm de vide), 55,7 °C au départ, 81 min à 121 °C puis eau à 20 °C. F0 de 18,5 à
+     * 20,2 min, dont 8,2 à 9,6 au refroidissement. Le calcul donne 13 min, dont 5,6 au
+     * refroidissement : un tiers de moins, ce qu'expliquerait un cœur plus chaud de 1,7 °C.
+     */
+    @Test
+    fun boiteDe405g_leRefroidissementCompteDansF0() {
+        val p = penetrationEmballage(FormeEmballage.BOITE, listOf(76.2, 98.0))!!
+        val profil = simulerProcede(ProcedeFabrication(55.7, listOf(
+                EtapeFabrication(type = TypeEtape.STERILISATION, consigne = 121.0, montee = 10.0, duree = 71.25, inertie = p.inertie, retard = p.retard),
+                EtapeFabrication(type = TypeEtape.REFROIDISSEMENT, consigne = 20.0, montee = 5.0, duree = 75.0, inertie = p.inertie, retard = p.retard)
+        )))
+        val (chauffage, froid) = profil.tempsEquivalents(ProfilThermique.TREF_F0, ProfilThermique.Z_F0).toList()
+        assertTrue(profil.f0 in 12.0..20.2, "$chauffage + $froid")
+        // La part du refroidissement dans F0 : 44 à 48 % mesurés
+        assertTrue(froid / profil.f0 in 0.38..0.50, "$chauffage + $froid")
+    }
+
+    /** Yang et al. (2020), d'où viennent les pertes forfaitaires, et Galli et al. (2024) : aliments extrudés ou granulés. */
+    @Test
+    fun aliments_secs_dansLesIntervallesMesures() {
+        val croquettes = simulerProcede(procedeType(ProcedeType.CROQUETTES))
+        val granules = simulerProcede(procedeType(ProcedeType.GRANULES))
+        // Vitamine A : 34 % perdus dans une usine d'aliment pour chien, 54 à 69 % au laboratoire
+        assertTrue(perte(NutrientVitam.VITA, croquettes) in 34.0..69.0)
+        assertTrue(perte(NutrientVitam.VITB6, croquettes) in 20.0..30.0)
+        assertTrue(perte(NutrientVitam.VITK, croquettes) in 85.0..95.0)
+        mapOf(NutrientVitam.VITA to 8.0, NutrientVitam.VITD to 12.0, NutrientVitam.VITB1 to 20.0, NutrientVitam.VITB2 to 4.0, NutrientVitam.VITK to 72.0).forEach { (n, mesure) ->
+            assertEquals(mesure, perte(n, granules), 5.0, n.label)
+        }
+    }
+}

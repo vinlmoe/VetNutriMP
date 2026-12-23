@@ -32,8 +32,10 @@ data class PublicationThermique(
             BiblioRef(uuid = uuid, firstAuthor = premierAuteur, year = annee ?: BiblioRef.EMPTY.year, completeRef = reference, comments = commentaire)
 }
 
-/** Ce qui a été lu pour relever la valeur : aucune publication n'a été lue en texte intégral. */
+/** Ce qui a été lu pour relever la valeur. */
 enum class LectureSource {
+    /** Publication entière, tableaux compris. */
+    TEXTE_INTEGRAL,
     /** Résumé de la publication. */
     RESUME,
     /** Extrait ou tableau. */
@@ -43,7 +45,7 @@ enum class LectureSource {
 }
 
 enum class ParametreCinetique {
-    D, Z, EXTRUSION,
+    D, Z, EXTRUSION, PRESSAGE,
     /** Perte saisie à la place du calcul. */
     PERTE
 }
@@ -132,6 +134,21 @@ object SourcesThermiques {
     private val mooney = PublicationThermique("mooney", "Mooney", null,
             "Stability of essential nutrients in pet food manufacturing and storage", "Kansas State University",
             "https://krex.k-state.edu/server/api/core/bitstreams/a9e2da80-4b1f-48a5-93a4-37a7c0e81801/content")
+    private val yang = PublicationThermique("yang2020", "Yang P., Wang H., Zhu M., Ma Y.", 2020,
+            "Evaluation of extrusion temperatures, pelleting parameters, and vitamin forms on vitamin stability in feed", "Animals, 10(5), 894",
+            "https://doi.org/10.3390/ani10050894", "10.3390/ani10050894")
+    private val dainton2023 = PublicationThermique("dainton2023", "Dainton A. N., Molnar L. M., Aldrich C. G.", 2023,
+            "Effects of container type and size on thermal processing characteristics and B-vitamin retention of canned cat food",
+            "Frontiers in Veterinary Science, 10, 1175819", "https://doi.org/10.3389/fvets.2023.1175819", "10.3389/fvets.2023.1175819")
+    private val dainton2022 = PublicationThermique("dainton2022", "Dainton A. N., Miller M. F., White B., Lambrakis L., Aldrich C. G.", 2022,
+            "Composition and thermal processing evaluation of yeast ingredients as thiamin sources compared to a standard vitamin premix for canned cat food",
+            "PLoS ONE, 17(8), e0271600", "https://doi.org/10.1371/journal.pone.0271600", "10.1371/journal.pone.0271600")
+    private val galli = PublicationThermique("galli2024", "Galli G. M., Andretta I., Martinez N., Wernick B., Shastak Y., Gordillo A., Gobi J.", 2024,
+            "Stability of vitamin A at critical points in pet-feed manufacturing and during premix storage",
+            "Frontiers in Veterinary Science, 11, 1309754", "https://doi.org/10.3389/fvets.2024.1309754", "10.3389/fvets.2024.1309754")
+    private val hagen = PublicationThermique("hagen2017", "Hagen-Plantinga E. A., Orlanes D. F., Bosch G., Hendriks W. H., van der Poel A. F. B.", 2017,
+            "Retorting conditions affect palatability and physical characteristics of canned cat food", "Journal of Nutritional Science, 6, e23",
+            "https://doi.org/10.1017/jns.2017.17", "10.1017/jns.2017.17")
     private val fao = PublicationThermique("fao", "FAO", null, "Temps de destruction thermique de Clostridium botulinum (intitulé descriptif)", "Document X6932E",
             "https://www.fao.org/4/x6932e/X6932E03.htm")
     private val mapaq = PublicationThermique("mapaq", "MAPAQ", null, "Barème de pasteurisation équivalent à 70 °C (intitulé descriptif)", "Gouvernement du Québec",
@@ -141,32 +158,59 @@ object SourcesThermiques {
             AppuiPublication(cle, publication, nutriments.toSet(), parametres.toSet(), lecture)
 
     private val b1 = listOf(NutrientVitam.VITB1.label)
+    private val b2 = listOf(NutrientVitam.VITB2.label)
+    private val b5 = listOf(NutrientVitam.VITB5.label)
+    private val b6 = listOf(NutrientVitam.VITB6.label)
     private val a = listOf(NutrientVitam.VITA.label, NutrientVitam.RETINOL.label)
+    private val c = listOf(NutrientVitam.VITC.label)
+    private val d = listOf(NutrientVitam.VITD.label)
+    private val e = listOf(NutrientVitam.VITE.label)
     private val b9 = listOf(NutrientVitam.VITB9.label)
+    private val b12 = listOf(NutrientVitam.VITB12.label)
+    private val k = listOf(NutrientVitam.VITK.label)
 
     val APPUIS: List<AppuiPublication> = listOf(
             appui("b1Chat", deNoya, LectureSource.RESUME, b1, ParametreCinetique.D),
             appui("b1Bigorneau", ariahu, LectureSource.RESUME, b1, ParametreCinetique.Z),
             appui("b1Pois", simpson, LectureSource.EXTRAIT, b1),
+            appui("b1Boites", dainton2023, LectureSource.TEXTE_INTEGRAL, b1),
+            appui("b1Levures", dainton2022, LectureSource.TEXTE_INTEGRAL, b1),
             appui("b1Extrusion", morin, LectureSource.EXTRAIT, b1, ParametreCinetique.EXTRUSION),
+            appui("b1Pressage", yang, LectureSource.TEXTE_INTEGRAL, b1, ParametreCinetique.PRESSAGE),
             appui("aFoie", wilkinson, LectureSource.RESUME, a, ParametreCinetique.D),
             appui("aTableau", awuah, LectureSource.EXTRAIT, a, ParametreCinetique.D, ParametreCinetique.Z),
             appui("aExtrusion", tran, LectureSource.EXTRAIT, a, ParametreCinetique.EXTRUSION),
-            appui("cPois", petitsPois, LectureSource.CITATION, listOf(NutrientVitam.VITC.label), ParametreCinetique.D),
-            appui("cEnergie", lathrop, LectureSource.CITATION, listOf(NutrientVitam.VITC.label), ParametreCinetique.Z),
-            appui("cExtrusion", riaz, LectureSource.CITATION, listOf(NutrientVitam.VITC.label), ParametreCinetique.EXTRUSION),
-            appui("b2Soja", sheraz, LectureSource.EXTRAIT, listOf(NutrientVitam.VITB2.label), ParametreCinetique.D, ParametreCinetique.Z),
-            appui("b5Aliments", hamm, LectureSource.RESUME, listOf(NutrientVitam.VITB5.label), ParametreCinetique.D, ParametreCinetique.Z),
-            appui("b9Energie", nguyen, LectureSource.RESUME, b9, ParametreCinetique.Z),
-            appui("b9Chat", deNoya, LectureSource.CITATION, b9, ParametreCinetique.D),
+            appui("aUsine", galli, LectureSource.TEXTE_INTEGRAL, a, ParametreCinetique.EXTRUSION),
+            appui("aPressage", yang, LectureSource.TEXTE_INTEGRAL, a, ParametreCinetique.PRESSAGE),
+            appui("cPois", petitsPois, LectureSource.CITATION, c, ParametreCinetique.D),
+            appui("cEnergie", lathrop, LectureSource.CITATION, c, ParametreCinetique.Z),
+            appui("cExtrusion", riaz, LectureSource.CITATION, c, ParametreCinetique.EXTRUSION),
+            appui("b2Soja", sheraz, LectureSource.EXTRAIT, b2, ParametreCinetique.D, ParametreCinetique.Z),
+            appui("b2Extrusion", yang, LectureSource.TEXTE_INTEGRAL, b2, ParametreCinetique.EXTRUSION),
+            appui("b2Boites", dainton2023, LectureSource.TEXTE_INTEGRAL, b2),
+            appui("b5Aliments", hamm, LectureSource.RESUME, b5, ParametreCinetique.D, ParametreCinetique.Z),
+            appui("b5Extrusion", yang, LectureSource.TEXTE_INTEGRAL, b5, ParametreCinetique.EXTRUSION),
+            appui("b5Boites", dainton2023, LectureSource.TEXTE_INTEGRAL, b5),
+            appui("b9Boites", dainton2023, LectureSource.TEXTE_INTEGRAL, b9, ParametreCinetique.D),
+            appui("b9Chat", deNoya, LectureSource.RESUME, b9),
+            appui("b9Naturel", nguyen, LectureSource.RESUME, b9),
             appui("b9Extrusion", tran, LectureSource.EXTRAIT, b9, ParametreCinetique.EXTRUSION),
-            appui("b6Cereale", evans, LectureSource.RESUME, listOf(NutrientVitam.VITB6.label), ParametreCinetique.D, ParametreCinetique.Z),
-            appui("b12Lait", ceribeli, LectureSource.RESUME, listOf(NutrientVitam.VITB12.label), ParametreCinetique.Z),
-            appui("b12Chat", deNoya, LectureSource.RESUME, listOf(NutrientVitam.VITB12.label), ParametreCinetique.D),
-            appui("eAutoclave", regimes, LectureSource.CITATION, listOf(NutrientVitam.VITE.label), ParametreCinetique.D),
-            appui("eExtrusion", tran, LectureSource.EXTRAIT, listOf(NutrientVitam.VITE.label), ParametreCinetique.EXTRUSION),
-            appui("dExtrusion", mooney, LectureSource.RESUME, listOf(NutrientVitam.VITD.label), ParametreCinetique.EXTRUSION)
+            appui("b6Cereale", evans, LectureSource.RESUME, b6, ParametreCinetique.D, ParametreCinetique.Z),
+            appui("b6Extrusion", yang, LectureSource.TEXTE_INTEGRAL, b6, ParametreCinetique.EXTRUSION),
+            appui("b6Boites", dainton2023, LectureSource.TEXTE_INTEGRAL, b6),
+            appui("b12Boites", dainton2023, LectureSource.TEXTE_INTEGRAL, b12, ParametreCinetique.D),
+            appui("b12Chat", deNoya, LectureSource.RESUME, b12),
+            appui("b12Lait", ceribeli, LectureSource.RESUME, b12),
+            appui("eAutoclave", regimes, LectureSource.CITATION, e, ParametreCinetique.D),
+            appui("eExtrusion", tran, LectureSource.EXTRAIT, e, ParametreCinetique.EXTRUSION),
+            appui("eAliment", yang, LectureSource.TEXTE_INTEGRAL, e),
+            appui("dExtrusion", mooney, LectureSource.RESUME, d, ParametreCinetique.EXTRUSION),
+            appui("dAliment", yang, LectureSource.TEXTE_INTEGRAL, d, ParametreCinetique.EXTRUSION, ParametreCinetique.PRESSAGE),
+            appui("kAliment", yang, LectureSource.TEXTE_INTEGRAL, k, ParametreCinetique.EXTRUSION, ParametreCinetique.PRESSAGE)
     )
+
+    /** Boîte de 400 g suivie au cœur : d'où viennent la boîte proposée et la diffusivité. */
+    val PENETRATION: AppuiPublication = appui("penetration", hagen, LectureSource.TEXTE_INTEGRAL, emptyList())
 
     /** Repères sanitaires : F0 minimal et 70 °C pendant 2 min. */
     val F0: AppuiPublication = appui("f0", fao, LectureSource.EXTRAIT, emptyList())
@@ -177,7 +221,8 @@ object SourcesThermiques {
     /**
      * Ce qui justifie chaque constante de [c]. Une valeur que l'utilisateur a changée n'est plus
      * celle de la publication : elle ne s'appuie que sur la référence qu'il a citée. Une constante
-     * sans effet (pas de D, donc pas de z ; pas de perte d'extrusion) n'est pas listée. Une perte
+     * sans effet (pas de D, donc pas de z ; pas de perte d'extrusion ou de pressage) n'est pas
+     * listée, sauf l'absence de perte à la chaleur qu'une publication a mesurée. Une perte
      * totale saisie remplace toutes les constantes ; des pertes saisies par étape s'y ajoutent.
      */
     fun traces(c: CinetiqueNutriment, bibliographie: Map<String, BiblioRef> = emptyMap()): List<TraceConstante> {
@@ -196,9 +241,12 @@ object SourcesThermiques {
                 add(trace(ParametreCinetique.D, c.dReference, defaut?.dReference,
                         c.dReference == defaut?.dReference && c.temperatureReference == defaut?.temperatureReference))
                 add(trace(ParametreCinetique.Z, c.z, defaut?.z, c.z == defaut?.z))
-            }
+            } else if (defaut != null && defaut.dReference == null && appuis(c.nutriment).any { ParametreCinetique.D in it.parametres })
+                add(trace(ParametreCinetique.D, null, null, true))
             if (c.perteExtrusion > 0.0 || (defaut?.perteExtrusion ?: 0.0) != c.perteExtrusion)
                 add(trace(ParametreCinetique.EXTRUSION, c.perteExtrusion, defaut?.perteExtrusion, c.perteExtrusion == defaut?.perteExtrusion))
+            if (c.pertePressage > 0.0 || (defaut?.pertePressage ?: 0.0) != c.pertePressage)
+                add(trace(ParametreCinetique.PRESSAGE, c.pertePressage, defaut?.pertePressage, c.pertePressage == defaut?.pertePressage))
         }
     }
 

@@ -21,7 +21,17 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
   citées dans la fiche et le CSV.
 - Une référence bibliographique qui a un DOI ou une adresse web s'ouvre d'un clic : liste des références, fiches des
   aliments, équations, analyse de ration, publications des pertes et fiche PDF.
+- Fabrication : inertie et facteur de retard d'une étape estimés d'après l'emballage (boîte, barquette, sachet, boudin)
+  ou calés sur des températures relevées au cœur, montrées sur la courbe avec leur écart au calcul.
+- Fabrication : pertes au pressage, vitamine K, et avis sur les vitamines B9 et B12, dont les pertes publiées en conserve
+  se contredisent. Calcul comparé à des essais publiés (tests et document).
   Modèle, sources et limites : `docs/FABRICATION_ALIMENT_COMPLET.tex`.
+
+### Modifié
+
+- Fabrication : le cœur d'un produit épais chauffe avec retard, et les pertes sont la moyenne de tout le contenu, bords
+  compris. L'extrusion et le refroidissement évaporent de l'eau. Constantes revues d'après cinq articles lus en entier
+  (B2, B5, B6, B9, B12 surtout). Une fabrication déjà enregistrée garde ses étapes et ses constantes.
 
 ### Corrigé
 

@@ -1076,13 +1076,16 @@ Dans l'exploration multiration, choisissez \ui{Fabriquer un aliment complet} en 
         il échappe alors à la chaleur des étapes précédentes. Choisissez la formule \ui{Proche d'une recette},
         \ui{Au moindre coût} ou \ui{Recette fixe}.
   \item \ui{Procédé} : partez d'un procédé type (croquettes, aliment humide stérilisé, aliment frais pasteurisé,
-        granulés), puis réglez chaque étape sur votre atelier.
+        granulés), puis réglez chaque étape sur votre atelier. Le cœur d'un produit épais chauffe avec retard :
+        \ui{D'après l'emballage} l'estime à partir des dimensions de la boîte, de la barquette ou du boudin ;
+        \ui{Caler sur des mesures} règle l'étape sur les températures que vous avez relevées au cœur (minutes puis
+        \textdegree C, collées d'un tableur).
   \item \ui{Pertes} : la perte de chaque nutriment. \ui{Calculée} part de sa sensibilité à la chaleur, modifiable ;
         \ui{Perte totale} ou \ui{Par étape} si vous l'avez mesurée. L'origine de chaque valeur est indiquée.
   \item \ui{Calculer la formule}.
 \end{enumerate}
 
-\capture{43_fabrication_temperatures.png}{Températures du milieu et du produit, nutriments conservés.}{fabricationtemp}
+\capture{43_fabrication_temperatures.png}{Températures du milieu et du cœur, relevés de démonstration, nutriments conservés.}{fabricationtemp}
 
 \begin{description}[style=nextline,leftmargin=0pt,itemsep=4pt]
   \item[\ui{Formule}] Les parts et les masses à peser, les seuils non respectés et les avis. \ui{Enregistrer comme
@@ -1090,7 +1093,7 @@ Dans l'exploration multiration, choisissez \ui{Fabriquer un aliment complet} en 
         le donne en fichier VetNutri (à importer sur un autre poste), en tableur ou en fiche imprimable.
   \item[\ui{Diagramme}] Les étapes, les matières qui entrent, l'eau ajoutée ou évaporée, la masse et l'humidité
         entre deux étapes.
-  \item[\ui{Températures}] Les courbes du milieu et du produit, la part conservée de chaque nutriment, et l'effet
+  \item[\ui{Températures}] Les courbes du milieu et du cœur du produit, vos relevés et leur écart au calcul, la part conservée de chaque nutriment, et l'effet
         cumulé d'une stérilisation (F0) ou d'une pasteurisation. Survolez une courbe pour lire les valeurs.
   \item[\ui{Pertes}] La teneur avant et après fabrication ; un appui montre la perte de chaque étape. Le crayon
         remplace la perte d'un nutriment par la vôtre et recalcule la formule.
@@ -1101,8 +1104,8 @@ Dans l'exploration multiration, choisissez \ui{Fabriquer un aliment complet} en 
 \end{description}
 
 \begin{attention}
-Les pertes sont des ordres de grandeur mesurés sur d'autres aliments, lus dans des résumés ou des extraits. Une
-stérilisation se valide par des mesures de température au point le plus froid du produit, une teneur par un dosage. Les
+En boîte, le calcul retrouve la perte de thiamine mesurée dans un essai publié à 7 points près, plutôt en dessous. Les
+autres pertes sont des ordres de grandeur, surtout pour la vitamine~A en conserve et à l'extrusion. Une stérilisation se valide par des mesures de température au point le plus froid du produit, une teneur par un dosage. Les
 pertes pendant la conservation ne sont pas calculées.
 \end{attention}
 

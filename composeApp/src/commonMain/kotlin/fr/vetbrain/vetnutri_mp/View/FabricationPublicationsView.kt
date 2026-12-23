@@ -49,6 +49,7 @@ private fun nomConstante(t: TraceConstante): String =
 @Composable
 private fun valeurConstante(t: TraceConstante): String =
         if (t.parametre == ParametreCinetique.PERTE && t.valeur == null) translate("fabrication.parametre.PERTE.etapes")
+        else if (t.parametre == ParametreCinetique.D && t.valeur == null) translate("fabrication.parametre.D.stable")
         else translate("fabrication.parametre.${t.parametre.name}.valeur", nombre(t.valeur ?: Double.NaN, 1))
 
 @Composable
@@ -105,7 +106,8 @@ internal fun OngletPublications(viewModel: FabricationAlimentViewModel, p: Param
         }
     }
     val types = p.procede.etapes.map { it.type }
-    val sanitaires = listOfNotNull(SourcesThermiques.F0.takeIf { TypeEtape.STERILISATION in types }, SourcesThermiques.P70.takeIf { TypeEtape.PASTEURISATION in types })
+    val sanitaires = listOfNotNull(SourcesThermiques.F0.takeIf { TypeEtape.STERILISATION in types }, SourcesThermiques.P70.takeIf { TypeEtape.PASTEURISATION in types },
+            SourcesThermiques.PENETRATION.takeIf { p.procede.etapes.any { e -> e.retard > 1.0 } })
     val comparaisons = SourcesThermiques.APPUIS.filter { a -> a.parametres.isEmpty() && p.cinetiques.any { it.active && it.nutriment in a.nutriments } }
     (sanitaires + comparaisons).forEach { a -> CartePublication(a.publication) { Constat(a) } }
 }

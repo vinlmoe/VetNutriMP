@@ -430,11 +430,15 @@ private fun CarteEtape(
                     ChampMesure(translate("fabrication.inertie"), e.inertie, cle, Modifier.weight(1f), invalide = ErreurEtape.INERTIE in erreurs) { v ->
                         modifier { it.copy(inertie = v ?: Double.NaN) }
                     }
+                    ChampMesure(translate("fabrication.retard"), e.retard, cle, Modifier.weight(1f), invalide = ErreurEtape.RETARD in erreurs) { v ->
+                        modifier { it.copy(retard = v ?: Double.NaN) }
+                    }
                     if (e.type.ajouteEau || e.type.retireEau || e.humiditeSortie != null)
                         ChampMesure(translate("fabrication.humiditeSortie"), e.humiditeSortie, cle, Modifier.weight(1f), facultatif = true,
                                 invalide = ErreurEtape.HUMIDITE in erreurs) { v -> modifier { it.copy(humiditeSortie = v) } }
                 }
                 Aide(translate("fabrication.inertieAide"))
+                OutilsPenetration(viewModel, e, cle)
                 erreurs.forEach { Text(translate("fabrication.erreurEtape.${it.name}"), fontSize = 11.sp, color = MaterialTheme.colors.error) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { viewModel.deplacerEtape(e.id, -1) }, enabled = rang > 0) {

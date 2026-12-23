@@ -184,7 +184,13 @@ class FabricationAlimentTest {
         assertTrue(humide.seuilsManques.isEmpty())
         assertTrue(humide.teneurs.first { it.nutriment == NutrientVitam.VITB1 }.retention < 0.7)
         // F0 suffisant ; le référentiel de test n'a pas d'équation d'aliment complet
-        assertEquals(listOf("equationAbsente"), humide.avis.map { it.cle })
+        assertEquals(listOf("equationAbsente", "vitaminesB9B12Conserve"), humide.avis.map { it.cle })
+        // Une perte saisie pour les deux vitamines : plus rien à signaler
+        val dosees = CinetiqueNutriment.PAR_DEFAUT.map {
+            if (it.nutriment == NutrientVitam.VITB9.label || it.nutriment == NutrientVitam.VITB12.label) it.copy(mode = ModePerte.TOTALE, perteTotale = 50.0) else it
+        }
+        val saisi = fabriquer(configuration(matieres = matieres().map { it.copy(etape = 0) }, procede = ProcedeType.HUMIDE).copy(cinetiques = dosees))
+        assertTrue(saisi.avis.none { it.cle == "vitaminesB9B12Conserve" })
     }
 
     @Test

@@ -11,6 +11,7 @@ import fr.vetbrain.vetnutri_mp.Enumer.NutrientMacro
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientMin
 import fr.vetbrain.vetnutri_mp.Enumer.Reflevel
+import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
 import kotlin.math.abs
 
 /**
@@ -517,6 +518,11 @@ class FabricantAliment(private val equationRepository: EquationSource) {
         }
         if (config.references.any { it.espece == Espece.CHAT } && config.procede.etapes.any { it.type == TypeEtape.STERILISATION })
             add(AvisFabrication("taurineChat", alerte = false))
+        // Publications contradictoires : aucune perte mesurée dans un essai, plus de la moitié perdue dans un autre
+        val stables = listOf(NutrientVitam.VITB9.label, NutrientVitam.VITB12.label)
+        if (config.procede.etapes.any { it.type == TypeEtape.STERILISATION } &&
+                stables.any { label -> config.cinetiques.none { it.nutriment == label && it.active && (it.dReference != null || it.perteSaisie) } })
+            add(AvisFabrication("vitaminesB9B12Conserve", alerte = false))
     }
 
     companion object {

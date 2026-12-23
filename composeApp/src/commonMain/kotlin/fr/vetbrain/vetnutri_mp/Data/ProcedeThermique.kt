@@ -26,19 +26,23 @@ enum class TypeEtape(
         /** L'étape peut évaporer de l'eau. */
         val retireEau: Boolean = false,
         /** Cisaillement et pression : perte propre à l'extrusion en plus de la chaleur. */
-        val cisaillement: Boolean = false
+        val cisaillement: Boolean = false,
+        /** Passage en filière d'une presse à granulés : sa perte propre en plus de la chaleur. */
+        val presse: Boolean = false
 ) {
     MELANGE(ajouteEau = true),
     PRECONDITIONNEMENT(ajouteEau = true),
     CUISSON(ajouteEau = true, retireEau = true),
-    EXTRUSION(ajouteEau = true, cisaillement = true),
-    PRESSAGE,
+    /** À la filière, la détente change une part de l'eau en vapeur : la sortie est plus sèche que le fourreau. */
+    EXTRUSION(ajouteEau = true, retireEau = true, cisaillement = true),
+    PRESSAGE(presse = true),
     SECHAGE(retireEau = true),
     ENROBAGE,
     EMBOITAGE,
     STERILISATION,
     PASTEURISATION,
-    REFROIDISSEMENT,
+    /** L'air qui refroidit des granulés ou des croquettes chaudes les sèche aussi. */
+    REFROIDISSEMENT(retireEau = true),
     CONGELATION,
     CONDITIONNEMENT
 }
@@ -47,6 +51,10 @@ enum class TypeEtape(
  * Une étape. Le milieu (vapeur, air, eau) va en ligne droite de la température du produit à
  * [consigne] en [montee] minutes, puis y reste [duree] minutes. Le produit le suit avec un retard
  * du premier ordre, de constante de temps [inertie] (0 : il est à la température du milieu).
+ *
+ * [retard] est le facteur de retard j des conserveurs (jh au chauffage, jc au refroidissement) ;
+ * fh = [inertie] × ln 10. À 1, tout le produit est à la même température. Au-delà, le produit se
+ * chauffe par conduction : le cœur ne part qu'après un délai et les bords sont plus chauds que lui.
  */
 data class EtapeFabrication(
         val id: String = genUUID(),
@@ -62,7 +70,9 @@ data class EtapeFabrication(
         /** Constante de temps du produit (min). */
         val inertie: Double = 0.0,
         /** Humidité visée en sortie (%) ; null : l'étape ne change pas l'eau. */
-        val humiditeSortie: Double? = null
+        val humiditeSortie: Double? = null,
+        /** Facteur de retard du cœur ; 1 : produit homogène. */
+        val retard: Double = 1.0
 ) {
     val dureeTotale: Double
         get() = montee + duree
@@ -71,22 +81,29 @@ data class EtapeFabrication(
 data class ProcedeFabrication(
         /** Température des matières premières à l'entrée (°C). */
         val temperatureInitiale: Double = 20.0,
-        val etapes: List<EtapeFabrication> = emptyList()
+        val etapes: List<EtapeFabrication> = emptyList(),
+        /** Températures relevées au cœur dans l'atelier, comptées du début de l'étape [etapeMesures]. */
+        val mesures: List<MesureTemperature> = emptyList(),
+        val etapeMesures: String? = null
 )
 
 /** Ce qui rend une étape incalculable ; vide : l'étape est valable. */
-enum class ErreurEtape { CONSIGNE, DUREE, INERTIE, HUMIDITE }
+enum class ErreurEtape { CONSIGNE, DUREE, INERTIE, RETARD, HUMIDITE }
 
 fun erreursEtape(e: EtapeFabrication): List<ErreurEtape> = buildList {
     if (!e.consigne.isFinite() || e.consigne < -60.0 || e.consigne > 300.0) add(ErreurEtape.CONSIGNE)
     if (!e.montee.isFinite() || !e.duree.isFinite() || e.montee < 0.0 || e.duree < 0.0 ||
             e.dureeTotale <= 0.0 || e.dureeTotale > 100_000.0) add(ErreurEtape.DUREE)
     if (!e.inertie.isFinite() || e.inertie < 0.0 || e.inertie > 10_000.0) add(ErreurEtape.INERTIE)
+    if (!e.retard.isFinite() || e.retard < 1.0 || e.retard > RETARD_MAX) add(ErreurEtape.RETARD)
     val h = e.humiditeSortie
     if (h != null && (!h.isFinite() || h < 0.0 || h > 95.0)) add(ErreurEtape.HUMIDITE)
 }
 
-/** État à l'instant [temps] (min depuis le début) : température du milieu et du produit (°C). */
+/** Facteur de retard le plus grand accepté : une boîte pleine reste près de 2. */
+const val RETARD_MAX = 5.0
+
+/** État à l'instant [temps] (min depuis le début) : température du milieu et du cœur du produit (°C). */
 data class PointThermique(val temps: Double, val etape: Int, val milieu: Double, val produit: Double)
 
 /** Courbes de température de tout le procédé. */
@@ -94,43 +111,55 @@ class ProfilThermique(
         val etapes: List<EtapeFabrication>,
         val points: List<PointThermique>,
         /** Début de chaque étape (min), puis la fin de la dernière. */
-        val bornes: List<Double>
+        val bornes: List<Double>,
+        /**
+         * Température à chaque point de couches de même volume, des bords au cœur, quand une étape
+         * chauffe le produit par conduction ; vide : le produit est homogène.
+         */
+        private val couches: List<DoubleArray> = emptyList()
 ) {
     val dureeTotale: Double
         get() = bornes.last()
 
     /**
-     * Temps équivalent (min) à [temperatureReference], étape par étape : intégrale de
+     * Temps équivalent (min) au cœur à [temperatureReference], étape par étape : intégrale de
      * 10^((T − Tref) / z). Entre deux points la température est prise linéaire, et l'exponentielle
      * intégrée exactement.
      */
     fun tempsEquivalents(temperatureReference: Double, z: Double): DoubleArray {
+        val cumul = cumulEquivalent(temperatureReference, z)
         val total = DoubleArray(etapes.size)
-        for (i in 1 until points.size) {
-            val a = points[i - 1]
-            val b = points[i]
-            if (a.etape == b.etape) total[b.etape] += segment(a, b, temperatureReference, z)
-        }
+        for (i in 1 until points.size) total[points[i].etape] += cumul[i] - cumul[i - 1]
         return total
     }
 
-    /** Cumul du temps équivalent à chaque point de la courbe. */
-    fun cumulEquivalent(temperatureReference: Double, z: Double): DoubleArray {
+    /** Cumul du temps équivalent au cœur à chaque point de la courbe. */
+    fun cumulEquivalent(temperatureReference: Double, z: Double): DoubleArray = cumul(coeur, temperatureReference, z)
+
+    private val coeur: DoubleArray by lazy { DoubleArray(points.size) { points[it].produit } }
+
+    private fun cumul(temperatures: DoubleArray, tRef: Double, z: Double): DoubleArray {
         val cumul = DoubleArray(points.size)
         for (i in 1 until points.size) {
             val a = points[i - 1]
             val b = points[i]
-            cumul[i] = cumul[i - 1] + if (a.etape == b.etape) segment(a, b, temperatureReference, z) else 0.0
+            cumul[i] = cumul[i - 1] + if (a.etape == b.etape) tempsEquivalent(b.temps - a.temps, temperatures[i - 1], temperatures[i], tRef, z) else 0.0
         }
         return cumul
     }
 
-    private fun segment(a: PointThermique, b: PointThermique, tRef: Double, z: Double): Double {
-        val dt = b.temps - a.temps
-        if (dt <= 0.0) return 0.0
-        val x1 = (a.produit - tRef) / z * LN10
-        val x2 = (b.produit - tRef) / z * LN10
-        return dt * if (abs(x2 - x1) < 1e-9) exp(x1) else (exp(x2) - exp(x1)) / (x2 - x1)
+    /**
+     * Logarithme de la fraction d'un nutriment qui reste à chaque point, en moyenne sur tout le
+     * produit : c'est ce que mesure un dosage sur le contenu mélangé d'une boîte. Les bords,
+     * chauds plus longtemps, perdent plus que le cœur.
+     */
+    fun lnRetention(dReference: Double, temperatureReference: Double, z: Double): DoubleArray {
+        val pertes = couches.ifEmpty { listOf(coeur) }.map { cumul(it, temperatureReference, z) }
+        return DoubleArray(points.size) { i ->
+            // Somme d'exponentielles prise par rapport à la plus grande : juste même si tout est détruit
+            val moindre = pertes.minOf { it[i] }
+            -moindre / dReference * LN10 + if (pertes.size == 1) 0.0 else ln(pertes.sumOf { exp((moindre - it[i]) / dReference * LN10) } / pertes.size)
+        }
     }
 
     /** Valeur stérilisatrice F0 : minutes équivalentes à 121,1 °C, z = 10 °C. */
@@ -139,10 +168,22 @@ class ProfilThermique(
     /** Valeur pasteurisatrice : minutes équivalentes à 70 °C, z = 7,5 °C. */
     val p70: Double by lazy { tempsEquivalents(TREF_P70, Z_P70).sum() }
 
-    /** Température la plus haute atteinte par le produit dans l'étape [i]. */
+    /** Valeur à l'instant [temps] (min) d'une grandeur connue à chaque point. */
+    fun valeurA(valeurs: DoubleArray, temps: Double): Double {
+        val i = points.indexOfFirst { it.temps >= temps }
+        if (i <= 0) return if (i == 0) valeurs.first() else valeurs.last()
+        val a = points[i - 1].temps
+        val b = points[i].temps
+        return if (b <= a) valeurs[i] else valeurs[i - 1] + (valeurs[i] - valeurs[i - 1]) * (temps - a) / (b - a)
+    }
+
+    /** Température du cœur à l'instant [temps] (min). */
+    fun temperatureA(temps: Double): Double = valeurA(coeur, temps)
+
+    /** Température la plus haute atteinte au cœur dans l'étape [i]. */
     fun temperatureMax(i: Int): Double = points.filter { it.etape == i }.maxOf { it.produit }
 
-    /** Température du produit à la fin de l'étape [i]. */
+    /** Température du cœur à la fin de l'étape [i]. */
     fun temperatureSortie(i: Int): Double = points.last { it.etape == i }.produit
 
     companion object {
@@ -158,7 +199,119 @@ class ProfilThermique(
         const val P70_REPERE = 2.0
 
         private val LN10 = ln(10.0)
+
+        /** Minutes équivalentes à [tRef] d'un trajet linéaire de [de] à [vers] en [duree] minutes. */
+        fun tempsEquivalent(duree: Double, de: Double, vers: Double, tRef: Double, z: Double): Double {
+            if (duree <= 0.0) return 0.0
+            val x1 = (de - tRef) / z * LN10
+            val x2 = (vers - tRef) / z * LN10
+            return duree * if (abs(x2 - x1) < 1e-9) exp(x1) else (exp(x2) - exp(x1)) / (x2 - x1)
+        }
     }
+}
+
+/**
+ * Réponse d'un endroit du produit à un milieu dont la température change en ligne droite. [j] est le
+ * facteur de retard de cet endroit. Au-delà de 1, quatre retards du premier ordre se suivent : trois
+ * courts, puis τ, réglés pour que l'écart au milieu devienne exactement j·exp(−t/τ). Cette suite
+ * reste à 0,1 à 1,3 °C, en moyenne, de la conduction complète (série de Fourier) dans une plaque, un
+ * boudin ou une boîte, au chauffage comme au refroidissement ; avec deux retards seulement, la
+ * stérilisation acquise pendant le refroidissement serait sous-estimée, jusqu'à 45 %. En dessous
+ * de 1, l'endroit est près du bord et suit le milieu pour la part 1 − j. Solutions exactes, quel
+ * que soit le pas.
+ */
+internal class ReponseThermique(temperature: Double) {
+    /** Sortie de chaque retard (j > 1) ; le premier seul sert quand j ≤ 1. */
+    private val etages = DoubleArray(ETAGES) { temperature }
+    var temperature = temperature
+        private set
+    private var jPrecedent = 1.0
+    private var jCourts = Double.NaN
+    private var courts = 0.0
+
+    fun copie(): ReponseThermique = ReponseThermique(temperature).also {
+        etages.copyInto(it.etages)
+        it.jPrecedent = jPrecedent
+    }
+
+    /** À appeler au début de chaque étape : un produit homogène repart d'une température unique. */
+    fun entrer(j: Double) {
+        if (jPrecedent == 1.0 || j == 1.0 || (jPrecedent > 1.0) != (j > 1.0)) etages.fill(temperature)
+        jPrecedent = j
+    }
+
+    fun placer(valeur: Double) {
+        etages.fill(valeur)
+        temperature = valeur
+    }
+
+    /** Avance de [h] minutes ; le milieu part de [milieu] et change de [pente] °C par minute. */
+    fun avancer(h: Double, milieu: Double, pente: Double, tau: Double, j: Double) {
+        if (h <= 0.0) return
+        if (j <= 1.0) {
+            etages[0] = milieu + pente * (h - tau) + (etages[0] - milieu + pente * tau) * exp(-h / tau)
+            temperature = (1.0 - j) * (milieu + pente * h) + j * etages[0]
+            return
+        }
+        if (j != jCourts) {
+            jCourts = j
+            courts = partDesCourts(j)
+        }
+        val constantes = DoubleArray(ETAGES) { if (it == ETAGES - 1) tau else tau * courts * ECARTEMENT.pow(it) }
+        // Chaque retard reçoit une droite et des exponentielles, et en rend une de plus
+        val poids = DoubleArray(ETAGES)
+        var origine = milieu
+        for (k in 0 until ETAGES) {
+            origine -= pente * constantes[k]
+            poids[k] = etages[k] - origine
+            for (m in 0 until k) {
+                poids[m] *= constantes[m] / (constantes[m] - constantes[k])
+                poids[k] -= poids[m]
+            }
+            etages[k] = origine + pente * h
+            for (m in 0..k) etages[k] += poids[m] * exp(-h / constantes[m])
+        }
+        temperature = etages[ETAGES - 1]
+    }
+
+    private companion object {
+        const val ETAGES = 4
+
+        /** Rapport entre deux retards courts : presque égaux, mais distincts pour la solution exacte. */
+        const val ECARTEMENT = 1.06
+
+        /** Premier retard court, rapporté à τ, qui donne le facteur de retard [j] : 1/j = Π (1 − τₖ/τ). */
+        fun partDesCourts(j: Double): Double {
+            var bas = 0.0
+            var haut = 1.0 / ECARTEMENT.pow(ETAGES - 2)
+            repeat(60) {
+                val part = (bas + haut) / 2
+                var produit = 1.0
+                for (k in 0 until ETAGES - 1) produit *= 1.0 - part * ECARTEMENT.pow(k)
+                if (produit > 1.0 / j) bas = part else haut = part
+            }
+            return (bas + haut) / 2
+        }
+    }
+}
+
+/** Facteur de retard au cœur d'une boîte cylindrique chauffée par conduction, surface à la température du milieu. */
+const val RETARD_CONDUCTION = 2.0397
+
+/**
+ * Écart au milieu, rapporté à celui du cœur, de huit couches de même volume d'un cylindre chauffé par
+ * conduction (premier terme de la solution : J0(2,405 r/R) × cos(πz/H)), des bords au cœur.
+ */
+private val COUCHES = doubleArrayOf(0.0122, 0.0488, 0.0987, 0.1643, 0.2491, 0.3600, 0.5110, 0.7548)
+
+/**
+ * Facteur de retard de chaque couche : 1 partout pour un produit homogène, conduction pure à
+ * [RETARD_CONDUCTION]. Un retard plus grand vient d'ailleurs (montée du milieu, vide de tête) :
+ * il n'écarte pas davantage les bords du cœur.
+ */
+private fun retardsDesCouches(j: Double): DoubleArray {
+    val part = ((j - 1.0) / (RETARD_CONDUCTION - 1.0)).coerceAtMost(1.0)
+    return DoubleArray(COUCHES.size) { (1.0 + part * (RETARD_CONDUCTION * COUCHES[it] - 1.0)).coerceAtLeast(0.0) }
 }
 
 /** Points par phase (montée, palier) : resserrés au début, où la température change le plus vite. */
@@ -169,30 +322,42 @@ fun simulerProcede(procede: ProcedeFabrication): ProfilThermique {
     val points = mutableListOf<PointThermique>()
     val bornes = mutableListOf(0.0)
     var temps = 0.0
-    var produit = procede.temperatureInitiale
+    val coeur = ReponseThermique(procede.temperatureInitiale)
+    val conduction = procede.etapes.any { it.retard > 1.0 && it.inertie > 0.0 }
+    val couches = if (conduction) List(COUCHES.size) { ReponseThermique(procede.temperatureInitiale) } else emptyList()
+    val temperatures = couches.map { mutableListOf<Double>() }
     procede.etapes.forEachIndexed { i, e ->
-        val depart = produit
+        val depart = coeur.temperature
         var milieu = if (e.montee > 0.0) depart else e.consigne
-        if (e.inertie <= 0.0) produit = milieu
-        points += PointThermique(temps, i, milieu, produit)
+        val instantane = e.inertie <= 0.0
+        val retards = if (conduction) retardsDesCouches(e.retard) else doubleArrayOf()
+        coeur.entrer(e.retard)
+        couches.forEachIndexed { c, x -> x.entrer(retards[c]) }
+        fun noter(t: Double) {
+            if (instantane) {
+                coeur.placer(milieu)
+                couches.forEach { it.placer(milieu) }
+            }
+            points += PointThermique(t, i, milieu, coeur.temperature)
+            couches.forEachIndexed { c, x -> temperatures[c] += x.temperature }
+        }
+        noter(temps)
 
         fun phase(duree: Double, pente: Double) {
             if (duree <= 0.0) return
             val origine = temps
             var ecoule = 0.0
-            for (j in 1..POINTS_PAR_PHASE) {
-                val fraction = j.toDouble() / POINTS_PAR_PHASE
+            for (p in 1..POINTS_PAR_PHASE) {
+                val fraction = p.toDouble() / POINTS_PAR_PHASE
                 val t = duree * fraction * fraction
                 val h = t - ecoule
-                // Solution exacte de dT/dt = (Ta − T)/τ pour un milieu linéaire Ta = milieu + pente·s
-                produit = if (e.inertie <= 0.0) milieu + pente * h
-                else {
-                    val tau = e.inertie
-                    milieu + pente * (h - tau) + (produit - milieu + pente * tau) * exp(-h / tau)
+                if (!instantane) {
+                    coeur.avancer(h, milieu, pente, e.inertie, e.retard)
+                    couches.forEachIndexed { c, x -> x.avancer(h, milieu, pente, e.inertie, retards[c]) }
                 }
                 milieu += pente * h
                 ecoule = t
-                points += PointThermique(origine + t, i, milieu, produit)
+                noter(origine + t)
             }
             temps = origine + duree
         }
@@ -201,7 +366,7 @@ fun simulerProcede(procede: ProcedeFabrication): ProfilThermique {
         phase(e.duree, 0.0)
         bornes += temps
     }
-    return ProfilThermique(procede.etapes, points, bornes)
+    return ProfilThermique(procede.etapes, points, bornes, temperatures.map { it.toDoubleArray() })
 }
 
 // --- Destruction des nutriments --------------------------------------------------------------
@@ -230,14 +395,14 @@ enum class ModePerte {
 
 /**
  * Destruction d'un nutriment : premier ordre, D (min pour perdre 90 % à [temperatureReference]) et
- * z (°C qui divisent D par 10). [perteExtrusion] (%) s'ajoute à chaque étape d'extrusion :
- * cisaillement et oxydation, que la chaleur seule n'explique pas. Une perte saisie ([mode]) prend
- * la place du calcul.
+ * z (°C qui divisent D par 10). [perteExtrusion] et [pertePressage] (%) s'ajoutent à chaque étape
+ * d'extrusion ou de pressage : cisaillement et oxydation, que la chaleur seule n'explique pas. Une
+ * perte saisie ([mode]) prend la place du calcul.
  */
 data class CinetiqueNutriment(
         /** Label du nutriment. */
         val nutriment: String,
-        /** Null : pas de cinétique connue, seule la perte d'extrusion s'applique. */
+        /** Null : pas de perte à la chaleur seule ; celles d'extrusion et de pressage s'appliquent. */
         val dReference: Double?,
         val temperatureReference: Double = ProfilThermique.TREF_F0,
         val z: Double = 25.0,
@@ -252,12 +417,15 @@ data class CinetiqueNutriment(
         /** Perte (%) d'une matière présente dès la première étape, pour [ModePerte.TOTALE]. */
         val perteTotale: Double? = null,
         /** Perte (%) de ce qui entre dans l'étape, par identifiant d'étape, pour [ModePerte.PAR_ETAPE]. */
-        val pertesEtapes: Map<String, Double> = emptyMap()
+        val pertesEtapes: Map<String, Double> = emptyMap(),
+        /** Perte (%) propre à chaque pressage en granulés. */
+        val pertePressage: Double = 0.0
 ) {
     val constantesValables: Boolean
         get() = (dReference == null || (dReference.isFinite() && dReference > 0.0)) &&
                 z.isFinite() && z > 0.0 && temperatureReference.isFinite() &&
-                perteExtrusion.isFinite() && perteExtrusion in 0.0..100.0
+                perteExtrusion.isFinite() && perteExtrusion in 0.0..100.0 &&
+                pertePressage.isFinite() && pertePressage in 0.0..100.0
 
     val valable: Boolean
         get() = when (mode) {
@@ -273,7 +441,7 @@ data class CinetiqueNutriment(
 
     /** Peut faire perdre quelque chose : les autres n'ont pas de courbe à montrer. */
     val agit: Boolean
-        get() = active && valable && (perteSaisie || dReference != null || perteExtrusion > 0.0)
+        get() = active && valable && (perteSaisie || dReference != null || perteExtrusion > 0.0 || pertePressage > 0.0)
 
     /** La même cinétique sans perte saisie. */
     fun calculee(): CinetiqueNutriment = copy(mode = ModePerte.CALCULEE, perteTotale = null, pertesEtapes = emptyMap())
@@ -282,11 +450,23 @@ data class CinetiqueNutriment(
     private fun retentionsCalculees(profil: ProfilThermique): DoubleArray {
         val n = profil.etapes.size
         if (!constantesValables) return DoubleArray(n) { 1.0 }
-        val equivalents = dReference?.let { profil.tempsEquivalents(temperatureReference, z) }
-        return DoubleArray(n) { i ->
-            val chaleur = if (dReference == null || equivalents == null) 1.0 else 10.0.pow(-equivalents[i] / dReference)
-            chaleur * if (profil.etapes[i].type.cisaillement) 1.0 - perteExtrusion / 100.0 else 1.0
+        val reste = DoubleArray(n) { resteMecanique(profil.etapes[it].type) }
+        dReference?.let { d ->
+            // Part de chaque étape dans la perte du contenu entier de l'emballage
+            val ln = profil.lnRetention(d, temperatureReference, z)
+            for (i in 1 until ln.size) {
+                val etape = profil.points[i].etape
+                if (profil.points[i - 1].etape == etape) reste[etape] *= exp(ln[i] - ln[i - 1])
+            }
         }
+        return reste
+    }
+
+    /** Fraction qui reste après le cisaillement ou la filière de l'étape, chaleur à part. */
+    private fun resteMecanique(type: TypeEtape): Double = when {
+        type.cisaillement -> 1.0 - perteExtrusion / 100.0
+        type.presse -> 1.0 - pertePressage / 100.0
+        else -> 1.0
     }
 
     /** Fraction conservée par chaque étape (1 = aucune perte). */
@@ -323,23 +503,22 @@ data class CinetiqueNutriment(
         if (!active || !valable) return resultat
         val finales = retentions(profil)
         val calculees = retentionsCalculees(profil)
-        val equivalents = if (constantesValables) dReference?.let { profil.cumulEquivalent(temperatureReference, z) } else null
-        val resteExtrusion = if (constantesValables) 1.0 - perteExtrusion / 100.0 else 1.0
+        val lnChaleur = if (constantesValables) dReference?.let { profil.lnRetention(it, temperatureReference, z) } else null
         var avant = 1.0
         var debut = 0.0
         for (i in points.indices) {
             val p = points[i]
             if (i == 0 || points[i - 1].etape != p.etape) {
                 if (i > 0 && points[i - 1].etape >= depuis) avant *= finales[points[i - 1].etape]
-                debut = equivalents?.get(i) ?: 0.0
+                debut = lnChaleur?.get(i) ?: 0.0
             }
             if (p.etape < depuis) continue
             val etape = profil.etapes[p.etape]
             val duree = etape.dureeTotale
             val temps = if (duree <= 0.0) 1.0 else ((p.temps - profil.bornes[p.etape]) / duree).coerceIn(0.0, 1.0)
             fun auCoursDuTemps(reste: Double) = if (reste <= 0.0) (if (temps > 0.0) 0.0 else 1.0) else reste.pow(temps)
-            val chaleur = if (dReference == null || equivalents == null) 1.0 else 10.0.pow(-(equivalents[i] - debut) / dReference)
-            val calculee = chaleur * if (etape.type.cisaillement) auCoursDuTemps(resteExtrusion) else 1.0
+            val chaleur = if (lnChaleur == null) 1.0 else exp(lnChaleur[i] - debut)
+            val calculee = chaleur * if (constantesValables) auCoursDuTemps(resteMecanique(etape.type)) else 1.0
             val finale = finales[p.etape]
             val poids = -ln(calculees[p.etape].coerceAtLeast(PRESQUE_RIEN))
             val enCours = when {
@@ -374,17 +553,21 @@ data class CinetiqueNutriment(
          * valeur est dans [SourcesThermiques] : une valeur changée ici s'y corrige aussi.
          */
         val PAR_DEFAUT: List<CinetiqueNutriment> = listOf(
-                CinetiqueNutriment(NutrientVitam.VITB1.label, 165.0, 121.1, 26.0, 30.0, FiabiliteCinetique.MESUREE),
-                CinetiqueNutriment(NutrientVitam.VITA.label, 40.0, 122.0, 23.0, 40.0, FiabiliteCinetique.MESUREE),
-                CinetiqueNutriment(NutrientVitam.RETINOL.label, 40.0, 122.0, 23.0, 40.0, FiabiliteCinetique.MESUREE),
+                CinetiqueNutriment(NutrientVitam.VITB1.label, 165.0, 121.1, 26.0, 30.0, FiabiliteCinetique.MESUREE, pertePressage = 20.0),
+                CinetiqueNutriment(NutrientVitam.VITA.label, 40.0, 122.0, 23.0, 40.0, FiabiliteCinetique.MESUREE, pertePressage = 8.0),
+                CinetiqueNutriment(NutrientVitam.RETINOL.label, 40.0, 122.0, 23.0, 40.0, FiabiliteCinetique.MESUREE, pertePressage = 8.0),
                 CinetiqueNutriment(NutrientVitam.VITC.label, 246.0, 121.1, 17.3, 50.0, FiabiliteCinetique.MESUREE),
-                CinetiqueNutriment(NutrientVitam.VITB2.label, 540.0, 120.0, 34.0, 0.0, FiabiliteCinetique.MESUREE),
-                CinetiqueNutriment(NutrientVitam.VITB5.label, 2340.0, 121.1, 24.5, 0.0, FiabiliteCinetique.MESUREE),
-                CinetiqueNutriment(NutrientVitam.VITB9.label, 33.0, 120.0, 37.0, 20.0, FiabiliteCinetique.ESTIMEE),
-                CinetiqueNutriment(NutrientVitam.VITB6.label, 2700.0, 121.1, 24.0, 0.0, FiabiliteCinetique.EXTRAPOLEE),
-                CinetiqueNutriment(NutrientVitam.VITB12.label, 150.0, 121.1, 23.0, 0.0, FiabiliteCinetique.ESTIMEE),
+                CinetiqueNutriment(NutrientVitam.VITB2.label, 540.0, 120.0, 34.0, 10.0, FiabiliteCinetique.MESUREE),
+                CinetiqueNutriment(NutrientVitam.VITB5.label, 2340.0, 121.1, 24.5, 10.0, FiabiliteCinetique.MESUREE),
+                // Acide folique du premix : aucune perte mesurée en boîte ; les folates naturels sont bien plus fragiles
+                CinetiqueNutriment(NutrientVitam.VITB9.label, null, 121.1, 25.0, 20.0, FiabiliteCinetique.MESUREE),
+                CinetiqueNutriment(NutrientVitam.VITB6.label, 2700.0, 121.1, 24.0, 25.0, FiabiliteCinetique.EXTRAPOLEE),
+                // Aucune perte mesurée en boîte : gardée dans la liste pour que la stabilité ait sa source
+                CinetiqueNutriment(NutrientVitam.VITB12.label, null, 121.1, 25.0, 0.0, FiabiliteCinetique.MESUREE),
                 CinetiqueNutriment(NutrientVitam.VITE.label, 400.0, 121.1, 25.0, 10.0, FiabiliteCinetique.ESTIMEE),
-                CinetiqueNutriment(NutrientVitam.VITD.label, null, 121.1, 25.0, 30.0, FiabiliteCinetique.ESTIMEE),
+                CinetiqueNutriment(NutrientVitam.VITD.label, null, 121.1, 25.0, 30.0, FiabiliteCinetique.ESTIMEE, pertePressage = 12.0),
+                // Ménadione (K3) non enrobée d'un premix
+                CinetiqueNutriment(NutrientVitam.VITK.label, null, 121.1, 25.0, 90.0, FiabiliteCinetique.MESUREE, pertePressage = 70.0),
                 // Lysine disponible : aucune constante retrouvée, proposée mais inactive.
                 CinetiqueNutriment(AAEnum.LYSINE.label, 800.0, 121.1, 21.0, 0.0, FiabiliteCinetique.ESTIMEE, active = false)
         )
@@ -403,7 +586,8 @@ fun procedeType(type: ProcedeType): ProcedeFabrication {
         ProcedeType.CROQUETTES -> ProcedeFabrication(20.0, listOf(
                 etape(TypeEtape.MELANGE, 25.0, 0.0, 10.0, 3.0),
                 etape(TypeEtape.PRECONDITIONNEMENT, 90.0, 0.0, 3.0, 0.8, 25.0),
-                etape(TypeEtape.EXTRUSION, 130.0, 0.2, 0.5, 0.1, 27.0),
+                // 25 à 31 % d'eau dans le fourreau ; la détente à la filière en change une part en vapeur
+                etape(TypeEtape.EXTRUSION, 130.0, 0.2, 0.5, 0.1, 20.0),
                 // Température du produit : l'air est plus chaud, l'évaporation refroidit le produit
                 etape(TypeEtape.SECHAGE, 95.0, 0.0, 25.0, 3.0, 8.0),
                 etape(TypeEtape.ENROBAGE, 50.0, 0.0, 5.0, 5.0),
@@ -414,23 +598,25 @@ fun procedeType(type: ProcedeType): ProcedeFabrication {
                 etape(TypeEtape.MELANGE, 10.0, 0.0, 15.0, 10.0, 78.0),
                 etape(TypeEtape.CUISSON, 80.0, 5.0, 10.0, 4.0),
                 etape(TypeEtape.EMBOITAGE, 60.0, 0.0, 10.0, 25.0),
-                etape(TypeEtape.STERILISATION, 122.0, 12.0, 60.0, 15.0),
-                etape(TypeEtape.REFROIDISSEMENT, 20.0, 10.0, 45.0, 15.0),
+                // Boîte de 400 g (72 × 104 mm) chauffée par conduction
+                etape(TypeEtape.STERILISATION, 121.0, 12.0, 70.0, 19.0).copy(retard = 1.95),
+                etape(TypeEtape.REFROIDISSEMENT, 20.0, 5.0, 60.0, 19.0).copy(retard = 1.95),
                 etape(TypeEtape.CONDITIONNEMENT, 20.0, 0.0, 20.0, 30.0)
         ))
         ProcedeType.PASTEURISE -> ProcedeFabrication(4.0, listOf(
                 etape(TypeEtape.MELANGE, 10.0, 0.0, 15.0, 10.0, 70.0),
                 etape(TypeEtape.EMBOITAGE, 10.0, 0.0, 10.0, 20.0),
-                etape(TypeEtape.PASTEURISATION, 85.0, 5.0, 60.0, 12.0),
-                etape(TypeEtape.REFROIDISSEMENT, 2.0, 5.0, 75.0, 15.0),
+                // Boudin de 60 mm de diamètre
+                etape(TypeEtape.PASTEURISATION, 85.0, 5.0, 60.0, 15.7).copy(retard = 1.6),
+                etape(TypeEtape.REFROIDISSEMENT, 2.0, 5.0, 75.0, 15.7).copy(retard = 1.6),
                 etape(TypeEtape.CONDITIONNEMENT, 4.0, 0.0, 15.0, 30.0)
         ))
         ProcedeType.GRANULES -> ProcedeFabrication(20.0, listOf(
                 etape(TypeEtape.MELANGE, 20.0, 0.0, 8.0, 5.0),
                 etape(TypeEtape.PRECONDITIONNEMENT, 75.0, 0.0, 1.0, 0.3, 15.5),
                 etape(TypeEtape.PRESSAGE, 85.0, 0.0, 0.3, 0.1),
-                etape(TypeEtape.REFROIDISSEMENT, 22.0, 0.0, 10.0, 3.0),
-                etape(TypeEtape.SECHAGE, 25.0, 0.0, 5.0, 5.0, 12.0),
+                // L'air du refroidisseur emporte l'eau apportée par la vapeur
+                etape(TypeEtape.REFROIDISSEMENT, 22.0, 0.0, 10.0, 3.0, 12.0),
                 etape(TypeEtape.CONDITIONNEMENT, 20.0, 0.0, 10.0, 10.0)
         ))
     }

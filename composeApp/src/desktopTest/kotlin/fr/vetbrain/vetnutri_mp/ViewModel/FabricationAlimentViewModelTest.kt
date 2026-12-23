@@ -6,12 +6,16 @@ import fr.vetbrain.vetnutri_mp.Data.ApiEnvelope
 import fr.vetbrain.vetnutri_mp.Data.BiblioRef
 import fr.vetbrain.vetnutri_mp.Data.Equation
 import fr.vetbrain.vetnutri_mp.Data.FiabiliteCinetique
+import fr.vetbrain.vetnutri_mp.Data.MesureTemperature
 import fr.vetbrain.vetnutri_mp.Data.ModeFormule
 import fr.vetbrain.vetnutri_mp.Data.ModePerte
 import fr.vetbrain.vetnutri_mp.Data.ParametreCinetique
 import fr.vetbrain.vetnutri_mp.Data.ParametresFabrication
+import fr.vetbrain.vetnutri_mp.Data.Penetration
 import fr.vetbrain.vetnutri_mp.Data.ProcedeType
 import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
+import fr.vetbrain.vetnutri_mp.Data.TypeEtape
+import fr.vetbrain.vetnutri_mp.Data.simulerProcede
 import fr.vetbrain.vetnutri_mp.Enumer.Espece
 import fr.vetbrain.vetnutri_mp.Enumer.Nutrient
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
@@ -209,6 +213,40 @@ class FabricationAlimentViewModelTest {
         vm.choisirProcede(ProcedeType.HUMIDE)
         assertEquals(ModePerte.CALCULEE to emptyMap(), vm.cinetiqueDe(b1).let { it.mode to it.pertesEtapes })
         assertNotNull(vm.message.value)
+    }
+
+    @Test
+    fun etapeReglee_parLEmballagePuisParDesMesures() = runBlocking<Unit> {
+        installer()
+        val vm = viewModel()
+        vm.preparer()
+        vm.choisirProcede(ProcedeType.HUMIDE)
+        fun etape(t: TypeEtape) = vm.parametres.value.procede.etapes.first { it.type == t }
+        val sterilisation = etape(TypeEtape.STERILISATION).id
+        val f0 = vm.profil.value!!.f0
+        vm.reglerPenetration(sterilisation, Penetration(8.04, 1.956), aussiLaSuivante = true)
+        listOf(TypeEtape.STERILISATION, TypeEtape.REFROIDISSEMENT).forEach { assertEquals(8.0 to 1.96, etape(it).let { e -> e.inertie to e.retard }) }
+        assertEquals(1.0, etape(TypeEtape.EMBOITAGE).retard)
+        assertTrue(vm.profil.value!!.f0 > f0)
+
+        // Des relevés d'une boîte plus lente : l'étape les suit, puis les garde pour les comparer
+        val lente = simulerProcede(vm.parametres.value.procede.let { p -> p.copy(etapes = p.etapes.map { if (it.id == sterilisation) it.copy(inertie = 15.0, retard = 1.5) else it }) })
+        val debut = lente.bornes[vm.parametres.value.procede.etapes.indexOfFirst { it.id == sterilisation }]
+        val calage = assertNotNull(vm.caler(sterilisation, (0..16).map { MesureTemperature(5.0 * it, lente.temperatureA(debut + 5.0 * it)) }))
+        assertEquals(8.0, etape(TypeEtape.STERILISATION).inertie, "rien ne change avant d'appliquer")
+        vm.appliquerCalage(calage)
+        assertEquals(15.0, etape(TypeEtape.STERILISATION).inertie, 0.5)
+        assertEquals(17, vm.parametres.value.procede.mesures.size)
+        assertNotNull(vm.message.value)
+        // Les relevés partent avec leur étape, ou seuls
+        vm.retirerEtape(etape(TypeEtape.MELANGE).id)
+        assertEquals(sterilisation, vm.parametres.value.procede.etapeMesures)
+        vm.retirerEtape(sterilisation)
+        assertTrue(vm.parametres.value.procede.let { it.mesures.isEmpty() && it.etapeMesures == null })
+        vm.appliquerCalage(calage)
+        vm.retirerMesures()
+        assertTrue(vm.parametres.value.procede.mesures.isEmpty())
+        assertEquals(15.0, etape(TypeEtape.STERILISATION).inertie, 0.5)
     }
 
     @Test

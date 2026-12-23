@@ -1062,13 +1062,15 @@ In the multi-ration exploration, choose \ui{Make a complete food} at the top of 
         needed. A material can be added at a later step: an oil or a premix added after cooking escapes the heat of
         the previous steps. Choose the formula: \ui{Close to a recipe}, \ui{Lowest cost} or \ui{Fixed recipe}.
   \item \ui{Process}: start from a typical process (kibble, sterilised wet food, pasteurised fresh food, pellets), then
-        adjust each step to your plant.
+        adjust each step to your plant. The core of a thick product heats with a delay: \ui{From the container}
+        estimates it from the dimensions of the can, tray or roll; \ui{Fit to measurements} adjusts the step to the
+        core temperatures you recorded (minutes then \textdegree C, pasted from a spreadsheet).
   \item \ui{Losses}: the loss of each nutrient. \ui{Calculated} starts from its heat sensitivity, which you can change;
         use \ui{Total loss} or \ui{By step} if you have measured it. The origin of each value is shown.
   \item \ui{Calculate the formula}.
 \end{enumerate}
 
-\capture{43_fabrication_temperatures.png}{Medium and product temperatures, nutrients kept.}{fabricationtemp}
+\capture{43_fabrication_temperatures.png}{Medium and core temperatures, sample readings, nutrients kept.}{fabricationtemp}
 
 \begin{description}[style=nextline,leftmargin=0pt,itemsep=4pt]
   \item[\ui{Formula}] Shares and masses to weigh, thresholds not met and warnings. \ui{Save as a food\dots} creates a
@@ -1076,7 +1078,8 @@ In the multi-ration exploration, choose \ui{Make a complete food} at the top of 
         (to import on another computer), a spreadsheet or a printable sheet.
   \item[\ui{Flow diagram}] The steps, the materials that enter, water added or evaporated, mass and moisture between
         two steps.
-  \item[\ui{Temperatures}] The curves of the medium and the product, the share of each nutrient kept, and the
+  \item[\ui{Temperatures}] The curves of the medium and the product core, your readings and their deviation from the
+        calculation, the share of each nutrient kept, and the
         cumulative effect of a sterilisation (F0) or a pasteurisation. Hover over a curve to read the values.
   \item[\ui{Losses}] The content before and after processing; tap a nutrient to see the loss at each step. The
         pencil replaces the loss of a nutrient with your own and recalculates the formula.
@@ -1087,7 +1090,8 @@ In the multi-ration exploration, choose \ui{Make a complete food} at the top of 
 \end{description}
 
 \begin{attention}
-Losses are orders of magnitude measured in other foods, read in abstracts or excerpts. A sterilisation must be validated
+In cans, the calculation matches the thiamine loss measured in a published trial within 7 points, usually below. The
+other losses are orders of magnitude, especially for vitamin~A in cans and for extrusion. A sterilisation must be validated
 by temperature measurements at the coldest point of the product, a nutrient content by an assay. Storage losses are not
 calculated.
 \end{attention}

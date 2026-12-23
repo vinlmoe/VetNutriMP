@@ -14,6 +14,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Data.AvisFabrication
+import fr.vetbrain.vetnutri_mp.Data.Calage
 import fr.vetbrain.vetnutri_mp.Data.CinetiqueNutriment
 import fr.vetbrain.vetnutri_mp.Data.ConfigurationFabrication
 import fr.vetbrain.vetnutri_mp.Data.EtapeFabrication
@@ -24,17 +25,20 @@ import fr.vetbrain.vetnutri_mp.Data.FabricationJson
 import fr.vetbrain.vetnutri_mp.Data.FiabiliteCinetique
 import fr.vetbrain.vetnutri_mp.Data.MatierePremiere
 import fr.vetbrain.vetnutri_mp.Data.MatiereSaisie
+import fr.vetbrain.vetnutri_mp.Data.MesureTemperature
 import fr.vetbrain.vetnutri_mp.Data.ModeFormule
 import fr.vetbrain.vetnutri_mp.Data.ModePerte
 import fr.vetbrain.vetnutri_mp.Data.ParametreCinetique
 import fr.vetbrain.vetnutri_mp.Data.ParametresExploration
 import fr.vetbrain.vetnutri_mp.Data.ParametresFabrication
+import fr.vetbrain.vetnutri_mp.Data.Penetration
 import fr.vetbrain.vetnutri_mp.Data.ProcedeFabrication
 import fr.vetbrain.vetnutri_mp.Data.ProcedeType
 import fr.vetbrain.vetnutri_mp.Data.ProfilThermique
 import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
 import fr.vetbrain.vetnutri_mp.Data.ResultatFabrication
 import fr.vetbrain.vetnutri_mp.Data.TypeEtape
+import fr.vetbrain.vetnutri_mp.Data.calerSurMesures
 import fr.vetbrain.vetnutri_mp.Data.erreursEtape
 import fr.vetbrain.vetnutri_mp.Data.etapeProposee
 import fr.vetbrain.vetnutri_mp.Data.grilleExploration
@@ -291,11 +295,36 @@ class FabricationAlimentViewModel(
     fun retirerEtape(id: String) = modifier { p ->
         val etapes = p.procede.etapes.filterNot { it.id == id }
         p.copy(
-                procede = p.procede.copy(etapes = etapes),
+                procede = p.procede.copy(etapes = etapes).let { if (it.etapeMesures == id) it.copy(mesures = emptyList(), etapeMesures = null) else it },
                 matieres = p.matieres.map { if (it.etapeId == id) it.copy(etapeId = etapes.firstOrNull()?.id) else it },
                 cinetiques = p.cinetiques.map { if (id in it.pertesEtapes) qualifier(it, it.copy(pertesEtapes = it.pertesEtapes - id)) else it }
         )
     }
+
+    /** Reporte l'inertie et le retard d'un emballage sur l'étape, et sur le refroidissement qui la suit si [aussiLaSuivante]. */
+    fun reglerPenetration(id: String, penetration: Penetration, aussiLaSuivante: Boolean) {
+        modifierEtapes { etapes ->
+            val rang = etapes.indexOfFirst { it.id == id }
+            etapes.mapIndexed { i, e ->
+                if (i == rang || (aussiLaSuivante && i == rang + 1))
+                    e.copy(inertie = round(penetration.inertie * 10.0) / 10.0, retard = round(penetration.retard * 100.0) / 100.0)
+                else e
+            }
+        }
+        _revision.update { it + 1 }
+    }
+
+    /** Réglage de l'étape d'après des températures relevées au cœur ; rien ne change avant [appliquerCalage]. */
+    fun caler(id: String, mesures: List<MesureTemperature>): Calage? = calerSurMesures(_parametres.value.procede, id, mesures)
+
+    fun appliquerCalage(calage: Calage) {
+        modifier { it.copy(procede = calage.procede) }
+        _revision.update { it + 1 }
+        _message.value = translate("fabrication.message.calage")
+    }
+
+    /** Retire les relevés ; l'inertie et le retard qu'ils ont donnés restent. */
+    fun retirerMesures() = modifier { it.copy(procede = it.procede.copy(mesures = emptyList(), etapeMesures = null)) }
 
     private fun modifierEtapes(transformation: (List<EtapeFabrication>) -> List<EtapeFabrication>) =
             modifier { it.copy(procede = it.procede.copy(etapes = transformation(it.procede.etapes))) }
@@ -338,7 +367,7 @@ class FabricationAlimentViewModel(
         val active = cinetique.copy(active = true)
         // Aucune perte pour un nutriment déjà considéré comme stable : rien à retenir
         val utile = (active.perteTotale ?: 0.0) > 0.0 || active.pertesEtapes.values.any { it > 0.0 } ||
-                (active.mode != ModePerte.TOTALE && (active.dReference != null || active.perteExtrusion > 0.0))
+                (active.mode != ModePerte.TOTALE && (active.dReference != null || active.perteExtrusion > 0.0 || active.pertePressage > 0.0))
         modifier { p ->
             when {
                 p.cinetiques.any { it.nutriment == active.nutriment } ->

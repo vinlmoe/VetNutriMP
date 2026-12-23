@@ -161,7 +161,7 @@ Combinaisons / Courbes ; sous 600 dp, onglets Configuration / Résultats.
 ### Fabrication d'un aliment complet (exploration multiration)
 Second mode de `Screen.MultiRation` (« Fabriquer un aliment complet »). Modèle, sources et limites :
 `docs/FABRICATION_ALIMENT_COMPLET.tex` (à tenir à jour avec les constantes). Moteurs purs : `Data/ProcedeThermique.kt`
-(étapes, température du produit en retard du premier ordre, F0 et P70, cinétiques D / z / perte d'extrusion, procédés
+(étapes, température du produit, F0 et P70 au cœur, cinétiques D / z / perte à l'extrusion et au pressage, procédés
 types, bilan de matière), `Data/FormulationAliment.kt` (seuils pour 1000 kcal, le plus exigeant de la grille ; programme
 linéaire à écarts pénalisés, minimums et maximums avant les optimums ; un seuil hors de portée de tout mélange est
 retiré et signalé), `Data/FabricationAliment.kt` (`FabricantAliment.fabriquer` : point fixe sur l'énergie, produit fini,
@@ -171,6 +171,15 @@ enregistrée : `Data/FabricationEnregistree.kt`, dans `MULTI_RATION_EXPLORATIONS
 (`fabrication.source.<cle>` = ce qu'elle dit, `LectureSource` = ce qui en a été lu). Une constante changée ou ajoutée :
 corriger l'appui, le texte et le document ; ne jamais deviner une donnée bibliographique (champ vide). Une valeur
 modifiée par l'utilisateur perd sa source ; il cite une référence de la bibliographie (`biblioRefId`).
+**Pénétration de la chaleur** : une étape a une `inertie` (τ) et un `retard` (facteur j ; 1 = produit homogène, le
+calcul d'avant ; 2,04 = cœur d'une boîte en conduction). `ReponseThermique` (quatre retards en série, solution exacte)
+suit la conduction complète ; les pertes sont la moyenne de huit couches (`ProfilThermique.lnRetention`), F0 et P70
+restent au cœur. `Data/PenetrationChaleur.kt` : `penetrationEmballage` (dimensions), `lireMesures`, `calerSurMesures`,
+`comparerMesures` ; relevés gardés dans `ProcedeFabrication.mesures` / `etapeMesures`, retirés avec leur étape. Écran :
+`View/FabricationPenetrationView.kt`.
+**Validation** : `ValidationThermiqueTest` compare le calcul à des essais publiés (six emballages, F0 de boîtes, aliments
+secs). Une constante ou une formule changée s'y vérifie ; ne pas élargir une tolérance sans mettre à jour la section
+« Confrontation à des mesures publiées » du document et les textes `fabrication.source.*` qui citent ces écarts.
 **Pertes saisies** : `CinetiqueNutriment.mode` (`ModePerte` : `CALCULEE`, `TOTALE` répartie comme le calcul, `PAR_ETAPE` par
 identifiant d'étape) ; `retentions` et `courbeRetention` finissent sur la valeur saisie ; `perteModifiable` exclut eau,
 énergie, rapports et sommes. Éditeur commun `View/FabricationPertesView.EditeurPerte` (réglages et crayon des résultats,
@@ -179,7 +188,7 @@ identifiant d'étape) ; `retentions` et `courbeRetention` finissent sur la valeu
 d'`AlimentExcelService`, PDF `DocumentType.FICHE_ALIMENT`), préparé par `preparerExport` sans écrire dans la base ; même
 identifiant d'un export à l'autre. La fiche dit toujours les seuils non respectés et les teneurs partielles.
 `Utils/LinearProgrammingSolver` est partagé avec `RationConstraintAdjuster` : pas de Big-M, tableau recalculé tous les
-40 pivots. Tests : `ProcedeThermiqueTest`, `FabricationAlimentTest`, `FabricationEnregistreeTest`,
+40 pivots. Tests : `ProcedeThermiqueTest`, `PenetrationChaleurTest`, `ValidationThermiqueTest`, `FabricationAlimentTest`, `FabricationEnregistreeTest`,
 `SourcesThermiquesTest`, `FabricationAlimentViewModelTest`, `LinearProgrammingSolverTest`.
 
 ### Notation d'examen (analyses croisées)

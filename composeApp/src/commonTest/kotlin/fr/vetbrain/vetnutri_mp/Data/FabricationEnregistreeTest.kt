@@ -66,6 +66,26 @@ class FabricationEnregistreeTest {
         assertFalse(relire(vide.versJson().versJson()).single().valable)
     }
 
+    /** Une fabrication d'avant le facteur de retard se recalcule exactement comme elle l'avait été. */
+    @Test
+    fun retardEtMesures_gardesEtAbsentsDUneAncienneFabrication() {
+        val sterilisation = parametres.procede.etapes.first { it.type == TypeEtape.STERILISATION }
+        val procede = parametres.procede.copy(mesures = listOf(MesureTemperature(0.0, 30.3), MesureTemperature(5.0, 45.5)), etapeMesures = sterilisation.id)
+        fun relire(json: String) = FabricationJson.depuisJson(json).versParametres(emptyMap(), emptySet()).first
+        val json = parametres.copy(procede = procede).versJson().versJson()
+        assertEquals(procede, relire(json).procede)
+
+        val ancien = json.replace(Regex(""","retard":[0-9.]+"""), "").replace(Regex(""","pertePressage":[0-9.]+"""), "")
+                .replace(Regex(""","mesures":\[[^\]]*\],"etapeMesures":"[^"]*""""), "")
+        assertFalse("retard" in ancien || "pertePressage" in ancien || "esures" in ancien, ancien.take(1500))
+        val relue = relire(ancien)
+        assertTrue(relue.procede.etapes.all { it.retard == 1.0 } && relue.procede.mesures.isEmpty() && relue.procede.etapeMesures == null)
+        assertTrue(relue.cinetiques.all { it.pertePressage == 0.0 })
+        // Un champ vidé reste à compléter, il ne redevient pas 1
+        val vide = parametres.copy(procede = procede.copy(etapes = listOf(sterilisation.copy(retard = Double.NaN))))
+        assertEquals(setOf(ErreurEtape.RETARD), erreursEtape(relire(vide.versJson().versJson()).procede.etapes.single()).toSet())
+    }
+
     @Test
     fun alimentOuReferentielDisparu_estCompteEtIgnore() {
         val (relue, references, aliments) = parametres.versJson().versParametres(mapOf("b" to aliment("b")), setOf("r2"))
