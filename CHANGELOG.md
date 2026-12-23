@@ -6,7 +6,8 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ### Corrigé
 
-- Archive iOS sur Xcode Cloud : Java installé avant la construction, icônes de l'application sorties de Git LFS.
+- Archive iOS sur Xcode Cloud : Java installé avant la construction, signature automatique, icônes de l'application
+  sorties de Git LFS.
 
 ## 3.4.2 — 2026-12-23
 

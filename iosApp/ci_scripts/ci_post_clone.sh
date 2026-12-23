@@ -5,8 +5,10 @@
 # Le rapport affiché sur GitHub ne donne que le code de sortie :
 #   10 une icône n'est pas une image (pointeur Git LFS)   11 installation de Java impossible
 #   12 Java installé mais introuvable                     13 Gradle ne démarre pas
+#   14 réglages de signature non remplacés
 
-depot="${CI_PRIMARY_REPOSITORY_PATH:-$(cd "$(dirname "$0")/../.." && pwd)}"
+# Le script modifie le projet Xcode du clone : jamais sur un poste de travail.
+depot="${CI_PRIMARY_REPOSITORY_PATH:?script réservé à Xcode Cloud}"
 version_java=21 # la même que .github/actions/setup-build
 
 echo "Icônes de l'application"
@@ -17,6 +19,17 @@ for icone in "$depot"/iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/*.png; do
     exit 10
   fi
 done
+
+# Xcode Cloud demande la signature automatique. Le projet garde la signature manuelle (profil 0726prof), utilisée pour
+# publier depuis un Mac : elle n'est remplacée que dans ce clone.
+echo "Signature automatique"
+projet="$depot/iosApp/iosApp.xcodeproj/project.pbxproj"
+LC_ALL=C sed -E \
+  -e 's/(CODE_SIGN_STYLE = )Manual;/\1Automatic;/' \
+  -e 's/^([[:space:]]*"?CODE_SIGN_IDENTITY(\[[^]]*\])?"? = ).*;$/\1"Apple Development";/' \
+  -e 's/^([[:space:]]*"?PROVISIONING_PROFILE_SPECIFIER(\[[^]]*\])?"? = ).*;$/\1"";/' \
+  "$projet" > "$projet.ci" && mv "$projet.ci" "$projet" || exit 14
+if grep -q "CODE_SIGN_STYLE = Manual" "$projet"; then exit 14; fi
 
 echo "Installation de Java $version_java"
 export HOMEBREW_NO_AUTO_UPDATE=1

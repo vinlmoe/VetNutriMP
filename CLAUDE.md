@@ -1051,7 +1051,8 @@ sinon les bases installées ne le reprennent pas. `ValeursAlimentsInitiauxTest` 
 
 ### Archive iOS (Xcode Cloud)
 `iosApp/ci_scripts/ci_post_clone.sh` installe Java (même version que `.github/actions/setup-build`), que la phase Gradle du
-projet Xcode demande, et refuse une icône qui serait un pointeur Git LFS. Les icônes d'`iosApp/iosApp/Assets.xcassets` sont
+projet Xcode demande, passe le projet en signature automatique dans le seul clone de Xcode Cloud (le dépôt garde la
+signature manuelle, pour publier depuis un Mac) et refuse une icône qui serait un pointeur Git LFS. Les icônes d'`iosApp/iosApp/Assets.xcassets` sont
 des fichiers ordinaires (`.gitattributes`) : les y laisser. Le rapport GitHub ne montre que le code de sortie du script,
 expliqué dans son en-tête.
 
