@@ -272,10 +272,11 @@ L'écran principal est la liste des animaux. Tout part de là.
   \repere{1358}{162}{6}
   \repere{1240}{300}{7}
   \repere{1310}{856}{8}
-  \repere{1207}{72}{9}
-  \repere{1263}{72}{10}
-  \repere{1319}{72}{11}
-  \repere{1367}{72}{12}}
+  \repere{1151}{72}{9}
+  \repere{1207}{72}{10}
+  \repere{1263}{72}{11}
+  \repere{1319}{72}{12}
+  \repere{1367}{72}{13}}
 
 \begin{tabularx}{\linewidth}{@{}c X@{}}
 \rep{1} & \ui{Liste des aliments} : consulter et modifier la base d'aliments (section~\ref{sec:aliments}). \\
@@ -288,8 +289,9 @@ L'écran principal est la liste des animaux. Tout part de là.
 \rep{8} & \ui{+} crée un nouveau dossier. \\
 \rep{9} & Le compte : connexion, puis espace ouvert et synchronisation (section~\ref{sec:synchronisation}). Facultatif. \\
 \rep{10} & \ui{Exploration multiration} : calculer des rations en série (section~\ref{sec:multiration}). \\
-\rep{11} & \ui{Analyses croisées} : comparer les consultations de plusieurs animaux (section~\ref{sec:analyses-croisees}). \\
-\rep{12} & Paramètres de l'application (section~\ref{sec:parametres}). \\
+\rep{11} & \ui{Fabrication d'un aliment} : composer un aliment complet et son procédé (section~\ref{sec:fabrication}). \\
+\rep{12} & \ui{Analyses croisées} : comparer les consultations de plusieurs animaux (section~\ref{sec:analyses-croisees}). \\
+\rep{13} & Paramètres de l'application (section~\ref{sec:parametres}). \\
 \end{tabularx}
 
 Avec un compte connecté, d'autres icônes s'ajoutent dans cette barre (examens en ligne, cas
@@ -1050,23 +1052,30 @@ conserve les configurations nommées ; les résultats sont recalculés à chaque
 \label{sec:fabrication}
 
 \textbf{Quand l'utiliser ?} Pour composer un seul produit, donné seul à toute une gamme d'animaux, à partir de
-matières premières, et voir ce que la chaleur du procédé détruit.
+matières premières, et voir ce que la chaleur du procédé détruit. C'est un outil \textbf{uniquement pédagogique}.
 
-Dans l'exploration multiration, choisissez \ui{Fabriquer un aliment complet} en haut de l'écran.
+Ouvrez-le avec l'icône \ui{Fabrication d'un aliment} de la barre de la liste des animaux. L'accueil propose quatre types
+d'aliments (croquettes, humide stérilisé, frais pasteurisé, granulés) : en choisir un commence une fabrication. Les
+fabrications enregistrées sont en dessous ; en ouvrir une mène à son résultat, déjà calculé.
 
-\captureannotee{42_fabrication_diagramme.png}{Diagramme de fabrication d'une croquette.}{fabrication}{%
-  \repere{470}{84}{1}
-  \repere{443}{225}{2}
-  \repere{405}{165}{3}
-  \repere{764}{105}{4}
-  \repere{1100}{455}{5}}
+Le travail suit quatre étapes, en haut de l'écran. Une coche marque une étape complète, l'orange ce qu'il reste à
+remplir. Elles s'ouvrent dans l'ordre voulu.
+
+\captureannotee{42_fabrication_procede.png}{L'étape \og Procédé \fg{} : une conserve, de l'arrivée des matières au stockage.}{fabrication}{%
+  \repere{330}{80}{1}
+  \repere{840}{268}{2}
+  \repere{1180}{154}{3}
+  \repere{520}{353}{4}
+  \repere{1350}{492}{5}
+  \repere{1150}{868}{6}}
 
 \begin{tabularx}{\linewidth}{@{}c X@{}}
-\rep{1} & Le mode \ui{Fabriquer un aliment complet} ; \ui{Exploration des rations} revient aux rations. \\
-\rep{2} & Les onglets de réglage : \ui{Animaux}, \ui{Matières premières}, \ui{Procédé}, \ui{Pertes}, \ui{Options}, \ui{Enregistrées}. \\
-\rep{3} & \ui{Calculer la formule}, actif une fois les réglages complets. \\
-\rep{4} & Les onglets de résultat. \\
-\rep{5} & Une étape : température du milieu, durée, température du produit, perte la plus forte. \\
+\rep{1} & Les quatre étapes : \ui{Animaux}, \ui{Matières premières}, \ui{Procédé}, \ui{Résultat}. \\
+\rep{2} & La ligne de fabrication. La couleur est celle de la température du produit ; touchez une étape pour la régler. \\
+\rep{3} & Ajouter une étape. À gauche, repartir d'un procédé type. \\
+\rep{4} & Les réglages de l'étape choisie. \\
+\rep{5} & Les températures du milieu et du produit suivent chaque réglage. \\
+\rep{6} & Passer à la suite ; ici, calculer la formule. \\
 \end{tabularx}
 
 \begin{enumerate}
@@ -1074,40 +1083,55 @@ Dans l'exploration multiration, choisissez \ui{Fabriquer un aliment complet} en 
   \item \ui{Matières premières} : ajoutez des aliments de la base, avec au besoin une part minimale, maximale ou
         souhaitée et un prix. \ui{Ajoutée à l'étape} permet d'incorporer une huile ou un prémélange après la cuisson :
         il échappe alors à la chaleur des étapes précédentes. Choisissez la formule \ui{Proche d'une recette},
-        \ui{Au moindre coût} ou \ui{Recette fixe}.
-  \item \ui{Procédé} : partez d'un procédé type (croquettes, aliment humide stérilisé, aliment frais pasteurisé,
-        granulés), puis réglez chaque étape sur votre atelier. Le cœur d'un produit épais chauffe avec retard :
+        \ui{Au moindre coût} ou \ui{Recette fixe}, puis la masse à produire.
+  \item \ui{Procédé} : réglez chaque étape sur votre atelier. Le cœur d'un produit épais chauffe avec retard :
         \ui{D'après l'emballage} l'estime à partir des dimensions de la boîte, de la barquette ou du boudin, de la
         recette et de ce qui l'entoure (vapeur, eau, air soufflé ou calme) : l'air refroidit bien plus lentement que l'eau ;
         \ui{Caler sur des mesures} règle l'étape sur les températures que vous avez relevées au cœur (minutes puis
-        \textdegree C, collées d'un tableur).
-  \item \ui{Pertes} : la perte de chaque nutriment. \ui{Calculée} part de sa sensibilité à la chaleur, modifiable ;
-        \ui{Perte totale} ou \ui{Par étape} si vous l'avez mesurée. L'origine de chaque valeur est indiquée.
-  \item \ui{Calculer la formule}.
+        \textdegree C, collées d'un tableur). \ui{Conservation} compte les pertes de vitamines pendant le stockage.
+        \ui{Destruction par la chaleur} donne la perte de chaque nutriment : calculée, ou saisie si vous l'avez mesurée.
+  \item \ui{Résultat} : la formule se calcule à l'ouverture, et se recalcule si vous avez changé un réglage.
 \end{enumerate}
 
-\capture{43_fabrication_temperatures.png}{Températures du milieu et du cœur, relevés de démonstration, nutriments conservés.}{fabricationtemp}
+\ui{Enregistrer}, en haut, garde la fabrication et tous ses réglages.
+
+\captureannotee{43_fabrication_resultat.png}{Le résultat : la formule, ce qui reste à corriger et ce qu'on en fait.}{fabricationresultat}{%
+  \repere{900}{135}{1}
+  \repere{590}{184}{2}
+  \repere{620}{238}{3}
+  \repere{700}{292}{4}
+  \repere{1350}{292}{5}}
+
+\begin{tabularx}{\linewidth}{@{}c X@{}}
+\rep{1} & Les seuils respectés, l'énergie, l'humidité, les protéines et le coût du produit fini. \\
+\rep{2} & \ui{Enregistrer comme aliment\dots} crée un aliment complet, pertes déduites, utilisable dans une ration.
+          \ui{Exporter l'aliment\dots} le donne en fichier VetNutri, en tableur ou en fiche imprimable. Le menu contient la fiche
+          de fabrication en CSV. \\
+\rep{3} & Les cinq rubriques, décrites ci-dessous. \\
+\rep{4} & Les parts et les masses à peser. \\
+\rep{5} & Les seuils non respectés, puis les avis du calcul. \\
+\end{tabularx}
 
 \begin{description}[style=nextline,leftmargin=0pt,itemsep=4pt]
-  \item[\ui{Formule}] Les parts et les masses à peser, les seuils non respectés et les avis. \ui{Enregistrer comme
-        aliment\dots} crée un aliment complet, pertes déduites, utilisable dans une ration. \ui{Exporter l'aliment\dots}
-        le donne en fichier VetNutri (à importer sur un autre poste), en tableur ou en fiche imprimable.
-  \item[\ui{Diagramme}] Les étapes, les matières qui entrent, l'eau ajoutée ou évaporée, la masse et l'humidité
-        entre deux étapes, la chaleur à fournir ou à retirer (sans les pertes des machines).
-  \item[\ui{Températures}] Les courbes du milieu et du cœur du produit, vos relevés et leur écart au calcul, la part conservée de chaque nutriment, et l'effet
+  \item[\ui{Fabrication}] Le diagramme : les étapes, les matières qui entrent, l'eau ajoutée ou évaporée, la masse et
+        l'humidité entre deux étapes, la chaleur à fournir ou à retirer (sans les pertes des machines). À côté, les courbes de
+        température, vos relevés et leur écart au calcul, la part conservée de chaque nutriment, et l'effet
         cumulé d'une stérilisation (F0) ou d'une pasteurisation. Survolez une courbe pour lire les valeurs.
-  \item[\ui{Pertes}] La teneur avant et après fabrication ; un appui montre la perte de chaque étape. Le crayon
-        remplace la perte d'un nutriment par la vôtre et recalcule la formule.
-  \item[\ui{Conformité}] Le produit donné seul, pour chaque poids et chaque~K.
-  \item[\ui{Publications}] L'article d'où vient chaque constante, ce qu'il dit et ce qui en a été lu. Une valeur que
-        vous changez n'a plus de source tant que vous n'avez pas cité une référence dans l'onglet \ui{Pertes}.
-        \ui{Copier dans ma bibliographie} ajoute ces articles à vos références.
+  \item[\ui{Nutriments}] Le produit donné seul, pour chaque poids et chaque~K, puis la teneur avant et après fabrication ;
+        un appui montre la perte de chaque étape. Le crayon remplace la perte d'un nutriment par la vôtre et recalcule la
+        formule.
+  \item[\ui{Sécurité}] La réduction calculée des principales bactéries au point le plus froid, face aux objectifs du règlement
+        européen. Une lecture pédagogique : elle ne prouve pas qu'un aliment est sûr.
+  \item[\ui{Sources}] L'article d'où vient chaque constante, ce qu'il dit et ce qui en a été lu. Une valeur que
+        vous changez n'a plus de source tant que vous n'avez pas cité une référence, à l'étape \ui{Procédé}, dans
+        \ui{Destruction par la chaleur}. \ui{Copier dans ma bibliographie} ajoute ces articles à vos références.
 \end{description}
 
 \begin{attention}
 En boîte, le calcul retrouve la perte de thiamine mesurée dans un essai publié à 7 points près, plutôt en dessous. Les
-autres pertes sont des ordres de grandeur, surtout pour la vitamine~A en conserve et à l'extrusion. Une stérilisation se valide par des mesures de température au point le plus froid du produit, une teneur par un dosage. Les
-pertes pendant la conservation ne sont pas calculées.
+autres pertes sont des ordres de grandeur, surtout pour la vitamine~A en conserve et à l'extrusion. Une stérilisation se
+valide par des mesures de température au point le plus froid du produit, une teneur par un dosage, l'absence d'une bactérie
+par une analyse. N'utilisez pas ce calcul pour décider de fabriquer, de vendre ou de donner un aliment.
 \end{attention}
 
 % ================================================================== 8

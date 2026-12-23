@@ -61,7 +61,7 @@ import kotlin.math.pow
 private val TeinteFleche = Color(0xFF7A8A8A)
 
 /** Chaleur du produit : une seule teinte, du clair (froid) au soutenu (stérilisation). */
-private fun teinteChaleur(temperature: Double): Color {
+internal fun teinteChaleur(temperature: Double): Color {
     val part = ((temperature - 20.0) / 110.0).coerceIn(0.0, 1.0).toFloat()
     val clair = Color(0xFFFBE3D6)
     val fort = Color(0xFFC4490E)

@@ -127,6 +127,9 @@ internal fun AppNavHost(
                                         androidx.compose.material.DropdownMenuItem(onClick = { menuOutils = false; nav.navigate(Screen.MultiRation) }) {
                                             androidx.compose.material.Text(translate("multiration.titre"))
                                         }
+                                        androidx.compose.material.DropdownMenuItem(onClick = { menuOutils = false; nav.navigate(Screen.Fabrication) }) {
+                                            androidx.compose.material.Text(translate("fabrication.titre"))
+                                        }
                                         androidx.compose.material.DropdownMenuItem(onClick = { menuOutils = false; nav.navigate(Screen.CrossAnalysis) }) {
                                             androidx.compose.material.Text(translate("animalList.crossAnalysis"))
                                         }
@@ -141,6 +144,13 @@ internal fun AppNavHost(
                                 contentDescription = translate("multiration.titre"),
                                 tooltip = translate("multiration.titre"),
                                 onClick = { nav.navigate(Screen.MultiRation) },
+                                tint = VetNutriColors.Primary
+                            )
+                            IconButtonWithTooltip(
+                                imageVector = AppIcons.Fabrication,
+                                contentDescription = translate("fabrication.titre"),
+                                tooltip = translate("fabrication.titre"),
+                                onClick = { nav.navigate(Screen.Fabrication) },
                                 tint = VetNutriColors.Primary
                             )
                             IconButtonWithTooltip(
@@ -538,7 +548,19 @@ internal fun AppNavHost(
         Screen.MultiRation -> {
             MultiRationExplorerView(
                 viewModel = models.multiRationViewModel,
-                fabrication = models.fabricationAlimentViewModel,
+                onNavigateBack = { nav.navigate(Screen.List) },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        Screen.Fabrication -> {
+            FabricationAlimentView(
+                viewModel = models.fabricationAlimentViewModel,
+                exploration = models.multiRationViewModel.parametres.collectAsState().value,
+                onVersExploration = { aliment ->
+                    models.multiRationViewModel.ajouterAliment(fr.vetbrain.vetnutri_mp.Data.RoleExploration.ENERGIE, aliment)
+                    nav.navigate(Screen.MultiRation)
+                },
                 onNavigateBack = { nav.navigate(Screen.List) },
                 modifier = Modifier.fillMaxSize()
             )

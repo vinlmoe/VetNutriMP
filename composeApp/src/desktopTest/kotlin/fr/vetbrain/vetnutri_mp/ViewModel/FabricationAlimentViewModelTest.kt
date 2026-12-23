@@ -1,5 +1,13 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.runDesktopComposeUiTest
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder
 import fr.vetbrain.vetnutri_mp.Data.MilieuEchange
 import fr.vetbrain.vetnutri_mp.Data.FormeEmballage
@@ -28,11 +36,14 @@ import fr.vetbrain.vetnutri_mp.Enumer.UnitReqEnum
 import fr.vetbrain.vetnutri_mp.Export.DocumentType
 import fr.vetbrain.vetnutri_mp.Export.HtmlDocumentBuilder
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationManager
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Localization.translateEnum
 import fr.vetbrain.vetnutri_mp.Repository.ExportImportRepository
 import fr.vetbrain.vetnutri_mp.Repository.InMemoryMultiRationExplorationRepository
 import fr.vetbrain.vetnutri_mp.RoomRepositories
 import fr.vetbrain.vetnutri_mp.Service.AlimentExcelService
 import fr.vetbrain.vetnutri_mp.Sync.BaseDeTest
+import fr.vetbrain.vetnutri_mp.View.FabricationAlimentView
 import java.io.ByteArrayOutputStream
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -98,7 +109,7 @@ class FabricationAlimentViewModelTest {
     private suspend fun <T : Any> attendre(flux: kotlinx.coroutines.flow.Flow<T?>): T = withTimeout(20_000) { flux.first { it != null }!! }
 
     private suspend fun FabricationAlimentViewModel.preparer() {
-        ouvrir(parametres.value.animaux)
+        ouvrir()
         withTimeout(20_000) { references.first { it.isNotEmpty() } }
         modifierAnimaux { it.copy(espece = Espece.CHIEN, referenceIds = setOf("ref-chien")) }
         listOf(viande, riz, premix).forEach { ajouterMatiere(it) }
@@ -157,8 +168,9 @@ class FabricationAlimentViewModelTest {
         // Enregistrée puis rechargée, la fabrication garde la référence citée
         vm.enregistrerFabrication("Essai")
         attendre(vm.fabricationCourante)
-        vm.nouvelleFabrication()
-        val uuid = withTimeout(20_000) { vm.fabrications.first { it.isNotEmpty() } }.single().uuid
+        vm.commencer(ProcedeType.CROQUETTES)
+        assertEquals(0, vm.parametres.value.matieres.size)
+        val uuid = withTimeout(20_000) { vm.fabrications.first { !it.isNullOrEmpty() } }!!.single().uuid
         vm.chargerFabrication(uuid)
         val rechargee = withTimeout(20_000) { vm.parametres.first { it.matieres.size == 3 } }
         assertEquals("Rapport de dosage", d(rechargee).citation?.completeRef)
@@ -322,6 +334,98 @@ class FabricationAlimentViewModelTest {
         val octets = ByteArrayOutputStream().also { PdfRendererBuilder().withHtmlContent(html, null).toStream(it).run() }.toByteArray()
         assertEquals("%PDF", octets.decodeToString(0, 4))
     }
+
+    @Test
+    fun atelier_ditCeQuiManqueEtCeQuiNestPasEnregistre() = runBlocking<Unit> {
+        installer()
+        val vm = viewModel()
+        vm.ouvrir()
+        assertNull(vm.etape.value)
+        withTimeout(20_000) { vm.references.first { it.isNotEmpty() } }
+
+        // Une fabrication commencée s'ouvre sur les animaux ; tant qu'on n'a rien saisi, rien n'est à enregistrer
+        vm.commencer(ProcedeType.HUMIDE)
+        assertEquals(EtapeAtelier.ANIMAUX, vm.etape.value)
+        assertFalse(vm.modifiee.value)
+        assertEquals(listOf(EtapeAtelier.ANIMAUX, EtapeAtelier.MATIERES), vm.problemesParEtape().filterValues { it.isNotEmpty() }.keys.toList())
+        // Sans tout ce qu'il faut, l'étape du résultat s'affiche mais ne calcule pas
+        vm.allerA(EtapeAtelier.RESULTAT)
+        assertNull(vm.erreur.value)
+        assertFalse(vm.calculEnCours.value)
+
+        vm.preparer()
+        assertTrue(vm.modifiee.value)
+        assertNull(vm.etapeIncomplete())
+        vm.allerA(EtapeAtelier.RESULTAT)
+        val r = attendre(vm.resultat)
+        vm.enregistrerFabrication("Croquettes de l'atelier")
+        attendre(vm.fabricationCourante)
+        assertFalse(vm.modifiee.value)
+
+        // L'accueil résume la fabrication ; l'ouvrir mène au résultat, calculé sans autre geste
+        vm.retourAccueil()
+        assertTrue(vm.ouverte.value)
+        val resume = withTimeout(20_000) { vm.fabrications.first { !it.isNullOrEmpty() } }!!.single()
+        assertEquals(listOf<Any?>(Espece.CHIEN, 3, vm.parametres.value.procede.etapes.size), listOf<Any?>(resume.espece, resume.nombreMatieres, resume.temperatures.size))
+        vm.commencer(ProcedeType.GRANULES)
+        vm.chargerFabrication(resume.uuid)
+        withTimeout(20_000) { vm.etape.first { it == EtapeAtelier.RESULTAT } }
+        assertEquals(r.recette.map { it.part }, attendre(vm.resultat).recette.map { it.part })
+        assertFalse(vm.modifiee.value)
+
+        // Supprimée sans changement en cours, elle se ferme ; avec des changements, ils restent à enregistrer
+        vm.modifier { it.copy(tailleLot = 250.0) }
+        vm.supprimerFabrication(resume.uuid)
+        withTimeout(20_000) { vm.fabricationCourante.first { it == null } }
+        assertTrue(vm.ouverte.value && vm.modifiee.value)
+    }
+
+    /** À l'écran, de l'accueil au résultat : grand écran (tableau, ligne de fabrication) et téléphone (cartes). */
+    @OptIn(ExperimentalTestApi::class)
+    private fun parcours(largeur: Int, hauteur: Int) {
+        LocalizationManager.initialize("fr")
+        runBlocking { installer() }
+        val vm = viewModel()
+        fun t(cle: String, vararg a: String) = translate("fabrication.$cle", *a)
+        runDesktopComposeUiTest(largeur, hauteur) {
+            setContent { FabricationAlimentView(vm, exploration = null, onVersExploration = {}, onNavigateBack = {}) }
+            waitUntil(timeoutMillis = 20_000) { vm.references.value.isNotEmpty() }
+            fun toucher(texte: String) {
+                onAllNodesWithText(texte)[0].performClick()
+                waitForIdle()
+            }
+            onNodeWithText(t("procede.CROQUETTES")).performScrollTo()
+            toucher(t("procede.CROQUETTES"))
+            assertEquals(EtapeAtelier.ANIMAUX, vm.etape.value)
+            // Ce qui manque à l'étape est dit avant même d'avancer
+            onNodeWithText(translate("multiration.probleme.referentiel", Espece.CHIEN.translateEnum().lowercase())).assertExists()
+            vm.modifierAnimaux { it.copy(referenceIds = setOf("ref-chien")) }
+            waitForIdle()
+            toucher(t("atelier.suivant.MATIERES"))
+            onNodeWithText(t("aucuneMatiere")).assertExists()
+            listOf(viande, riz, premix).forEach { vm.ajouterMatiere(it) }
+            waitForIdle()
+            if (largeur > 1000) onNodeWithContentDescription("${t("max")}, premix").performTextReplacement("3")
+            else vm.modifierMatiere("premix") { it.copy(max = 3.0) }
+            waitForIdle()
+            assertEquals(3.0, vm.parametres.value.matieres.first { it.aliment.uuid == "premix" }.max)
+            toucher(t("atelier.suivant.PROCEDE"))
+            // L'étape la plus chaude est ouverte d'office sur grand écran, à toucher sur un téléphone
+            if (largeur < 1000) onNodeWithText(t("etape.EXTRUSION")).performScrollTo().performClick()
+            waitForIdle()
+            onNodeWithText(t("consigne")).assertExists()
+            toucher(t("calculer"))
+            waitUntil(timeoutMillis = 20_000) { vm.resultat.value != null }
+            waitForIdle()
+            assertEquals(EtapeAtelier.RESULTAT, vm.etape.value)
+            listOf("fabrication", "nutriments", "securite", "publications", "formule").forEach { onAllNodesWithText(t("resultats.$it"))[0].performClick(); waitForIdle() }
+            onNodeWithText(t("enregistrerAliment")).assertExists()
+        }
+    }
+
+    @Test fun parcoursSurGrandEcran() = parcours(1400, 900)
+
+    @Test fun parcoursSurTelephone() = parcours(400, 800)
 
     @Test
     fun conservationEtBacteries_duReglageAuxExports() = runBlocking<Unit> {

@@ -14,7 +14,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,13 +29,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.vetbrain.vetnutri_mp.Components.AdaptiveTabRow
+import fr.vetbrain.vetnutri_mp.Components.ActionMenu
 import fr.vetbrain.vetnutri_mp.Components.FlowRow
+import fr.vetbrain.vetnutri_mp.Components.MenuActions
+import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Data.AvisFabrication
 import fr.vetbrain.vetnutri_mp.Data.ConformiteProfil
 import fr.vetbrain.vetnutri_mp.Data.ModeFormule
+import fr.vetbrain.vetnutri_mp.Data.ParametresFabrication
 import fr.vetbrain.vetnutri_mp.Data.ProfilThermique
 import fr.vetbrain.vetnutri_mp.Data.ResultatFabrication
-import fr.vetbrain.vetnutri_mp.Data.RoleExploration
 import fr.vetbrain.vetnutri_mp.Data.SeuilEvalue
 import fr.vetbrain.vetnutri_mp.Data.TypeEtape
 import fr.vetbrain.vetnutri_mp.Data.nomTraduitNutriment
@@ -41,91 +46,133 @@ import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
 import fr.vetbrain.vetnutri_mp.ExcelPlatform.isCsvFileOperationsSupported
 import fr.vetbrain.vetnutri_mp.ExcelPlatform.saveCsvFileForExport
 import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Theme.AppSizes
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
+import fr.vetbrain.vetnutri_mp.ViewModel.EtapeAtelier
 import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel.Companion.nomEtape
 import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel.Companion.nombre
 import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel.Companion.nombreSignificatif
-import fr.vetbrain.vetnutri_mp.ViewModel.MultiRationViewModel
 import kotlinx.coroutines.launch
 
 /** Barre d'une grandeur : une seule teinte, la valeur est toujours écrite à côté. */
 private val TeinteBarre = Color(0xFF257DE0)
 
+/** Ce que dit le résultat, rangé par question : quoi mélanger, comment, est-ce équilibré, est-ce sûr, d'où vient le calcul. */
+private val rubriques = listOf("formule", "fabrication", "nutriments", "securite", "publications")
+
 @Composable
-internal fun ResultatsFabrication(viewModel: FabricationAlimentViewModel, exploration: MultiRationViewModel, modifier: Modifier) {
+internal fun ResultatsFabrication(
+        viewModel: FabricationAlimentViewModel,
+        p: ParametresFabrication,
+        problemes: Map<EtapeAtelier, List<String>>,
+        onVersExploration: (AlimentEv) -> Unit,
+        largeur: Dp
+) {
     val resultat by viewModel.resultat.collectAsState()
     val profil by viewModel.profil.collectAsState()
-    val p by viewModel.parametres.collectAsState()
     val parametresDuResultat by viewModel.parametresDuResultat.collectAsState()
     val enCours by viewModel.calculEnCours.collectAsState()
-    val erreur by viewModel.erreur.collectAsState()
-    val message by viewModel.message.collectAsState()
-    var onglet by remember { mutableStateOf(0) }
-    val onglets = listOf("formule", "diagramme", "temperatures", "bacteries", "pertes", "conformite", "publications")
+    var rubrique by remember { mutableStateOf(0) }
     val r = resultat
     val perime = r != null && parametresDuResultat != p
+    val manques = problemes.filterValues { it.isNotEmpty() }
+    val large = largeur >= AppSizes.breakpointWideScreen
+    val compact = largeur < AppSizes.breakpointCompact
 
-    Column(modifier) {
-        erreur?.let { Bandeau(it, MaterialTheme.colors.error, Icons.Default.Warning) { viewModel.effacerErreur() } }
-        message?.let { Bandeau(it, VertConforme, Icons.Default.CheckCircle) { viewModel.effacerMessage() } }
-        if (perime) {
-            Bandeau(translate("multiration.parametresModifies"), AmbreAvertissement, Icons.Default.Warning,
-                    action = translate("multiration.recalculer") to { viewModel.lancerCalcul() },
-                    actionActive = !enCours && viewModel.problemes(p).isEmpty())
+    if (r == null) {
+        ColonneDefilante(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            when {
+                manques.isNotEmpty() -> ManquesAtelier(viewModel, p, manques)
+                enCours -> CalculEnCours()
+                else -> Button(onClick = { viewModel.lancerCalcul() }) { Text(translate("fabrication.calculer")) }
+            }
         }
-        AdaptiveTabRow(tabCount = onglets.size, selectedTabIndex = onglet, backgroundColor = MaterialTheme.colors.surface, minTabWidth = 118.dp) {
-            onglets.forEachIndexed { i, cle ->
+        return
+    }
+    val entete: @Composable ColumnScope.() -> Unit = {
+        if (perime) {
+            if (manques.isNotEmpty()) ManquesAtelier(viewModel, p, manques)
+            else Bandeau(translate("multiration.parametresModifies"), AmbreAvertissement, Icons.Default.Warning,
+                    action = translate("multiration.recalculer") to { viewModel.lancerCalcul() }, actionActive = !enCours)
+        }
+        Verdict(viewModel, r, perime, compact, onVersExploration)
+        AdaptiveTabRow(tabCount = rubriques.size, selectedTabIndex = rubrique, backgroundColor = MaterialTheme.colors.surface, minTabWidth = 104.dp) {
+            rubriques.forEachIndexed { i, cle ->
                 Tab(
-                        selected = onglet == i,
-                        onClick = { onglet = i },
+                        selected = rubrique == i,
+                        onClick = { rubrique = i },
                         selectedContentColor = VetNutriColors.Primary,
                         unselectedContentColor = couleurDiscrete(),
-                        text = { Text(translate("fabrication.resultats.$cle"), fontSize = 13.sp, maxLines = 1, softWrap = false) }
+                        text = { Text(translate("fabrication.resultats.$cle"), fontSize = 14.sp, maxLines = 1, softWrap = false) }
                 )
             }
         }
-        Divider()
-        key(onglet) {
-            Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                when (onglets[onglet]) {
-                    "formule" -> if (r == null) DemarrageFabrication() else OngletFormule(viewModel, exploration, r, perime)
-                    // Le procédé se lit sans attendre la formule : le diagramme et les courbes suivent la saisie
-                    "diagramme" -> DiagrammeFabrication(p.procede, profil, r.takeIf { it?.configuration?.procede == p.procede })
-                    "temperatures" -> CourbesFabrication(viewModel, p, profil)
-                    "bacteries" -> OngletBacteries(viewModel, p, profil, r)
-                    "pertes" -> if (r == null) SansResultat() else {
-                        OngletPertes(viewModel, r)
-                        CarteConservation(r)
-                    }
-                    // Les sources ne dépendent que de la saisie
-                    "publications" -> OngletPublications(viewModel, p)
-                    else -> if (r == null) SansResultat() else OngletConformite(r)
-                }
-            }
+    }
+    val contenu: @Composable () -> Unit = {
+        when (rubriques[rubrique]) {
+            "formule" -> DeuxColonnesOuUne(large, 0.58f, { OngletFormule(r) }, { PointsAVerifier(r) }, droiteDAbord = true)
+            // Le procédé se lit sans attendre la formule : le diagramme et les courbes suivent la saisie
+            "fabrication" -> DeuxColonnesOuUne(largeur >= 1200.dp, 0.5f,
+                    { DiagrammeFabrication(p.procede, profil, r.takeIf { it.configuration.procede == p.procede }) },
+                    { CourbesFabrication(viewModel, p, profil) })
+            "nutriments" -> DeuxColonnesOuUne(large, 0.5f, { OngletConformite(r) }, {
+                OngletPertes(viewModel, r)
+                CarteConservation(r)
+            })
+            "securite" -> OngletBacteries(viewModel, p, profil, r)
+            else -> OngletPublications(viewModel, p)
         }
+    }
+    // Sur un téléphone, l'en-tête défile avec le reste : il prendrait la moitié de l'écran
+    if (compact) ColonneDefilante(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+        entete()
+        key(rubrique) { contenu() }
+    }
+    else Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        entete()
+        key(rubrique) { ColonneDefilante(Modifier.weight(1f).padding(top = 10.dp)) { contenu() } }
+    }
+}
+
+/** Deux colonnes dans une même page qui défile ; l'une sous l'autre faute de place ([droiteDAbord] : la droite en tête). */
+@Composable
+private fun DeuxColonnesOuUne(cote: Boolean, partGauche: Float, gauche: @Composable () -> Unit, droite: @Composable () -> Unit, droiteDAbord: Boolean = false) {
+    if (cote) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(partGauche), verticalArrangement = Arrangement.spacedBy(10.dp)) { gauche() }
+        Column(Modifier.weight(1f - partGauche), verticalArrangement = Arrangement.spacedBy(10.dp)) { droite() }
+    }
+    else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (droiteDAbord) droite()
+        gauche()
+        if (!droiteDAbord) droite()
     }
 }
 
 @Composable
-private fun SansResultat() {
-    Text(translate("fabrication.sansResultat"), fontSize = 13.sp, color = couleurDiscrete(), modifier = Modifier.padding(16.dp))
+private fun CalculEnCours() {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 24.dp)) {
+        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = VetNutriColors.Primary)
+        Spacer(Modifier.width(12.dp))
+        Text(translate("fabrication.calculEnCours"), fontSize = 14.sp)
+    }
 }
 
+/** Ce qui manque pour calculer, avec le chemin pour le compléter. */
 @Composable
-private fun DemarrageFabrication() {
-    Card(Modifier.fillMaxWidth(), elevation = 0.dp, border = BorderStroke(1.dp, bordure)) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(translate("fabrication.vide.titre"), style = MaterialTheme.typography.h6)
-            listOf("etape1", "etape2", "etape3", "etape4").forEachIndexed { i, cle ->
-                Row(verticalAlignment = Alignment.Top) {
-                    NumeroEtape(i + 1)
-                    Spacer(Modifier.width(12.dp))
-                    Text(translate("fabrication.vide.$cle"), fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp))
+private fun ManquesAtelier(viewModel: FabricationAlimentViewModel, p: ParametresFabrication, manques: Map<EtapeAtelier, List<String>>) {
+    val revision by viewModel.revision.collectAsState()
+    Panneau {
+        TitreSection(translate("fabrication.manqueTitre"))
+        manques.forEach { (etape, textes) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(translate("fabrication.atelier.${etape.name}"), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    textes.forEach { LigneEtat(Icons.Default.Warning, it, AmbreAvertissement) }
                 }
+                // La contamination de départ est une saisie du résultat : elle se corrige ici
+                if (etape == EtapeAtelier.RESULTAT) ChampContamination(viewModel, p, revision)
+                else OutlinedButton(onClick = { viewModel.allerA(etape) }) { Text(translate("fabrication.completer")) }
             }
         }
     }
@@ -154,10 +201,11 @@ internal fun CarteResultat(titre: String, aide: String? = null, contenu: @Compos
     }
 }
 
-// --- Formule -----------------------------------------------------------------------------------------
+// --- Verdict et formule ------------------------------------------------------------------------------
 
+/** L'essentiel en une ligne, puis ce qu'on fait du résultat. */
 @Composable
-private fun OngletFormule(viewModel: FabricationAlimentViewModel, exploration: MultiRationViewModel, r: ResultatFabrication, perime: Boolean) {
+private fun Verdict(viewModel: FabricationAlimentViewModel, r: ResultatFabrication, perime: Boolean, compact: Boolean, onVersExploration: (AlimentEv) -> Unit) {
     val scope = rememberCoroutineScope()
     val enregistre by viewModel.alimentEnregistre.collectAsState()
     val courante by viewModel.fabricationCourante.collectAsState()
@@ -166,80 +214,95 @@ private fun OngletFormule(viewModel: FabricationAlimentViewModel, exploration: M
     // Le nom et les choix donnés à l'enregistrement servent aussi à l'export
     val options = remember(courante?.uuid) { OptionsFiche(courante?.nom ?: "") }
     val respectes = r.seuils.count { it.respecte }
+    val complet = respectes == r.seuils.size
 
-    FlowRow(mainAxisSpacing = 8.dp, crossAxisSpacing = 8.dp) {
-        Indicateur(translate("fabrication.kpi.seuils"), "$respectes / ${r.seuils.size}", null,
-                couleur = if (respectes == r.seuils.size) VertConforme else RougeSeuils)
-        Indicateur(translate("fabrication.kpi.energie"), nombre(r.energie, 0), "kcal/100 g")
-        Indicateur(translate("fabrication.kpi.humidite"), nombre(r.humidite, 1) + " %", null)
-        r.teneurs.firstOrNull { it.nutriment == NutrientMain.PROTEINE }?.let {
-            Indicateur(nomTraduitNutriment(NutrientMain.PROTEINE), nombre(it.valeur, 1) + " %", null)
+    FlowRow(mainAxisSpacing = 28.dp, crossAxisSpacing = 6.dp, modifier = Modifier.padding(vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (complet) Icons.Default.CheckCircle else Icons.Default.Warning, contentDescription = null, tint = if (complet) VertConforme else RougeSeuils, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                    if (complet) translate("fabrication.verdict.complet") else translate("fabrication.verdict.partiel", respectes.toString(), r.seuils.size.toString()),
+                    fontSize = 20.sp, fontWeight = FontWeight.Bold, color = if (complet) VertConforme else RougeSeuils
+            )
         }
-        r.coutKg?.let { Indicateur(translate("fabrication.kpi.cout"), nombre(it, 2), translate("fabrication.kpi.coutUnite")) }
-        IndicateurSanitaire(r.configuration.procede.etapes.map { it.type }, r.profil)
+        Mesure(translate("fabrication.kpi.energie"), "${nombre(r.energie, 0)} kcal/100 g")
+        Mesure(translate("fabrication.kpi.humidite"), nombre(r.humidite, 1) + " %")
+        r.teneurs.firstOrNull { it.nutriment == NutrientMain.PROTEINE }?.let { Mesure(nomTraduitNutriment(NutrientMain.PROTEINE), nombre(it.valeur, 1) + " %") }
+        r.coutKg?.let { Mesure(translate("fabrication.kpi.cout"), "${nombre(it, 2)} ${translate("fabrication.kpi.coutUnite")}") }
     }
-    FlowRow(mainAxisSpacing = 6.dp, crossAxisSpacing = 6.dp) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
         Button(
                 onClick = { enregistrement = true },
                 enabled = !perime,
                 colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = VetNutriColors.OnPrimary)
         ) {
-            Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(translate("fabrication.enregistrerAliment"), fontSize = 12.sp)
+            Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(translate("fabrication.enregistrerAliment"))
         }
-        OutlinedButton(onClick = { export = true }, enabled = !perime) {
-            Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(translate("fabrication.exporterAliment"), fontSize = 12.sp)
-        }
-        enregistre?.let { aliment ->
-            OutlinedButton(onClick = {
-                exploration.ajouterAliment(RoleExploration.ENERGIE, aliment)
-                exploration.afficherFabrication(false)
-            }) { Text(translate("fabrication.versExploration"), fontSize = 12.sp) }
-        }
-        if (r.configuration.mode != ModeFormule.RECETTE_FIXE) {
-            OutlinedButton(onClick = { viewModel.reprendreFormule() }) { Text(translate("fabrication.reprendreFormule"), fontSize = 12.sp) }
-        }
-        if (isCsvFileOperationsSupported()) {
-            TextButton(onClick = { scope.launch { saveCsvFileForExport(viewModel.csvFabrication(), "fabrication-aliment.csv") } }) {
-                Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(translate("fabrication.exporter"), fontSize = 12.sp)
-            }
+        if (!compact) OutlinedButton(onClick = { export = true }, enabled = !perime) { Text(translate("fabrication.exporterAliment")) }
+        MenuActions(listOfNotNull(
+                ActionMenu(translate("fabrication.exporterAliment"), Icons.Default.FileDownload, { export = true }, active = !perime).takeIf { compact },
+                ActionMenu(translate("fabrication.exporter"), Icons.Default.TableChart,
+                        { scope.launch { saveCsvFileForExport(viewModel.csvFabrication(), "fabrication-aliment.csv") } }).takeIf { isCsvFileOperationsSupported() },
+                ActionMenu(translate("fabrication.reprendreFormule"), Icons.Default.PushPin, { viewModel.reprendreFormule() })
+                        .takeIf { r.configuration.mode != ModeFormule.RECETTE_FIXE }
+        ))
+    }
+    enregistre?.let { aliment ->
+        Bandeau(translate("fabrication.message.alimentEnregistre", aliment.nom ?: ""), VertConforme, Icons.Default.CheckCircle,
+                action = translate("fabrication.versExploration") to { onVersExploration(aliment) })
+    }
+    if (enregistrement) DialogueEnregistrerAliment(viewModel, r, options) { enregistrement = false }
+    if (export) DialogueExporterAliment(viewModel, r, options) { export = false }
+}
+
+/** Une valeur du produit fini : libellé discret au-dessus, valeur dessous. */
+@Composable
+private fun Mesure(titre: String, valeur: String) = Column {
+    Text(titre, fontSize = 11.sp, color = couleurDiscrete())
+    Text(valeur, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+}
+
+/** Avis du calcul et seuils manqués ; rien à montrer si tout va bien. */
+@Composable
+private fun PointsAVerifier(r: ResultatFabrication) {
+    val manques = r.seuilsManques
+    if (manques.isNotEmpty()) CarteResultat(translate("fabrication.manques.titre", manques.size.toString()), translate("fabrication.manques.aide")) {
+        manques.forEach { LigneSeuil(it, r.configuration.references.size > 1) }
+    }
+    if (r.avis.isNotEmpty()) CarteResultat(translate("fabrication.avisTitre")) {
+        r.avis.forEach { a ->
+            LigneEtat(if (a.alerte) Icons.Default.Warning else Icons.Default.Info, translate("fabrication.avis.${a.cle}", *a.arguments.toTypedArray()),
+                    if (a.alerte) AmbreAvertissement else VetNutriColors.PrimaryVariant)
         }
     }
-    BandeauxAvis(r.avis)
+}
 
+@Composable
+private fun OngletFormule(r: ResultatFabrication) {
     CarteResultat(translate("fabrication.formule.titre"), translate("fabrication.formule.aide", nombre(r.configuration.tailleLot, 1), nombre(r.masseMatieres, 1))) {
         val maximum = r.recette.maxOf { it.part }.coerceAtLeast(1e-9)
-        r.recette.sortedByDescending { it.part }.forEach { l ->
+        val (utilisees, ecartees) = r.recette.sortedByDescending { it.part }.partition { it.part > 0.0 }
+        utilisees.forEach { l ->
             Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(l.matiere.nom, fontSize = 13.sp, color = if (l.part > 0.0) Color.Unspecified else couleurDiscrete(), modifier = Modifier.weight(1f))
-                    Text("${nombre(l.part, 2)} %", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(l.matiere.nom, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Text("${nombre(l.masse, 2)} kg", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("${nombre(l.part, 2)} %", fontSize = 14.sp, textAlign = TextAlign.End, modifier = Modifier.width(76.dp))
                 }
                 BarreGrandeur((l.part / maximum).toFloat())
                 Text(
                         listOfNotNull(
-                                "${nombre(l.masse, 2)} kg",
-                                "${l.matiere.etape + 1}. ${nomEtape(r.configuration.procede.etapes[l.matiere.etape])}",
-                                l.cout?.takeIf { l.part > 0.0 }?.let { translate("fabrication.coutLigne", nombre(it, 2)) }
-                        ).joinToString(" · "),
-                        fontSize = 11.sp, color = couleurDiscrete()
+                                translate("fabrication.entreA", "${l.matiere.etape + 1}. ${nomEtape(r.configuration.procede.etapes[l.matiere.etape])}"),
+                                l.cout?.let { translate("fabrication.coutLigne", nombre(it, 2)) }
+                        ).joinToString(", "),
+                        fontSize = 12.sp, color = couleurDiscrete()
                 )
             }
         }
+        if (ecartees.isNotEmpty()) Text(translate("fabrication.nonUtilisees", ecartees.joinToString { it.matiere.nom }), fontSize = 12.sp, color = couleurDiscrete())
     }
-    val manques = r.seuilsManques
-    if (manques.isNotEmpty()) {
-        CarteResultat(translate("fabrication.manques.titre", manques.size.toString()), translate("fabrication.manques.aide")) {
-            manques.forEach { LigneSeuil(it, r.configuration.references.size > 1) }
-        }
-    }
-    if (enregistrement) DialogueEnregistrerAliment(viewModel, r, options) { enregistrement = false }
-    if (export) DialogueExporterAliment(viewModel, r, options) { export = false }
 }
 
 /** F0 d'une stérilisation, ou valeur pasteurisatrice d'une pasteurisation. */

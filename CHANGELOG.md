@@ -6,8 +6,11 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ### Ajouté
 
-- Exploration multiration : mode « Fabriquer un aliment complet ». À partir de matières premières, une formule qui
-  convient à toute la grille (référentiels, poids, K) : proche d'une recette, au moindre coût ou recette fixe.
+- Outil « Fabrication d'un aliment », à part de l'exploration multiration (icône de la liste des animaux). Accueil avec les
+  types d'aliments et les fabrications enregistrées, puis quatre étapes : animaux, matières premières (en tableau), procédé
+  (ligne de fabrication colorée selon la température, courbes à côté des réglages), résultat calculé à l'ouverture. Ce qui
+  manque est dit à l'étape où le compléter ; remplacer une saisie non enregistrée se confirme. À partir de matières
+  premières, une formule qui convient à toute la grille (référentiels, poids, K) : proche d'une recette, au moindre coût ou recette fixe.
   Procédés types (croquettes, humide stérilisé, frais pasteurisé, granulés), étapes modifiables, diagramme de
   fabrication avec bilan de masse et d'eau, courbes de température du milieu et du produit, F0 et valeur
   pasteurisatrice. Le produit fini s'enregistre comme aliment complet, pertes déduites ; fiche en CSV.

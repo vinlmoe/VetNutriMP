@@ -12,7 +12,7 @@
 \emergencystretch=5em
 
 \title{VetNutriMP --- Fabrication d'un aliment complet}
-\author{Exploration multiration, application Compose (\code{composeApp/})}
+\author{Fabrication d'un aliment, application Compose (\code{composeApp/})}
 \date{23 décembre 2026}
 
 \begin{document}
@@ -20,9 +20,9 @@
 
 \section{Objet}
 
-L'exploration multiration cherche des rations pour une grille de poids et de coefficients~K. Son second mode,
-\lib{Fabriquer un aliment complet}, cherche \textbf{un seul produit} qui convienne à toute la grille quand il est
-donné seul. Il part de matières premières et rend :
+L'outil \lib{Fabrication d'un aliment} cherche \textbf{un seul produit} qui convienne, donné seul, à toute une grille de
+poids et de coefficients~K. L'exploration multiration, elle, cherche des rations pour la même grille. L'outil part de matières
+premières et rend :
 
 \begin{itemize}
   \item la formule (part et masse de chaque matière) ;
@@ -34,7 +34,8 @@ donné seul. Il part de matières premières et rend :
   \item la publication d'où vient chaque constante de perte.
 \end{itemize}
 
-Le produit fini s'enregistre comme un aliment complet ordinaire, pertes déduites. Il sert ensuite dans les rations. Il
+La saisie suit quatre étapes, \lib{Animaux}, \lib{Matières premières}, \lib{Procédé} et \lib{Résultat}, accessibles dans
+l'ordre voulu. Le produit fini s'enregistre comme un aliment complet ordinaire, pertes déduites. Il sert ensuite dans les rations. Il
 s'exporte aussi sans être enregistré (section~\ref{sec:export}).
 
 \textbf{Portée.} C'est un outil \textbf{uniquement pédagogique}. Il ne valide ni un barème de stérilisation, ni une
@@ -266,7 +267,7 @@ non~$z$, la conversion est $z = \ln(10)\,R\,T^2 / E_a$.
 
 \begin{table}[H]
 \centering\small
-\caption{Constantes proposées, toutes modifiables dans l'onglet \lib{Pertes}.}
+\caption{Constantes proposées, toutes modifiables à l'étape \lib{Procédé}, sous \lib{Destruction par la chaleur}.}
 \begin{tabular}{@{}lrrrrrl@{}}
 \toprule
  & & & & \multicolumn{2}{c}{Perte forfaitaire (\%)} & \\ \cmidrule(lr){5-6}
@@ -292,13 +293,13 @@ Un tiret : aucune perte à la chaleur seule n'est comptée. Pour l'acide folique
 équipe se contredisent en conserve : aucune perte dosée dans six emballages (2023), plus de 90~\% et de 50~\% d'après un
 résumé de 2014. L'essai lu en entier est retenu, et un avis le rappelle à chaque stérilisation.
 
-Une fabrication enregistrée garde ses constantes. \lib{Rétablir les valeurs proposées} (onglet \lib{Pertes}) lui donne
+Une fabrication enregistrée garde ses constantes. \lib{Rétablir les valeurs proposées} (étape \lib{Procédé}) lui donne
 celles de ce tableau.
 
 \subsection{Pertes saisies}
 
-La perte d'un nutriment se saisit à la place du calcul, dans l'onglet \lib{Pertes} des réglages ou avec le crayon de
-l'onglet \lib{Pertes} des résultats (la formule est alors recalculée). Trois modes, pour chaque nutriment :
+La perte d'un nutriment se saisit à la place du calcul, à l'étape \lib{Procédé} ou avec le crayon de la
+rubrique \lib{Nutriments} du résultat (la formule est alors recalculée). Trois modes, pour chaque nutriment :
 \begin{description}
   \item[Calculée] la formule ci-dessus ;
   \item[Perte totale] la perte $p$ entre le mélange de départ et le produit fini, par exemple dosée avant et après. Elle
@@ -321,7 +322,7 @@ ne change pas la masse du produit.
 \section{Conservation du produit fini}
 \label{sec:conservation}
 
-L'onglet \lib{Options} règle une durée et une température de stockage. Les \textbf{minimums} sont alors vérifiés à la fin de
+Le dernier bloc de la ligne de fabrication, \lib{Conservation}, règle une durée et une température de stockage. Les \textbf{minimums} sont alors vérifiés à la fin de
 cette durée, et les \textbf{maximums} sur le produit frais ; la formule surdose ce qu'il faut. À 0~mois, réglage proposé,
 l'aliment est jugé à la sortie de l'usine.
 
@@ -363,7 +364,7 @@ micro-organisme ne pousse ; cela demande 8,4~\% d'eau au plus en moyenne. Au-des
 \section{Réduction des bactéries et objectifs réglementaires}
 \label{sec:bacteries}
 
-\textbf{Lecture pédagogique.} L'onglet \lib{Bactéries} montre ce qu'un procédé détruit ; il ne prouve pas qu'un aliment est
+\textbf{Lecture pédagogique.} La rubrique \lib{Sécurité} du résultat montre ce qu'un procédé détruit ; il ne prouve pas qu'un aliment est
 sûr.
 
 \subsection{Réductions décimales}
@@ -427,8 +428,8 @@ bactéries : les valeurs retenues ne s'y appliquent pas.
 
 \section{Provenance des constantes}
 
-Chaque constante est reliée aux publications d'où elle vient (\code{Data/SourcesThermiques}). L'onglet
-\lib{Publications} les montre pour la fabrication calculée : ce que dit la publication, la constante qui en est tirée,
+Chaque constante est reliée aux publications d'où elle vient (\code{Data/SourcesThermiques}). La rubrique
+\lib{Sources} du résultat les montre pour la fabrication calculée : ce que dit la publication, la constante qui en est tirée,
 ce qui a été lu, et les constantes restées sans source. Changer une valeur la détache de la publication d'origine :
 elle ne s'appuie plus que sur la référence que l'utilisateur cite dans la bibliographie de l'application. Les
 publications utilisées se copient dans cette bibliographie, se citent dans la fiche de l'aliment créé et figurent dans
@@ -608,7 +609,7 @@ B1  & 89 à 94 & 67 \\
 \end{table}
 
 Pour les vitamines A et~B1, le calcul perd 20 à 25~points de trop. Le forfait d'extrusion vient d'essais entre 100 et
-180~\textdegree C : pour une extrusion douce, il est trop fort. Une teneur dosée se saisit dans l'onglet \lib{Pertes}. Le mémoire
+180~\textdegree C : pour une extrusion douce, il est trop fort. Une teneur dosée se saisit à l'étape \lib{Procédé}. Le mémoire
 donne deux façons de compter la perte de vitamine~A (53~\% ou 72~\% de reste) ; la seconde, tirée des teneurs dosées, est
 retenue ici.
 
@@ -624,7 +625,7 @@ retenue ici.
 \section{Export du produit fini}
 \label{sec:export}
 
-Trois formats, depuis l'onglet \lib{Formule}, sans rien écrire dans la base :
+Trois formats, depuis le résultat, sans rien écrire dans la base :
 \begin{itemize}
   \item \textbf{fichier VetNutri} (JSON) : l'aliment et les publications citées, à importer dans une autre installation ;
   \item \textbf{tableur} (CSV) : une ligne au format de l'import CSV des aliments, sans la bibliographie ;
@@ -679,7 +680,8 @@ met la fiche à jour au lieu d'en créer une seconde. La fiche de fabrication (C
   \item \code{Data/SourcesThermiques.kt} : publications, constats, provenance de chaque constante ;
   \item \code{Data/FabricationEnregistree.kt} : fabrication enregistrée (identifiants et réglages, pas les résultats) ;
   \item \code{ViewModel/ExportAlimentFini.kt} : exports du produit fini ;
-  \item \code{ViewModel/FabricationAlimentViewModel.kt} et \code{View/Fabrication*.kt} : écran.
+  \item \code{ViewModel/FabricationAlimentViewModel.kt} et \code{View/Fabrication*.kt} : écran (accueil, quatre étapes, résultat), ouvert par
+        \code{Screen.Fabrication}.
 \end{itemize}
 
 Les fabrications enregistrées sont dans la même table que les explorations (\code{MULTI\_RATION\_EXPLORATIONS}) : ni

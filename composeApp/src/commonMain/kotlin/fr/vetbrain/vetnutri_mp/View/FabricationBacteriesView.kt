@@ -55,12 +55,16 @@ internal fun OngletBacteries(viewModel: FabricationAlimentViewModel, p: Parametr
             LigneEtat(Icons.Default.Warning, translate("fabrication.bacteries.ajouteesApres", analyse.matieresPeuTraitees.joinToString()), AmbreAvertissement)
     }
     CarteResultat(translate("fabrication.bacteries.controle"), translate("fabrication.bacteries.controleAide")) {
-        ChampMesure(translate("fabrication.bacteries.contamination"), p.contaminationDepart, revision, Modifier.widthIn(max = 280.dp).fillMaxWidth(),
-                invalide = !p.contaminationDepart.isFinite()) { v -> viewModel.modifier { it.copy(contaminationDepart = v ?: Double.NaN) } }
+        ChampContamination(viewModel, p, revision)
         Text(translate("fabrication.bacteries.controleResultat", petitNombre(analyse.salmonellesAttendues), petitNombre(analyse.risqueControle * 100.0)), fontSize = 13.sp)
     }
     Bandeau(translate("fabrication.bacteries.limites"), couleurDiscrete(), Icons.Default.Info)
 }
+
+@Composable
+internal fun ChampContamination(viewModel: FabricationAlimentViewModel, p: ParametresFabrication, revision: Int) =
+        ChampMesure(translate("fabrication.bacteries.contamination"), p.contaminationDepart, revision, Modifier.widthIn(max = 280.dp).fillMaxWidth(),
+                invalide = !p.contaminationDepart.isFinite()) { v -> viewModel.modifier { it.copy(contaminationDepart = v ?: Double.NaN) } }
 
 /** Un nombre trop petit pour être lu n'est pas écrit comme nul. */
 private fun petitNombre(v: Double): String = if (v < 0.0001) "< 0.0001" else nombreSignificatif(v)

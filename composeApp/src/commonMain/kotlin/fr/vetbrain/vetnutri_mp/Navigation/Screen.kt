@@ -27,6 +27,8 @@ internal sealed class Screen {
     object LegacyMigration : Screen()
     object BulkAddBiblioToFoods : Screen()
     object MultiRation : Screen()
+    /** Fabrication d'un aliment complet à partir de matières premières. */
+    object Fabrication : Screen()
     object ExamensEnLigne : Screen()
     /** Cas envoyés pour avis ou correction, et cas reçus (compte connecté). */
     object CasEnvoyes : Screen()

@@ -30,9 +30,9 @@ Android à part). Room 3 (`androidx.room3`) et `androidx.sqlite` publient mainte
 ## Architecture — couches
 
 ```
-View/          ← Composables @Composable (99 fichiers)
+View/          ← Composables @Composable (110 fichiers)
   ↓
-ViewModel/     ← StateFlow, coroutineScope, logique présentation (26 fichiers)
+ViewModel/     ← StateFlow, coroutineScope, logique présentation (42 fichiers)
   ↓
 Repository/    ← Interfaces + implémentations Room Database* (24 fichiers)
   ↓
@@ -62,7 +62,7 @@ La navigation est manuelle (sans Voyager/Decompose). Les écrans sont décrits d
 
 | Fichier | Rôle |
 |---------|------|
-| `Screen.kt` | 28 destinations (sealed objects) |
+| `Screen.kt` | 30 destinations (sealed objects) |
 | `AppNavController.kt` | État mutable de navigation (`screen`, `selectedXxxId`, etc.) |
 | `AppNavHost.kt` | `when(nav.screen)` — dispatch vers les Composables d'écran |
 | `AppNavModels.kt` | `AppNavModels` (ViewModels) + `AppNavRepositories` (repos directs) |
@@ -158,9 +158,18 @@ fréquents, carte limitée à une combinaison) : moteur pur `Data/SyntheseExplor
 ViewModel après chaque calcul. Écran : configuration repliable à gauche, résultats en onglets Carte /
 Combinaisons / Courbes ; sous 600 dp, onglets Configuration / Résultats.
 
-### Fabrication d'un aliment complet (exploration multiration)
-Second mode de `Screen.MultiRation` (« Fabriquer un aliment complet »). Modèle, sources et limites :
-`docs/FABRICATION_ALIMENT_COMPLET.tex` (à tenir à jour avec les constantes). Moteurs purs : `Data/ProcedeThermique.kt`
+### Fabrication d'un aliment complet
+Outil à part, `Screen.Fabrication` (icône « Fabrication d'un aliment » de la barre de la liste des animaux). Modèle, sources
+et limites : `docs/FABRICATION_ALIMENT_COMPLET.tex` (à tenir à jour avec les constantes).
+**Écran** : accueil (`View/FabricationAccueilView`, types d'aliments, fabrication en cours, fabrications enregistrées), puis
+atelier en quatre étapes (`EtapeAtelier`, `FabricationAlimentViewModel.etape`, null = accueil ; gardée quand on quitte
+l'écran) : `View/FabricationAlimentView` (en-tête, parcours, barre du bas), `FabricationSaisieView` (animaux, matières,
+procédé), `FabricationResultatsView`. `allerA(RESULTAT)` calcule si la formule manque ou si la saisie a changé ;
+`problemesParEtape` range ce qui manque sous l'étape où le compléter (un contrôle ajouté va dans la bonne étape) ;
+`modifiee` compare la saisie à celle commencée, ouverte ou enregistrée, et toute action qui la remplacerait est confirmée.
+La couleur d'une étape est la température du produit (`teinteChaleur`). Avec l'exploration multiration : seulement
+« Reprendre animaux et aliments » et « Ajouter à l'exploration ».
+Moteurs purs : `Data/ProcedeThermique.kt`
 (étapes, température du produit, F0 et P70 au cœur, cinétiques D / z / perte à l'extrusion et au pressage, procédés
 types, bilan de matière), `Data/FormulationAliment.kt` (seuils pour 1000 kcal, le plus exigeant de la grille ; programme
 linéaire à écarts pénalisés, minimums et maximums avant les optimums ; un seuil hors de portée de tout mélange est
