@@ -1044,6 +1044,10 @@ du bundle iOS (`iosApp/iosApp/` : données et `strings_fr/en/zh.json`) sont rafr
 `syncInitialDataIos` (appelée avant `embedAndSignAppleFrameworkForXcode`). `InitialDataSyncTest` échoue
 si elles divergent : après modification d'une source, lancer `./gradlew :composeApp:syncInitialDataIos`
 et commiter les copies.
+Teneurs livrées, pour 100 g dans l'unité de l'enum du nutriment : acides aminés en g pour 100 g de protéines, `VITA` en UI de
+rétinol seul (µg / 0,3 ; carotène dans `BETACAR`), `ENA` sans les fibres (`CELLULOSE` = fibres totales pour FCEN et Ciqual),
+`VITB9` = folates totaux, `O6` = `AG182` + `AG204`. Un aliment changé prend une nouvelle `lastUpdateDate` et le fichier une nouvelle `version`,
+sinon les bases installées ne le reprennent pas. `ValeursAlimentsInitiauxTest` refuse une colonne qui en recopie une autre.
 
 ### Sauvegarde automatique et exports
 `BackupService` ne refait la sauvegarde périodique que si `temoinDeChangement` a bougé : compteur des écritures

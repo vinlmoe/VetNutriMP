@@ -53,6 +53,13 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ### Corrigé
 
+- Base d'aliments livrée (données 3.3.20), comparée colonne par colonne au Fichier canadien sur les éléments nutritifs
+  (FCEN 2015, Santé Canada). Aliments FCEN : le fer contenait le calcium, le DHA contenait le DPA (EPA + DHA et oméga-3
+  faux), la vitamine B9 ne comptait que l'acide folique ajouté, l'ENA comptait les fibres une seconde fois dans l'énergie ;
+  trois fiches (deux tofus, un hamburger) avaient leurs colonnes décalées. Vitamine A des aliments FCEN et Ciqual : µg de
+  rétinol convertis en UI (1 UI = 0,3 µg ; le bêta-carotène garde sa colonne). Ajoutés aux aliments FCEN depuis la même
+  source : thréonine, choline, amidon, glucose, acides linoléique, oléique et arachidonique, total des polyinsaturés.
+  Les analyses des rations qui citent ces aliments changent. Serveur : réimporter le catalogue.
 - Solveur linéaire (partagé avec l'ajustement d'une ration) : résultats faux ou infinis sur des modèles de plusieurs
   dizaines de contraintes, dus à la pénalité Big-M et aux arrondis accumulés.
 
