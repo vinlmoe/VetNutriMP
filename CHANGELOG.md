@@ -4,8 +4,39 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ## Non publié
 
+## 3.4.2 — 2026-12-23
+
+Versions applicatives **3.4.2 (342)** pour Android, iOS et Desktop ; données initiales **3.3.20**. Aucune migration de la
+base locale (schéma 44).
+
+### Mise en ligne
+
+- Serveur : sauvegarder la base, envoyer les fichiers, appliquer les migrations `0013` à `0033` qui manquent
+  (`php bin/migrate.php --status`), puis réimporter le catalogue 3.3.20 (`bin/import-catalog.php` avec
+  `--allow-in-place-update`, des rations citant déjà les aliments corrigés).
+- Version web : `./gradlew :composeApp:siteWeb`, à envoyer avec le serveur.
+- Applications : publier en même temps que le catalogue du serveur, sinon une même ration donne des résultats différents
+  selon que les aliments viennent du serveur ou de l'application.
+
 ### Ajouté
 
+- Cas envoyés pour avis ou correction : la fiche entière d'un animal, figée ou tenue à jour, s'ouvre chez un confrère ou
+  un enseignant dans la fiche habituelle, en lecture seule, avec commentaires. Envoi par lien, boîte de dépôt, annuaire ou
+  adresse électronique ; anonymisation, boîte de réception et suivi, retour de référé, co-auteurs, duplicata.
+- Annuaire des référents et des enseignants, sur inscription volontaire ; courriels de suivi sans rien du cas.
+- Organisations (cliniques et écoles) : création sur demande validée, vue d'ensemble, membres et rôles, clés d'invitation,
+  journal, double authentification exigée, export, transmission et fermeture. Écoles : invitation d'une promotion, groupes
+  d'étudiants, archive des copies d'examen.
+- En-tête des comptes rendus et des ordonnances : logo et coordonnées de l'espace.
+- Connexion avec un compte Google ou Apple, ou par le navigateur ; connexion retenue par les applications et par le
+  gestionnaire de mots de passe du navigateur ; changement d'adresse de connexion ; page de téléchargement.
+- Mon compte : profil, type de compte, double authentification avec QR code. Auteur de chaque consultation affiché.
+- Administration du site : pilotage, comptes, organisations, base partagée (propositions revues case par case, correction
+  directe d'une fiche), extraction pour la recherche, état du serveur, annonces, résumé quotidien.
+- Applications installées : une base locale par espace ; changer d'espace ne déplace ni n'envoie les données du précédent.
+- Consultation de suivi, qui reprend objectif, référentiels, coefficients et rations de la précédente ; bouton « Annuler »
+  après le retrait d'un aliment ou un ajustement ; ajustement de l'énergie proposé hors de 80 à 120 % du besoin.
+- Import CSV des aliments : aperçu avant d'écrire, valeurs ignorées signalées.
 - Outil « Fabrication d'un aliment », à part de l'exploration multiration (icône de la liste des animaux). Accueil avec les
   types d'aliments et les fabrications enregistrées, puis quatre étapes : animaux, matières premières (en tableau), procédé
   (ligne de fabrication colorée selon la température, courbes à côté des réglages), résultat calculé à l'ouverture. Ce qui
@@ -42,6 +73,10 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ### Modifié
 
+- Consultation incomplète : toujours enregistrée, avec « À compléter » dans la liste ; seul « Abandonner », confirmé, perd
+  la saisie. Étude et suivi : `docs/ETUDE_ERGONOMIE_PARCOURS_2026-12-22.tex`.
+- Création d'un animal : nom obligatoire, date de naissance facultative (elle prenait la date du jour).
+- Guide d'utilisation mis à jour, en français et en anglais, et lié depuis le site.
 - Conditions d'utilisation (version du 23 décembre 2026, à accepter de nouveau) : outil gratuit et libre d'accès, fourni
   sans garantie ni responsabilité dans la mesure permise par la loi ; calculs de fabrication uniquement pédagogiques.
 - Fabrication : le cœur d'un produit épais chauffe avec retard, et les pertes sont la moyenne de tout le contenu, bords
@@ -50,6 +85,14 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 - Fabrication : à la sortie de l'extrudeuse, l'eau qui s'évapore refroidit le produit. Le séchage part de cette température
   et détruit moins de vitamines (vitamine A : 8 % au lieu de 21 %), y compris dans une fabrication déjà enregistrée.
 - Fabrication : les procédés types stérilisé et pasteurisé refroidissent plus lentement, comme dans l'eau.
+
+### Sécurité
+
+- Corrections de l'audit du 20 décembre 2026 (`docs/AUDIT_SECURITE_EFFICACITE_2026-12-20.tex`, qui liste aussi ce qui reste
+  ouvert), dont : compte non étudiant d'un domaine d'école validé par un administrateur, second facteur d'une session
+  durable limité à 12 h, équations reçues bornées, copies d'examen importées sans réécrire les fiches connues.
+- Inscription : défi anti-robot par calcul, pré-tri des inscriptions douteuses ; plafond du nombre de requêtes par compte
+  et par réseau.
 
 ### Corrigé
 
@@ -62,6 +105,11 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
   Les analyses des rations qui citent ces aliments changent. Serveur : réimporter le catalogue.
 - Solveur linéaire (partagé avec l'ajustement d'une ration) : résultats faux ou infinis sur des modèles de plusieurs
   dizaines de contraintes, dus à la pénalité Big-M et aux arrondis accumulés.
+- Duplication d'une consultation : plan évolutif, ordonnance et prévision du poids désignent les rations de la copie (les
+  copies déjà faites ne sont pas réparées).
+- Import CSV des aliments : une ligne vide ou sans nom ne crée plus d'aliment.
+- Synchronisation : une ligne dont la fiche parente n'existe plus sur l'appareil n'est plus refusée à chaque passage.
+- Version web : lettres déplacées pendant la frappe sur un appareil lent ; camemberts absents.
 
 ## 3.4.1 — 2026-12-14
 
