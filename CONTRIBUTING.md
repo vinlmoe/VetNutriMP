@@ -100,6 +100,9 @@ Les PNG, JPG, SVG et autres binaires sont suivis par Git LFS (voir
 `composeApp/src/desktopMain/resources/icon.png` arrive sous forme de pointeur
 texte de 131 octets et AAPT2 échoue sur les `mipmap/`.
 
+Exceptions, en fin de `.gitattributes` : les icônes d'`iosApp/iosApp/Assets.xcassets`
+sont des fichiers ordinaires, pour que Xcode Cloud ne dépende pas de LFS.
+
 Localement, installer LFS avant le premier clone :
 
 ```bash

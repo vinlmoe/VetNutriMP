@@ -35,3 +35,7 @@ gradle/wrapper/gradle-wrapper.jar -filter -diff -merge binary
 assets/icon_example.svg -filter diff merge text
 capture/Screenshot_20250829_180010.png -filter -diff -merge binary
 capture/Screenshot_20250829_180104.png -filter -diff -merge binary
+
+# Icônes de l'application iOS : fichiers ordinaires, pour que l'archive de Xcode Cloud ne dépende pas de Git LFS
+# (un clone sans le contenu de LFS y mettrait des pointeurs à la place des icônes)
+iosApp/iosApp/Assets.xcassets/**/*.png -filter -diff -merge binary
