@@ -1,0 +1,227 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{booktabs,longtable,array,xcolor,hyperref,enumitem}
+\usepackage[htt]{hyphenat}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\code}[1]{\texttt{#1}}
+\setlist{nosep,leftmargin=*}
+\emergencystretch=5em
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\title{VetNutriMP --- Vérification des fonctions et de la base d'aliments}
+\author{Version 3.4.2, données 3.3.20 (corrigées en 3.3.21)}
+\date{23 décembre 2026}
+
+\begin{document}
+\maketitle
+
+\section{Résumé}
+
+Les fonctions principales marchent, à une exception près, corrigée : l'écran des cas envoyés pour avis
+s'arrêtait dès qu'un cas déjà lu figurait dans la liste. Une douzaine d'autres défauts sont corrigés, dont un
+gênant : le fichier d'un animal exporté d'un autre compte ne s'importait pas sur le site.
+
+La base d'aliments, elle, contenait encore des valeurs fausses. Près de 300 aliments industriels
+avaient une vitamine, la carnitine, la choline, la taurine ou les acides aminés dans une autre unité
+que celle du champ. Elles sont corrigées, avec les cendres de 718 aliments Ciqual et les acides
+aminés inconnus du fichier canadien (données 3.3.21). \textbf{Les analyses des rations qui citent ces
+aliments changent.}
+
+Il reste des points que ni le calcul ni une source accessible ne permettent de trancher
+(section~\ref{sec:decider}). Le premier est à traiter vite : \textbf{les deux recettes livrées
+contiennent 100~g de sel}.
+
+\section{Ce qui a été vérifié}
+
+\subsection{Tests automatiques}
+
+\begin{longtable}{L{6cm}L{9cm}}
+\toprule Ensemble & Résultat \\ \midrule \endhead
+Applications (desktop, moteur commun) & 1\,335 tests ; deux échecs attendus sur le poste de contrôle, où les
+  clés du partage jsonbin manquent \\
+Android & 962 tests, mêmes deux échecs \\
+Serveur PHP & 500 tests, 8\,388 vérifications \\
+Schéma de la base locale et du serveur & identiques, aucune dérive \\
+Traductions & anglais complet (4\,760 textes) ; chinois : 1\,249 textes manquants, affichés en français \\
+\bottomrule
+\end{longtable}
+
+\subsection{Écrans utilisés comme un utilisateur}
+
+Version web dans un navigateur, avec un vrai serveur et trois comptes (administrateur, enseignant,
+étudiant), et application desktop. En grand écran et en 400~$\times$~800 pour les principaux.
+
+\begin{itemize}
+  \item Compte : inscription, confirmation de l'adresse, connexion, double authentification, validation
+        par l'administrateur, demande et acceptation d'une organisation, inscription d'un étudiant par clé.
+  \item Clinique : création d'un animal et d'un troupeau, consultation, ration, recherche et ajout d'aliments,
+        analyse, graphiques, ordonnance, compte rendu, export et import.
+  \item Données de calcul : aliments, référentiels, équations, bibliographie ; exploration multiration ;
+        fabrication d'un aliment jusqu'au résultat.
+  \item Enseignement : examen, remise d'une copie, clôture, notation, publication de la note, lecture par
+        l'étudiant.
+  \item Cas envoyé par adresse et ouvert en lecture seule ; deux onglets qui modifient la même fiche :
+        le conflit est signalé, rien n'est écrasé.
+  \item Mise à jour des données depuis les données 3.3.19.
+\end{itemize}
+
+\section{Défauts corrigés dans l'application}
+
+\begin{enumerate}
+  \item \textbf{Cas envoyés pour avis} : l'écran s'arrêtait, sur le site comme dans les applications, dès
+    qu'un cas de la liste n'avait aucune pastille à montrer (cas déjà lu, sans rien de nouveau).
+  \item \textbf{Import sur le site d'un fichier venu d'un autre compte} : refusé par le serveur, chaque
+        identifiant appartenant à l'espace qui l'a créé. Il est repris sous de nouveaux identifiants ; le même
+        fichier réimporté met la même fiche à jour.
+  \item \og Importer des animaux\fg{} ne reconnaissait pas les fichiers exportés par l'application.
+  \item \textbf{Lettres perdues} en tapant vite dans certains champs.
+  \item Liste des aliments sans ordre : ordre alphabétique, et, dans une recherche, les noms qui commencent par
+        le mot cherché d'abord (\og oeuf\fg{} montre \og \OE uf entier\fg{} avant \og B\oe uf\fg{}).
+  \item Bibliographie : une référence supprimée ou dupliquée restait inchangée à l'écran ; un export pouvait
+        partir avec une bibliographie vide ; deux publications inventées servaient de secours après une erreur
+        de lecture.
+  \item Navigateur en anglais ou en chinois : l'application repassait en français après la connexion. Une
+        application installée suit de même la langue du système à sa première ouverture (français, anglais, chinois).
+  \item Listes de choix (espèce, sexe, type et groupe d'un aliment, référence d'une équation) : seule la flèche
+    les ouvrait. Nouvel aliment : l'écran s'intitulait \og Modifier l'aliment\fg{}.
+  \item Boutons ronds : le texte est maintenant cliquable.
+  \item Alertes de l'analyse : \og inférieur au minimum\fg{} et \og inférieur à l'optimum minimum\fg{} se
+        distinguent (de même pour les maximums).
+  \item Comptes rendus : l'espèce s'écrit dans la langue choisie, et la ponctuation est corrigée.
+  \item Consultation : le nombre de rations actuelles et proposées était faux ; ordonnance : la catégorie d'un
+        conseil s'affichait par son code.
+  \item Paramètres du site : le texte dit que les préférences ne sont pas gardées après la déconnexion.
+  \item Serveur : une clé \code{maintenance} écrite deux fois dans l'exemple de configuration (la première était
+        ignorée) ; \code{genkey.php -{}-help} créait un fichier de clé.
+\end{enumerate}
+
+\section{Base d'aliments}
+
+11\,161 aliments : 2\,575 de Ciqual, 5\,659 du Fichier canadien sur les éléments nutritifs (FCEN), les autres
+industriels ou saisis à la main.
+
+\subsection{Contrôles sans défaut}
+
+Aucun identifiant en double, aucune valeur négative, aucun aliment ou publication cité et absent. Les valeurs
+du FCEN sont celles du fichier de Santé Canada, une par une, sauf les deux points ci-dessous. L'énergie annoncée
+par les fabricants et l'énergie calculée concordent (rapport médian 1,00 sur 433 aliments). Les équations de
+besoin suivent les publications citées.
+
+\subsection{Corrections}
+
+Une valeur n'est corrigée que si la source la donne, ou si l'erreur d'unité se démontre : facteur exact entre
+l'unité saisie et celle du champ, et valeur corrigée dans l'intervalle des autres aliments. Rien n'est repris d'un
+aliment voisin.
+
+\begin{longtable}{L{7.2cm}rL{6cm}}
+\toprule Erreur & Aliments & Marques ou base \\ \midrule \endhead
+Biotine saisie en mg (champ en \textmu g) & 155 & Hill's 99, Pro Plan 49, La Normandise 7 \\
+Vitamine B12 saisie en ng (champ en \textmu g) & 35 & Pro Plan \\
+Vitamine B12 et folates saisis en mg & 8 & La Normandise \\
+Carnitine saisie en g (champ en mg) & 26 & Hill's 11, Advance 6, Advance Veterinary Diets 9 \\
+Choline saisie en g (champ en mg) & 3 & Pro Plan \\
+Taurine : 0,8~g/kg saisi pour 100~g & 9 & Animonda Carny \\
+Taurine saisie en mg (champ en g) & 1 & Royal Canin \\
+Acides aminés pour 100~g d'aliment au lieu de 100~g de protéines & 120 & Royal Canin 103, Pro Plan 8,
+  La Normandise 8, Hill's 1 \\
+Teneurs saisies en fraction (0,28 pour 28~\%) & 1 & Perfect Fit Senior \\
+Valeur impossible retirée : potassium supérieur aux cendres, oméga supérieurs aux lipides, amidon supérieur à la
+  matière sèche & 5 & Advance 3, Hill's 1, Royal Canin 1 \\
+Valine et tyrosine à 0 alors que la source ne les donne pas & 1\,795 & FCEN \\
+Acide oléique mille fois trop haut & 1 & FCEN, fromage fondu à tartiner \\
+Cendres calculées par différence au lieu de la mesure (écart de plus de 1~g pour 220) & 718 & Ciqual \\
+Nom de groupe mal orthographié & 534 & FCEN, \og Agneau\fg{}, \og prêts-à-manger\fg{} \\
+\bottomrule
+\end{longtable}
+
+Deux publications inventées (\og Dupont et al., 2020\fg{}, \og Martin, 2021\fg{}), restes d'essais, étaient
+livrées, et la première servait de source au seuil de cellulose de sept référentiels. Elles sont retirées ; le seuil,
+inchangé, porte la mention \og Référence par défaut\fg{}.
+
+\code{ValeursAlimentsInitiauxTest} refuse désormais une vitamine hors de l'ordre de grandeur de son unité, des acides
+aminés rapportés à l'aliment, une partie plus lourde que le tout et une publication d'essai.
+
+\section{À décider}\label{sec:decider}
+
+\subsection{Recettes livrées : 100~g de sel}
+
+\og RM poulet Courgette Vit'i5 orange\fg{} et \og bleu\fg{} contiennent 100~g de sel pour 678,6~g de poulet,
+2\,531,9~g de courgette et 104,6~g de riz, soit environ 38~g de sodium pour 1\,650~kcal. Appliquée, la recette met
+ces quantités dans la ration. 100~g est sans doute la quantité par défaut d'un aliment ajouté ; la recette
+\og bleu\fg{} a aussi 100~g de Vit'i5. \textbf{Quelle quantité de sel, et de Vit'i5 bleu ?} Rien n'a été changé.
+
+\subsection{Vitamine E}
+
+Le champ est en UI. Les aliments Ciqual et FCEN y portent des mg (1~mg d'alpha-tocophérol naturel vaut 1,49~UI), mais
+les référentiels tirés du NRC aussi (7,5, 7,8, 9,4 et 10 pour 1\,000~kcal). Corriger l'un sans l'autre fausserait
+l'analyse : il faut les changer ensemble, ou passer le champ en mg.
+
+\subsection{Humidité par défaut}
+
+Des aliments humides ont 10~\% d'humidité, valeur mise faute d'information ; glucides et énergie calculés sont alors
+très faux : Almo Nature HFC saumon (ECT40), GranataPet Liebling's Mahlzeit (E329), Happy Dog Pur (E360), Herrmann's
+Menu b\oe uf (ECT367), Nutro Wild Frontier (E489), Super U pâtée à l'agneau (E615), Royal Canin GI Low Fat Liquid
+(RC-23-108, dont la cellulose est à 66,4~\%). Il faut les teneurs de l'étiquette.
+
+\subsection{Valeurs suspectes sans source accessible}
+
+\begin{longtable}{L{4.6cm}L{10.4cm}}
+\toprule Nutriment & Aliments \\ \midrule \endhead
+Magnésium & Advance Veterinary Diets humides (ADV-25-0045 à -0055) : 0,0001 à 0,0014~g ; Animonda vom Feinsten Deluxe
+  (cinq) : 0,0008~g ; Concept for Life outdoor (ECT243) : 0,9~g ; Hill's k/d (M125) : 0,68~g \\
+Potassium & Advance French Bulldog (ADV-25-0042) : 2,5~g \\
+Iode & Pro Plan Sterilized Dinde (2020-EC-12) : 5\,000~\textmu g \\
+Zinc, fer, cuivre & Royal Canin humides RC-23-135 et -136 : zinc 0,27 et 0,29~mg ; Primal saumon : fer 420, cuivre 66,
+  zinc 245~mg ; Pro Plan All size en gelée (deux) : tous les oligoéléments bas \\
+Taurine & Royal Canin Skin \& coat (RC-23-040) : 4,3~g ; Dechra C-BIO-D (D20-1) : 0,0026~g ; Pro Plan HP (PP-24-0056) :
+  0,0034~g ; Hill's Kitten (M329, M330) : 1,1~g \\
+Vitamine E & Royal Canin humides (une quarantaine de fiches sous 3~UI), Advance secs : dix fois trop bas, sans doute \\
+Vitamines A et D & Hill's k/d humides (H20-82, H20-93, H24-50, H24-56, H24-63) : vitamine A de 20\,000 à 94\,000~UI ;
+  Hill's Kitten (M329) : vitamine D 2\,177~UI \\
+Acides aminés & Hill's a/d (H20-78) : arginine, cystéine, histidine, isoleucine ; Dechra F-BIO-W (D20-12) : trois fois trop
+  hauts ; laits, friandises et Pet Phos : base de calcul inconnue \\
+Cendres & Dechra FID (DECH23-03), Pro Plan en sauce (cinq), Hill's MultiBenefit no grain : inférieures à la somme des
+  minéraux \\
+Carnitine & Hill's et Royal Canin humides entre 0,1 et 3~mg : la plupart plausibles, unité incertaine \\
+\bottomrule
+\end{longtable}
+
+\subsection{Référentiels}
+
+\begin{itemize}
+  \item Gestation, chat : potassium minimum de 25 en \og valeur absolue\fg{}, à côté d'un optimum de 1,3~g pour
+        1\,000~kcal.
+  \item Gestation, chien : cellulose pour 1\,000~kJ, alors que les autres référentiels l'ont pour 1\,000~kcal.
+\end{itemize}
+
+\subsection{Mise en ordre}
+
+\begin{itemize}
+  \item 79 aliments complets sans protéines ou sans lipides ; 14 noms en double parmi les aliments actifs.
+  \item Noms à revoir : \og sa\fg{}, \og 03/06/2009\fg{}, \og 326\fg{}, \og 125\fg{} ; six aliments sans espèce.
+  \item Ciqual : la base livrée suit la table 2020 ; une table 2025 existe. FCEN : édition 2015.
+  \item Chinois : 1\,249 textes à traduire.
+  \item Conditions d'utilisation du site : \og [raison sociale]\fg{} et \og [Juridiction compétente\ldots]\fg{}
+        restent à remplir.
+\end{itemize}
+
+\section{Limites}
+
+Les sites des fabricants n'étaient pas accessibles : aucune valeur industrielle n'a été comparée à une étiquette.
+L'application iOS et un vrai téléphone Android n'ont pas été essayés à l'écran (tests et construction seulement).
+
+\section*{Sources}
+
+\begin{itemize}\raggedright
+  \item Table Ciqual 2020, Anses : \url{https://zenodo.org/records/4770600}.
+  \item Table Ciqual 2025, Anses : \url{https://zenodo.org/records/17550133}.
+  \item Fichier canadien sur les éléments nutritifs, Santé Canada, 2015 : \url{https://www.canada.ca}.
+  \item Vitamine E, conversion : \url{https://ods.od.nih.gov/factsheets/vitamine-healthprofessional/}.
+  \item Taurine d'Animonda Carny : fiches de distributeurs, \url{https://www.obi.at/p/8338576/} et
+        \url{https://www.rewe.de/shop/p/animonda-carny-rind-huhn-400g/2782011}.
+\end{itemize}
+
+\end{document}
