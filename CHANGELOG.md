@@ -4,6 +4,10 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ## Non publié
 
+### Corrigé
+
+- Archive iOS sur Xcode Cloud : Java installé avant la construction, icônes de l'application sorties de Git LFS.
+
 ## 3.4.2 — 2026-12-23
 
 Versions applicatives **3.4.2 (342)** pour Android, iOS et Desktop ; données initiales **3.3.20**. Aucune migration de la

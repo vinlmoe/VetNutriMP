@@ -1049,6 +1049,12 @@ rétinol seul (µg / 0,3 ; carotène dans `BETACAR`), `ENA` sans les fibres (`CE
 `VITB9` = folates totaux, `O6` = `AG182` + `AG204`. Un aliment changé prend une nouvelle `lastUpdateDate` et le fichier une nouvelle `version`,
 sinon les bases installées ne le reprennent pas. `ValeursAlimentsInitiauxTest` refuse une colonne qui en recopie une autre.
 
+### Archive iOS (Xcode Cloud)
+`iosApp/ci_scripts/ci_post_clone.sh` installe Java (même version que `.github/actions/setup-build`), que la phase Gradle du
+projet Xcode demande, et refuse une icône qui serait un pointeur Git LFS. Les icônes d'`iosApp/iosApp/Assets.xcassets` sont
+des fichiers ordinaires (`.gitattributes`) : les y laisser. Le rapport GitHub ne montre que le code de sortie du script,
+expliqué dans son en-tête.
+
 ### Sauvegarde automatique et exports
 `BackupService` ne refait la sauvegarde périodique que si `temoinDeChangement` a bougé : compteur des écritures
 suivi par Room dans `App.kt` (localMain, `invalidationTracker.createFlow` sur les tables de données sauf
