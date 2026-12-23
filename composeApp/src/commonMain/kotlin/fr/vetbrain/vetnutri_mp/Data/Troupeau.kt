@@ -385,7 +385,7 @@ fun seuilsTroupeau(
 }
 
 /** Nutriments ayant au moins un seuil dans le référentiel (hors énergie). */
-private fun nutrimentsAvecSeuil(reference: ReferenceEv): List<Nutrient> =
+internal fun nutrimentsAvecSeuil(reference: ReferenceEv): List<Nutrient> =
         (reference.getRefMapMin().keys + reference.getRefMapOMin().keys +
                         reference.getRefMapMax().keys + reference.getRefMapOMax().keys)
                 .filter { it != NutrientMain.ENERGIE }

@@ -238,8 +238,8 @@ private fun BiblioRefReadOnlyCard(ref: fr.vetbrain.vetnutri_mp.Data.BiblioRef) {
                                 style = MaterialTheme.typography.subtitle2
                         )
                         if (ref.completeRef.isNotBlank()) {
-                                Text(
-                                        text = ref.completeRef,
+                                TexteReference(
+                                        ref,
                                         style = MaterialTheme.typography.caption,
                                         color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f)
                                 )

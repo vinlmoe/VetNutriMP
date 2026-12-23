@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Administration
 
+import fr.vetbrain.vetnutri_mp.Compte.AnnonceSite
+import fr.vetbrain.vetnutri_mp.Compte.ReponseAnnonces
 import fr.vetbrain.vetnutri_mp.Compte.DemandeOrganisation
 import fr.vetbrain.vetnutri_mp.Examens.AppelApi
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
@@ -16,6 +18,8 @@ import fr.vetbrain.vetnutri_mp.Data.NatureChangement
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * Administration du site par un compte administrateur dont la session est validée par la double
@@ -27,7 +31,7 @@ import kotlinx.serialization.json.JsonObject
  */
 interface ServiceAdministration {
     /** Comptes d'un statut ([StatutCompte]), les plus anciens d'abord. */
-    suspend fun comptes(statut: String): List<CompteAdmin>
+    suspend fun comptes(statut: String, decalage: Int = 0): List<CompteAdmin>
 
     /** Comptes qui demandent un changement de type (profession), les plus anciennes demandes d'abord. */
     suspend fun demandesTypeCompte(): List<CompteAdmin>
@@ -80,6 +84,18 @@ interface ServiceAdministration {
     suspend fun refuserProposition(propositionId: String, versionLue: Int, reponse: String)
 
     suspend fun demanderComplement(propositionId: String, versionLue: Int, reponse: String)
+
+    /** Fiches en vigueur de la base partagée dont le nom contient [texte] (vide : les premières). 404 : serveur antérieur. */
+    suspend fun fichesPartagees(table: String, texte: String): FichesPartagees
+
+    /** Fiche partagée entière, pour la corriger. */
+    suspend fun fichePartagee(table: String, rowId: String): ContenuFichePartagee
+
+    /** Nouvelle version d'une fiche partagée ([contenu] : `{table, rowId, rows}`), en attente de publication. */
+    suspend fun nouvelleVersionFiche(table: String, rowId: String, contenu: JsonObject)
+
+    /** Retrait d'une fiche partagée, sans remplaçante, en attente de publication ; [motif] facultatif. */
+    suspend fun retirerFiche(table: String, rowId: String, motif: String)
 
     /** Changements décidés mais pas encore publiés. */
     suspend fun changementsEnAttente(): List<ChangementEnAttente>
@@ -136,6 +152,55 @@ interface ServiceAdministration {
 
     /** Retire un domaine ; rend la liste. */
     suspend fun retirerDomaineValide(domaine: String): ListeDomaines
+
+    /** Fiche d'un compte : organisations, écoles, sessions ouvertes, historique. 404 : serveur antérieur. */
+    suspend fun ficheCompte(compteId: String): FicheCompte
+
+    /** Ferme les sessions ouvertes d'un compte (les siennes : sauf celle-ci) ; rend leur nombre. */
+    suspend fun fermerSessions(compteId: String): Int
+
+    /** Révoque une clé d'invitation ; les membres déjà entrés restent. */
+    suspend fun revoquerInvitation(invitationId: String)
+
+    /** Cabinets et écoles, les plus récents d'abord. 404 : serveur antérieur. */
+    suspend fun organisations(): List<OrganisationAdmin>
+
+    suspend fun organisation(id: String): DetailOrganisation
+
+    /**
+     * Fait entrer un compte actif, trouvé par son [courriel]. Comme les deux actions suivantes : les
+     * responsables sont prévenus par courriel, jamais soi-même (403 `self_membership_forbidden`).
+     */
+    suspend fun ajouterMembre(organisationId: String, courriel: String, role: String): DetailOrganisation
+
+    suspend fun changerRoleMembre(organisationId: String, compteId: String, role: String): DetailOrganisation
+
+    suspend fun retirerMembre(organisationId: String, compteId: String): DetailOrganisation
+
+    /** Annonces du site, passées comprises, les plus récentes d'abord. 404 : serveur antérieur. */
+    suspend fun annonces(): List<AnnonceSite>
+
+    /** Publie une annonce ; [debut] null : tout de suite. Dates ISO 8601. */
+    suspend fun publierAnnonce(nature: String, fr: String, en: String, zh: String, debut: String?, fin: String): AnnonceSite
+    suspend fun retirerAnnonce(annonceId: String)
+
+    /** État technique et alertes. 404 : serveur antérieur. */
+    suspend fun etatServeur(): EtatServeur
+
+    /** Lance la purge de la tâche planifiée ; rend le nombre de lignes effacées par nature. */
+    suspend fun purger(): Map<String, Int>
+
+    /** Envoie un courriel d'essai à l'administrateur ; faux si l'envoi a échoué. */
+    suspend fun essayerCourriel(): Boolean
+
+    /** Note qu'une sauvegarde vient d'être restaurée avec succès sur une base d'essai. */
+    suspend fun noterEssaiRestauration(): EssaiRestauration?
+
+    /** Active ou coupe le résumé quotidien de l'administrateur connecté. */
+    suspend fun reglerResume(actif: Boolean): ResumeQuotidien?
+
+    /** Applique les migrations en attente ; [code] : code de double authentification frais (403 `totp_invalid`). */
+    suspend fun appliquerMigrations(code: String): List<String>
 }
 
 /** Organisation (cabinet ou école) à laquelle un domaine rattache. */
@@ -163,6 +228,10 @@ object StatutCompte {
     const val REFUSE = "refused"
     const val ADRESSE_A_CONFIRMER = "pending_email"
     val TOUS = listOf(EN_ATTENTE, ACTIF, DESACTIVE, REFUSE, ADRESSE_A_CONFIRMER)
+
+    /** Tous les comptes, pour en retrouver un sans connaître son statut (serveur : `all`). */
+    const val SANS_FILTRE = "all"
+    val FILTRES = TOUS + SANS_FILTRE
 }
 
 object StatutProposition {
@@ -238,7 +307,11 @@ data class EntreeJournal(
         val targetId: String? = null,
         /** Identifiants et statuts seulement (objet, ou liste vide). */
         val details: JsonElement? = null,
-        val createdAt: String? = null
+        val createdAt: String? = null,
+        /** Noms relus par le serveur à la lecture (jamais enregistrés dans le journal) ; null : compte supprimé, ou serveur antérieur. */
+        val adminName: String? = null,
+        val targetName: String? = null,
+        val workspaceName: String? = null
 )
 
 @Serializable
@@ -368,6 +441,24 @@ data class ChangementEnAttente(
         val createdAt: String? = null
 )
 
+/** Fiche de la base partagée trouvée par une recherche ; [pending] : un changement attend la publication. */
+@Serializable
+data class FichePartageeResume(
+        val table: String,
+        val rowId: String,
+        val label: String = "",
+        val detail: String? = null,
+        val version: Int = 0,
+        val pending: Boolean = false
+)
+
+/** [more] : d'autres fiches correspondent, la recherche est à préciser. */
+@Serializable
+data class FichesPartagees(val fiches: List<FichePartageeResume> = emptyList(), val more: Boolean = false)
+
+@Serializable
+data class ContenuFichePartagee(val content: JsonObject, val version: Int = 0, val pending: Boolean = false)
+
 @Serializable
 data class Publication(val version: Int = 0, val publishedAt: String? = null, val changes: Int = 0)
 
@@ -388,8 +479,8 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
 
     private fun id(valeur: String) = valeur.encodeURLPathPart()
 
-    override suspend fun comptes(statut: String): List<CompteAdmin> =
-            lire("GET", "/admin/accounts?status=${statut.encodeURLParameter()}&limit=500", ReponseComptes.serializer()).accounts
+    override suspend fun comptes(statut: String, decalage: Int): List<CompteAdmin> =
+            lire("GET", "/admin/accounts?status=${statut.encodeURLParameter()}&limit=$PAGE_COMPTES" + (if (decalage > 0) "&offset=$decalage" else ""), ReponseComptes.serializer()).accounts
 
     override suspend fun demandesTypeCompte(): List<CompteAdmin> =
             lire("GET", "/admin/profession-requests?limit=500", ReponseComptes.serializer()).accounts
@@ -473,6 +564,23 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
     override suspend fun changementsEnAttente(): List<ChangementEnAttente> =
             lire("GET", "/admin/catalog/pending", ReponseChangements.serializer()).changes
 
+    override suspend fun fichesPartagees(table: String, texte: String): FichesPartagees =
+            lire("GET", "/admin/catalog/fiches?table=${table.encodeURLParameter()}&q=${texte.trim().encodeURLParameter()}&limit=50", FichesPartagees.serializer())
+
+    private fun cheminFiche(table: String, rowId: String) = "/admin/catalog/fiches/${id(table)}/${id(rowId)}"
+
+    override suspend fun fichePartagee(table: String, rowId: String): ContenuFichePartagee =
+            lire("GET", cheminFiche(table, rowId), ContenuFichePartagee.serializer())
+
+    override suspend fun nouvelleVersionFiche(table: String, rowId: String, contenu: JsonObject) {
+        api.appelJson("POST", cheminFiche(table, rowId) + "/new-version", buildJsonObject { put("content", contenu) }.toString())
+    }
+
+    override suspend fun retirerFiche(table: String, rowId: String, motif: String) {
+        api.appelJson("POST", cheminFiche(table, rowId) + "/deprecate",
+                buildJsonObject { motif.trim().takeIf { it.isNotEmpty() }?.let { put("reason", it) } }.toString())
+    }
+
     override suspend fun annulerChangement(changementId: Long) {
         api.appelJson("DELETE", "/admin/catalog/pending/$changementId", null)
     }
@@ -506,6 +614,94 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
 
     override suspend fun telechargerExtraction(extractionId: String, code: String): String =
             api.appelJson("POST", "/admin/research/exports/${id(extractionId)}/download", corps(CorpsCode.serializer(), CorpsCode(code.trim())))
+
+    override suspend fun ficheCompte(compteId: String): FicheCompte =
+            lire("GET", "/admin/accounts/${id(compteId)}", FicheCompte.serializer())
+
+    override suspend fun fermerSessions(compteId: String): Int =
+            lire("POST", "/admin/users/${id(compteId)}/sessions/close", ReponseSessions.serializer(), "{}").closed
+
+    override suspend fun revoquerInvitation(invitationId: String) {
+        api.appelJson("POST", "/admin/invitations/${id(invitationId)}/revoke", "{}")
+    }
+
+    override suspend fun organisations(): List<OrganisationAdmin> =
+            lire("GET", "/admin/workspaces?limit=500", ReponseOrganisations.serializer()).workspaces
+
+    override suspend fun organisation(id: String): DetailOrganisation =
+            lire("GET", "/admin/workspaces/${id(id)}", DetailOrganisation.serializer())
+
+    override suspend fun ajouterMembre(organisationId: String, courriel: String, role: String): DetailOrganisation =
+            lire("POST", "/admin/workspaces/${id(organisationId)}/members", DetailOrganisation.serializer(),
+                    corps(CorpsMembre.serializer(), CorpsMembre(courriel.trim(), role)))
+
+    override suspend fun changerRoleMembre(organisationId: String, compteId: String, role: String): DetailOrganisation =
+            lire("PATCH", "/admin/workspaces/${id(organisationId)}/members/${id(compteId)}", DetailOrganisation.serializer(),
+                    corps(CorpsRole.serializer(), CorpsRole(role)))
+
+    override suspend fun retirerMembre(organisationId: String, compteId: String): DetailOrganisation =
+            lire("DELETE", "/admin/workspaces/${id(organisationId)}/members/${id(compteId)}", DetailOrganisation.serializer())
+
+    override suspend fun annonces(): List<AnnonceSite> =
+            lire("GET", "/admin/notices", ReponseAnnonces.serializer()).notices
+
+    override suspend fun publierAnnonce(nature: String, fr: String, en: String, zh: String, debut: String?, fin: String): AnnonceSite = lire(
+            "POST", "/admin/notices", AnnonceSite.serializer(),
+            buildJsonObject {
+                put("kind", nature); put("fr", fr); put("en", en); put("zh", zh)
+                debut?.let { put("startsAt", it) }
+                put("endsAt", fin)
+            }.toString()
+    )
+
+    override suspend fun retirerAnnonce(annonceId: String) {
+        api.appelJson("DELETE", "/admin/notices/${annonceId.encodeURLPathPart()}", null)
+    }
+
+    override suspend fun etatServeur(): EtatServeur = lire("GET", "/admin/server", EtatServeur.serializer())
+
+    override suspend fun purger(): Map<String, Int> =
+            lire("POST", "/admin/server/purge", ReponsePurge.serializer(), "{}").result
+
+    override suspend fun essayerCourriel(): Boolean =
+            lire("POST", "/admin/server/mail-test", ReponseCourriel.serializer(), "{}").sent
+
+    override suspend fun noterEssaiRestauration(): EssaiRestauration? =
+            lire("POST", "/admin/server/restore-test", ReponseEssai.serializer(), "{}").restoreTest
+
+    override suspend fun reglerResume(actif: Boolean): ResumeQuotidien? =
+            lire("POST", "/admin/server/digest", ReponseResume.serializer(),
+                    corps(CorpsResume.serializer(), CorpsResume(if (actif) ResumeQuotidien.QUOTIDIEN else ResumeQuotidien.AUCUN))).digest
+
+    override suspend fun appliquerMigrations(code: String): List<String> =
+            lire("POST", "/admin/server/migrate", ReponseMigrations.serializer(), corps(CorpsCode.serializer(), CorpsCode(code.trim()))).applied
+
+    @Serializable
+    private data class ReponseSessions(val closed: Int = 0)
+
+    @Serializable
+    private data class ReponseOrganisations(val workspaces: List<OrganisationAdmin> = emptyList())
+
+    @Serializable
+    private data class CorpsMembre(val email: String, val role: String)
+
+    @Serializable
+    private data class ReponsePurge(val result: Map<String, Int> = emptyMap())
+
+    @Serializable
+    private data class ReponseCourriel(val sent: Boolean = false)
+
+    @Serializable
+    private data class ReponseEssai(val restoreTest: EssaiRestauration? = null)
+
+    @Serializable
+    private data class CorpsResume(val mail: String)
+
+    @Serializable
+    private data class ReponseResume(val digest: ResumeQuotidien? = null)
+
+    @Serializable
+    private data class ReponseMigrations(val applied: List<String> = emptyList())
 
     @Serializable
     private data class ReponseExtraction(val export: ResultatExtraction)
@@ -556,6 +752,8 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
     private data class CorpsNotes(val notes: String)
 
     companion object {
+        /** Comptes lus par appel (maximum du serveur). */
+        const val PAGE_COMPTES = 500
         internal val json = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true }
     }
 }

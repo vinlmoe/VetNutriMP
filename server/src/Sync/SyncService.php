@@ -115,7 +115,11 @@ final class SyncService
 
             /** @var array<int, int> $parRevision nombre de lignes par révision */
             $parRevision = [];
-            foreach (RoomTables::ORDER as $table) {
+            /** @var array<string, int> $premiere plus petite révision à lire, par table qui en a */
+            $premiere = [];
+            // Rien de neuf (le cas de presque tous les passages) : aucune table n'est interrogée.
+            $tables = $since === $courante ? [] : RoomTables::ORDER;
+            foreach ($tables as $table) {
                 $comptes = $this->db->fetchAll(
                     'SELECT server_revision AS r, COUNT(*) AS n FROM ' . self::q($table)
                     . ' WHERE workspace_id = ? AND server_revision > ? AND server_revision <= ?'
@@ -125,15 +129,19 @@ final class SyncService
                 foreach ($comptes as $c) {
                     $parRevision[(int) $c['r']] = ($parRevision[(int) $c['r']] ?? 0) + (int) $c['n'];
                 }
+                if ($comptes !== []) {
+                    $premiere[$table] = (int) $comptes[0]['r'];
+                }
             }
             // Lignes passées dans la base partagée (fiche personnelle acceptée) :
             // une entrée par ligne, datée d'une révision de l'espace.
-            $comptes = $this->db->fetchAll(
+            $comptes = $since === $courante ? [] : $this->db->fetchAll(
                 'SELECT server_revision AS r, COUNT(*) AS n FROM catalog_transfers'
                 . ' WHERE workspace_id = ? AND server_revision > ? AND server_revision <= ?'
                 . ' GROUP BY server_revision ORDER BY server_revision LIMIT ' . ($limit + 1),
                 [$workspaceId, $since, $courante]
             );
+            $transfertsALire = $comptes !== [];
             foreach ($comptes as $c) {
                 $parRevision[(int) $c['r']] = ($parRevision[(int) $c['r']] ?? 0) + (int) $c['n'];
             }
@@ -157,6 +165,10 @@ final class SyncService
             if ($total > 0) {
                 $rangs = array_flip(RoomTables::ORDER);
                 foreach (RoomTables::ORDER as $table) {
+                    // Seules les tables qui ont des lignes dans la tranche rendue sont lues.
+                    if (!isset($premiere[$table]) || $premiere[$table] > $fin) {
+                        continue;
+                    }
                     $lignes = $this->db->fetchAll(
                         'SELECT * FROM ' . self::q($table)
                         . ' WHERE workspace_id = ? AND server_revision > ? AND server_revision <= ?',
@@ -169,7 +181,7 @@ final class SyncService
                         ];
                     }
                 }
-                $transferts = $this->db->fetchAll(
+                $transferts = !$transfertsALire ? [] : $this->db->fetchAll(
                     'SELECT * FROM catalog_transfers WHERE workspace_id = ? AND server_revision > ? AND server_revision <= ? ORDER BY id',
                     [$workspaceId, $since, $fin]
                 );

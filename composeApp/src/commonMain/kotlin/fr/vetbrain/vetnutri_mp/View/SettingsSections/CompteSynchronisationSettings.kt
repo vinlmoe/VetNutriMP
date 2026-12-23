@@ -198,6 +198,8 @@ private fun Reglages(etat: EtatSynchronisation, ecran: EcranSync, viewModel: Syn
             var email by remember(etat.compte?.email) { mutableStateOf(etat.compte?.email.orEmpty()) }
             var motDePasse by remember { mutableStateOf("") }
             var code by remember { mutableStateOf("") }
+            // Connexion dans le navigateur du système (compte VetNutri, Google, Apple)
+            fr.vetbrain.vetnutri_mp.View.ConnexionExterneApplication(viewModel, etat.adresseServeur, enabled = !ecran.actionEnCours)
             OutlinedTextField(
                     value = email, onValueChange = { email = it }, singleLine = true,
                     label = { Text(translate("sync.connexion.email")) },

@@ -30,3 +30,8 @@
 
 # Le wrapper Gradle doit rester un vrai binaire (gradlew en a besoin sans LFS)
 gradle/wrapper/gradle-wrapper.jar -filter -diff -merge binary
+
+# Fichiers commités hors LFS avant ces règles : restent des fichiers ordinaires
+assets/icon_example.svg -filter diff merge text
+capture/Screenshot_20250829_180010.png -filter -diff -merge binary
+capture/Screenshot_20250829_180104.png -filter -diff -merge binary

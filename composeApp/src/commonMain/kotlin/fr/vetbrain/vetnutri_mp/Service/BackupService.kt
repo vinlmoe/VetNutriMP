@@ -67,12 +67,31 @@ class BackupService(
         stopAutomaticBackup() // Arrêter toute sauvegarde existante
 
         backupJob = scope.launch {
+            var sauvegarde = lireTemoin()
             createAutomaticBackup()
             while (isActive) {
                 delay(BACKUP_INTERVAL_MINUTES * 60 * 1000)
-                createAutomaticBackup()
+                // Lu avant l'export : une écriture faite pendant la sauvegarde en provoquera une autre.
+                val actuel = lireTemoin()
+                if (actuel != null && actuel == sauvegarde) continue
+                if (createAutomaticBackup().isSuccess) sauvegarde = actuel
             }
         }
+    }
+
+    /**
+     * Témoin des écritures de la base (posé par l'application installée : compteur des changements
+     * suivis par Room). Tant qu'il ne bouge pas, la sauvegarde périodique ne refait rien : exporter
+     * toute la base, catalogue compris, toutes les dix minutes ne servait qu'à réécrire le même
+     * fichier. null (pas de témoin, ou témoin en panne) : sauvegarde à chaque passage, comme avant.
+     */
+    var temoinDeChangement: (suspend () -> Long?)? = null
+
+    private suspend fun lireTemoin(): Long? = try {
+        temoinDeChangement?.invoke()
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
+        null
     }
 
     /** Arrêter le service de sauvegarde automatique */

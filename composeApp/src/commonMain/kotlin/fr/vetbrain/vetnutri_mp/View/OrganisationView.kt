@@ -31,6 +31,9 @@ object TypesOrganisation {
     /** Le compte appartient-il à une clinique ? Alors la section s'appelle « Organisation ». */
     fun aUneClinique(espaces: List<EspaceApi>): Boolean = espaces.any { it.type == CLINIQUE }
 
+    /** Un espace partagé à gérer : clinique ou école dont le compte est membre (un étudiant inscrit ne l'est pas). */
+    fun aUneOrganisation(espaces: List<EspaceApi>): Boolean = espaces.any { it.type == CLINIQUE || it.type == ECOLE }
+
     /**
      * Les examens restent pour l'enseignement : membre d'une école, étudiant inscrit à une école
      * ([etudiant], connu après lecture des examens), ou compte sans clinique (comme avant).
@@ -40,9 +43,10 @@ object TypesOrganisation {
 }
 
 /**
- * Section Organisation de la liste des animaux : pour une clinique, sa gestion (nom, membres,
- * rôles, clés d'invitation) ; pour l'enseignement, les examens en ligne. Un compte qui relève des
- * deux a les deux onglets ; sans clinique, l'écran reste celui des examens.
+ * Section Organisation de la liste des animaux : la gestion des cliniques et des écoles du compte
+ * (voir [GestionEspace]) et, pour l'enseignement, les examens en ligne. Membre d'une école sans
+ * clinique : les examens d'abord, la gestion de l'établissement en second onglet. Sans aucun
+ * espace partagé (étudiant inscrit), l'écran reste celui des examens.
  */
 @Composable
 fun OrganisationView(
@@ -56,29 +60,47 @@ fun OrganisationView(
     val espaces = etat.espacesDisponibles
     val clinique = TypesOrganisation.aUneClinique(espaces)
     val avecExamens = TypesOrganisation.avecExamens(espaces, examens.ecoles.isNotEmpty())
-    if (!clinique) {
+    if (!TypesOrganisation.aUneOrganisation(espaces)) {
         ExamensEnLigneView(examensViewModel, onNavigateBack, onOuvrirNotation)
         return
     }
-    var onglet by rememberSaveable { mutableStateOf(0) }
-    val ongletExamens = avecExamens && onglet == 1
+    // null : pas encore choisi ; l'onglet principal du compte
+    var choix by rememberSaveable { mutableStateOf<String?>(null) }
+    val onglets = when {
+        !avecExamens -> listOf(ONGLET_ORGANISATION)
+        clinique -> listOf(ONGLET_ORGANISATION, ONGLET_EXAMENS)
+        else -> listOf(ONGLET_EXAMENS, ONGLET_ORGANISATION)
+    }
+    val onglet = choix?.takeIf { it in onglets } ?: onglets.first()
+    // Une école seule s'appelle « Établissement » ; clinique seule « Clinique » ; les deux « Organisations »
+    val cleOrganisation = when {
+        !clinique -> "organisation.onglet.ecole"
+        espaces.any { it.type == TypesOrganisation.ECOLE } -> "organisation.titre"
+        else -> "organisation.onglet.clinique"
+    }
     Column(Modifier.fillMaxSize()) {
-        TopBarSimple(title = translate("organisation.section.titre"), onNavigateBack = onNavigateBack) {
-            if (ongletExamens) ActionsExamens(examensViewModel)
+        TopBarSimple(title = translate(if (clinique) "organisation.section.titre" else "examens.titre"), onNavigateBack = onNavigateBack) {
+            if (onglet == ONGLET_EXAMENS) ActionsExamens(examensViewModel)
         }
-        if (avecExamens) {
-            AdaptiveTabRow(selectedTabIndex = onglet, tabCount = 2) {
-                Tab(selected = onglet == 0, onClick = { onglet = 0 }, text = { Text(translate("organisation.onglet.clinique")) })
-                Tab(selected = onglet == 1, onClick = { onglet = 1 }, text = { Text(translate("organisation.onglet.examens")) })
+        if (onglets.size > 1) {
+            AdaptiveTabRow(selectedTabIndex = onglets.indexOf(onglet), tabCount = onglets.size) {
+                onglets.forEach { o ->
+                    Tab(selected = o == onglet, onClick = { choix = o }, text = {
+                        Text(translate(if (o == ONGLET_EXAMENS) "organisation.onglet.examens" else cleOrganisation))
+                    })
+                }
             }
         }
-        if (ongletExamens) {
+        if (onglet == ONGLET_EXAMENS) {
             ContenuExamens(examensViewModel, onOuvrirNotation)
         } else {
             OrganisationsEnPage(
-                    synchronisation, setOf(TypesOrganisation.CLINIQUE),
+                    synchronisation, setOf(TypesOrganisation.CLINIQUE, TypesOrganisation.ECOLE),
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(AppSizes.paddingMedium).fillMaxWidth()
             )
         }
     }
 }
+
+private const val ONGLET_ORGANISATION = "organisation"
+private const val ONGLET_EXAMENS = "examens"

@@ -54,6 +54,8 @@ interface ServiceExamens {
     /** Publie (après la clôture seulement : 409 exam_still_open avant) ou dépublie les notes. */
     suspend fun publierNotes(ecoleId: String, examenId: String, publier: Boolean): ExamenEnLigne
     suspend fun etudiants(ecoleId: String): List<EtudiantInscrit>
+    /** Groupes d'étudiants de l'école. 404 : serveur antérieur. */
+    suspend fun groupes(ecoleId: String): List<GroupeEtudiants> = emptyList()
     suspend fun creerCleEtudiants(ecoleId: String, joursValidite: Int, utilisations: Int): CleInvitationEtudiants
 }
 
@@ -147,6 +149,9 @@ class ClientExamens(private val api: AppelApi) : ServiceExamens {
 
     override suspend fun etudiants(ecoleId: String): List<EtudiantInscrit> =
             lire("GET", "/workspaces/${s(ecoleId)}/students", ReponseEtudiants.serializer()).students
+
+    override suspend fun groupes(ecoleId: String): List<GroupeEtudiants> =
+            lire("GET", "/workspaces/${s(ecoleId)}/student-groups", ReponseGroupes.serializer()).groups
 
     override suspend fun creerCleEtudiants(ecoleId: String, joursValidite: Int, utilisations: Int): CleInvitationEtudiants {
         val expiration = Clock.System.now() + joursValidite.coerceIn(1, 365).days

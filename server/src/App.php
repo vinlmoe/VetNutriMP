@@ -211,6 +211,33 @@ final class App
         return $this->service('knownDevices', fn (): KnownDevices => new KnownDevices($this->db(), $this->clock()));
     }
 
+    /** Connexion par un compte Google ou Apple (external_login.* de la configuration). */
+    public function externalLogins(): \VetNutri\Auth\External\ExternalLogins
+    {
+        return $this->service('externalLogins', fn (): \VetNutri\Auth\External\ExternalLogins => new \VetNutri\Auth\External\ExternalLogins(
+            $this->db(),
+            $this->cipher(),
+            $this->blindIndex(),
+            new \VetNutri\Auth\External\IdTokenVerifier(
+                $this->httpFetcher(),
+                $this->clock(),
+                ($dossier = $this->config->get('external_login.jwks_cache_dir', '')) === null ? null
+                    : ($dossier === '' ? dirname(__DIR__) . '/var/jwks' : (string) $dossier),
+            ),
+            $this->clock(),
+            [
+                \VetNutri\Auth\External\Provider::GOOGLE => $this->config->get('external_login.google.client_id'),
+                \VetNutri\Auth\External\Provider::APPLE => $this->config->get('external_login.apple.client_id'),
+            ],
+        ));
+    }
+
+    /** Lecture HTTPS sortante (clés publiques des fournisseurs d'identité). */
+    public function httpFetcher(): \VetNutri\Auth\External\HttpFetcher
+    {
+        return $this->service('httpFetcher', static fn (): \VetNutri\Auth\External\HttpFetcher => new \VetNutri\Auth\External\StreamHttpFetcher());
+    }
+
     public function tokens(): OneTimeTokens
     {
         return $this->service('tokens', fn (): OneTimeTokens => new OneTimeTokens($this->db(), $this->clock()));
@@ -265,6 +292,56 @@ final class App
             $this->cipher(),
             $this->keyRing(),
             $this->revisions(),
+            $this->clock(),
+            $this->workspaceLog(),
+        ));
+    }
+
+    /** Journal de gestion de chaque espace partagé. */
+    public function workspaceLog(): \VetNutri\Workspace\WorkspaceLog
+    {
+        return $this->service('workspaceLog', fn (): \VetNutri\Workspace\WorkspaceLog => new \VetNutri\Workspace\WorkspaceLog(
+            $this->db(),
+            $this->cipher(),
+            $this->clock(),
+        ));
+    }
+
+    /** Fermeture d'une clinique ou d'une école : délai, rappel, effacement (tâche planifiée). */
+    public function workspaceClosure(): \VetNutri\Workspace\WorkspaceClosure
+    {
+        return $this->service('workspaceClosure', fn (): \VetNutri\Workspace\WorkspaceClosure => new \VetNutri\Workspace\WorkspaceClosure(
+            $this->db(),
+            $this->workspaces(),
+            $this->accounts(),
+            $this->users(),
+            $this->workspaceLog(),
+            $this->adminLog(),
+            $this->mailer(),
+            $this->mailTemplates(),
+            $this->clock(),
+        ));
+    }
+
+    /** Export d'une clinique ou d'une école par un responsable. */
+    public function workspaceExport(): \VetNutri\Workspace\WorkspaceExport
+    {
+        return $this->service('workspaceExport', fn (): \VetNutri\Workspace\WorkspaceExport => new \VetNutri\Workspace\WorkspaceExport(
+            $this->workspaces(),
+            $this->accounts(),
+            $this->schoolStudents(),
+            $this->studentGroups(),
+            $this->exams(),
+            $this->workspaceLog(),
+            $this->clock(),
+        ));
+    }
+
+    /** Vue d'ensemble d'un espace pour ses responsables (nombres seulement). */
+    public function workspaceOverview(): \VetNutri\Workspace\WorkspaceOverview
+    {
+        return $this->service('workspaceOverview', fn (): \VetNutri\Workspace\WorkspaceOverview => new \VetNutri\Workspace\WorkspaceOverview(
+            $this->db(),
             $this->clock(),
         ));
     }
@@ -420,7 +497,24 @@ final class App
             $this->db(),
             $this->workspaces(),
             $this->clock(),
+            $this->workspaceLog(),
             $this->schoolStudents(),
+            $this->studentGroups(),
+        ));
+    }
+
+    /** Invitation d'une promotion par une liste d'adresses. */
+    public function classInvitations(): \VetNutri\Workspace\ClassInvitations
+    {
+        return $this->service('classInvitations', fn (): \VetNutri\Workspace\ClassInvitations => new \VetNutri\Workspace\ClassInvitations(
+            $this->invitations(),
+            $this->workspaces(),
+            $this->schoolStudents(),
+            $this->rateLimiter(),
+            $this->mailer(),
+            $this->mailTemplates(),
+            $this->config->int('invitations.class_daily_max', 300),
+            $this->studentGroups(),
         ));
     }
 
@@ -439,6 +533,17 @@ final class App
             $this->db(),
             $this->cipher(),
             $this->schoolStudents(),
+            $this->clock(),
+            $this->studentGroups(),
+        ));
+    }
+
+    /** Groupes d'étudiants des écoles (année, TD). */
+    public function studentGroups(): \VetNutri\Exam\StudentGroups
+    {
+        return $this->service('studentGroups', fn (): \VetNutri\Exam\StudentGroups => new \VetNutri\Exam\StudentGroups(
+            $this->db(),
+            $this->cipher(),
             $this->clock(),
         ));
     }
@@ -476,6 +581,18 @@ final class App
     }
 
     /** Droits du titulaire d'un compte : export de ses données, suppression du compte. */
+    /** Changement de l'adresse de connexion (lien envoyé à la nouvelle). */
+    public function emailChanges(): \VetNutri\User\EmailChanges
+    {
+        return $this->service('emailChanges', fn (): \VetNutri\User\EmailChanges => new \VetNutri\User\EmailChanges(
+            $this->db(),
+            $this->cipher(),
+            $this->blindIndex(),
+            $this->users(),
+            $this->clock(),
+        ));
+    }
+
     public function accounts(): AccountService
     {
         return $this->service('accounts', fn (): AccountService => new AccountService(
@@ -489,6 +606,7 @@ final class App
             $this->clock(),
             $this->revisions(),
             $this->directory(),
+            $this->emailChanges(),
         ));
     }
 
@@ -527,7 +645,7 @@ final class App
     /** Contacts proposés pour adresser un cas : correspondants récents, collègues. */
     public function caseContacts(): \VetNutri\Cases\CaseContacts
     {
-        return $this->service('caseContacts', fn (): \VetNutri\Cases\CaseContacts => new \VetNutri\Cases\CaseContacts($this->db(), $this->cipher()));
+        return $this->service('caseContacts', fn (): \VetNutri\Cases\CaseContacts => new \VetNutri\Cases\CaseContacts($this->db(), $this->cipher(), $this->clock()));
     }
 
     /** Annuaire des référents et des enseignants (inscription volontaire). */
@@ -554,13 +672,68 @@ final class App
 
     public function adminLog(): AdminLog
     {
-        return $this->service('adminLog', fn (): AdminLog => new AdminLog($this->db(), $this->clock()));
+        return $this->service('adminLog', fn (): AdminLog => new AdminLog($this->db(), $this->clock(), $this->cipher()));
     }
 
     /** Pilotage et statistiques du site (nombres seulement). */
     public function siteStatistics(): SiteStatistics
     {
-        return $this->service('siteStatistics', fn (): SiteStatistics => new SiteStatistics($this->db(), $this->clock()));
+        return $this->service('siteStatistics', fn (): SiteStatistics => new SiteStatistics(
+            $this->db(),
+            $this->clock(),
+            dirname(__DIR__) . '/var/cache',
+            $this->config->int('admin.stats_cache_seconds', 600),
+        ));
+    }
+
+    /** Cabinets et écoles, vus par l'administration du site. */
+    public function organisations(): \VetNutri\Admin\Organisations
+    {
+        return $this->service('organisations', fn (): \VetNutri\Admin\Organisations => new \VetNutri\Admin\Organisations(
+            $this->db(),
+            $this->cipher(),
+            $this->workspaces(),
+            $this->users(),
+            $this->adminLog(),
+            $this->clock(),
+        ));
+    }
+
+    /** État technique du serveur (administration) et purge dont le passage est noté. */
+    public function serverStatus(): \VetNutri\Admin\ServerStatus
+    {
+        return $this->service('serverStatus', fn (): \VetNutri\Admin\ServerStatus => new \VetNutri\Admin\ServerStatus(
+            $this->db(),
+            $this->migrator(),
+            $this->purger(),
+            $this->organisations(),
+            $this->config,
+            $this->clock(),
+        ));
+    }
+
+    /** Annonces du site (bandeau : maintenance, nouveauté). */
+    public function siteNotices(): \VetNutri\Admin\SiteNotices
+    {
+        return $this->service('siteNotices', fn (): \VetNutri\Admin\SiteNotices => new \VetNutri\Admin\SiteNotices(
+            $this->db(),
+            $this->adminLog(),
+            $this->clock(),
+        ));
+    }
+
+    /** Résumé quotidien des administrateurs (tâche planifiée). */
+    public function adminDigest(): \VetNutri\Admin\AdminDigest
+    {
+        return $this->service('adminDigest', fn (): \VetNutri\Admin\AdminDigest => new \VetNutri\Admin\AdminDigest(
+            $this->db(),
+            $this->siteStatistics(),
+            $this->serverStatus(),
+            $this->users(),
+            $this->mailer(),
+            $this->mailTemplates(),
+            $this->clock(),
+        ));
     }
 
     public function mailer(): Mailer
@@ -594,6 +767,12 @@ final class App
             new \VetNutri\Sync\DeletedRowScrubber($this->db(), $this->rowCodec()),
             $this->requestThrottle(),
             $this->sharedCases(),
+            $this->externalLogins(),
+            ($heures = $this->config->int('maintenance.scrub_interval_hours', 24)) > 0 ? dirname(__DIR__) . '/var/cache/scrub.stamp' : null,
+            $heures * 3600,
+            $this->workspaceLog(),
+            $this->workspaceClosure(),
+            $this->emailChanges(),
         ));
     }
 

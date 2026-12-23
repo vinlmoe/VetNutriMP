@@ -21,11 +21,10 @@ final class Route
         public readonly string $auth,
         public readonly bool $csrf,
         /**
-         * Retour d'un site tiers (fournisseur d'identité) : formulaire urlencoded et requête
-         * intersite admis (Kernel::controlerOrigineEtType). La route se protège elle-même (état
-         * lié à un cookie du navigateur).
+         * Retour d'un fournisseur d'identité (formulaire posté par une autre origine) : corps
+         * en application/x-www-form-urlencoded et requête intersite admis pour cette route seule.
          */
-        public readonly bool $externe = false,
+        public readonly bool $formPost = false,
     ) {
     }
 }

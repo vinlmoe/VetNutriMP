@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import fr.vetbrain.vetnutri_mp.Administration.AlerteServeur
 import fr.vetbrain.vetnutri_mp.Administration.ChangementEnAttente
 import fr.vetbrain.vetnutri_mp.Administration.ComparaisonProposition
 import fr.vetbrain.vetnutri_mp.Administration.CompteAdmin
@@ -100,7 +101,8 @@ internal fun cleLisible(cle: JsonElement?): String = when (cle) {
  * « Administration du site » : onglets Pilotage (files d'attente et statistiques, voir
  * [OngletPilotage]), Comptes (inscriptions à valider, rôles, désactivation, double
  * authentification), Organisations, Base partagée (propositions, changements en attente, publication),
- * Recherche (extraction de données anonymisées, voir [OngletRecherche]), Journal et Clés d'invitation. Réservé aux administrateurs dont la session est validée par la
+ * Recherche (extraction de données anonymisées, voir [OngletRecherche]), Journal, Clés d'invitation et Serveur (état et maintenance, voir
+ * [OngletServeur]). Réservé aux administrateurs dont la session est validée par la
  * double authentification ; sinon l'écran explique ce qui manque.
  */
 @Composable
@@ -111,16 +113,26 @@ fun AdministrationSiteView(viewModel: AdministrationSiteViewModel, onNavigateBac
     LaunchedEffect(onglet) {
         // Retour au pilotage : les décisions prises dans les autres onglets ont changé les files.
         if (onglet == ONGLET_PILOTAGE && ecran.statistiques != null) viewModel.chargerStatistiques()
+        if (onglet == ONGLET_CATALOGUE && ecran.fichesPartagees == null) viewModel.chercherFiches(ecran.tableFiches, ecran.texteFiches)
         if (onglet == ONGLET_RECHERCHE) viewModel.chargerRecherche()
         if (onglet == ONGLET_JOURNAL && ecran.journal.isEmpty()) viewModel.chargerJournal()
         if (onglet == ONGLET_CLES && ecran.invitations.isEmpty()) viewModel.chargerInvitations()
+        if (onglet == ONGLET_ORGANISATIONS && ecran.organisations == null) viewModel.chargerOrganisations()
+        // Ouvert depuis le pilotage, l'état du serveur est déjà lu, mais pas les annonces.
+        if (onglet == ONGLET_SERVEUR && ecran.annonces == null) viewModel.chargerServeur()
     }
+    // Onglet Organisations : les demandes de création, ou les organisations existantes
+    var demandesAffichees by remember { mutableStateOf(false) }
     // Recherche de l'onglet affiché (texte gardé d'un onglet à l'autre).
     var recherche by remember { mutableStateOf("") }
 
     // Proposition ouverte : sa revue occupe tout l'écran, le retour ramène à la liste.
     ecran.comparaison?.let {
         RevuePropositionView(it, ecran, viewModel)
+        return
+    }
+    ecran.ficheOuverte?.let {
+        FichePartageeView(it, ecran, viewModel)
         return
     }
 
@@ -132,6 +144,7 @@ fun AdministrationSiteView(viewModel: AdministrationSiteViewModel, onNavigateBac
                 if (onglet == ONGLET_RECHERCHE) viewModel.chargerRecherche()
                 if (onglet == ONGLET_JOURNAL) viewModel.chargerJournal()
                 if (onglet == ONGLET_CLES) viewModel.chargerInvitations()
+                if (onglet == ONGLET_ORGANISATIONS) viewModel.chargerOrganisations()
             }) {
                 Icon(Icons.Default.Refresh, contentDescription = translate("examens.actualiser"), tint = VetNutriColors.Primary)
             }
@@ -143,10 +156,10 @@ fun AdministrationSiteView(viewModel: AdministrationSiteViewModel, onNavigateBac
             )
             return@Column
         }
-        AdaptiveTabRow(selectedTabIndex = onglet, tabCount = 7) {
+        AdaptiveTabRow(selectedTabIndex = onglet, tabCount = 8) {
             listOf(
                     "admin.onglet.pilotage", "admin.onglet.comptes", "admin.onglet.organisations", "admin.onglet.catalogue",
-                    "admin.onglet.recherche", "admin.onglet.journal", "admin.onglet.cles"
+                    "admin.onglet.recherche", "admin.onglet.journal", "admin.onglet.cles", "admin.onglet.serveur"
             ).forEachIndexed { i, cle ->
                 Tab(selected = onglet == i, onClick = { onglet = i }, text = { Text(translate(cle)) })
             }
@@ -156,38 +169,71 @@ fun AdministrationSiteView(viewModel: AdministrationSiteViewModel, onNavigateBac
                 verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             MessagesAdmin(ecran) { viewModel.effacerMessage() }
-            if (onglet != ONGLET_PILOTAGE) ChampRechercheAdmin(recherche) { recherche = it }
+            if (onglet != ONGLET_PILOTAGE && onglet != ONGLET_SERVEUR) ChampRechercheAdmin(recherche) { recherche = it }
             when (onglet) {
-                ONGLET_PILOTAGE -> OngletPilotage(viewModel, ecran) { file ->
-                    // La file s'ouvre dans son onglet, sur l'état qui attend.
-                    when (file) {
-                        FilePilotage.INSCRIPTIONS -> {
-                            if (ecran.statutComptes != StatutCompte.EN_ATTENTE) viewModel.choisirStatutComptes(StatutCompte.EN_ATTENTE)
-                            onglet = ONGLET_COMPTES
-                        }
-                        FilePilotage.TYPES_DE_COMPTE -> onglet = ONGLET_COMPTES
-                        FilePilotage.ORGANISATIONS -> {
-                            if (ecran.statutDemandes != StatutDemande.EN_ATTENTE) viewModel.choisirStatutDemandes(StatutDemande.EN_ATTENTE)
+                ONGLET_PILOTAGE -> {
+                    CarteAlertes(ecran.serveur?.alerts.orEmpty()) { alerte ->
+                        if (alerte.code == AlerteServeur.ORGANISATIONS_SANS_RESPONSABLE) {
+                            demandesAffichees = false
                             onglet = ONGLET_ORGANISATIONS
+                        } else onglet = ONGLET_SERVEUR
+                    }
+                    OngletPilotage(viewModel, ecran) { file ->
+                        // La file s'ouvre dans son onglet, sur l'état qui attend.
+                        when (file) {
+                            FilePilotage.INSCRIPTIONS -> {
+                                if (ecran.statutComptes != StatutCompte.EN_ATTENTE) viewModel.choisirStatutComptes(StatutCompte.EN_ATTENTE)
+                                onglet = ONGLET_COMPTES
+                            }
+                            FilePilotage.TYPES_DE_COMPTE -> onglet = ONGLET_COMPTES
+                            FilePilotage.ORGANISATIONS -> {
+                                if (ecran.statutDemandes != StatutDemande.EN_ATTENTE) viewModel.choisirStatutDemandes(StatutDemande.EN_ATTENTE)
+                                demandesAffichees = true
+                                onglet = ONGLET_ORGANISATIONS
+                            }
+                            FilePilotage.PROPOSITIONS, FilePilotage.COMPLEMENTS -> {
+                                val statut = if (file == FilePilotage.PROPOSITIONS) StatutProposition.EN_ATTENTE else StatutProposition.COMPLEMENT_DEMANDE
+                                if (ecran.statutPropositions != statut) viewModel.choisirStatutPropositions(statut)
+                                onglet = ONGLET_CATALOGUE
+                            }
+                            FilePilotage.PUBLICATION -> onglet = ONGLET_CATALOGUE
                         }
-                        FilePilotage.PROPOSITIONS, FilePilotage.COMPLEMENTS -> {
-                            val statut = if (file == FilePilotage.PROPOSITIONS) StatutProposition.EN_ATTENTE else StatutProposition.COMPLEMENT_DEMANDE
-                            if (ecran.statutPropositions != statut) viewModel.choisirStatutPropositions(statut)
-                            onglet = ONGLET_CATALOGUE
-                        }
-                        FilePilotage.PUBLICATION -> onglet = ONGLET_CATALOGUE
                     }
                 }
                 ONGLET_COMPTES -> OngletComptes(viewModel, ecran, recherche)
-                ONGLET_ORGANISATIONS -> OngletOrganisations(viewModel, ecran, recherche)
+                ONGLET_ORGANISATIONS -> {
+                    // Serveur antérieur, sans la liste des organisations : les demandes seulement
+                    if (ecran.organisations != null) {
+                        // Liste affichée quand c'est celle des demandes en attente (à jour après une décision), sinon le relevé
+                        val enAttente = if (ecran.statutDemandes == StatutDemande.EN_ATTENTE) ecran.demandes.size
+                        else ecran.statistiques?.pending?.workspaceRequests?.count ?: 0
+                        SectionsOrganisations(demandesAffichees, enAttente) { demandesAffichees = it }
+                    }
+                    if (demandesAffichees || ecran.organisations == null) OngletOrganisations(viewModel, ecran, recherche)
+                    else OrganisationsExistantes(viewModel, ecran, recherche)
+                }
                 ONGLET_CATALOGUE -> OngletCatalogue(viewModel, ecran, recherche)
                 ONGLET_RECHERCHE -> OngletRecherche(viewModel, ecran, recherche)
                 ONGLET_JOURNAL -> OngletJournal(viewModel, ecran, recherche)
-                else -> OngletCles(ecran, recherche)
+                ONGLET_SERVEUR -> OngletServeur(viewModel, ecran)
+                else -> OngletCles(viewModel, ecran, recherche)
             }
         }
     }
+    ecran.ficheCompte?.let { DialogueFicheCompte(it, viewModel, ecran) }
+}
 
+/** Organisations existantes ou demandes de création ([enAttente] : demandes à décider). */
+@Composable
+private fun SectionsOrganisations(demandes: Boolean, enAttente: Int, onChoisir: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+        listOf(false, true).forEach { section ->
+            val texte = if (section) translate("admin.organisations.section.demandes", enAttente.toString()) else translate("admin.organisations.section.existantes")
+            if (section == demandes) {
+                Button(onClick = {}, colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)) { Text(texte) }
+            } else OutlinedButton(onClick = { onChoisir(section) }) { Text(texte) }
+        }
+    }
 }
 
 private const val ONGLET_PILOTAGE = 0
@@ -197,6 +243,7 @@ private const val ONGLET_CATALOGUE = 3
 private const val ONGLET_RECHERCHE = 4
 private const val ONGLET_JOURNAL = 5
 private const val ONGLET_CLES = 6
+private const val ONGLET_SERVEUR = 7
 
 /** Recherche dans la liste de l'onglet : chaque mot doit figurer dans un champ (voir [Recherche]). */
 @Composable
@@ -216,7 +263,7 @@ private fun ChampRechercheAdmin(valeur: String, onChange: (String) -> Unit) {
 
 /** Résultat de la recherche : « n sur total », seulement quand la recherche retire des lignes. */
 @Composable
-private fun CompteRecherche(trouves: Int, total: Int) {
+internal fun CompteRecherche(trouves: Int, total: Int) {
     if (trouves < total) {
         Text(translate("admin.recherche.resultat", trouves.toString(), total.toString()), style = MaterialTheme.typography.caption, color = discretAdmin())
     }
@@ -425,7 +472,7 @@ private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAd
         }
     }
     CarteDomainesValides(viewModel, ecran)
-    FiltreStatut(StatutCompte.TOUS, ecran.statutComptes, "admin.comptes.statut") { viewModel.choisirStatutComptes(it) }
+    FiltreStatut(StatutCompte.FILTRES, ecran.statutComptes, "admin.comptes.statut") { viewModel.choisirStatutComptes(it) }
     if (ecran.comptes.isEmpty() && !ecran.chargement) {
         Text(translate("admin.comptes.aucun"), color = discretAdmin())
     }
@@ -444,6 +491,10 @@ private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAd
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.body2
             )
+            // Tous les comptes mêlés : le statut de chacun
+            if (ecran.statutComptes == StatutCompte.SANS_FILTRE) {
+                Text(libelle("admin.comptes.etat", compte.status), style = MaterialTheme.typography.caption, fontWeight = FontWeight.Bold)
+            }
             Text(
                     listOfNotNull(
                             translate("admin.comptes.administrateur").takeIf { compte.administrateur },
@@ -478,6 +529,10 @@ private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAd
                     horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
             ) {
                 val libre = !ecran.chargement
+                // Même version du serveur que l'état : la fiche existe
+                if (ecran.serveur != null) {
+                    OutlinedButton(onClick = { viewModel.ouvrirCompte(compte.id) }, enabled = libre) { Text(translate("admin.fiche.ouvrir")) }
+                }
                 when (compte.status) {
                     StatutCompte.EN_ATTENTE -> {
                         Button(
@@ -524,6 +579,10 @@ private fun OngletComptes(viewModel: AdministrationSiteViewModel, ecran: EcranAd
                 }
             }
         }
+    }
+
+    if (ecran.comptesASuivre) {
+        OutlinedButton(onClick = { viewModel.comptesSuivants() }, enabled = !ecran.chargement) { Text(translate("admin.comptes.suite")) }
     }
 
     aRefuser?.let { compte ->
@@ -739,6 +798,8 @@ private fun OngletCatalogue(viewModel: AdministrationSiteViewModel, ecran: Ecran
         }
     }
 
+    ecran.fichesPartagees?.let { CarteFichesPartagees(it, ecran, viewModel) }
+
     if (aPublier) {
         ConfirmDialog(
                 title = translate("admin.publication.publier"),
@@ -847,6 +908,7 @@ private fun OngletJournal(viewModel: AdministrationSiteViewModel, ecran: EcranAd
         val entrees = ecran.journal.filter {
             Recherche.correspond(
                     recherche, it.action, libelle("admin.journal.action", it.action), it.adminId, it.targetType, it.targetId,
+                    it.adminName, it.targetName, it.workspaceName,
                     it.details?.toString(), dateHeureIsoLisible(it.createdAt)
             )
         }
@@ -859,17 +921,19 @@ private fun OngletJournal(viewModel: AdministrationSiteViewModel, ecran: EcranAd
 }
 
 @Composable
-private fun LigneJournal(entree: EntreeJournal) {
+internal fun LigneJournal(entree: EntreeJournal) {
     Column(Modifier.fillMaxWidth()) {
         Text(
                 "${dateHeureIsoLisible(entree.createdAt)} · ${libelle("admin.journal.action", entree.action)}",
                 style = MaterialTheme.typography.body2
         )
-        val details = (entree.details as? JsonObject)?.entries?.joinToString(", ") { (c, v) -> "$c = ${valeurLisible(v)}" }
+        // L'espace est déjà nommé : son identifiant n'est pas répété
+        val details = (entree.details as? JsonObject)?.entries?.filterNot { it.key == "workspaceId" && entree.workspaceName != null }?.joinToString(", ") { (c, v) -> "$c = ${valeurLisible(v)}" }
         Text(
                 listOfNotNull(
-                        entree.adminId ?: translate("admin.journal.systeme"),
-                        entree.targetId?.let { "${entree.targetType.orEmpty()} $it".trim() },
+                        entree.adminName?.let { translate("admin.journal.par", it) } ?: entree.adminId ?: translate("admin.journal.systeme"),
+                        entree.targetName ?: entree.targetId?.let { "${entree.targetType.orEmpty()} $it".trim() },
+                        entree.workspaceName,
                         details?.takeIf { it.isNotEmpty() }
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.caption, color = discretAdmin()
@@ -878,7 +942,8 @@ private fun LigneJournal(entree: EntreeJournal) {
 }
 
 @Composable
-private fun OngletCles(ecran: EcranAdministration, recherche: String) {
+private fun OngletCles(viewModel: AdministrationSiteViewModel, ecran: EcranAdministration, recherche: String) {
+    var aRevoquer by remember { mutableStateOf<InvitationAdmin?>(null) }
     CarteAdmin(translate("admin.onglet.cles"), translate("admin.cles.aide")) {
         if (ecran.invitations.isEmpty() && !ecran.chargement) {
             Text(translate("admin.cles.aucune"), color = discretAdmin(), style = MaterialTheme.typography.body2)
@@ -887,26 +952,45 @@ private fun OngletCles(ecran: EcranAdministration, recherche: String) {
             Recherche.correspond(recherche, it.workspace?.name, it.workspace?.type, it.workspaceId, it.role, libelleRole(it.role), it.id)
         }
         CompteRecherche(cles.size, ecran.invitations.size)
-        cles.forEach { LigneCle(it) }
+        cles.forEach { cle ->
+            // Serveur antérieur : la révocation reste au responsable de l'espace
+            LigneCle(cle, revocable = cle.valid && ecran.serveur != null, libre = !ecran.chargement) { aRevoquer = cle }
+        }
+    }
+    aRevoquer?.let { cle ->
+        ConfirmDialog(
+                title = translate("membres.cle.revoquer"),
+                message = translate("membres.cle.revoquer.confirmer"),
+                onConfirm = { viewModel.revoquerInvitation(cle); aRevoquer = null },
+                onDismiss = { aRevoquer = null },
+                confirmText = translate("membres.cle.revoquer"),
+                dismissText = translate("general.cancel"),
+                isDestructive = true
+        )
     }
 }
 
 @Composable
-private fun LigneCle(cle: InvitationAdmin) {
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-                "${cle.workspace?.name?.takeIf { it.isNotBlank() } ?: cle.workspaceId} · ${libelleRole(cle.role)}",
-                style = MaterialTheme.typography.body2
-        )
-        Text(
-                listOfNotNull(
-                        translate(if (cle.valid) "admin.cles.valide" else "admin.cles.invalide"),
-                        translate("admin.cles.utilisations", cle.uses.toString(), cle.maxUses.toString()),
-                        translate("admin.cles.expire", dateHeureIsoLisible(cle.expiresAt)),
-                        cle.revokedAt?.let { translate("admin.cles.revoquee", dateHeureIsoLisible(it)) }
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.caption,
-                color = if (cle.valid) discretAdmin() else VetNutriColors.Error
-        )
+private fun LigneCle(cle: InvitationAdmin, revocable: Boolean, libre: Boolean, onRevoquer: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                    "${cle.workspace?.name?.takeIf { it.isNotBlank() } ?: cle.workspaceId} · ${libelleRole(cle.role)}",
+                    style = MaterialTheme.typography.body2
+            )
+            Text(
+                    listOfNotNull(
+                            translate(if (cle.valid) "admin.cles.valide" else "admin.cles.invalide"),
+                            translate("admin.cles.utilisations", cle.uses.toString(), cle.maxUses.toString()),
+                            translate("admin.cles.expire", dateHeureIsoLisible(cle.expiresAt)),
+                            cle.revokedAt?.let { translate("admin.cles.revoquee", dateHeureIsoLisible(it)) }
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.caption,
+                    color = if (cle.valid) discretAdmin() else VetNutriColors.Error
+            )
+        }
+        if (revocable) {
+            TextButton(onClick = onRevoquer, enabled = libre) { Text(translate("membres.cle.revoquer"), color = VetNutriColors.Error) }
+        }
     }
 }

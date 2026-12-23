@@ -16,10 +16,13 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -454,8 +457,11 @@ private fun HorizontalLayout(
         config: FoodSearchConfig,
         modifier: Modifier
 ) {
+        BoxWithConstraints(modifier) {
+        // Téléphone : la liste seule, deux colonnes ne laisseraient ni l'une ni l'autre lisible
+        val compact = maxWidth < AppSizes.breakpointCompact
         Row(
-                modifier = modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingMedium)
         ) {
                 // Colonne gauche - Filtres et liste (60% de l'espace)
@@ -470,6 +476,7 @@ private fun HorizontalLayout(
                                         filters = filters,
                                         onFiltersChange = onFiltersChange,
                                         onSearchSubmit = onSearchSubmit,
+                                        repliable = compact,
                                         modifier = Modifier.fillMaxWidth()
                                 )
                         }
@@ -483,7 +490,7 @@ private fun HorizontalLayout(
                 }
 
                 // Colonne droite - Détails ou espace réservé (40% de l'espace)
-                if (config.onFoodSelected != null) {
+                if (config.onFoodSelected != null && !compact) {
                         FoodDetailsPanel(
                                 foods = filteredFoods,
                                 config = config,
@@ -491,8 +498,8 @@ private fun HorizontalLayout(
                         )
                 }
         }
+        }
 }
-
 
 /** Layout compact pour les petits espaces */
 @Composable
@@ -698,9 +705,11 @@ private fun FiltersCard(
         filters: FoodSearchFilters,
         onFiltersChange: (FoodSearchFilters) -> Unit,
         onSearchSubmit: (() -> Unit)? = null,
+        repliable: Boolean = false,
         modifier: Modifier = Modifier
 ) {
         var showAdvancedSortDialog by remember { mutableStateOf(false) }
+        var deplies by rememberSaveable { mutableStateOf(false) }
         Card(modifier = modifier, elevation = AppSizes.elevationSmall) {
                 Column(
                         modifier = Modifier.padding(AppSizes.paddingMedium),
@@ -749,7 +758,7 @@ private fun FiltersCard(
                         }
 
                         // Filtres
-                        FiltersSection(
+                        if (!repliable || deplies) FiltersSection(
                                 foods = foods,
                                 filters = filters,
                                 onFiltersChange = onFiltersChange,
@@ -757,19 +766,30 @@ private fun FiltersCard(
                         )
 
                         // Résumé des filtres actifs
-                        if (filters.selectedFoodType != null ||
+                        val actifs = filters.selectedFoodType != null ||
                                         filters.selectedFoodGroup != null ||
                                         filters.selectedEspece != null ||
                                         filters.selectedIndications.isNotEmpty() ||
                                         !filters.dataB.isNullOrEmpty() ||
                                         filters.includeDeprecated
+                        val libelle = translate(
+                                if (actifs) "auto.view.components.foodsearchcomponent.filtres_actifs" else "crossConsultation.filtres"
+                        )
+                        if (repliable) Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable { deplies = !deplies },
+                                verticalAlignment = Alignment.CenterVertically
                         ) {
-                                Text(
-                                        text = translate("auto.view.components.foodsearchcomponent.filtres_actifs"),
-                                        style = MaterialTheme.typography.caption,
-                                        color = VetNutriColors.Primary
+                                Text(libelle, style = MaterialTheme.typography.body2, color = VetNutriColors.Primary)
+                                Icon(
+                                        if (deplies) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = null,
+                                        tint = VetNutriColors.Primary
                                 )
-                        }
+                        } else if (actifs) Text(
+                                text = libelle,
+                                style = MaterialTheme.typography.caption,
+                                color = VetNutriColors.Primary
+                        )
                 }
         }
 }

@@ -131,26 +131,81 @@ class SyncManager(
         val client = api ?: store.lireEtat().serverUrl?.let { client(it) }
                 ?: return ResultatConnexion.Erreur("Indiquez d'abord l'adresse du serveur.")
         return try {
-            val profil = client.connecter(email, motDePasse, codeTotp)
-            val local = store.lireEtat()
-            if (local.workspaceId != null && local.accountId != null && local.accountId != profil.user.id) {
-                client.deconnecter()
-                return ResultatConnexion.Erreur("Cet appareil est associé à un autre compte : dissociez-le d'abord.")
-            }
-            store.modifierEtat {
-                it.copy(accountId = profil.user.id, accountEmail = profil.user.email, accountName = profil.user.displayName)
-            }
-            _etat.update { it.copy(espacesDisponibles = profil.workspaces, statutCompte = profil.status ?: profil.user.status, sessionOuverte = true, reconnexionRequise = false, derniereErreur = null) }
-            noterRole(profil.workspaces)
-            rafraichir()
-            if (local.workspaceId != null && local.initialUploadDone) synchroniserMaintenant()
-            ResultatConnexion.Connecte(profil.workspaces)
+            apresConnexion(client, client.connecter(email, motDePasse, codeTotp))
         } catch (e: ApiException) {
             if (e.code == "totp_required") ResultatConnexion.CodeRequis(e.message ?: "Code requis.")
             else ResultatConnexion.Erreur(messageErreur(e))
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             ResultatConnexion.Erreur(messageErreur(e))
+        }
+    }
+
+    /**
+     * Client du serveur pour se connecter. Sans adresse enregistrée, celle du site
+     * ([PagesLegales.SITE_PAR_DEFAUT]) est retenue.
+     */
+    private suspend fun clientDeConnexion(): SyncApiClient? {
+        if (api == null && store.lireEtat().serverUrl == null) {
+            if (definirServeur(fr.vetbrain.vetnutri_mp.Compte.PagesLegales.SITE_PAR_DEFAUT) != null) return null
+        }
+        return api ?: store.lireEtat().serverUrl?.let { client(it) }
+    }
+
+    /** Session ouverte (mot de passe, Google ou Apple) : compte noté, espaces relus. */
+    private suspend fun apresConnexion(client: SyncApiClient, profil: ProfilApi): ResultatConnexion {
+        val local = store.lireEtat()
+        if (local.workspaceId != null && local.accountId != null && local.accountId != profil.user.id) {
+            client.deconnecter()
+            return ResultatConnexion.Erreur("Cet appareil est associé à un autre compte : dissociez-le d'abord.")
+        }
+        store.modifierEtat {
+            it.copy(accountId = profil.user.id, accountEmail = profil.user.email, accountName = profil.user.displayName)
+        }
+        _etat.update { it.copy(espacesDisponibles = profil.workspaces, statutCompte = profil.status ?: profil.user.status, sessionOuverte = true, reconnexionRequise = false, derniereErreur = null) }
+        noterRole(profil.workspaces)
+        rafraichir()
+        if (local.workspaceId != null && local.initialUploadDone) synchroniserMaintenant()
+        return ResultatConnexion.Connecte(profil.workspaces)
+    }
+
+    override suspend fun fournisseursExternes(): List<String> = try {
+        clientDeConnexion()?.fournisseursExternes().orEmpty()
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
+        fr.vetbrain.vetnutri_mp.Utils.AppLog.d("SyncManager", "Fournisseurs d'identité inconnus : ${e.message}")
+        emptyList()
+    }
+
+    override suspend fun commencerConnexionExterne(fournisseur: String): fr.vetbrain.vetnutri_mp.Compte.DemandeConnexionExterne? {
+        val client = clientDeConnexion() ?: return null
+        val secret = fr.vetbrain.vetnutri_mp.Compte.ConnexionExterne.nouveauSecret()
+        val empreinte = fr.vetbrain.vetnutri_mp.Compte.ConnexionExterne.empreinte(secret)
+        return fr.vetbrain.vetnutri_mp.Compte.DemandeConnexionExterne(
+                fournisseur, secret, fr.vetbrain.vetnutri_mp.Compte.FournisseursIdentite.adresseDebut(client.baseUrl, fournisseur, empreinte))
+    }
+
+    override suspend fun terminerConnexionExterne(
+            demande: fr.vetbrain.vetnutri_mp.Compte.DemandeConnexionExterne,
+            codeTotp: String?,
+            inscription: fr.vetbrain.vetnutri_mp.Compte.InscriptionExterne?
+    ): fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne {
+        val client = clientDeConnexion()
+                ?: return fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne.Erreur("Indiquez d'abord l'adresse du serveur.", definitive = true)
+        val corps = fr.vetbrain.vetnutri_mp.Compte.ConnexionExterne.corpsFin(
+                secret = demande.secret, codeTotp = codeTotp, inscription = inscription, garderSession = true)
+        return try {
+            val profil = client.terminerConnexionExterne(corps)
+            when (val r = apresConnexion(client, profil)) {
+                is ResultatConnexion.Erreur -> fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne.Erreur(r.message, definitive = true)
+                else -> fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne.Connecte(profil)
+            }
+        } catch (e: ApiException) {
+            fr.vetbrain.vetnutri_mp.Compte.ConnexionExterne.resultat(e)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            // Réseau coupé pendant l'attente : la connexion peut encore aboutir.
+            fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne.Erreur(messageErreur(e), definitive = false)
         }
     }
 
@@ -442,6 +497,11 @@ class SyncManager(
     override suspend fun identiteEspaces(): fr.vetbrain.vetnutri_mp.Compte.ServiceIdentiteEspace? {
         val client = api ?: store.lireEtat().serverUrl?.let { client(it) } ?: return null
         return if (client.aUneSession()) fr.vetbrain.vetnutri_mp.Compte.ClientIdentiteEspace(client) else null
+    }
+
+    override suspend fun annonces(): fr.vetbrain.vetnutri_mp.Compte.ServiceAnnonces? {
+        val client = api ?: store.lireEtat().serverUrl?.let { client(it) } ?: return null
+        return if (client.aUneSession()) fr.vetbrain.vetnutri_mp.Compte.ClientAnnonces(client) else null
     }
 
     override suspend fun compte(): fr.vetbrain.vetnutri_mp.Compte.ServiceCompte? {

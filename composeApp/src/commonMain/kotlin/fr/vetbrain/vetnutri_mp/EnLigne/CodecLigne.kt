@@ -120,6 +120,23 @@ class CodecLigne<E : Any>(val table: String, private val serializer: KSerializer
         return (ligne(entite)[colonne] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
     }
 
+    /**
+     * Valeur saisie par une personne pour [colonne], au type de la colonne : nombre (virgule
+     * admise), 0 ou 1 pour un booléen, texte ; vide : null si la colonne l'admet. Null : la
+     * saisie ne convient pas, ou la colonne est inconnue.
+     */
+    fun saisie(colonne: String, texte: String): JsonElement? {
+        val c = colonnes.firstOrNull { it.nom == colonne } ?: return null
+        val nombre = texte.trim().replace(',', '.')
+        if (nombre.isEmpty() && c.nullable) return JsonNull
+        return when (c.genre) {
+            Genre.BOOLEEN -> nombre.toLongOrNull()?.takeIf { it == 0L || it == 1L }?.let { JsonPrimitive(it) }
+            Genre.ENTIER -> nombre.toLongOrNull()?.let { JsonPrimitive(it) }
+            Genre.REEL -> nombre.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { JsonPrimitive(it) }
+            Genre.TEXTE, Genre.AUTRE -> JsonPrimitive(texte)
+        }
+    }
+
     companion object {
         private val json = Json { encodeDefaults = true; explicitNulls = true; ignoreUnknownKeys = true }
     }

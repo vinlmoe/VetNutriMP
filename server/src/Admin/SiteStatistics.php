@@ -39,6 +39,10 @@ final class SiteStatistics
     public function __construct(
         private readonly Database $db,
         private readonly Clock $clock,
+        /** Dossier où garder les agrégats (null : toujours recalculés). */
+        private readonly ?string $dossierCache = null,
+        /** Secondes pendant lesquelles les agrégats gardés sont rendus (0 : jamais). */
+        private readonly int $dureeCache = 0,
     ) {
     }
 
@@ -50,10 +54,31 @@ final class SiteStatistics
     {
         $mois = max(1, min($mois, self::MOIS_MAX));
         $maintenant = $this->clock->now();
+        // Les files d'attente se relisent toujours (l'administrateur vient d'agir dessus) ; le
+        // reste, une dizaine de balayages complets, se garde quelques minutes : ce ne sont que
+        // des nombres de tout le site, sans rien de personnel.
         return [
             'generatedAt' => Dates::toIso($maintenant),
             'months' => $mois,
-            'pending' => $this->enAttente(),
+            'pending' => $this->pending(),
+        ] + $this->agregats($maintenant, $mois);
+    }
+
+    /** @return array<string, mixed> */
+    private function agregats(\DateTimeImmutable $maintenant, int $mois): array
+    {
+        $fichier = $this->dossierCache === null || $this->dureeCache <= 0
+            ? null
+            : $this->dossierCache . '/stats-' . $mois . '.json';
+        if ($fichier !== null && is_file($fichier) && !is_link($fichier)
+            && $maintenant->getTimestamp() - (int) filemtime($fichier) < $this->dureeCache
+            && $maintenant->getTimestamp() >= (int) filemtime($fichier)) {
+            $garde = json_decode((string) file_get_contents($fichier), true);
+            if (is_array($garde) && isset($garde['series'])) {
+                return $garde;
+            }
+        }
+        $agregats = [
             'accounts' => $this->comptes($maintenant),
             'workspaces' => $this->espaces($maintenant),
             'data' => $this->donnees(),
@@ -63,6 +88,17 @@ final class SiteStatistics
             'sessions' => $this->sessions($maintenant),
             'series' => $this->evolution($maintenant, $mois),
         ];
+        if ($fichier !== null) {
+            // Écriture atomique ; un dossier où l'on ne peut pas écrire : pas de cache, pas d'erreur.
+            if (is_dir($this->dossierCache) || @mkdir($this->dossierCache, 0700, true)) {
+                $tmp = $fichier . '.' . bin2hex(random_bytes(4)) . '.tmp';
+                if (@file_put_contents($tmp, json_encode($agregats)) !== false) {
+                    @chmod($tmp, 0600);
+                    @rename($tmp, $fichier) || @unlink($tmp);
+                }
+            }
+        }
+        return $agregats;
     }
 
     /**
@@ -70,7 +106,7 @@ final class SiteStatistics
      *
      * @return array<string, array{count: int, oldestAt: string|null}>
      */
-    private function enAttente(): array
+    public function pending(): array
     {
         return [
             'accounts' => $this->file("SELECT COUNT(*) AS n, MIN(created_at) AS d FROM users WHERE status = 'pending_admin'"),

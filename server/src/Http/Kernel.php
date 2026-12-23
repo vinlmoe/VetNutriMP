@@ -78,7 +78,7 @@ final class Kernel
 
         [$route, $params] = $this->app->router()->match($request->method(), $chemin);
         $this->controlerTaille($request, $route);
-        if (!$route->externe) {
+        if (!$route->formPost) {
             self::controlerOrigineEtType($request);
         }
 

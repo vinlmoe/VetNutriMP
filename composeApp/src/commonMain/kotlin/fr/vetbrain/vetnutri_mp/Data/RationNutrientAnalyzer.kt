@@ -227,24 +227,6 @@ suspend fun analyserValeursNutritionnellesRationAvecEquations(
 
         if (isRatio) {
             // Pour les ratios, calculer le ratio global de la ration entière
-            val quantitesTotales = mutableMapOf<String, Double>()
-            for (n in fr.vetbrain.vetnutri_mp.Enumer.NutrientMain.entries) {
-                val qte = calculerQuantiteTotaleNutriment(ration, n, equationRepository, referenceEv)
-                quantitesTotales[n.label] = qte
-            }
-            for (n in fr.vetbrain.vetnutri_mp.Enumer.NutrientMacro.entries) {
-                val qte = calculerQuantiteTotaleNutriment(ration, n, equationRepository, referenceEv)
-                quantitesTotales[n.label] = qte
-            }
-            for (n in fr.vetbrain.vetnutri_mp.Enumer.NutrientLipid.entries) {
-                val qte = calculerQuantiteTotaleNutriment(ration, n, equationRepository, referenceEv)
-                quantitesTotales[n.label] = qte
-            }
-            for (n in fr.vetbrain.vetnutri_mp.Enumer.NutrientMin.entries) {
-                val qte = calculerQuantiteTotaleNutriment(ration, n, equationRepository, referenceEv)
-                quantitesTotales[n.label] = qte
-            }
-
             valeurTotale = calculerRatioGlobalRation(ration, nutriment, equationRepository, referenceEv)
             auMoinsUnIngredientAUneValeur = valeurTotale > 0.0
             contributrionsIngredients.add("Ratio global:$valeurTotale")

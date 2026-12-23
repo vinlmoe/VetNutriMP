@@ -57,7 +57,8 @@ fun TopBar(
 fun TopBar(
         title: String,
         onBackClick: () -> Unit,
-        onSettingsClick: () -> Unit,
+        /** Null : pas de bouton Paramètres. */
+        onSettingsClick: (() -> Unit)?,
         modifier: Modifier = Modifier,
         actions: @Composable RowScope.() -> Unit = {}
 ) {
@@ -94,7 +95,7 @@ fun TopBar(
                         verticalAlignment = Alignment.CenterVertically
                 ) {
                         actions()
-                        IconButton(
+                        if (onSettingsClick != null) IconButton(
                                 onClick = onSettingsClick,
                                 modifier = Modifier.size(AppSizes.iconSizeLarge)
                         ) {

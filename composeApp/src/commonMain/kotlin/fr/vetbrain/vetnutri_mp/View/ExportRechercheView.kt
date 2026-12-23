@@ -285,7 +285,7 @@ private fun LigneExtraction(extraction: ExtractionRecherche, libre: Boolean, onT
  * double authentification. Le code ne vit que le temps du dialogue.
  */
 @Composable
-private fun DialogueCodeRecherche(
+internal fun DialogueCodeRecherche(
         titre: String,
         texte: String,
         confirmer: String,

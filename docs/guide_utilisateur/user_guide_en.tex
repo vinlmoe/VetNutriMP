@@ -39,7 +39,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small VetNutri MP — User guide}
-\fancyhead[R]{\small Desktop version 3.3.18}
+\fancyhead[R]{\small Desktop version 3.4.1}
 \fancyfoot[C]{\small\thepage}
 \renewcommand{\headrulewidth}{0.4pt}
 
@@ -114,14 +114,14 @@
   \vspace{0.3cm}
   {\large From first steps to the first prescription\par}
   \vspace{0.4cm}
-  {\large Application version: 3.3.18\par}
+  {\large Application version: 3.4.1\par}
   \vspace{1.2cm}
   {\large Sébastien Lefebvre\par}
   \vfill
   {\small Screenshots were taken on a demonstration database, with the French interface.
   The animals, owners and values shown are fictitious.\par}
   \vspace{0.5cm}
-  {\large November 2026\par}
+  {\large December 2026\par}
 \end{titlepage}
 
 \tableofcontents
@@ -212,16 +212,18 @@ ready to use.
 \subsection{Install the data}
 
 \begin{enumerate}
-  \item Start VetNutri MP. A \ui{Data update} window opens.
-  \item Click \ui{Install update}. Installation takes about a minute.
+  \item Start VetNutri MP. An \ui{Install the food database} window opens.
+  \item Click \ui{Install}. Installation takes about a minute.
 \end{enumerate}
 
 \capture{01_mise_a_jour_donnees.png}{Data installation offered at first launch.}{maj}
 
 \begin{pourquoi}
 The built-in data contains the food database, the requirement references and the advice
-library. Without it, you could neither choose a reference nor build a ration. The same window
-reappears when a new version brings more recent data; \ui{Later} postpones the installation.
+library. Without it, you could neither choose a reference nor build a ration: \ui{Continue without
+the database} opens an empty application, which the \ui{Install the food database} button on the
+welcome screen can complete later. When a new version brings more recent data, a window offers
+\ui{Install update}; \ui{Later} postpones the installation.
 \end{pourquoi}
 
 \subsection{Accept the terms of use}
@@ -236,14 +238,14 @@ reappears when a new version brings more recent data; \ui{Later} postpones the i
 \subsection{Enter the application}
 
 \begin{enumerate}[resume]
-  \item Click \ui{Continue}.
+  \item Click \ui{Continue}, which has replaced the terms button at the bottom of the screen.
 \end{enumerate}
 
 \captureannotee{04_accueil_continuer.png}{Welcome screen, ready to use.}{accueil}{%
-  \repere{55}{484}{1}
-  \repere{560}{756}{2}
-  \repere{560}{816}{3}
-  \repere{560}{872}{4}}
+  \repere{60}{444}{1}
+  \repere{560}{864}{2}
+  \repere{560}{668}{3}
+  \repere{560}{724}{4}}
 
 \rep{1} Database status: number of foods, references and advice items.
 \rep{2} \ui{Continue} opens the application.
@@ -266,31 +268,36 @@ The interface language is chosen on this welcome screen (\ui{Language}).
 The main screen is the list of animals. Everything starts from here.
 
 \captureannotee{05_liste_animaux.png}{The animal list and its controls.}{liste}{%
-  \repere{184}{100}{1}
-  \repere{528}{100}{2}
-  \repere{872}{100}{3}
-  \repere{1215}{100}{4}
-  \repere{40}{166}{5}
-  \repere{1000}{166}{6}
-  \repere{1358}{161}{7}
-  \repere{1296}{276}{8}
-  \repere{1356}{815}{9}
-  \repere{1368}{72}{10}
-  \repere{1320}{72}{11}}
+  \repere{120}{128}{1}
+  \repere{570}{128}{2}
+  \repere{1030}{128}{3}
+  \repere{620}{196}{4}
+  \repere{1110}{196}{5}
+  \repere{1358}{162}{6}
+  \repere{1240}{300}{7}
+  \repere{1310}{856}{8}
+  \repere{1207}{72}{9}
+  \repere{1263}{72}{10}
+  \repere{1319}{72}{11}
+  \repere{1367}{72}{12}}
 
 \begin{tabularx}{\linewidth}{@{}c X@{}}
 \rep{1} & \ui{Food list}: browse and edit the food database (section~\ref{sec:aliments}). \\
 \rep{2} & \ui{Calculation data}: equations, bibliography, references, advice (section~\ref{sec:donnees}). \\
-\rep{3} & \ui{Multi-ration exploration}: calculate rations in series (section~\ref{sec:multiration}). This button only appears when the feature is enabled. \\
-\rep{4} & \ui{Quick import}: import animal records. \\
-\rep{5} & Search by ID, name, owner or breed. \\
-\rep{6} & Filter by species. \\
-\rep{7} & Sorting and advanced filters. \\
-\rep{8} & The arrow opens the animal's record; the red bin deletes it. \\
-\rep{9} & \ui{+} creates a new record. \\
-\rep{10} & Application settings (section~\ref{sec:parametres}). \\
+\rep{3} & \ui{Quick import}: import animal records. \\
+\rep{4} & Search by ID, name, owner or breed. \\
+\rep{5} & Filter by species. \\
+\rep{6} & Sorting and advanced filters. \\
+\rep{7} & The arrow opens the animal's record; the red bin deletes it. \\
+\rep{8} & \ui{+} creates a new record. \\
+\rep{9} & The account: sign in, then open workspace and synchronisation (section~\ref{sec:synchronisation}). Optional. \\
+\rep{10} & \ui{Multi-ration exploration}: calculate rations in series (section~\ref{sec:multiration}). \\
 \rep{11} & \ui{Cross analysis}: compare the consultations of several animals (section~\ref{sec:analyses-croisees}). \\
+\rep{12} & Application settings (section~\ref{sec:parametres}). \\
 \end{tabularx}
+
+With a signed-in account, other icons join this bar (online exams, cases sent). On a phone, the
+icons that do not fit are gathered in a menu.
 
 \textbf{Searching a list.} Every search (animals, foods, references, equations, bibliography,
 recipes, advice) ignores case, accents and ligatures: ``oeuf'' finds ``Œuf'', ``age'' finds
@@ -320,12 +327,13 @@ analysis, then prepare the prescription.
   \item Enter the \ui{ID} (for example the clinic's file number), the \ui{Name} and the
         \ui{Owner}.
   \item Choose the \ui{Species} (\emph{Dog}), then enter the \ui{Breed}, the
-        \ui{Birth date} and the \ui{Sex}.
+        \ui{Birth date} and the \ui{Sex}. Only the name is required: if it is missing, or if the
+        date is not valid, the message appears under the field concerned.
   \item Confirm with the tick button at the bottom right.
 \end{enumerate}
 
 \captureannotee{06_creation_individu.png}{The form for creating an individual.}{creation-individu}{%
-  \repere{545}{104}{1}
+  \repere{565}{104}{1}
   \repere{318}{412}{2}
   \repere{1060}{649}{3}
   \repere{318}{716}{4}
@@ -334,14 +342,15 @@ analysis, then prepare the prescription.
 \begin{tabularx}{\linewidth}{@{}c X@{}}
 \rep{1} & \ui{Individual} for a single animal, \ui{Herd / group of animals} for a group. \\
 \rep{2} & The species: it filters the references and growth curves offered. \\
-\rep{3} & The birth date: type it, or use \ui{Select a date} or \ui{Today}. \\
+\rep{3} & The birth date, optional: type it, or use \ui{Select a date} or \ui{Today}. \\
 \rep{4} & Sex and reproductive status. \\
 \rep{5} & The tick button saves the record. \\
 \end{tabularx}
 
 \begin{pourquoi}
 The species matters: it filters the references and growth curves on offer. Sex and birth date
-are used for the growth curves and to calculate age. For a group of animals, choose
+are used for the growth curves and to calculate age: without a birth date, these curves cannot be
+used. For a group of animals, choose
 \ui{Herd / group of animals} instead (section~\ref{sec:troupeau}).
 \end{pourquoi}
 
@@ -379,26 +388,31 @@ In the list, click the arrow on Filou's row. The record opens on the \ui{Identif
 \begin{enumerate}
   \item Open the \ui{Consultations} tab, then click \ui{+} at the bottom right.
   \item Check the \ui{Date} \rep{1} and enter the \ui{Weight} \rep{2}: 32.
-  \item Click the three dots of the \ui{Body condition score} \rep{3} and choose
+  \item Leave the \ui{Nutritional references} \rep{3} \rep{4} for now: they are step 4.
+  \item Click in the \ui{Body condition score} field \rep{5} and choose
         \emph{7/9 — Overweight} (figure~\ref{fig:nec}).
-  \item Read the ideal weight \ui{Estimation} \rep{5}: 26.67~kg. If you accept it, enter it in
-        \ui{Ideal weight (kg)} \rep{4}.
-  \item Enter the \ui{Objective} \rep{6}: \emph{gradual weight loss}. If needed, add
-        \ui{Keywords} \rep{7} (conditions, context) and an observation.
+  \item Read the ideal weight \ui{Estimation} \rep{6}: 26.67~kg. If you accept it, click
+        \ui{Use this weight}: it is copied into \ui{Ideal weight (kg)} \rep{7}, where you can also
+        enter your own value. To follow the example with the same figures, leave this field empty.
+  \item Scroll down and enter the \ui{Objective}: \emph{gradual weight loss}. If needed, add
+        \ui{Keywords} (conditions, context) and an observation.
 \end{enumerate}
-Do not confirm yet: the reference still has to be chosen (step 4).
+Fields marked with an asterisk (weight and general reference) are needed for the calculations.
+A field with an arrow opens a list: click anywhere in the field.
 
-\captureannotee{10_consultation_edition.png}{Entering the consultation.}{consultation}{%
+\captureannotee{10_consultation_edition.png}{Entering the consultation (here after step 4).}{consultation}{%
   \repere{262}{100}{1}
-  \repere{262}{180}{2}
-  \repere{1328}{335}{3}
-  \repere{262}{464}{4}
-  \repere{1104}{447}{5}
-  \repere{262}{551}{6}
-  \repere{430}{649}{7}
-  \repere{1356}{805}{8}}
+  \repere{262}{184}{2}
+  \repere{284}{384}{3}
+  \repere{640}{524}{4}
+  \repere{284}{722}{5}
+  \repere{1022}{868}{6}
+  \repere{262}{820}{7}
+  \repere{1310}{855}{8}
+  \repere{1262}{27}{9}}
 
-\rep{8} The tick button saves the consultation (step 4).
+\rep{8} The tick button saves the consultation (step 4). \rep{9} \ui{Discard}, after confirmation,
+closes the form without keeping anything.
 
 \capture{11_consultation_nec.png}{Choosing the body condition score out of 9.}{nec}
 
@@ -408,8 +422,8 @@ calculating requirements on the current weight would maintain the excess weight.
 \begin{itemize}
   \item The \ui{Estimation} is a suggestion calculated from weight and BCS
         (section~\ref{sec:calculs}).
-  \item It is only used if you copy it into \ui{Ideal weight (kg)}. Otherwise, calculations
-        use the current weight.
+  \item It is only used if you accept it with \ui{Use this weight}. As long as \ui{Ideal weight
+        (kg)} is empty, calculations use the current weight, and the form says so.
 \end{itemize}
 \end{pourquoi}
 
@@ -417,13 +431,13 @@ calculating requirements on the current weight would maintain the excess weight.
 \etape{Step 4 — Choose the reference}{tell the application which requirements to compare the ration with.}
 
 \begin{enumerate}
-  \item Scroll the form down to \ui{Nutritional references}.
-  \item In \ui{General reference}, click the three dots: the list of references for the
-        species opens.
+  \item In the same form, below the weight, find \ui{Nutritional references}.
+  \item Click in the \ui{General reference} field: the list of references for the species opens.
   \item Type a few letters in the search box \rep{1} if the list is long, then click the
         row you want \rep{3}: here \emph{Adulte >25kg} (adult over 25~kg).
-  \item If the animal has a disease to take into account, add it under
-        \ui{Complementary references}.
+  \item If the animal has a disease to take into account, click \ui{Add a disease reference}. If
+        the reference needs variables (a puppy's expected adult weight, for example), they
+        appear below.
   \item Confirm the consultation with the tick button.
 \end{enumerate}
 
@@ -438,14 +452,17 @@ calculating requirements on the current weight would maintain the excess weight.
 The reference holds the requirements (minimum, optimum, maximum) of each nutrient for one type
 of animal, as well as the energy requirement equation. It is the yardstick the ration is
 compared with: a wrong reference gives a wrong analysis, even with a good ration.
-The \ui{Energy adjustment coefficients} K1 to K5, further down the form, adjust the energy
-requirement (activity, neutering, environment\ldots).
+The \ui{Energy adjustment coefficients} K1 to K5, folded further down the form (one click
+unfolds them), adjust the energy requirement (activity, neutering, environment\ldots).
 \end{pourquoi}
 
-\begin{attention}
-A consultation without a general reference cannot be saved: the application shows
-\ui{Missing information}.
-\end{attention}
+\begin{aretenir}
+\textbf{Nothing is lost when information is missing.} The application shows \ui{Consultation to
+complete} with the list of what is missing: \ui{Complete now} returns to the form, \ui{Save and
+complete later} keeps your entries. The consultation then carries a \ui{To complete} label in the
+list, and requirements are not calculated until the weight and the general reference are there.
+Leaving the form with the arrow or the menu also saves.
+\end{aretenir}
 
 \begin{verifiez}
 The consultation appears in the list with its date, the weight and \ui{Rations: 1}.
@@ -457,25 +474,36 @@ The application has created a first, empty ration: the ``current ration''.
 
 \begin{enumerate}
   \item Open the \ui{Rations} tab. In the \ui{Ration foods} panel, click \ui{+}.
-  \item Type a name, a brand or an ingredient \rep{1}: here \emph{satiety}. Narrow down if
-        needed with the filters \rep{2} (type, indications, species, database).
-  \item Click a food in the list \rep{3}: its details appear on the right \rep{4} (brand,
-        species, indications, ingredients, composition). Check that it is a dog food.
-  \item Click the round \ui{+} button \rep{5}: the food is added with an amount of 100~g. The
-        \ui{+R} button \rep{6} adds it to a new ration instead.
-  \item Go back to the ration with the arrow at the top left.
+  \item The list already shows the foods for the animal's species \rep{1}; \ui{All species} lifts
+        this filter.
+  \item Type a name, a brand or an ingredient \rep{2}: here \emph{satiety}. Narrow down if
+        needed with the filters \rep{3} (type, indications, database).
+  \item Click a food in the list \rep{4}: its details appear on the right \rep{5} (brand,
+        species, indications, ingredients, composition).
+  \item At the bottom of the screen, enter the \ui{Quantity (g)} \rep{6}: 380. The energy of the
+        ration before and after adding is shown next to it \rep{7}.
+  \item Click \ui{Add to ration} \rep{9}. \ui{New ration} \rep{8} creates another ration with this
+        food instead.
+  \item Add other foods the same way, or go back to the ration with the arrow at the top left.
 \end{enumerate}
 
 \captureannotee{14_ajout_aliment.png}{Searching for and adding a food.}{ajout-aliment}{%
-  \repere{270}{122}{1}
-  \repere{270}{212}{2}
-  \repere{258}{605}{3}
-  \repere{940}{124}{4}
-  \repere{1284}{808}{5}
-  \repere{1355}{808}{6}}
+  \repere{624}{119}{1}
+  \repere{270}{190}{2}
+  \repere{270}{256}{3}
+  \repere{258}{465}{4}
+  \repere{938}{180}{5}
+  \repere{252}{858}{6}
+  \repere{712}{866}{7}
+  \repere{1010}{859}{8}
+  \repere{1390}{832}{9}}
 
-To set the amount, click the pencil on the food's row, enter the amount in grams (here 380) and
-confirm with \ui{OK}.
+\textbf{Changing an amount later.} In the ration, click the amount, type the new value in grams and
+press Enter; the $-$ and $+$ buttons change it step by step. A typed value is also taken into
+account when you move on to something else; Escape restores the previous one.
+
+\textbf{Removing a food.} The bin on its row removes it at once; \ui{Cancel}, in the message at the
+bottom of the screen, puts it back.
 
 % ------------------------------------------------------------------
 \etape{Step 6 — Read the analysis}{find out whether the ration meets Filou's requirements.}
@@ -488,9 +516,10 @@ With 380~g of the food, the \ui{Rations} tab looks like this.
   \repere{1016}{104}{3}
   \repere{252}{224}{4}
   \repere{252}{511}{5}
-  \repere{830}{223}{6}
-  \repere{1180}{195}{7}
-  \repere{836}{260}{8}}
+  \repere{826}{205}{6}
+  \repere{832}{299}{7}
+  \repere{1062}{272}{8}
+  \repere{832}{336}{9}}
 
 \begin{tabularx}{\linewidth}{@{}c X@{}}
 \rep{1} & \ui{Metabolic values}: weight, ideal weight, metabolic weight, standard energy
@@ -500,16 +529,19 @@ With 380~g of the food, the \ui{Rations} tab looks like this.
           calculated K. \textbf{This is the first figure to look at.} \\
 \rep{4} & The consultation's rations. \\
 \rep{5} & The foods of the selected ration and the adjustment tools. \\
-\rep{6} & \ui{INTAKES}: each nutrient, expressed in the reference's unit (here ``per
-          1000 kcal''). \\
-\rep{7} & Expression unit, nutrients shown, PDF export, card or chart view. \\
-\rep{8} & Nutrients by family. A warning icon flags a deviation from the reference. \\
+\rep{6} & The \ui{Energy at 56\% of requirement} banner: it appears when energy is far from the
+          requirement (below 80~\% or above 120~\%) and offers \ui{Adjust energy}. \\
+\rep{7} & \ui{INTAKES}: each nutrient, expressed in the reference's unit (here ``per 1000 kcal of
+          requirement''). \\
+\rep{8} & Expression unit, PDF export, nutrients shown, card or chart view. \\
+\rep{9} & Nutrients by family. A warning icon flags a deviation from the reference. \\
 \end{tabularx}
 
 \subsubsection{Interpreting the result}
 
 Energy coverage is only 56~\%: 380~g supply 971~kcal/day for a requirement of
-1749~kcal/day. Almost every nutrient is flagged as deficient.
+1749~kcal/day. The banner says so, and the nutrient warnings are dimmed until energy is corrected:
+almost all of them come from this lack of energy.
 
 \begin{pourquoi}
 Intakes are related to the animal's energy requirement, not to the energy of the ration
@@ -522,18 +554,19 @@ intake looks low. \textbf{So always correct energy first}, then look at the othe
 
 \subsubsection{Quick adjustment}
 
-In the \ui{Ration foods} panel, click the \ui{Quick multi-nutrient adjustment} icon (the scales,
-to the left of the book and the \ui{+}). The amounts are recalculated to meet the energy
-requirement.
+Click \ui{Adjust energy} in the banner. When the banner is not shown, use the \ui{Quick
+multi-nutrient adjustment} icon of the \ui{Ration foods} panel (the scales, to the left of the book
+and the \ui{+}). The amounts are recalculated to meet the energy requirement.
 
 \captureannotee{17_ration_apres_ajustement.png}{The same ration after quick adjustment.}{ration-apres}{%
-  \repere{1160}{156}{1}
-  \repere{252}{581}{2}
-  \repere{950}{418}{3}}
+  \repere{1160}{174}{1}
+  \repere{262}{606}{2}
+  \repere{950}{418}{3}
+  \repere{1284}{863}{4}}
 
 \begin{verifiez}
 \rep{1} Coverage rises to 99~\% and the observed K to 0.99. \rep{2} The amount rises to
-675~g. \rep{3} The deficiency warnings disappear; small red arrows now flag a few intakes above
+675~g. \rep{4} \ui{Cancel} restores the previous amounts. \rep{3} The banner disappears; small red arrows now flag a few intakes above
 the optimum maximum (calcium, phosphorus, vitamin~A).
 \end{verifiez}
 
@@ -546,7 +579,7 @@ nutrients become insufficient.
 
 \subsubsection{Multi-nutrient adjustment}
 
-The neighbouring icon opens the full tool, useful when the ration combines several foods.
+The icon next to the scales opens the full tool, useful when the ration combines several foods.
 
 \captureannotee{16_ajustement_multinutriments.png}{Multi-nutrient adjustment.}{ajustement}{%
   \repere{268}{147}{1}
@@ -624,17 +657,46 @@ The practitioner's details printed on the prescription are entered once and for 
 3. Consultation & \ui{Consultations} & 32 kg, BCS 7/9, estimated ideal weight 26.67 kg \\
 4. Reference & consultation form & \emph{Adulte >25kg} \\
 5. Ration & \ui{Rations}, \ui{+} & a low-calorie food, 380 g \\
-6. Analysis & \ui{Rations} & 56 \% coverage, apparent deficiencies \\
-7. Adjustment & quick adjustment & 675 g, 99 \% coverage \\
+6. Analysis & \ui{Rations} & 56 \% coverage, energy to correct first \\
+7. Adjustment & \ui{Adjust energy} & 675 g, 99 \% coverage \\
 8. Prescription & \ui{Prescription} & ration ticked, report, printing \\
 \bottomrule
 \end{tabularx}
 
-\begin{aretenir}
-At a follow-up visit, do not edit the previous consultation: create a new one, or duplicate the
-previous one with the copy icon. The weight and ration history then stays readable in the
-graphs.
-\end{aretenir}
+% ------------------------------------------------------------------
+\subsection{The next visit: the follow-up consultation}
+\label{sec:suivi}
+
+When Filou comes back, do not edit the previous consultation: the weight and ration history must
+stay readable in the graphs. In the \ui{Consultations} tab, open the \ui{More actions} menu of the
+latest consultation.
+
+\captureannotee{41_consultations_menu.png}{A consultation's menu, and a consultation to complete.}{menu-consultation}{%
+  \repere{616}{176}{1}
+  \repere{925}{231}{2}
+  \repere{925}{279}{3}
+  \repere{925}{328}{4}
+  \repere{462}{297}{5}}
+
+\begin{tabularx}{\linewidth}{@{}c X@{}}
+\rep{1} & The three dots open the menu; the pencil above edits the consultation. \\
+\rep{2} & \ui{Follow-up consultation}: a new consultation dated today, ready for the visit. \\
+\rep{3} & \ui{Duplicate consultation}: a full copy, measurements included. \\
+\rep{4} & \ui{Delete consultation}, after confirmation (greyed out when it is the only one). \\
+\rep{5} & \ui{To complete} shows what is missing to calculate the requirements, here the weight. \\
+\end{tabularx}
+
+The follow-up consultation keeps the objective, the references, the coefficients and the rations.
+The day's measurements are empty: they remain to be entered.
+
+\captureannotee{40_consultation_suivi.png}{The follow-up consultation.}{consultation-suivi}{%
+  \repere{545}{231}{1}
+  \repere{284}{404}{2}
+  \repere{284}{740}{3}}
+
+\rep{1} The last known weight and its date are shown under the field.
+\rep{2} The general reference is already chosen.
+\rep{3} The body condition score must be assessed again.
 
 % ================================================================== 5
 \section{Understanding the calculations}
@@ -668,7 +730,7 @@ corresponds to 10~\% excess weight:
 \end{enumerate}
 
 \begin{aretenir}
-In the example, the ideal weight was not copied over: calculations use 32~kg. With 26.67~kg,
+In the example, the ideal weight was left empty: calculations use 32~kg. With 26.67~kg,
 the BEE would drop to $130 \times 26.67^{0.75} \approx 1525$~kcal/day.
 \end{aretenir}
 
@@ -708,8 +770,8 @@ coefficient the ration actually applies; compare it with the calculated K.
 
 \subsection{Intakes}
 
-Intakes are expressed in the reference's unit. In ``per 1000 kcal'', the daily intake is related
-to the \textbf{standard energy requirement} (BEE), not to the energy of the ration:
+Intakes are expressed in the reference's unit. In ``per 1000 kcal of requirement'', the daily
+intake is related to the \textbf{standard energy requirement} (BEE), not to the energy of the ration:
 \[
   \text{intake (g/1000 kcal)} = \frac{\text{daily intake (g/day)}}{\text{BEE (kcal/day)}} \times 1000
 \]
@@ -807,9 +869,9 @@ left, then click \ui{View graphic analysis}.
 
 \captureannotee{20_graphique_aliments.png}{Selecting foods to compare.}{graphique-aliments}{%
   \repere{268}{105}{1}
-  \repere{495}{320}{2}
-  \repere{752}{372}{3}
-  \repere{1112}{320}{4}
+  \repere{530}{320}{2}
+  \repere{736}{343}{3}
+  \repere{1150}{320}{4}
   \repere{1125}{860}{5}
   \repere{1112}{25}{6}}
 
@@ -847,11 +909,11 @@ breed, sex). It can mix several species; each group's reference and K are chosen
 consultation.
 
 \captureannotee{07_creation_troupeau.png}{Creating a herd of twelve individuals.}{creation-troupeau}{%
-  \repere{545}{104}{1}
-  \repere{345}{393}{2}
+  \repere{565}{104}{1}
+  \repere{380}{393}{2}
   \repere{1105}{400}{3}
-  \repere{474}{564}{4}
-  \repere{305}{588}{5}
+  \repere{260}{497}{4}
+  \repere{325}{827}{5}
   \repere{1290}{856}{6}}
 
 \begin{tabularx}{\linewidth}{@{}c X@{}}
@@ -878,7 +940,7 @@ herd panel above the rations.
 
 \captureannotee{37_troupeau_rations.png}{The ration of a herd of twelve dogs in two groups.}{troupeau-rations}{%
   \repere{1190}{128}{1}
-  \repere{675}{145}{2}
+  \repere{695}{145}{2}
   \repere{250}{168}{3}
   \repere{252}{275}{4}
   \repere{840}{398}{5}}
@@ -928,23 +990,22 @@ number of deviations of each group in the upper table.
 \textbf{When to use it?} To prepare standard rations, for example for a whole range of weights,
 rather than a ration for one specific animal.
 
-First enable it in \ui{Settings} > \ui{Administration} > \ui{Enable multi-ration analysis}; the \ui{Multi-ration exploration} button then appears in the animal list.
+Open it with the \ui{Multi-ration exploration} icon in the bar of the animal list
+(figure~\ref{fig:liste}).
 
 \captureannotee{28_multiration.png}{Setting up a multi-ration exploration.}{multiration}{%
-  \repere{455}{150}{1}
-  \repere{440}{191}{2}
-  \repere{440}{250}{3}
-  \repere{440}{343}{4}
-  \repere{440}{724}{5}
-  \repere{440}{815}{6}}
+  \repere{270}{92}{1}
+  \repere{60}{232}{2}
+  \repere{440}{287}{3}
+  \repere{440}{357}{4}
+  \repere{440}{808}{5}}
 
 \begin{tabularx}{\linewidth}{@{}c X@{}}
 \rep{1} & The number of scenarios to calculate and what still blocks the calculation. \\
 \rep{2} & \ui{Calculate all rations}, active once the configuration is complete. \\
 \rep{3} & The tabs: \ui{Animals}, \ui{Ingredients}, \ui{Options}, \ui{Saved}. \\
 \rep{4} & The species and the general references to combine. \\
-\rep{5} & The weight grid (from, to, step). \\
-\rep{6} & The K coefficient grid (from, to, step). \\
+\rep{5} & The grid of weights and K coefficients (from, to, step); scroll the panel to see all of it. \\
 \end{tabularx}
 
 \begin{enumerate}
@@ -971,6 +1032,65 @@ First enable it in \ui{Settings} > \ui{Administration} > \ui{Enable multi-ration
 The setup panel folds away (arrow at the top right) to enlarge the results. On a phone,
 \ui{Setup} and \ui{Results} are two tabs. The \ui{Saved} tab keeps named configurations; results
 are recalculated each time they are opened.
+
+\subsection{Making a complete food}
+\label{sec:fabrication}
+
+\textbf{When to use it?} To design a single product, fed alone to a whole range of animals, from raw materials, and to
+see what the heat of the process destroys.
+
+In the multi-ration exploration, choose \ui{Make a complete food} at the top of the screen.
+
+\captureannotee{42_fabrication_diagramme.png}{Flow diagram of a kibble.}{fabrication}{%
+  \repere{470}{84}{1}
+  \repere{443}{225}{2}
+  \repere{405}{165}{3}
+  \repere{764}{105}{4}
+  \repere{1100}{455}{5}}
+
+\begin{tabularx}{\linewidth}{@{}c X@{}}
+\rep{1} & The \ui{Make a complete food} mode; \ui{Ration exploration} goes back to rations. \\
+\rep{2} & The setup tabs: \ui{Animals}, \ui{Raw materials}, \ui{Process}, \ui{Losses}, \ui{Options}, \ui{Saved}. \\
+\rep{3} & \ui{Calculate the formula}, enabled once the setup is complete. \\
+\rep{4} & The result tabs. \\
+\rep{5} & A step: medium temperature, duration, product temperature, greatest loss. \\
+\end{tabularx}
+
+\begin{enumerate}
+  \item \ui{Animals}: the species, the references, the grid of weights and K. The food must suit all of them.
+  \item \ui{Raw materials}: add foods from the database, with a minimum, maximum or target share and a price if
+        needed. A material can be added at a later step: an oil or a premix added after cooking escapes the heat of
+        the previous steps. Choose the formula: \ui{Close to a recipe}, \ui{Lowest cost} or \ui{Fixed recipe}.
+  \item \ui{Process}: start from a typical process (kibble, sterilised wet food, pasteurised fresh food, pellets), then
+        adjust each step to your plant.
+  \item \ui{Losses}: the loss of each nutrient. \ui{Calculated} starts from its heat sensitivity, which you can change;
+        use \ui{Total loss} or \ui{By step} if you have measured it. The origin of each value is shown.
+  \item \ui{Calculate the formula}.
+\end{enumerate}
+
+\capture{43_fabrication_temperatures.png}{Medium and product temperatures, nutrients kept.}{fabricationtemp}
+
+\begin{description}[style=nextline,leftmargin=0pt,itemsep=4pt]
+  \item[\ui{Formula}] Shares and masses to weigh, thresholds not met and warnings. \ui{Save as a food\dots} creates a
+        complete food, losses deducted, ready to use in a ration. \ui{Export the food\dots} gives it as a VetNutri file
+        (to import on another computer), a spreadsheet or a printable sheet.
+  \item[\ui{Flow diagram}] The steps, the materials that enter, water added or evaporated, mass and moisture between
+        two steps.
+  \item[\ui{Temperatures}] The curves of the medium and the product, the share of each nutrient kept, and the
+        cumulative effect of a sterilisation (F0) or a pasteurisation. Hover over a curve to read the values.
+  \item[\ui{Losses}] The content before and after processing; tap a nutrient to see the loss at each step. The
+        pencil replaces the loss of a nutrient with your own and recalculates the formula.
+  \item[\ui{Compliance}] The product fed alone, for each weight and each~K.
+  \item[\ui{Publications}] The paper behind each constant, what it says and what was read of it. A value you change has
+        no source until you cite a reference in the \ui{Losses} tab. The \ui{Copy to my bibliography} button adds
+        these papers to your references.
+\end{description}
+
+\begin{attention}
+Losses are orders of magnitude measured in other foods, read in abstracts or excerpts. A sterilisation must be validated
+by temperature measurements at the coldest point of the product, a nutrient content by an assay. Storage losses are not
+calculated.
+\end{attention}
 
 % ================================================================== 8
 \section{Managing data}
@@ -1030,7 +1150,7 @@ consultation that uses them.
 \midrule
 \ui{Equations} & formulas for energy requirement, metabolic weight and energy density (for
 example \texttt{130*BW\^{}0.75}) \\
-\ui{Bibliography} & references supporting the requirement references and food values \\
+\ui{Bibliography} & references supporting the requirement references and food values; a DOI or web address opens with a click \\
 \ui{Calculation systems} & the requirement references: by species, life stage or disease \\
 \ui{Custom advice} & advice library reused in the prescription \\
 \bottomrule
@@ -1072,7 +1192,7 @@ requirements, by species \\
 \ui{Import/Export} & data exchange (animals, foods, recipes, equations, references, advice) \\
 \ui{Excel} & export and import of foods as Excel-compatible CSV \\
 \ui{Recipes} & recipes saved from rations \\
-\ui{Administration} & multi-ration, re-import of the initial data, backups, VetNutri~2 import,
+\ui{Administration} & re-import of the initial data, backups, VetNutri~2 import,
 maintenance \\
 \ui{Account and sync} & server, sign-in, workspace, synchronisation status, conflicts, rejected
 changes, proposals, data from former workspaces \\
@@ -1093,7 +1213,7 @@ expressed (for example ``per 1000 kcal'').
   \repere{1300}{812}{5}}
 
 \begin{tabularx}{\linewidth}{@{}c X@{}}
-\rep{1} & The settings tabs (the screenshot shows the first six). \\
+\rep{1} & The settings tabs. \\
 \rep{2} & The practitioner's details, printed on the prescription. \\
 \rep{3} & \ui{Save} the details. \\
 \rep{4} & \ui{Requirement expression by species}: the unit in which requirements are shown. \\
@@ -1129,20 +1249,18 @@ data before confirming the import.
 \subsection{Administration}
 
 \captureannotee{34_param_administration.png}{Database administration.}{param-admin}{%
-  \repere{1285}{272}{1}
-  \repere{40}{338}{2}
-  \repere{40}{402}{3}
-  \repere{40}{466}{4}
-  \repere{40}{530}{5}
-  \repere{40}{603}{6}}
+  \repere{40}{284}{1}
+  \repere{40}{348}{2}
+  \repere{40}{412}{3}
+  \repere{40}{476}{4}
+  \repere{40}{550}{5}}
 
 \begin{tabularx}{\linewidth}{@{}c X@{}}
-\rep{1} & \ui{Enable multi-ration analysis} shows the \ui{Multi-ration exploration} button in the animal list. \\
-\rep{2} & Rerun the automatic import of the initial data (foods, references, advice). \\
-\rep{3} & \ui{Manage backups} (section~\ref{sec:sauvegardes}). \\
-\rep{4} & Import the data of a VetNutri~2 installation. \\
-\rep{5} & Add the same bibliographic reference to many foods. \\
-\rep{6} & Irreversible actions: clearing a database. \\
+\rep{1} & Rerun the automatic import of the initial data (foods, references, advice). \\
+\rep{2} & \ui{Manage backups} (section~\ref{sec:sauvegardes}). \\
+\rep{3} & Import the data of a VetNutri~2 installation. \\
+\rep{4} & Add the same bibliographic reference to many foods. \\
+\rep{5} & Irreversible actions: clearing a database. \\
 \end{tabularx}
 
 \begin{attention}
@@ -1406,7 +1524,7 @@ with a dead key, through the system's input method or pasted.
 Each save goes to the server immediately; nothing is kept in the browser apart from the sign-in
 cookie. The shared database is read once when the workspace opens (a few seconds); its records,
 like a group's, are read only: \ui{Duplicate into my database} makes an editable copy,
-\ui{Request a revision} submits a correction; a record of your own database can be submitted with\n\ui{Propose for the shared database}. A record of your own database that a
+\ui{Request a revision} submits a correction; a record of your own database can be submitted with \ui{Propose for the shared database}. A record of your own database that a
 ration already cites is not changed in place: your changes create a new version, and existing
 rations keep the old one.
 
@@ -1434,23 +1552,23 @@ link or QR code, importing or erasing the shared database (managed by the server
 \section{Frequently asked questions}
 
 \begin{description}[style=nextline,leftmargin=0pt,itemsep=6pt]
-  \item[I cannot save the consultation.]
-    The \ui{General reference} is missing. Choose a reference in the \ui{Nutritional
-    references} section of the form.
+  \item[A consultation is labelled \ui{To complete}.]
+    Information needed for the calculations is missing and is named after the label: the weight or
+    the general reference. Open the consultation with the pencil and complete it.
+  \item[I removed a food or adjusted the ration by mistake.]
+    Click \ui{Cancel} in the message at the bottom of the screen: only that last action is undone.
   \item[No reference appears in the list.]
     Check the animal's species: only references for its species are offered. Also check that
     the data has been installed (welcome screen).
   \item[Every nutrient is deficient.]
-    Look at the energy coverage: if it is far from 100~\%, adjust the amount first
+    Look at the energy coverage: if it is far from 100~\%, first use \ui{Adjust energy}
     (section~\ref{sec:calculs}).
   \item[The energy requirement looks too high for an overweight animal.]
-    Calculations use the current weight as long as the ideal weight is not entered. Copy the
-    estimate, or your own value, into \ui{Ideal weight (kg)}.
+    Calculations use the current weight as long as the ideal weight is not entered. Click
+    \ui{Use this weight} to accept the estimate, or enter your own value.
   \item[The growth curve does not match my puppy.]
     Enter its expected adult weight (variable AW) in the consultation, or choose another curve
     with the button above the graph.
-  \item[The multi-ration exploration button does not appear.]
-    Enable it in \ui{Settings} > \ui{Administration}.
   \item[The energy of a high-fibre food looks low.]
     When crude fibre is not entered, total dietary fibre, often much higher, is used in its
     place in the equation (section~\ref{sec:calculs}). Enter the crude fibre in the food's
@@ -1487,13 +1605,13 @@ Reference & Set of requirements (minimum, optimum, maximum) for one type of anim
 
 \begin{enumerate}
   \item Animal list: \ui{+}, or the arrow of an existing animal.
-  \item \ui{Consultations}: \ui{+}, or copy the previous consultation.
-  \item Weight and BCS.
-  \item Ideal weight: copy the estimate or enter your own value.
-  \item General reference, plus complementary ones for a disease; confirm.
-  \item \ui{Rations}: \ui{+} in \ui{Ration foods}, search, add.
+  \item \ui{Consultations}: \ui{+}, or \ui{Follow-up consultation} from the previous one.
+  \item Weight; general reference, plus complementary ones for a disease.
+  \item BCS.
+  \item Ideal weight: \ui{Use this weight} or your own value; confirm.
+  \item \ui{Rations}: \ui{+} in \ui{Ration foods}, search, enter the amount, add.
   \item Read the energy balance.
-  \item Quick adjustment, or multi-nutrient adjustment.
+  \item \ui{Adjust energy}, or multi-nutrient adjustment.
   \item Review the warnings nutrient by nutrient.
   \item \ui{Prescription}: tick the ration, add advice and report, print.
 \end{enumerate}

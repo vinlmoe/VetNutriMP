@@ -249,7 +249,7 @@ private fun BiblioRefReadOnlyCard(ref: BiblioRef) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text("${ref.firstAuthor} (${ref.year})", style = MaterialTheme.typography.subtitle2)
             if (ref.completeRef.isNotBlank()) {
-                Text(ref.completeRef, style = MaterialTheme.typography.caption, color = Color.Gray)
+                TexteReference(ref, style = MaterialTheme.typography.caption, color = Color.Gray)
             }
             if (ref.comments.isNotBlank()) {
                 Text(ref.comments, style = MaterialTheme.typography.caption, color = Color.Gray)

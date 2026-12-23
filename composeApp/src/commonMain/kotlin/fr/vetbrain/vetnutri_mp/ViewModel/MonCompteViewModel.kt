@@ -54,6 +54,8 @@ data class EcranMonCompte(
         /** Données personnelles (null : pas encore lues, ou serveur sans profil modifiable). */
         val profil: fr.vetbrain.vetnutri_mp.Compte.ProfilCompte? = null,
         val formulaireProfil: Boolean = false,
+        /** Formulaire de changement d'adresse de connexion ouvert. */
+        val formulaireAdresse: Boolean = false,
         /** Formulaire de demande ouvert. */
         val formulaireOrganisation: Boolean = false
 ) {
@@ -147,10 +149,41 @@ class MonCompteViewModel(
         val profil = s.modifierProfil(nom.trim(), numeroOrdre.trim(), ecole.trim(), profession.takeIf { typeChange })
         _ecran.update {
             it.copy(
-                    profil = profil, formulaireProfil = false,
+                    profil = profil.copy(emailChange = actuel.emailChange, emailModifiable = actuel.emailModifiable), formulaireProfil = false,
                     message = translate(if (profil.professionRequest != null) "profil.typeDemande" else "profil.enregistre")
             )
         }
+    }
+
+    // --- Adresse de connexion ----------------------------------------------------------------
+
+    fun ouvrirFormulaireAdresse() = _ecran.update { it.copy(formulaireAdresse = true, totpDemande = false, erreur = null, message = null) }
+
+    fun fermerFormulaireAdresse() = _ecran.update { it.copy(formulaireAdresse = false, totpDemande = false, erreur = null) }
+
+    /** Demande le changement ; le mot de passe et le code ne sont jamais gardés dans l'écran. */
+    fun changerAdresse(courriel: String, motDePasse: String, codeTotp: String): Job = action { s ->
+        val adresse = courriel.trim()
+        if (motDePasse.isEmpty()) return@action
+        if (!adresse.contains('@')) {
+            _ecran.update { it.copy(erreur = translate("compte.adresse.invalide")) }
+            return@action
+        }
+        try {
+            s.changerAdresse(adresse, motDePasse, codeTotp.takeIf { _ecran.value.totpDemande })
+        } catch (e: ApiException) {
+            if (e.code == "totp_required") _ecran.update { it.copy(totpDemande = true) }
+            throw e
+        }
+        _ecran.update { it.copy(formulaireAdresse = false, totpDemande = false) }
+        lireProfil(s)
+        _ecran.update { it.copy(message = translate("compte.adresse.demandee", adresse)) }
+    }
+
+    fun annulerChangementAdresse(): Job = action { s ->
+        s.annulerChangementAdresse()
+        lireProfil(s)
+        _ecran.update { it.copy(message = translate("compte.adresse.annulee")) }
     }
 
     // --- Organisations ----------------------------------------------------------------------
@@ -246,7 +279,7 @@ class MonCompteViewModel(
             if (e.code == "totp_required") {
                 _ecran.update { it.copy(totpDemande = true) }
             }
-            if (e.code == "sole_responsible" || e.code == "sole_group_responsible" || e.code == "last_admin") {
+            if (e.code == "sole_responsible" || e.code == "organisation_to_close" || e.code == "sole_group_responsible" || e.code == "last_admin") {
                 // Situation changée depuis l'ouverture : conséquences relues.
                 val nouveau = s.impactSuppression()
                 _ecran.update { it.copy(impact = nouveau) }

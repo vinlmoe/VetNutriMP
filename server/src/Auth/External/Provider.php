@@ -5,58 +5,69 @@ declare(strict_types=1);
 namespace VetNutri\Auth\External;
 
 /**
- * Fournisseur d'identité OpenID Connect (flux « code » mené par le serveur).
+ * Fournisseur d'identité OpenID Connect (Google, Apple) : adresses publiques et paramètres de la
+ * demande d'autorisation. Le jeton d'identité revient directement à l'adresse de retour
+ * (response_mode=form_post) : aucun secret client n'est nécessaire, l'authenticité du jeton
+ * tient à sa signature (clés publiques du fournisseur), à son audience (identifiant client du
+ * site) et au nonce de la demande.
  */
-abstract class Provider
+final class Provider
 {
-    public function __construct(
-        protected readonly string $clientId,
-        protected readonly HttpTransport $http,
+    public const GOOGLE = 'google';
+    public const APPLE = 'apple';
+    public const ALL = [self::GOOGLE, self::APPLE];
+
+    /**
+     * @param list<string> $issuers
+     * @param array<string, string> $parametres paramètres propres au fournisseur
+     */
+    private function __construct(
+        public readonly string $name,
+        public readonly string $clientId,
+        public readonly string $authorizationEndpoint,
+        public readonly string $jwksUri,
+        public readonly array $issuers,
+        private readonly array $parametres,
     ) {
     }
 
-    /** Identifiant : « google » ou « apple ». */
-    abstract public function id(): string;
-
-    /** Adresse de la page du fournisseur où la personne se connecte. */
-    abstract public function authorizationUrl(string $state, string $nonce, string $codeChallenge, string $redirectUri): string;
-
-    /**
-     * Échange le code reçu au retour contre le jeton d'identité, vérifié.
-     *
-     * @param array<string, string> $retour autres champs du retour (Apple : « user », nom donné une seule fois)
-     * @throws \RuntimeException échange refusé, fournisseur injoignable ou jeton refusé
-     */
-    abstract public function exchange(string $code, string $codeVerifier, string $redirectUri, string $nonce, array $retour, int $maintenant): ExternalIdentity;
-
-    /**
-     * Appelle le point d'échange et rend le jeton d'identité.
-     *
-     * @param array<string, string> $formulaire
-     */
-    protected function idToken(string $url, array $formulaire): string
+    /** null si le fournisseur n'est pas configuré (pas d'identifiant client). */
+    public static function configured(string $nom, ?string $clientId): ?self
     {
-        $reponse = $this->http->postForm($url, $formulaire);
-        $corps = json_decode($reponse['body'], true);
-        if ($reponse['status'] !== 200 || !is_array($corps) || !is_string($corps['id_token'] ?? null)) {
-            $erreur = is_array($corps) && is_string($corps['error'] ?? null) ? $corps['error'] : 'réponse inattendue';
-            throw new \RuntimeException(sprintf('Échange du code refusé par %s (%d, %s).', $this->id(), $reponse['status'], substr($erreur, 0, 60)));
-        }
-        return $corps['id_token'];
-    }
-
-    /** Nom proposé : une ligne de 200 caractères au plus, sinon null. */
-    protected static function nom(mixed $valeur): ?string
-    {
-        if (!is_string($valeur)) {
+        if ($clientId === null || trim($clientId) === '') {
             return null;
         }
-        $nom = trim((string) preg_replace('/[\p{Cc}\p{Zl}\p{Zp}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u', ' ', $valeur));
-        return $nom === '' ? null : mb_substr($nom, 0, 200);
+        return match ($nom) {
+            self::GOOGLE => new self(
+                self::GOOGLE,
+                trim($clientId),
+                'https://accounts.google.com/o/oauth2/v2/auth',
+                'https://www.googleapis.com/oauth2/v3/certs',
+                ['https://accounts.google.com', 'accounts.google.com'],
+                ['response_type' => 'id_token', 'scope' => 'openid email profile', 'prompt' => 'select_account'],
+            ),
+            // Apple n'envoie l'adresse et le nom qu'avec la portée « name email », qui impose form_post.
+            self::APPLE => new self(
+                self::APPLE,
+                trim($clientId),
+                'https://appleid.apple.com/auth/authorize',
+                'https://appleid.apple.com/auth/keys',
+                ['https://appleid.apple.com'],
+                ['response_type' => 'code id_token', 'scope' => 'name email'],
+            ),
+            default => null,
+        };
     }
 
-    protected static function email(mixed $valeur): ?string
+    /** Adresse de la demande d'autorisation vers laquelle le navigateur est envoyé. */
+    public function authorizationUrl(string $redirectUri, string $state, string $nonce): string
     {
-        return is_string($valeur) && strlen($valeur) <= 254 && filter_var($valeur, FILTER_VALIDATE_EMAIL) !== false ? $valeur : null;
+        return $this->authorizationEndpoint . '?' . http_build_query($this->parametres + [
+            'client_id' => $this->clientId,
+            'redirect_uri' => $redirectUri,
+            'response_mode' => 'form_post',
+            'state' => $state,
+            'nonce' => $nonce,
+        ], '', '&', PHP_QUERY_RFC3986);
     }
 }

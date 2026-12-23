@@ -42,7 +42,16 @@ data class CompteApi(
 
 /** Espace (personnel, cabinet, école) et rôle du compte dans cet espace. */
 @Serializable
-data class EspaceApi(val id: String, val type: String, val name: String, val role: String? = null)
+data class EspaceApi(
+        val id: String,
+        val type: String,
+        val name: String,
+        val role: String? = null,
+        /** Clinique ou école fermée par un responsable : tout est effacé à cette date. */
+        val closingAt: String? = null,
+        /** Double authentification exigée des membres à partir de cette date ; null : non. */
+        val totpRequiredFrom: String? = null
+)
 
 @Serializable
 data class ProfilApi(
@@ -180,7 +189,9 @@ class ApiException(
         val status: Int,
         val code: String,
         message: String,
-        val retryAfterSeconds: Int? = null
+        val retryAfterSeconds: Int? = null,
+        /** Corps JSON de la réponse d'erreur (champs propres à l'erreur : `registration_required`…). */
+        val corps: String? = null
 ) : SyncException(message) {
     /** Session absente ou expirée : il faut se reconnecter. */
     val authentificationRequise: Boolean

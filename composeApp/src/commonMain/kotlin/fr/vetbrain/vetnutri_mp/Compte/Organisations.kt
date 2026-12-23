@@ -74,5 +74,13 @@ data class ProfilCompte(
         val profession: String = "",
         /** Établissement déclaré (obligatoire pour un enseignant). */
         val school: String? = null,
-        val professionRequest: DemandeTypeCompte? = null
+        val professionRequest: DemandeTypeCompte? = null,
+        /** Nouvelle adresse en attente de confirmation. */
+        val emailChange: ChangementAdresse? = null,
+        /** Le serveur sait changer l'adresse de connexion (faux : serveur antérieur). */
+        val emailModifiable: Boolean = false
 )
+
+/** Changement d'adresse demandé : effectif quand le lien reçu à la nouvelle adresse est ouvert, avant [expiresAt]. */
+@Serializable
+data class ChangementAdresse(val email: String = "", val expiresAt: String? = null)

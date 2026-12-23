@@ -16,6 +16,8 @@ declare(strict_types=1);
  * rowVersion : version de la proposition relue par l'administrateur (diff) ;
  * si l'auteur l'a modifiée depuis, 409 row_version_mismatch (avec la version
  * actuelle) et rien n'est décidé.
+ *   GET    /admin/catalog/fiches?table=&q=&limit=    recherche dans la base partagée → {fiches, more}
+ *   GET    /admin/catalog/fiches/{table}/{rowId}     fiche entière → {content, version, pending}
  *   POST   /admin/catalog/fiches                      {table, content} nouvelle fiche partagée → 201
  *   POST   /admin/catalog/fiches/{table}/{rowId}/new-version {content}           → 201
  *   POST   /admin/catalog/fiches/{table}/{rowId}/deprecate   {reason?} retrait du marché → 201
@@ -102,6 +104,16 @@ return static function (Router $r): void {
             );
         }, $admin);
     }
+
+    $r->get('/admin/catalog/fiches', static function (Request $req, App $app) use ($entier): array {
+        $table = Proposals::tableFiche($req->query('table'), 'table');
+        return $app->fiches()->searchShared($table, (string) $req->query('q'), $entier($req, 'limit', 50, 1, 200));
+    }, $admin);
+
+    $r->get('/admin/catalog/fiches/{table}/{rowId}', static function (Request $req, App $app): array {
+        $table = Proposals::tableFiche($req->param('table'), 'table');
+        return $app->proposals()->sharedFiche($table, $req->param('rowId'));
+    }, $admin);
 
     $r->post('/admin/catalog/fiches', static function (Request $req, App $app) use ($contenu): Response {
         $table = Proposals::tableFiche($req->json()['table'] ?? null, 'table');

@@ -116,13 +116,18 @@ class ExcelFoodService(
      */
     suspend fun previewCsvImport(csvContent: String, dataB: String? = null): ExcelImportResult = withContext(AppDispatchers.IO) {
         val parseResult = csvService.importFromCsv(csvContent, dataB)
-        
+        val dejaConnus = if (parseResult.aliments.isEmpty()) emptySet() else foodRepository.getAllFoodIds().toSet()
+        val connus = parseResult.aliments.count { it.uuid in dejaConnus }
+        val nouveaux = parseResult.aliments.size - connus
+
         ExcelImportResult(
             success = parseResult.aliments.isNotEmpty(),
-            message = if (parseResult.aliments.isNotEmpty()) 
-                "Prévisualisation: ${parseResult.aliments.size} aliments valides trouvés" 
-            else "Aucun aliment valide trouvé",
-            importedCount = parseResult.aliments.size,
+            message = if (parseResult.aliments.isNotEmpty())
+                "Aliments lus dans le fichier : ${parseResult.aliments.size} " +
+                    "(nouveaux : $nouveaux, déjà dans la base : $connus). Rien n'est encore enregistré."
+            else "Aucun aliment valide trouvé dans le fichier CSV",
+            importedCount = nouveaux,
+            updatedCount = connus,
             errorCount = parseResult.errors.size,
             errors = parseResult.errors,
             previewMode = true

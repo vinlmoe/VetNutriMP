@@ -40,6 +40,8 @@
     window.addEventListener('error', function (evt) {
         var cible = evt.target;
         if (cible && cible !== window && (cible.src || cible.href)) {
+            // Une image absente (logo, icône) n'empêche pas l'application de démarrer.
+            if (cible.tagName === 'IMG' || cible.tagName === 'LINK') { return; }
             montrer('Fichier illisible : ' + (cible.src || cible.href));
             return;
         }

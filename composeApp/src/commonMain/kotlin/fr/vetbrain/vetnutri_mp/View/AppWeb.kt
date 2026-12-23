@@ -77,7 +77,19 @@ fun AppWeb(conteneur: ConteneurWeb) {
         val session = rememberViewModel {
             SessionWebViewModel(conteneur.api, conteneur.magasin, finDeSession = conteneur::oublierPreferences)
         }
-        LaunchedEffect(session) { session.demarrer() }
+        // Annonces du site dès la connexion (route publique) ; espace ouvert : bandeau d'AppPrincipale
+        val annoncesViewModel = rememberViewModel {
+            fr.vetbrain.vetnutri_mp.ViewModel.AnnoncesViewModel({ fr.vetbrain.vetnutri_mp.Compte.ClientAnnonces(conteneur.api) })
+        }
+        LaunchedEffect(annoncesViewModel) { annoncesViewModel.charger() }
+        val annonces = annoncesViewModel.ecran.collectAsState().value.annonces.joinToString(" ") { texteAnnonce(it) }.takeIf { it.isNotEmpty() }
+        LaunchedEffect(session) {
+            // Retour d'une connexion par Google ou Apple : ticket (ou erreur) lu une seule fois.
+            session.demarrer(conteneur.ticketConnexionExterne, conteneur.erreurConnexionExterne)
+            conteneur.ticketConnexionExterne = null
+            conteneur.erreurConnexionExterne = null
+        }
+        val fournisseurs by session.fournisseurs.collectAsState()
         val etat by session.etat.collectAsState()
         // Lien d'invitation (cas adressé à une adresse sans compte) : inscription ouverte d'emblée
         val connexion = etat is EtatSessionWeb.Connexion
@@ -93,7 +105,11 @@ fun AppWeb(conteneur: ConteneurWeb) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colors.background) {
             when (val e = etat) {
                 EtatSessionWeb.Demarrage -> AttenteWeb(translate("web.chargement"))
-                is EtatSessionWeb.Connexion -> ConnexionWebView(e, conteneur.api.origine, session::connecter, { session.ouvrirInscription() })
+                is EtatSessionWeb.Connexion -> {
+                    LaunchedEffect(Unit) { session.chargerFournisseurs() }
+                    ConnexionWebView(e.copy(info = listOfNotNull(annonces, e.info).joinToString(" ").takeIf { it.isNotEmpty() }), conteneur.api.origine, fournisseurs, session::connecter, { session.ouvrirInscription() })
+                }
+                is EtatSessionWeb.ConnexionExterne -> ConnexionExterneWebView(e, conteneur.api.origine, session)
                 is EtatSessionWeb.Inscription -> InscriptionWebView(e, conteneur.api.origine, session::inscrire, session::retourConnexion)
                 is EtatSessionWeb.ChoixEspace -> ChoixEspaceWebView(e, session::choisirEspace, session::deconnecter)
                 is EtatSessionWeb.EspaceOuvert -> EspaceWebView(conteneur, e, session)
@@ -145,9 +161,12 @@ private fun LogoWeb() {
 private fun ConnexionWebView(
         etat: EtatSessionWeb.Connexion,
         site: String,
+        fournisseurs: List<String>,
         onConnecter: (String, String, String) -> Unit,
         onInscription: () -> Unit
 ) {
+    // « Continuer avec Google / Apple » : la page part chez le fournisseur et revient avec un ticket.
+    fun adresse(f: String) = if (f in fournisseurs) fr.vetbrain.vetnutri_mp.Compte.FournisseursIdentite.adresseDebut(site, f) else ""
     var email by remember { mutableStateOf("") }
     var motDePasse by remember { mutableStateOf("") }
     var code by remember(etat.totpDemande) { mutableStateOf("") }
@@ -172,7 +191,16 @@ private fun ConnexionWebView(
                 libelleConditions = translate("legal.cgu"),
                 adresseConditions = PagesLegales.conditions(site, langue),
                 libelleConfidentialite = translate("legal.confidentialite"),
-                adresseConfidentialite = PagesLegales.confidentialite(site, langue)
+                adresseConfidentialite = PagesLegales.confidentialite(site, langue),
+                libelleGuide = translate("legal.guide"),
+                adresseGuide = PagesLegales.guide(site, langue),
+                libelleTelecharger = translate("legal.telecharger"),
+                adresseTelecharger = PagesLegales.telechargement(site),
+                libelleOu = translate("externe.ou"),
+                libelleGoogle = translate("externe.continuerAvec", "Google"),
+                adresseGoogle = adresse(fr.vetbrain.vetnutri_mp.Compte.FournisseursIdentite.GOOGLE),
+                libelleApple = translate("externe.continuerAvec", "Apple"),
+                adresseApple = adresse(fr.vetbrain.vetnutri_mp.Compte.FournisseursIdentite.APPLE)
         )
         androidx.compose.runtime.SideEffect { formulaire.afficher(vue, onConnecter, onInscription) }
         androidx.compose.runtime.DisposableEffect(formulaire) { onDispose { formulaire.masquer() } }
@@ -211,8 +239,40 @@ private fun ConnexionWebView(
                 enabled = !etat.enCours,
                 modifier = Modifier.fillMaxWidth()
         ) { Text(if (etat.enCours) translate("web.connexion.enCours") else translate("web.connexion.seConnecter")) }
+        val uri = androidx.compose.ui.platform.LocalUriHandler.current
+        BoutonsConnexionExterne(fournisseurs, enabled = !etat.enCours) { uri.openUri(adresse(it)) }
         TextButton(onClick = onInscription, enabled = !etat.enCours) { Text(translate("web.inscription.lien")) }
         LiensLegaux(site)
+    }
+}
+
+/** Retour d'une connexion par Google ou Apple : attente, code de double authentification ou inscription. */
+@Composable
+private fun ConnexionExterneWebView(etat: EtatSessionWeb.ConnexionExterne, site: String, session: SessionWebViewModel) {
+    var code by remember(etat.totpDemande) { mutableStateOf("") }
+    CarteCentreeWeb {
+        LogoWeb()
+        Text("VetNutri", style = MaterialTheme.typography.h5, color = VetNutriColors.Primary)
+        val inscription = etat.inscription
+        Text(translate(if (inscription != null) "externe.inscription.titre" else "web.connexion.titre"), style = MaterialTheme.typography.subtitle1)
+        when {
+            inscription != null -> FormulaireInscriptionExterne(
+                    inscription.fournisseur, inscription.email, inscription.nomPropose, site, etat.enCours
+            ) { session.terminerConnexionExterne(inscription = it) }
+            etat.totpDemande -> {
+                Text(translate("web.connexion.totpIntro"), style = MaterialTheme.typography.body2)
+                OutlinedTextField(
+                        value = code, onValueChange = { code = it }, singleLine = true,
+                        label = { Text(translate("web.connexion.totp")) }, modifier = Modifier.fillMaxWidth()
+                )
+                Button(onClick = { session.terminerConnexionExterne(codeTotp = code) }, enabled = !etat.enCours, modifier = Modifier.fillMaxWidth()) {
+                    Text(translate(if (etat.enCours) "web.connexion.enCours" else "web.connexion.seConnecter"))
+                }
+            }
+            else -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = VetNutriColors.Primary) }
+        }
+        etat.erreur?.let { Text(it, color = MaterialTheme.colors.error) }
+        TextButton(onClick = session::annulerConnexionExterne, enabled = !etat.enCours) { Text(translate("externe.annuler")) }
     }
 }
 
@@ -332,6 +392,9 @@ private fun ChoixEspaceWebView(
                 Column(Modifier.padding(AppSizes.paddingMedium)) {
                     Text(espace.name, style = MaterialTheme.typography.subtitle1)
                     Text(libelleEspace(espace), style = MaterialTheme.typography.caption)
+                    espace.closingAt?.let {
+                        Text(translate("membres.fermeture.avis", fr.vetbrain.vetnutri_mp.Utils.dateHeureIsoLisible(it)), style = MaterialTheme.typography.caption, color = MaterialTheme.colors.error)
+                    }
                 }
             }
         }

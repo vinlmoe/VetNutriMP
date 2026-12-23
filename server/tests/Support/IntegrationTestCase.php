@@ -69,11 +69,12 @@ abstract class IntegrationTestCase extends TestCase
      *
      * @param array<string, mixed> $config surcharge de configuration
      * @param Database|null $db autre connexion (tests de concurrence, voir nouvelleConnexion())
+     * @param array<string, object> $services services remplacés (ex. httpFetcher : faux fournisseur d'identité)
      */
-    protected function createApp(array $config = [], ?Database $db = null): App
+    protected function createApp(array $config = [], ?Database $db = null, array $services = []): App
     {
         self::$cleMaitresse ??= sodium_crypto_secretbox_keygen();
-        return new App(new Config(array_replace_recursive(self::testConfig(), $config)), [
+        return new App(new Config(array_replace_recursive(self::testConfig(), $config)), $services + [
             'db' => $db ?? self::database(),
             'clock' => $this->clock,
             'mailer' => $this->mailer,
@@ -169,6 +170,9 @@ abstract class IntegrationTestCase extends TestCase
             // LimiteRequetesTest créent une application qui les exige.
             'registration' => ['challenge' => false],
             'http' => ['rate_account_max' => 0, 'rate_ip_max' => 0],
+            // Ni statistiques gardées ni rattrapage espacé : chaque test repart de zéro.
+            'admin' => ['stats_cache_seconds' => 0],
+            'maintenance' => ['scrub_interval_hours' => 0],
             'security' => [
                 // Argon2id au coût minimal : les tests hachent beaucoup.
                 'password_options' => defined('PASSWORD_ARGON2ID')

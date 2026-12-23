@@ -6,16 +6,20 @@ declare(strict_types=1);
  * Administration du site (rôle admin ET session validée par TOTP : option
  * AUTH_ADMIN, sinon 403 avant même le contrôleur).
  *
- *   GET  /admin/accounts?status=pending_admin   file des comptes (par statut)
+ *   GET  /admin/accounts?status=pending_admin   file des comptes (par statut ; all : tous)
  *   POST /admin/accounts/{id}/validate          valide (ou réactive un compte désactivé)
  *   POST /admin/accounts/{id}/refuse {reason}   refuse une inscription en attente
  *   POST /admin/users/{id}/role {role}          rôle de site : user | admin
  *   POST /admin/users/{id}/disable              désactive un compte
  *   POST /admin/users/{id}/totp/reset           réinitialise la double authentification
  *                                               d'un compte non administrateur
- *   GET  /admin/log                             journal des actions d'administration
+ *   GET  /admin/log?before=&target=             journal des actions d'administration, avec les noms relus
  *   GET  /admin/stats?months=12                 pilotage et statistiques (nombres seulement)
+ *   GET  /admin/accounts/{id}                   fiche d'un compte : organisations, écoles, sessions, historique
+ *   POST /admin/users/{id}/sessions/close       ferme les sessions ouvertes d'un compte
  *   GET  /admin/invitations                     toutes les clés d'invitation et leurs utilisations
+ *   POST /admin/invitations/{id}/revoke         révoque une clé
+ *   (cabinets et écoles, état du serveur : routes admin_organisations.php et admin_server.php)
  *   GET  /admin/workspace-requests?status=pending   demandes de création d'une organisation
  *   POST /admin/workspace-requests/{id}/accept      accepte : crée le cabinet ou l'école
  *   POST /admin/workspace-requests/{id}/refuse {reason}  refuse avec un motif
@@ -41,6 +45,7 @@ use VetNutri\Support\Log;
 use VetNutri\Support\Uuid;
 use VetNutri\User\User;
 use VetNutri\Workspace\WorkspaceRequests;
+use VetNutri\Workspace\WorkspaceType;
 
 return static function (Router $r): void {
     $admin = ['auth' => Router::AUTH_ADMIN];
@@ -275,12 +280,54 @@ return static function (Router $r): void {
         return ['user' => $compte->toArray()];
     }, $admin);
 
+    // Fiche d'un compte, pour répondre à son titulaire : où il est membre, ses sessions ouvertes, ce
+    // que l'administration a fait sur lui. Rien du contenu de ses espaces.
+    $r->get('/admin/accounts/{id}', static function (Request $req, App $app): array {
+        $compte = $app->users()->requireById($req->param('id'));
+        $organisations = array_values(array_filter(
+            $app->workspaces()->listForUser($compte->id),
+            static fn (array $e): bool => $e['type'] !== WorkspaceType::PERSONAL
+        ));
+        $sessions = $app->sessions()->openForUser($compte->id);
+        return [
+            'account' => $compte->toArray(),
+            'workspaces' => array_map(
+                static fn (array $e): array => ['id' => $e['id'], 'type' => $e['type'], 'name' => $e['name'], 'role' => $e['role']],
+                $organisations
+            ),
+            'schools' => array_map(
+                static fn (array $e): array => ['id' => $e['workspaceId'], 'name' => $e['name'], 'enrolledAt' => $e['enrolledAt']],
+                $app->schoolStudents()->schoolsOf($compte->id)
+            ),
+            'sessions' => $sessions,
+            'log' => $app->adminLog()->withNames($app->adminLog()->list(50, null, $compte->id)),
+        ];
+    }, $admin);
+
+    // Appareil perdu ou session suspecte : le compte devra se reconnecter partout. Ses propres
+    // sessions : toutes sauf celle-ci.
+    $r->post('/admin/users/{id}/sessions/close', static function (Request $req, App $app): array {
+        $adminId = $req->requireUser()->id;
+        $cible = $app->users()->requireById($req->param('id'));
+        $fermees = $app->db()->transaction(static function () use ($app, $req, $adminId, $cible): int {
+            $fermees = $app->sessions()->destroyAllForUser($cible->id, $cible->id === $adminId ? $req->session()?->id : null);
+            $app->adminLog()->record($adminId, 'user_sessions_close', 'user', $cible->id, ['count' => $fermees]);
+            return $fermees;
+        });
+        return ['closed' => $fermees];
+    }, $admin);
+
     $r->get('/admin/log', static function (Request $req, App $app) use ($entierRequete): array {
         $avant = $req->query('before');
-        return ['entries' => $app->adminLog()->list(
+        $cible = $req->query('target');
+        if ($cible !== null && $cible !== '' && !Uuid::isValid($cible)) {
+            throw ApiException::validation('Le paramètre « target » doit être un identifiant.', 'target');
+        }
+        return ['entries' => $app->adminLog()->withNames($app->adminLog()->list(
             $entierRequete($req, 'limit', 100, 1, 500),
             $avant === null || $avant === '' ? null : $entierRequete($req, 'before', 0, 1, PHP_INT_MAX),
-        )];
+            $cible === '' ? null : $cible,
+        ))];
     }, $admin);
 
     // Pilotage : files d'attente de l'administration et statistiques d'usage.
@@ -346,6 +393,16 @@ return static function (Router $r): void {
             ];
         }
         return ['invitations' => $cles];
+    }, $admin);
+
+    $r->post('/admin/invitations/{id}/revoke', static function (Request $req, App $app): array {
+        $adminId = $req->requireUser()->id;
+        $cleId = $req->param('id');
+        $app->db()->transaction(static function () use ($app, $adminId, $cleId): void {
+            $espace = $app->invitations()->revokeBySite($cleId, $adminId);
+            $app->adminLog()->record($adminId, 'invitation_revoke', 'invitation', $cleId, ['workspaceId' => $espace]);
+        });
+        return ['revoked' => true];
     }, $admin);
 
     $r->get('/admin/workspace-requests', static function (Request $req, App $app) use ($entierRequete): array {

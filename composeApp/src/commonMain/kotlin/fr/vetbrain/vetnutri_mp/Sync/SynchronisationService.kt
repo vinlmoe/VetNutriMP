@@ -30,6 +30,26 @@ interface SynchronisationService {
     suspend fun connecter(email: String, motDePasse: String, codeTotp: String? = null): ResultatConnexion
     suspend fun rechargerEspaces(): List<EspaceApi>
 
+    /** Fournisseurs d'identité proposés par le serveur (« Continuer avec Google / Apple »). */
+    suspend fun fournisseursExternes(): List<String> = emptyList()
+
+    /**
+     * Commence une connexion par Google ou Apple : adresse à ouvrir dans le navigateur du système
+     * et code de contrôle à montrer ; null si c'est impossible (raison dans [etat]).
+     */
+    suspend fun commencerConnexionExterne(fournisseur: String): fr.vetbrain.vetnutri_mp.Compte.DemandeConnexionExterne? = null
+
+    /**
+     * Essaie de terminer la connexion [demande] : [ResultatConnexionExterne.EnAttente] tant que
+     * le navigateur n'a pas fini ; [codeTotp] et [inscription] si le serveur les a demandés.
+     */
+    suspend fun terminerConnexionExterne(
+            demande: fr.vetbrain.vetnutri_mp.Compte.DemandeConnexionExterne,
+            codeTotp: String? = null,
+            inscription: fr.vetbrain.vetnutri_mp.Compte.InscriptionExterne? = null
+    ): fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne =
+            fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne.Erreur("Connexion externe indisponible.", definitive = true)
+
     /** Nombre de lignes de l'appareil par table, montré avant le premier envoi. */
     suspend fun apercuEnvoiInitial(): ApercuEnvoiInitial
 
@@ -147,6 +167,9 @@ interface SynchronisationService {
 
     /** Coordonnées et logo des espaces (en-tête des comptes rendus et ordonnances) ; null sans session. */
     suspend fun identiteEspaces(): fr.vetbrain.vetnutri_mp.Compte.ServiceIdentiteEspace? = null
+
+    /** Annonces du site (maintenance, nouveauté) ; null sans session : une application sans compte n'appelle jamais le serveur. */
+    suspend fun annonces(): fr.vetbrain.vetnutri_mp.Compte.ServiceAnnonces? = null
 }
 
 /** Lignes de l'appareil par table synchronisée (seulement les tables non vides). */

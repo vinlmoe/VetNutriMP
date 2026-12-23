@@ -158,6 +158,30 @@ fréquents, carte limitée à une combinaison) : moteur pur `Data/SyntheseExplor
 ViewModel après chaque calcul. Écran : configuration repliable à gauche, résultats en onglets Carte /
 Combinaisons / Courbes ; sous 600 dp, onglets Configuration / Résultats.
 
+### Fabrication d'un aliment complet (exploration multiration)
+Second mode de `Screen.MultiRation` (« Fabriquer un aliment complet »). Modèle, sources et limites :
+`docs/FABRICATION_ALIMENT_COMPLET.tex` (à tenir à jour avec les constantes). Moteurs purs : `Data/ProcedeThermique.kt`
+(étapes, température du produit en retard du premier ordre, F0 et P70, cinétiques D / z / perte d'extrusion, procédés
+types, bilan de matière), `Data/FormulationAliment.kt` (seuils pour 1000 kcal, le plus exigeant de la grille ; programme
+linéaire à écarts pénalisés, minimums et maximums avant les optimums ; un seuil hors de portée de tout mélange est
+retiré et signalé), `Data/FabricationAliment.kt` (`FabricantAliment.fabriquer` : point fixe sur l'énergie, produit fini,
+conformité, avis `fabrication.avis.<cle>`). `FabricationAlimentViewModel`, vues `View/Fabrication*.kt`. Fabrication
+enregistrée : `Data/FabricationEnregistree.kt`, dans `MULTI_RATION_EXPLORATIONS` (`FabricationJson.estFabrication`).
+**Publications** : `Data/SourcesThermiques.kt` relie chaque constante de `CinetiqueNutriment.PAR_DEFAUT` à sa publication
+(`fabrication.source.<cle>` = ce qu'elle dit, `LectureSource` = ce qui en a été lu). Une constante changée ou ajoutée :
+corriger l'appui, le texte et le document ; ne jamais deviner une donnée bibliographique (champ vide). Une valeur
+modifiée par l'utilisateur perd sa source ; il cite une référence de la bibliographie (`biblioRefId`).
+**Pertes saisies** : `CinetiqueNutriment.mode` (`ModePerte` : `CALCULEE`, `TOTALE` répartie comme le calcul, `PAR_ETAPE` par
+identifiant d'étape) ; `retentions` et `courbeRetention` finissent sur la valeur saisie ; `perteModifiable` exclut eau,
+énergie, rapports et sommes. Éditeur commun `View/FabricationPertesView.EditeurPerte` (réglages et crayon des résultats,
+`appliquerPerte`). Étape retirée ou procédé changé : ses pertes saisies partent (`qualifier`).
+**Export du produit fini** : `ViewModel/ExportAlimentFini.kt` (`FormatAlimentFini` : JSON `ApiEnvelope` réimportable, CSV
+d'`AlimentExcelService`, PDF `DocumentType.FICHE_ALIMENT`), préparé par `preparerExport` sans écrire dans la base ; même
+identifiant d'un export à l'autre. La fiche dit toujours les seuils non respectés et les teneurs partielles.
+`Utils/LinearProgrammingSolver` est partagé avec `RationConstraintAdjuster` : pas de Big-M, tableau recalculé tous les
+40 pivots. Tests : `ProcedeThermiqueTest`, `FabricationAlimentTest`, `FabricationEnregistreeTest`,
+`SourcesThermiquesTest`, `FabricationAlimentViewModelTest`, `LinearProgrammingSolverTest`.
+
 ### Notation d'examen (analyses croisées)
 `CrossConsultationGradingView` + `ExamGradingViewModel` : étapes Copies / Analyse / Barème / Notes (en-tête
 fixe). Moteur pur `Data/NotationExamen.kt` : `criteresBareme`/`pointsBareme` (seuls les critères actifs **et**
@@ -165,7 +189,11 @@ configurés comptent), `noteAutomatique` (plafonnée, ou proportionnelle si `not
 `statistiquesNotes` (réussite par critère), `identifiantsCopies` (clé `studentId` unique par copie : la table
 `EXAM_GRADES` a pour clé examen + exercice + studentId). La densité énergétique des copies est en kcal/g.
 Copies : lot de JSON (`openJsonFilesContent`, expect ; le desktop accepte un dossier ; `preparerCopieJson`
-rattache à l'examen les copies sans identifiant ; `importerLotJson`) ou CSV Moodle de liens jsonbin.
+rattache à l'examen les copies sans identifiant ; `importerLotJson`) ou CSV Moodle de liens jsonbin. Ces
+copies, et celles d'un dossier de notation, s'importent par `ExportImportRepository.importerSansReecrireLesFiches` :
+aliments, référentiels, équations et bibliographie déjà dans la base sont retirés du fichier (cités, jamais
+réécrits), conseils, recettes et rations isolées ne sont pas repris. Ne jamais passer le fichier d'un tiers à
+`importAll` directement.
 « Voir la copie » : `AnimalDetailViewModel.openAnimalReadOnly` (`lectureSeule` ; toutes les écritures passent
 par `ecritureAutorisee()`, ignorées sans message en lecture seule ; le bouton Retour de la fiche, libellé
 « Retour à la notation », revient via `detailReturnScreen = CrossAnalysisGrading`). L'état de l'écran
@@ -243,6 +271,27 @@ virtuelle et en lecture seule) et la consultation d'analyse `consultationAnalyse
 poids, référentiel, K du groupe), pour réutiliser l'analyse de ration existante. Moteur pur dans
 `Data/Troupeau.kt` (`facteursRepartitionTroupeau`, `AnalyseurTroupeau`).
 
+### Saisies jamais perdues en silence
+Étude et suivi : `docs/ETUDE_ERGONOMIE_PARCOURS_2026-12-22.tex`. L'éditeur de consultation s'enregistre lui-même
+en quittant l'écran (`shouldAutoSave`, faux seulement après un enregistrement réel ou un abandon confirmé) : ne pas
+enregistrer aussi `selectedConsultation` depuis la fiche, elle écraserait la saisie. Quantité tapée d'un aliment :
+`View/AnalNut/SaisieQuantite`, validée quand on passe à autre chose (pas à la perte du focus). Duplication d'une
+consultation : `ConsultationEv.dupliquer` (`Data/DuplicationConsultation.kt`) ; un champ ajouté qui cite une ration y
+est traduit. Création d'un animal : validation dans `CreateAnimalViewModel` (nom obligatoire, date facultative).
+Paramètres s'ouvre par `AppNavController.ouvrirParametres()` (son retour ramène à l'écran d'origine).
+- **Brouillon** : une consultation incomplète s'enregistre toujours (coche, flèche, menu : `enregistrerEtQuitter`) ;
+  seul « Abandonner », confirmé, perd la saisie ; une nouvelle consultation sans saisie n'est pas créée. Ce qui
+  manque : `ConsultationEv.manques` (`Data/EtatConsultation.kt`, calcul pur), montré « À compléter » dans la liste.
+- **Annuler** : tout geste qui retire ou recalcule des aliments passe par `AnimalDetailViewModel.proposerAnnulation`
+  (`Data/AnnulationRation.kt` : ne défait que ce geste, garde les changements faits depuis).
+- **Consultation de suivi** : `ConsultationEv.consultationDeSuivi` (reprend objectif, référentiels, K et rations ; vide
+  les mesures du jour). Un champ de mesure ajouté à la consultation s'y vide aussi.
+- **Énergie d'abord** : hors de 80 à 120 % du besoin (`energieLoinDuBesoin`), `BandeauEnergie` et alertes estompées
+  (`alertesAttenuees`), jamais masquées.
+- Champ qui ouvre une liste : `Components/ChampListe` ; actions rares ou dangereuses d'une ligne :
+  `Components/MenuActions`. Sous 600 dp, commandes de 48 dp. Tests : `SaisieConsultationRationTest`,
+  `EtatConsultationTest`, `AnnulationRationTest`.
+
 ### Races (catalogue hors ligne)
 `Data/CatalogueRaces.kt` + `Data/CatalogueRacesDonnees.kt` (une ligne `fr|en|zh|synonymes;…` par race,
 chiens FCI et chats LOOF) : suggestions du champ race via `Components/ChampRace` (création, modification,
@@ -254,6 +303,12 @@ dans la langue courante si `CatalogueRaces.trouver` la reconnaît (nom dans une 
 propre à une seule race), sinon telle quelle. Liste, fiche, troupeau, comptes rendus, valeur initiale des champs
 de modification (le texte enregistré ne change que si l'utilisateur modifie la race) ; la recherche de la liste
 compare aussi les trois noms. Les JSON partagés et les noms issus de `RaceCodeMapper` en profitent sans conversion.
+
+### Références bibliographiques cliquables
+`Utils/LiensReference` (pur) trouve le DOI et les adresses `http(s)` d'une référence (à défaut, de sa fiche BibTeX).
+Afficher une référence complète par `Components/TexteReference` ; là où elle est coupée ou dans un champ :
+`IconeOuvrirReference`, `BoutonOuvrirReference`, `TexteOuvrantReference`. Ouvrir une page : `rememberOuvrirAdresse()`.
+Dans une liste de choix, le clic choisit la référence. Tests : `LiensReferenceTest`, `TexteReferenceTest`.
 
 ### Export des lignes du catalogue (serveur)
 `./gradlew :composeApp:exportCatalogRows` : outil JVM desktop `Outils/ExportLignesCatalogue.kt` qui importe
@@ -328,14 +383,19 @@ entrées `admin_log` visant le compte sans cible ; mot de passe et code TOTP si 
 `SynchronisationService.administration()` (null sans session). Écran `Screen.AdministrationSite`
 (`View/AdministrationSiteView.kt`, `AdministrationSiteViewModel`) : onglets Comptes (inscriptions à valider ou
 refuser, rôle, désactivation, réinitialisation du TOTP), Base partagée (propositions comparées à la fiche
-actuelle, décision avec la `rowVersion` relue ; changements en attente ; publication), Journal, Recherche (extraction de données anonymisées), Clés d'invitation.
+actuelle, décision avec la `rowVersion` relue ; changements en attente ; publication), Journal, Recherche (extraction de données anonymisées), Clés d'invitation, Serveur.
 Une proposition s'ouvre en pleine page (`View/RevuePropositionView.kt`) : toute la fiche proposée case par case,
 avant / après (`Data/RevueProposition`, moteur pur, construit de la comparaison du serveur et du contenu lu par
 `contenuProposition` = `GET /catalog/proposals/{id}`) ; chaque écart se retient, s'écarte ou se retouche, et
 `accepter` envoie la fiche décidée (`content`) dès qu'elle diffère de la proposition ; contenu illisible :
 comparaison seule, décision d'un bloc. Noms des colonnes : `fiche.colonne.<colonne>` (à défaut, le nom brut).
 Le serveur refuse (403) un compte non administrateur ou une session sans TOTP : `accesRefuse`, expliqué à
-l'écran. Non porté : création, nouvelle version directe et retrait d'une fiche partagée (`/admin/catalog/fiches`). Accès : bouton de « Mon compte » (`SectionMonCompte`), montré aux administrateurs,
+l'écran. **Correction directe d'une fiche partagée** : carte « Fiches de la base partagée » (`View/FichePartageeView.kt` ;
+`fichesPartagees` = `GET /admin/catalog/fiches?table=&q=`, 404 : carte masquée), fiche en pleine page dont chaque valeur se
+corrige (`RevueProposition.edition`, `CelluleRevue.editable` ; saisie au type de la colonne par `CodecLigne.saisie`) ;
+`enregistrerFiche` crée une nouvelle version, `retirerFiche` un retrait, publiés avec les changements en attente ; un
+changement déjà en attente : lecture seule. Non porté : création directe et ajout ou retrait d'une ligne enfant (passer par
+sa propre fiche, puis la proposition). Accès : bouton de « Mon compte » (`SectionMonCompte`), montré aux administrateurs,
 par `LocalOuvrirAdministrationSite` (fourni par `AppNavHost` autour de Paramètres). Double authentification :
 `ServiceCompte.securite()` (`EtatSecurite` : rôle, TOTP actif, session validée), `preparerTotp` (mot de passe →
 secret), `confirmerTotp` (code → codes de secours, montrés une seule fois ; `DialogueActivationTotp`). Le premier
@@ -353,6 +413,31 @@ date du relevé ; `csv(libelle)`), `ServiceAdministration.statistiques`, `Admini
 (`chargerStatistiques`, `choisirPeriodeStatistiques` ; serveur sans la route, 404 : `statistiquesIndisponibles`).
 Libellés : `libellePilotage` (commun à l'écran et au CSV, `admin.pilotage.…`). « Compte vu » = dernière connexion
 ou dernière requête d'une session. Tests : `AdministrationTest`, `server/tests/Integration/SiteStatisticsTest.php`.
+
+### Serveur, organisations existantes et fiche de compte (administration)
+Migration 0028 (`workspace_log`, `maintenance_runs` ; aucune table Room). Serveur : `Admin/ServerStatus`,
+`Admin/Organisations`, `Routes/admin_server.php`, `Routes/admin_organisations.php`. Client :
+`Administration/AdministrationServeur.kt` (modèles), vues `View/AdministrationServeurView.kt`.
+- **Onglet Serveur** (`OngletServeur`) : versions, migrations en attente (application avec un code TOTP frais),
+  tâche planifiée et purge, essai de courriel. Alertes `AlerteServeur` (`CODES` = `ServerStatus::alertes`, à changer
+  ensemble avec `admin.serveur.alerte.<code>` et `MailTemplates::ALERTES`), aussi en tête du Pilotage. Ni secret,
+  ni chemin, ni nom d'hôte.
+- **Essai de restauration** (migration 0033, `restore_tests`) : noté par un administrateur (`POST
+  /admin/server/restore-test`, `noterEssaiRestauration`, carte de l'onglet Serveur) ; alerte `restore_test_due` après
+  180 jours ou jamais fait, jointe au résumé quotidien sans le déclencher. Le site ne teste rien lui-même.
+- **Résumé quotidien** (migration 0029, `Admin/AdminDigest`, appelé par `bin/cron.php` après la purge) : un courriel
+  par jour et par administrateur, après 7 h à Paris, seulement si une décision attend ou si le serveur alerte
+  (`single_admin` et les changements à publier ne suffisent pas) ; des nombres et des anciennetés, jamais un nom.
+  Réglage du compte (`users.admin_digest`) dans la carte « Courriels » : `EtatServeur.digest`, null sur un serveur
+  antérieur. Tests : `server/tests/Integration/AdminDigestTest.php`.
+- **Onglet Organisations** : organisations existantes (`OrganisationsExistantes`, celles sans responsable actif en
+  tête) ou demandes de création. Ajouter un compte par son adresse, changer un rôle, retirer : jamais soi-même,
+  jamais un espace personnel, aucune donnée de l'espace lue ; journalisé des deux côtés, courriel aux responsables.
+- **Comptes** : filtre « Tous », fiche d'un compte (`DialogueFicheCompte` : organisations, sessions à fermer,
+  historique) ; **Clés** : révocation ; **Journal** : noms relus par le serveur (`adminName`, `targetName`,
+  `workspaceName`), jamais enregistrés.
+Serveur antérieur (404) : `serveur` et `organisations` null, ces commandes sont masquées. Tests : `AdministrationTest`
+(chaque code du serveur a son libellé), `server/tests/Integration/OrganisationsAdminTest.php`.
 
 ### Extraction pour la recherche (administration)
 Onglet « Recherche » de l'administration du site (`View/ExportRechercheView.kt`, `OngletRecherche`) : formulaire
@@ -393,13 +478,52 @@ puis oublié. Textes `admin.extraction.…` (`admin.recherche.…` = champ de re
   vétérinaire par ce changement de rôle) ; `RoleEspace.cleLibelle` : le rôle `veterinaire` se lit « enseignant »
   dans une école. On ne change pas son propre rôle ici.
 - **Section Organisation** (`View/OrganisationView.kt`, icône de la liste des animaux, même `Screen.ExamensEnLigne`) :
-  un compte membre d'une clinique (`TypesOrganisation.aUneClinique`) a l'icône « Organisation » et la gestion
-  de ses cliniques en pleine page (`OrganisationsEnPage`, `GestionEspace` partagé avec la fenêtre de « Mon compte »,
-  choix en tête s'il y en a plusieurs) ; onglet « Examens » en plus pour une école ou un étudiant inscrit
-  (`avecExamens`). Sans clinique : l'écran des examens, comme avant. Le responsable renomme l'espace (`PATCH /workspaces/{id}`) ;
+  gestion en pleine page des cliniques et des écoles du compte (`OrganisationsEnPage`, `GestionEspace` partagé avec
+  la fenêtre de « Mon compte », choix en tête s'il y en a plusieurs) et onglet « Examens » pour l'enseignement
+  (`avecExamens`). Membre d'une école sans clinique : examens d'abord, « Établissement » en second onglet ; sans
+  espace partagé (étudiant inscrit) : l'écran des examens seul. Un responsable a des sections (`SectionEspace`) : vue
+  d'ensemble, membres, invitations (clé à transmettre ou envoyée à une adresse), étudiants (école), nom et en-tête,
+  journal ; un autre membre ne voit que les membres. Vue d'ensemble et journal masqués sur un serveur antérieur (404).
+  « Rejoindre une organisation » (`FormulaireRejoindre`, Mon compte) : clé reçue par un compte existant. Une action
+  journalisée ajoutée côté serveur a son libellé `membres.journal.action.<action>`.
+  Le responsable renomme l'espace (`PATCH /workspaces/{id}`) ;
   tout membre peut le quitter, sauf l'espace utilisé (ouvert dans la page ou associé à l'appareil : refus sur le
-  poste) ; le serveur refuse le départ du dernier responsable. Après l'un ou l'autre : `rechargerEspaces()`. Tests : `Compte/MembresEspaceTest`.
-- **Recherche** : `ChampRechercheAdmin` filtre la liste chargée de chaque onglet de l'administration par
+  poste) ; le serveur refuse le départ du dernier responsable. Après l'un ou l'autre : `rechargerEspaces()`. Tests : `Compte/MembresEspaceTest`,
+  `server/tests/Integration/GestionEspaceTest.php`.
+- **Inviter une promotion** (école, responsable ; migration 0029, `Workspace/ClassInvitations`) : liste collée ou CSV
+  (`Compte/ListeCourriels`, tout séparateur, noms ignorés), envoyée par parties de `ApercuEspace.classInviteSize`
+  adresses (0 : serveur antérieur, bouton masqué) ; clé `etudiant` personnelle par adresse, jamais un autre rôle,
+  adresses jamais conservées, bilan par état (`EtatInvitation`, libellés `membres.promotion.bilan.<état>`), ce qui
+  reste à faire gardé dans la liste. Les clés d'un envoi (`invitation_keys.batch_id`) sont **une seule** entrée
+  partout (`InvitationService::LISTE`, `CleInvitation.batch`), révoquée d'un bloc. Tests : `MembresEspaceTest`,
+  `server/tests/Integration/ClassInvitationsTest.php`.
+- **Groupes d'étudiants** (école ; migration 0030, `Exam/StudentGroups`) : une année, un TD. Le responsable les gère dans
+  la section « Étudiants » (`View/EspaceSecuriteEtudiants.kt`, `SectionEtudiants` : filtre par groupe, sélection de ce
+  qui est affiché, désinscription d'une promotion en une fois). Une clé `etudiant` peut inscrire dans un groupe
+  (`groupId`). Examen réservé : `groupRestricted` / `groupIds` ; `SaisieExamen.groupIds` null = inchangé, vide = toute
+  l'école (`groupesAEnvoyer`) ; un groupe supprimé ne rouvre jamais l'examen aux autres.
+- **Sécurité et fermeture d'une organisation** (responsable ; migration 0031, `Workspace/WorkspaceClosure`,
+  `WorkspaceExport`) : section `SectionEspace.SECURITE`. Double authentification exigée des membres après 7 jours
+  (`totpRequiredFrom`, 403 `workspace_totp_required` ; toujours possible de partir ; les étudiants ne sont pas
+  concernés), export JSON de tout l'espace (sans les copies), fermeture : effacement 30 jours après la demande par la
+  tâche planifiée, annulable, jamais sans un rappel d'au moins 6 jours (échéance repoussée), responsables retirés depuis
+  30 jours prévenus, 5 demandes par jour ; une organisation dont on a retiré des membres ou des étudiants depuis moins de
+  30 jours ne part pas avec le compte de son responsable (409 `organisation_to_close`) ; mêmes garanties que la suppression d'un compte ; un obstacle garde l'espace (alerte
+  `closure_blocked`). Exporter, fermer et lever l'exigence redemandent le mot de passe (`ActionProtegee`,
+  `confirmerIdentite` ; code seulement si le serveur répond `totp_required`). `closingAt` est montré à tous les membres,
+  dans le bandeau et aux étudiants. Serveur antérieur : `totpGraceDays` absent, section masquée. Tests :
+  `MembresEspaceTest`, `WorkspaceClosureTest`, `StudentGroupsTest`.
+- **Transmettre une organisation** (`WorkspaceService::transfer`, `POST /workspaces/{id}/transfer`, même section) : un
+  membre devient responsable et le compte prend un autre rôle ou part (`RoleEspace.DEPART`), en une transaction, mot de
+  passe redemandé (`ActionProtegee.TRANSMETTRE`, `demanderTransmission`) ; partir de l'espace utilisé est refusé sur le
+  poste. Journal `workspace_transfer`, courriel au nouveau responsable et aux autres responsables.
+- **Archive des copies** (`Examens/ArchiveCopies`, sans route nouvelle) : « Télécharger les copies » d'un examen
+  (`ExamensEnLigneViewModel.telechargerCopies`) : un JSON par copie et `copies.csv` (`Utils/Csv`) dans un ZIP.
+- **Annonces du site** (migration 0032, `Admin/SiteNotices`) : écrites dans l'onglet Serveur (`CarteAnnonces`), servies
+  **publiquement** par `GET /notices` pendant leur période ; texte brut, français obligatoire. Client :
+  `Compte/AnnoncesSite.kt`, `AnnoncesViewModel` (relu toutes les 15 min), `View/BandeauAnnonces.kt` en tête
+  d'`AppPrincipale` et texte d'information de la connexion web. Tests : `SiteNoticesTest`, `MembresEspaceTest`.
+- **Recherche** : `ChampRechercheAdmin` filtre la liste chargée de chaque onglet de l'administration (sauf Pilotage et Serveur) par
   `Recherche.correspond` (aucun appel au serveur).
 - **Bouton de compte** (`Components/BoutonCompte`, barre du haut de la liste des animaux) : icône discrète qui
   ouvre la connexion (applications : `SyncViewModel`) ou, connecté, espace, synchronisation et déconnexion ; en
@@ -418,6 +542,46 @@ puis oublié. Textes `admin.extraction.…` (`admin.recherche.…` = champ de re
   (migration 0016, `sessions.persistent` ; `SessionManager` : 30 jours sans usage, 90 au plus ; second facteur
   valable 12 h seulement, après quoi l'administration redemande une connexion ; refusée à toute requête qui porte
   l'en-tête `Origin`, donc à une page web). Tests : `SessionManagerTest`, `AuthConnexionTest`.
+
+### Connexion avec Google ou Apple
+OpenID Connect sans secret client (serveur `Auth/External/`, migration 0026 : `user_identities`,
+`external_logins` ; routes `/auth/external/*`, configuration `external_login.<google|apple>.client_id` ;
+détails dans `server/README.md`, « Connexion avec un compte Google ou Apple »). Jeton d'identité RS256
+vérifié par `IdTokenVerifier` (JWKS, émetteur, audience, nonce) ; la route de retour (`formPost` de
+`Router`) est la seule qui admet un formulaire posté depuis un autre site. Compte retrouvé par l'identité
+liée, sinon relié par l'adresse vérifiée (compte confirmé ; pour Google, seulement une adresse que Google
+garantit : `gmail.com` ou domaine `hd`, `ExternalLogins::adresseGarantie`), sinon `registration_required` puis
+formulaire (nom, type, école d'un enseignant, conditions) ; la double authentification reste exigée. Clés JWKS
+gardées dans `server/var/jwks` (jamais le dossier temporaire partagé ; fichier vérifié avant lecture). Une
+identité se délie par `POST /account/identities/unlink` (mot de passe) et à la réinitialisation du mot de passe.
+Client : `Compte/ConnexionExterne.kt` (corps de `complete`, `resultat(ApiException)` qui lit
+`ApiException.corps`, code de contrôle calculé comme `ExternalLogins::codeDeControle`). Web : liens
+« Continuer avec … » du formulaire `#connexion` (`EtatFormulaireConnexion.adresseGoogle/Apple`), retour
+`#externe=<ticket>` lu par `main` puis effacé de l'adresse, `SessionWebViewModel.terminerConnexionExterne`
+(état `ConnexionExterne`). Applications : `SynchronisationService.commencerConnexionExterne` /
+`terminerConnexionExterne` (`SyncManager`, secret « handoff », session durable), `SyncViewModel`
+(attente toutes les 2 s, 10 min au plus), vue `View/ConnexionExterneComponents.kt`
+(`ConnexionExterneApplication`, dans Paramètres et le bouton de compte). La page de confirmation du navigateur
+fait **saisir** le code de contrôle montré par l'application (5 essais, `external_logins.code_attempts`) : un
+lien reçu d'un tiers ne suffit pas à lui ouvrir une session. Tests :
+`Compte/ConnexionExterneTest`, `server/tests/Integration/ConnexionExterneTest.php`.
+
+### Téléchargement des applications et connexion par le navigateur
+- **Téléchargement** : page publique `/telecharger` (`server/public/telecharger.html` et `.js`, sans compte, fr/en/zh,
+  appareil du visiteur en premier), liée depuis le formulaire de connexion web et `LiensLegaux` (version web :
+  `LocalModeEnLigne`), adresse `PagesLegales.telechargement`. Adresses par `GET /downloads` (configuration
+  `downloads.*`) : GitHub, App Store et Google Play par défaut ; `null` dans la configuration masque un lien.
+- **Guide d'utilisation** : `siteWeb` copie les deux PDF de `docs/guide_utilisateur/` (`/guide-utilisateur.pdf`,
+  `/user-guide.pdf` hors français, `PagesLegales.guide`) ; liens : formulaire de connexion web, `LiensLegaux` (version
+  web) et `/telecharger`. Recompiler le guide suffit à mettre le site à jour à la construction suivante.
+- **« Se connecter avec le navigateur »** (applications installées, sans migration) : fournisseur `vetnutri`
+  (`ExternalLogins::SITE`, `FournisseursIdentite.NAVIGATEUR`) dans la table `external_logins`, même mécanisme que
+  Google / Apple (secret « handoff », code de contrôle, 10 minutes, 5 essais, usage unique). L'application ouvre
+  `/connecter-application#h=<empreinte>` ; la personne s'y connecte (gestionnaire de mots de passe du navigateur),
+  **saisit** le code affiché par l'application (`POST /auth/app-link`, session et CSRF) et reçoit un courriel. Second
+  facteur : repris de la session du navigateur, redemandé à un administrateur. Serveur antérieur (`appLink` absent) :
+  bouton masqué. `BoutonsConnexionExterne(avantLeFormulaire = true)` : au-dessus du formulaire dans une application.
+  Tests : `ConnexionExterneTest` (serveur et client).
 
 ### Défi anti-robot de l'inscription et plafond de requêtes
 - **Défi de l'inscription** (pas d'énigme visuelle : un programme les résout mieux qu'une personne) : preuve de
@@ -451,7 +615,10 @@ domaine de la liste ou d'un sous-domaine (`etu.vetagro-sup.fr` pour `vetagro-sup
 refusées (`OUVERTS`). Rattachement (migration 0023, `rattacher`) : un domaine peut faire entrer le compte dans un
 cabinet ou une école ; dans une école, un compte « étudiant » est **inscrit** (`SchoolStudents`, jamais membre), les
 autres deviennent membres avec `member_role` (vétérinaire, assistant, lecture ; jamais responsable ; null dans une
-école : étudiants seulement) ; un refus n'empêche pas la validation. Routes `/admin/auto-domains` (GET {domains,
+école : étudiants seulement) ; un refus n'empêche pas la validation. Exception (audit du 20 décembre) : un compte
+non étudiant d'un domaine rattaché à une **école** avec un rôle de membre n'est jamais activé seul
+(`AutoValidatedDomains::membreDEcole` → `pending_admin`) : il lirait les copies et les notes ; le rattachement se
+fait quand un administrateur le valide (`UserRepository::activate`, journal `user_domain_attach`). Routes `/admin/auto-domains` (GET {domains,
 organisations}, POST {domain, note, workspaceId, memberRole}, DELETE `/{domain}`) ; client
 `ServiceAdministration.domainesValides` / `ajouterDomaineValide` / `retirerDomaineValide`, carte repliable en tête
 de l'onglet Comptes (`CarteDomainesValides`, masquée sur un serveur sans la route). Tests :
@@ -474,7 +641,11 @@ dans `SignupScreening::POIDS`, cas dans `SignupScreeningTest`, libellé dans les
   administrateur décide (`/admin/profession-requests`, `POST /admin/accounts/{id}/profession {accept}`, courriel,
   journal `profession_accept` / `profession_refuse`). Un enseignant déclare son école : obligatoire à
   l'inscription (`school`, 422 sinon) et pour demander ce type ; il ne peut pas l'effacer. L'adresse de connexion
-  ne se modifie pas. Client : `ProfilCompte`, `ServiceCompte.profil` / `modifierProfil`, `DialogueProfil` dans
+  se change par confirmation (migration 0033, `User/EmailChanges` : `POST` / `DELETE /account/email`, lien de 24 h vers
+  `public/confirmer-changement.html`, `POST /auth/confirm-email-change` ; mot de passe et code redemandés, même réponse si
+  l'adresse est prise, ancienne adresse prévenue, toutes les sessions fermées). Client : `ServiceCompte.changerAdresse`,
+  `ProfilCompte.emailChange` / `emailModifiable` (clé `emailChange` absente : serveur antérieur, bouton masqué),
+  `DialogueAdresse`. Client du profil : `ProfilCompte`, `ServiceCompte.profil` / `modifierProfil`, `DialogueProfil` dans
   « Mon compte », cartes en tête de l'onglet Comptes de l'administration. Tests : `AdministrationTest`,
   `server/tests/Integration/ProfilTest.php`.
 - **Auteur d'une consultation** : le serveur pose `created_by` / `updated_by` à chaque écriture synchronisée ;
@@ -497,7 +668,11 @@ jamais modifiée par le destinataire (il commente, ou duplique). Trois façons :
 - **boîte de dépôt** : lien permanent d'un compte (`…#depot=<jeton>`, relisible par son propriétaire) ; l'étudiant
   le colle dans le dialogue d'envoi et l'enseignant reçoit le cas sans échange de lien. Il ne sert qu'à déposer.
 Le lien d'un cas (`…#cas=<jeton>`, montré une seule fois, seule son empreinte est gardée) ne périme pas, sauf
-« 30 jours » coché. Serveur : migrations 0015, 0017 et 0020 (`shared_cases`, `shared_case_access`,
+« 30 jours » coché. Ouvert dans le navigateur, il est retiré de l'adresse par `main` et proposé une fois dans le
+champ de l'écran des cas (`Cas/ServiceCas.kt`, `LienRecuParLAdresse`). Plafonds du serveur : 64 Mo de cas par
+compte (`SharedCases::MAX_OCTETS_PAR_COMPTE`), 5 cas par jour vers un même destinataire, une invitation par
+adresse et par jour, un seul courriel « avis rendu » par cas et par destinataire. La liste des cas ne lit
+jamais `content_enc` (`SharedCases::colonnes`, contenu par `contenu($id)`). Serveur : migrations 0015, 0017 et 0020 (`shared_cases`, `shared_case_access`,
 `shared_case_comments`, `shared_case_dropboxes` ; titre, contenu, commentaires et jeton de boîte chiffrés par la
 clé du site ; aucune table Room), `Cases/SharedCases`, `Routes/cases.php` (`/cases`, `/cases/open`, `/cases/{id}`,
 `…/content`, `…/revoke`, `…/comments`, `…/resolve`, `/case-dropboxes`, `…/check`). Un tiers reçoit 404 comme
@@ -605,7 +780,8 @@ sont jamais montrés. Tests : `CasTest.lesAuteursDesConsultationsVoyagentAvecLeC
 `DialogueAdaptatif` (zone qui défile, boutons fixes, plein écran sous 600 dp) ; titre proposé (`titreProposeDuCas` :
 espèce et motif de la dernière consultation, « Retour : … » pour un retour) ; retour de référé choisi d'office depuis
 un duplicata, sinon replié ; anonymisation décochée d'office pour un retour. `anonymiserAnimal` efface les noms de
-**tous** les textes de la fiche (parcours du JSON, sauf identifiants et dates : `cleNonTexte`). Duplicata nommé
+**tous** les textes de la fiche (parcours du JSON, sauf identifiants et dates : `cleNonTexte` ; `name` n'est
+écarté qu'à la racine de l'animal, le nom d'une ration est donc nettoyé). Duplicata nommé
 d'après le titre du cas (`preparerCasRecu(titreDuCas)`) puis ouvert ; `duplicatasDesCas` → « Ouvrir mon duplicata ».
 Cas clos : gardé dans la liste du destinataire (pastille « Clos par l'auteur », rien à ouvrir) ; `readers` ne compte
 que les lectures ; `viaEmail` distingue un cas reçu par adresse. Lecture seule : toutes les écritures de rations
@@ -747,7 +923,9 @@ compilé en wasmJs : `compileTestKotlinWasmJs`).
   identique (import d'une copie qui cite l'aliment) ne part pas, une valeur différente est refusée sur le
   poste. Navigateur (`wasmJsMain/Utils/Navigateur.kt`, appelés par `main`) : `corrigerSelectionDesChamps`
   (Compose suppose un seul nœud texte dans le champ caché : « There is no child at offset » bloquait la
-  saisie) et `noterErreursDejaSignalees` (refus déjà montrés par `UserErrorDialog` : avertissement en console,
+  saisie), `garderLaFrappeRapide` (appareil lent : Compose réécrivait le champ caché avec un état en retard, une lettre
+  tapée entre-temps finissait en bout de champ, mot de passe compris ; réécriture différée tant qu'une touche attend, à
+  revérifier à chaque mise à jour de Compose en ralentissant le processeur) et `noterErreursDejaSignalees` (refus déjà montrés par `UserErrorDialog` : avertissement en console,
   pas d'erreur non interceptée). Écrans masqués en ligne (`LocalModeEnLigne`) : import par DOI, CSV Moodle.
 - Réponse perdue : le renvoi porte les mêmes identifiants, le serveur répond « inchangé » (pas de doublon)
   et le magasin relit l'espace avant l'envoi suivant.
@@ -815,6 +993,9 @@ Rapport et suivi des corrections : `docs/AUDIT_SECURITE_WEB_2026-12-14.tex`.
 - Tout `catch (e: Exception)` / `catch (e: Throwable)` commence par `e.rethrowIfCancellation()` :
   sinon l'annulation d'une coroutine est avalée et la tâche continue sur un écran fermé.
 - Pas de `catch` vide : journaliser au minimum avec `AppLog.d`.
+- Une équation reçue (fichier, cas, copie) est bornée : `MathParser.LONGUEUR_MAX` (2 000 caractères) et
+  `PROFONDEUR_MAX` (64 niveaux), sinon `MathParserException` (plus de débordement de pile). Test :
+  `MathParserLimitesTest`.
 - Pas de `!!` sur une donnée lue **après** un clic ou une attente asynchrone (sélection, état
   d'écran) : elle a pu changer. Utiliser `valeur.orUserError("aucune ration n'est sélectionnée") ?: return@launch`
   (`Utils/UserErrors`) : l'utilisateur voit « Action impossible : … » dans `UserErrorDialog`
@@ -832,12 +1013,27 @@ du bundle iOS (`iosApp/iosApp/` : données et `strings_fr/en/zh.json`) sont rafr
 si elles divergent : après modification d'une source, lancer `./gradlew :composeApp:syncInitialDataIos`
 et commiter les copies.
 
+### Sauvegarde automatique et exports
+`BackupService` ne refait la sauvegarde périodique que si `temoinDeChangement` a bougé : compteur des écritures
+suivi par Room dans `App.kt` (localMain, `invalidationTracker.createFlow` sur les tables de données sauf
+`NUTRIENT_VALUES`), passé par `OptionsApplication.temoinChangementsBase` ; null : sauvegarde à chaque passage.
+`ExportImportRepository.buildEnvelopeWithSelection` filtre les animaux **avant** de charger leurs consultations
+et lit les aliments d'une sélection par `getFoodsByUuids` ; pour de simples identifiants, `FoodRepository.getAllFoodIds()`
+(jamais `getAllFoods().map { it.uuid }`).
+
 ### ViewModels
 Tous héritent de `androidx.lifecycle.ViewModel` et sont créés par `rememberViewModel(clés) { … }`
 (`ViewModel/RememberViewModel.kt`) : un `ViewModelStore` par clé, vidé quand la clé change ou que
 l'appelant quitte la composition, ce qui appelle `onCleared()`. Pas de `clear()` public à appeler
 à la main ; un scope propre (dispatcher injecté pour les tests) s'annule dans `onCleared()`.
 Exceptions : `ConseilsViewModel` et `LegacyMigrationViewModel` reçoivent un scope de composition.
+
+### Import CSV des aliments
+Paramètres > Excel (`ExcelImportExportSection`) : le choix du fichier ne fait que lire
+(`ExcelFoodService.previewCsvImport` : nouveaux, déjà dans la base) ; seul « Confirmer l'import » écrit, une fois
+(une ligne sans UUID crée un aliment à chaque écriture). Colonne de nutriment : `AlimentExcelRow.getNutrientFromLabel`,
+libellé exact avant `NutrientResolver` (qui prend RETINOL pour VITA). Une valeur qui n'est pas un nombre (« 12 % »,
+« < 0,1 ») est ignorée et signalée, un message par colonne. Tests : `AlimentExcelServiceTest`, `ImportExcelAlimentsTest`.
 
 ### Préférences
 Une seule instance de `PreferencesRepository` (celle d'`AppContainer`). Les vues lisent
@@ -877,6 +1073,15 @@ Room, régénérer et commiter. Tests : `cd server && composer install && vendor
 voir `server/README.md`).
 
 ---
+
+### Serveur : coût par requête (audit du 20 décembre)
+Rapport et suivi : `docs/AUDIT_SECURITE_EFFICACITE_2026-12-20.tex`. `Database` garde les requêtes préparées de
+`fetchOne` / `fetchAll` / `fetchValue` / `execute` / `insert` (pas de `run()` ni de `stream()`, dont l'appelant
+parcourt le curseur) ; `last_seen_at` d'une session s'écrit au plus une fois par minute ; `SyncService::pull` ne
+lit aucune table quand `since` vaut la révision courante ; agrégats du pilotage gardés dans `var/cache`
+(`admin.stats_cache_seconds`, files d'attente toujours relues) ; rattrapage des lignes supprimées une fois par
+jour (`maintenance.scrub_interval_hours`) ; `GET /catalog/nutrient-values` porte un ETag de version. Coordonnées
+d'un espace : objet plat de textes (30 clés au plus). Tests : `DurcissementAuditTest`.
 
 ## Ajouter un type de nutriment
 

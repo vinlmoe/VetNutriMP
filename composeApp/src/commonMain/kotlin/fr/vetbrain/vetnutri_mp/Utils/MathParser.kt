@@ -8,9 +8,18 @@ import kotlin.math.*
  */
 class MathParser {
 
+    companion object {
+        /** Longueur maximale d'une expression, espaces retirés. */
+        const val LONGUEUR_MAX = 2000
+
+        /** Niveaux d'imbrication (parenthèses, signes, fonctions) admis. */
+        const val PROFONDEUR_MAX = 64
+    }
+
     private var variables: Map<String, Double> = emptyMap()
     private var position: Int = 0
     private var expression: String = ""
+    private var profondeur: Int = 0
 
     /**
      * Évalue une expression mathématique avec les variables fournies
@@ -27,9 +36,16 @@ class MathParser {
             if (value.isNaN() || value.isInfinite()) 0.0 else value 
         }
         this.position = 0
+        this.profondeur = 0
 
         if (expression.isEmpty()) {
             throw MathParserException("Expression vide")
+        }
+        // Une équation peut venir d'un fichier ou d'un cas reçu : ni longueur ni imbrication sans
+        // borne, sinon quelques milliers de parenthèses font déborder la pile (erreur qui n'est
+        // pas une Exception et arrêtait l'application).
+        if (expression.length > LONGUEUR_MAX) {
+            throw MathParserException("Expression trop longue (plus de $LONGUEUR_MAX caractères)")
         }
 
         val result = parseExpression()
@@ -198,6 +214,17 @@ class MathParser {
     }
 
     private fun parseBase(): Double {
+        if (++profondeur > PROFONDEUR_MAX) {
+            throw MathParserException("Expression trop imbriquée (plus de $PROFONDEUR_MAX niveaux)")
+        }
+        try {
+            return parseBaseSansCompte()
+        } finally {
+            profondeur--
+        }
+    }
+
+    private fun parseBaseSansCompte(): Double {
         // Gestion du signe unaire
         if (currentChar() == '-') {
             nextChar()

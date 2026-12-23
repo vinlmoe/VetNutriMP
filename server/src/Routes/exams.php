@@ -19,6 +19,12 @@ declare(strict_types=1);
  *   DELETE /workspaces/{id}/exams/{examId}/results/publish     dépublie
  *   GET    /workspaces/{id}/students                    étudiants inscrits (vétérinaire, responsable)
  *   DELETE /workspaces/{id}/students/{userId}           désinscrit un étudiant (responsable)
+ *   POST   /workspaces/{id}/students/remove {userIds}   désinscrit une promotion (responsable) → {removed}
+ *   GET    /workspaces/{id}/student-groups              groupes d'étudiants (vétérinaire, responsable)
+ *   POST   /workspaces/{id}/student-groups {name}       crée un groupe (responsable, comme les suivantes) → 201
+ *   PATCH  /workspaces/{id}/student-groups/{groupId} {name}
+ *   DELETE /workspaces/{id}/student-groups/{groupId}    409 si un examen non terminé lui est réservé
+ *   POST   /workspaces/{id}/student-groups/{groupId}/students {add?, remove?}   comptes ajoutés, retirés
  *
  * Étudiant (inscrit par une clé d'invitation « etudiant » ; aucun accès à l'espace de l'école) :
  *   GET    /student/schools                             écoles où le compte est inscrit
@@ -42,7 +48,7 @@ return static function (Router $r): void {
     /** @return array<string, mixed> champs de l'examen présents dans le corps */
     $saisie = static function (Request $req): array {
         $corps = $req->json();
-        return array_intersect_key($corps, array_flip(['examCode', 'exerciseCode', 'title', 'instructions', 'opensAt', 'closesAt', 'status']));
+        return array_intersect_key($corps, array_flip(['examCode', 'exerciseCode', 'title', 'instructions', 'opensAt', 'closesAt', 'status', 'groupIds']));
     };
 
     $r->get('/workspaces/{id}/exams', static function (Request $req, App $app): array {
@@ -107,12 +113,57 @@ return static function (Router $r): void {
 
     $r->get('/workspaces/{id}/students', static function (Request $req, App $app): array {
         $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::VETERINARIANS);
-        return ['students' => $app->schoolStudents()->studentsOf($membre->workspaceId)];
+        $groupes = $app->studentGroups()->byStudent($membre->workspaceId);
+        return ['students' => array_map(
+            static fn (array $e): array => $e + ['groupIds' => $groupes[$e['userId']] ?? []],
+            $app->schoolStudents()->studentsOf($membre->workspaceId)
+        )];
+    });
+
+    $r->post('/workspaces/{id}/students/remove', static function (Request $req, App $app): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
+        return $app->db()->transaction(static function () use ($app, $membre, $req): array {
+            $n = $app->schoolStudents()->removeMany($membre->workspaceId, $req->json()['userIds'] ?? null);
+            if ($n > 0) {
+                $app->workspaceLog()->record($membre->workspaceId, $membre->userId, 'student_unenroll', null, ['count' => $n]);
+            }
+            return ['removed' => $n];
+        });
+    });
+
+    $r->get('/workspaces/{id}/student-groups', static function (Request $req, App $app): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::VETERINARIANS);
+        return ['groups' => $app->studentGroups()->list($membre->workspaceId)];
+    });
+
+    $r->post('/workspaces/{id}/student-groups', static function (Request $req, App $app): Response {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
+        return Response::json($app->studentGroups()->create($membre->workspaceId, (string) $req->string('name', true, 200)), 201);
+    });
+
+    $r->patch('/workspaces/{id}/student-groups/{groupId}', static function (Request $req, App $app): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
+        return $app->studentGroups()->rename($membre->workspaceId, $req->param('groupId'), (string) $req->string('name', true, 200));
+    });
+
+    $r->delete('/workspaces/{id}/student-groups/{groupId}', static function (Request $req, App $app): null {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
+        $app->studentGroups()->delete($membre->workspaceId, $req->param('groupId'));
+        return null;
+    });
+
+    $r->post('/workspaces/{id}/student-groups/{groupId}/students', static function (Request $req, App $app): array {
+        $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
+        $corps = $req->json();
+        return $app->studentGroups()->change($membre->workspaceId, $req->param('groupId'), $corps['add'] ?? null, $corps['remove'] ?? null);
     });
 
     $r->delete('/workspaces/{id}/students/{userId}', static function (Request $req, App $app): null {
         $membre = $app->access()->requireForRequest($req, $req->param('id'), Role::MANAGERS);
-        $app->schoolStudents()->remove($membre->workspaceId, $req->param('userId'));
+        $app->db()->transaction(static function () use ($app, $membre, $req): void {
+            $app->schoolStudents()->remove($membre->workspaceId, $req->param('userId'));
+            $app->workspaceLog()->record($membre->workspaceId, $membre->userId, 'student_remove', $req->param('userId'));
+        });
         return null;
     });
 

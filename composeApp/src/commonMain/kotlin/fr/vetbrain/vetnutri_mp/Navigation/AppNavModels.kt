@@ -23,6 +23,7 @@ import fr.vetbrain.vetnutri_mp.ViewModel.ImportViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.NewReferenceEvViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.ReferenceEvViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.LegacyMigrationViewModel
+import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.MultiRationViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.SettingsViewModel
 
@@ -45,6 +46,7 @@ internal data class AppNavModels(
     val legacyMigrationViewModel: LegacyMigrationViewModel,
     val bulkAddBiblioToFoodsViewModel: BulkAddBiblioToFoodsViewModel,
     val multiRationViewModel: MultiRationViewModel,
+    val fabricationAlimentViewModel: FabricationAlimentViewModel,
     val previsionPoidsViewModel: fr.vetbrain.vetnutri_mp.ViewModel.PrevisionPoidsViewModel,
     /** Cas envoyés pour avis : partagé par l'écran des cas et la fiche animal (cas ouvert, commentaires). */
     val casViewModel: fr.vetbrain.vetnutri_mp.ViewModel.CasViewModel

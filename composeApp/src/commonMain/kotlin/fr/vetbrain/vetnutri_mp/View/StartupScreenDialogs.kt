@@ -154,6 +154,8 @@ internal fun JsonUpdateDialog(
         onConfirm: () -> Unit,
         onDismiss: () -> Unit
 ) {
+        // Aucune version importée : c'est une première installation, pas une mise à jour
+        val installation = currentJsonVersion == null
         AlertDialog(
                 onDismissRequest = onDismiss,
                 title = {
@@ -166,7 +168,7 @@ internal fun JsonUpdateDialog(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                                                                text = translate(LocalizationKeys.Update.DATA_CONFIRM_TITLE),
+                                                                                text = translate(if (installation) "startup.installDb" else LocalizationKeys.Update.DATA_CONFIRM_TITLE),
                                         style = MaterialTheme.typography.h6
                                 )
                         }
@@ -175,11 +177,12 @@ internal fun JsonUpdateDialog(
                         Column {
                                 Text(
                                         text =
-                                                                                                translate(LocalizationKeys.Update.DETECTION_MSG),
+                                                                                                translate(if (installation) "startup.installDesc" else LocalizationKeys.Update.DETECTION_MSG),
                                         style = MaterialTheme.typography.body1,
                                         modifier = Modifier.padding(bottom = 12.dp)
                                 )
 
+                                if (!installation) {
                                 // Informations sur les versions
                                 Card(
                                         modifier = Modifier.fillMaxWidth(),
@@ -255,6 +258,7 @@ internal fun JsonUpdateDialog(
                                         style = MaterialTheme.typography.body2,
                                         fontWeight = FontWeight.Medium
                                 )
+                                }
                         }
                 },
                 confirmButton = {
@@ -271,10 +275,10 @@ internal fun JsonUpdateDialog(
                                         modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(translate(LocalizationKeys.Update.UPDATE_BUTTON))
+                                Text(translate(if (installation) "startup.install" else LocalizationKeys.Update.UPDATE_BUTTON))
                         }
                 },
-                dismissButton = { OutlinedButton(onClick = onDismiss) { Text(translate(LocalizationKeys.Update.LATER_BUTTON)) } }
+                dismissButton = { OutlinedButton(onClick = onDismiss) { Text(translate(if (installation) "startup.continueWithoutDb" else LocalizationKeys.Update.LATER_BUTTON)) } }
         )
 }
 

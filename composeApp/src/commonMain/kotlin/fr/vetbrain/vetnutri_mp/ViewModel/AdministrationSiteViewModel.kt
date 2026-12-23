@@ -1,17 +1,29 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Compte.AnnonceSite
+import fr.vetbrain.vetnutri_mp.Examens.DatesExamens
 import androidx.lifecycle.ViewModel
 import fr.vetbrain.vetnutri_mp.Administration.ChangementEnAttente
 import fr.vetbrain.vetnutri_mp.Administration.ComparaisonProposition
 import fr.vetbrain.vetnutri_mp.Administration.changements
 import fr.vetbrain.vetnutri_mp.Data.CelluleRevue
+import fr.vetbrain.vetnutri_mp.Data.ComparaisonFiche
 import fr.vetbrain.vetnutri_mp.Data.DecisionCellule
+import fr.vetbrain.vetnutri_mp.Data.LignesFiche
+import fr.vetbrain.vetnutri_mp.Administration.FichePartageeResume
+import fr.vetbrain.vetnutri_mp.Administration.FichesPartagees
 import fr.vetbrain.vetnutri_mp.Data.RevueProposition
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import fr.vetbrain.vetnutri_mp.Administration.ClientAdministration
 import fr.vetbrain.vetnutri_mp.Administration.CompteAdmin
+import fr.vetbrain.vetnutri_mp.Administration.DetailOrganisation
+import fr.vetbrain.vetnutri_mp.Administration.EtatServeur
+import fr.vetbrain.vetnutri_mp.Administration.FicheCompte
+import fr.vetbrain.vetnutri_mp.Administration.MembreAdmin
+import fr.vetbrain.vetnutri_mp.Administration.OrganisationAdmin
 import fr.vetbrain.vetnutri_mp.Administration.EntreeJournal
 import fr.vetbrain.vetnutri_mp.Administration.InvitationAdmin
 import fr.vetbrain.vetnutri_mp.Administration.DomaineValide
@@ -48,6 +60,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** Fiche partagée ouverte pour être corrigée ; [revue] : ses cases, toutes modifiables. */
+data class FicheOuverte(
+        val resume: FichePartageeResume,
+        /** Un changement attend déjà la publication : la fiche se lit seulement. */
+        val enAttente: Boolean,
+        val revue: RevueProposition,
+        val decisions: Map<Int, DecisionCellule> = emptyMap()
+) {
+    val modifiee: Boolean get() = revue.retouchee(decisions)
+}
+
 /** État de l'écran « Administration du site ». */
 data class EcranAdministration(
         /** null : pas encore vérifié ; faux : aucun compte connecté. */
@@ -60,11 +83,25 @@ data class EcranAdministration(
         // Comptes
         val statutComptes: String = StatutCompte.EN_ATTENTE,
         val comptes: List<CompteAdmin> = emptyList(),
+        /** Une page suivante de comptes est à lire. */
+        val comptesASuivre: Boolean = false,
+        /** Fiche du compte ouvert. */
+        val ficheCompte: FicheCompte? = null,
         /** Comptes qui demandent un changement de type. */
         val demandesType: List<CompteAdmin> = emptyList(),
         // Organisations (cliniques, enseignement)
         val statutDemandes: String = StatutDemande.EN_ATTENTE,
         val demandes: List<DemandeOrganisation> = emptyList(),
+        /** Cabinets et écoles existants ; null avant la première lecture ou si le serveur ne les donne pas (404). */
+        val organisations: List<OrganisationAdmin>? = null,
+        /** Organisation ouverte, avec ses membres. */
+        val organisation: DetailOrganisation? = null,
+        // Serveur
+        /** null avant la première lecture ou si le serveur ne le donne pas (404). */
+        val serveur: EtatServeur? = null,
+        val serveurIndisponible: Boolean = false,
+        /** Annonces du site ; null avant la première lecture ou si le serveur ne les connaît pas (404). */
+        val annonces: List<AnnonceSite>? = null,
         // Base partagée
         val statutPropositions: String = StatutProposition.EN_ATTENTE,
         val propositions: List<PropositionAdmin> = emptyList(),
@@ -76,6 +113,11 @@ data class EcranAdministration(
         /** Décisions de l'administrateur par case ([CelluleRevue.index]) ; absente : retenue telle quelle. */
         val decisions: Map<Int, DecisionCellule> = emptyMap(),
         val changements: List<ChangementEnAttente> = emptyList(),
+        /** Recherche dans la base partagée : table, texte, résultat (null : pas encore lue, ou serveur antérieur). */
+        val tableFiches: String = TABLES_FICHES.first(),
+        val texteFiches: String = "",
+        val fichesPartagees: FichesPartagees? = null,
+        val ficheOuverte: FicheOuverte? = null,
         // Journal et clés
         val journal: List<EntreeJournal> = emptyList(),
         /** Faux quand la dernière page du journal a été lue. */
@@ -101,7 +143,12 @@ data class EcranAdministration(
         val derniereExtraction: ResultatExtraction? = null,
         /** Jeu téléchargé, à enregistrer par la vue puis à oublier ([AdministrationSiteViewModel.jeuEnregistre]). */
         val jeuAEnregistrer: JeuRecherche? = null
-)
+) {
+    companion object {
+        /** Natures de fiche de la base partagée, dans l'ordre du choix. */
+        val TABLES_FICHES = listOf("FOOD", "REFERENCE_EV", "EQUATIONS", "BIBLIO_REFS", "CUSTOM_NUTRIENTS")
+    }
+}
 
 /**
  * Administration du site : validation des inscriptions, rôles, désactivation, réinitialisation
@@ -164,6 +211,90 @@ class AdministrationSiteViewModel(
         lirePropositions(s)
         lireChangements(s)
         lireStatistiques(s)
+        lireServeur(s)
+    }
+
+    /** Lecture d'une route absente d'un serveur d'une version antérieure : null sur un 404. */
+    private suspend fun <T> siPresente(lecture: suspend () -> T): T? = try {
+        lecture()
+    } catch (e: ApiException) {
+        if (e.status != 404) throw e
+        null
+    }
+
+    // --- Serveur ------------------------------------------------------------------------------
+
+    private suspend fun lireServeur(s: ServiceAdministration) {
+        val etat = siPresente { s.etatServeur() }
+        _ecran.update { it.copy(serveur = etat, serveurIndisponible = etat == null) }
+    }
+
+    fun chargerServeur(): Job = action {
+        lireServeur(it)
+        lireAnnonces(it)
+    }
+
+    private suspend fun lireAnnonces(s: ServiceAdministration) {
+        val annonces = siPresente { s.annonces() }
+        _ecran.update { it.copy(annonces = annonces) }
+    }
+
+    /** Publie une annonce ; [debut] et [fin] : « AAAA-MM-JJ HH:MM » en heure locale, [debut] vide : tout de suite. */
+    fun publierAnnonce(nature: String, fr: String, en: String, zh: String, debut: String, fin: String): Job {
+        val debutIso = DatesExamens.versIso(debut)
+        val finIso = DatesExamens.versIso(fin)
+        if (fr.isBlank()) return saisieRefusee("admin.annonce.erreur.texte")
+        if (finIso == null || (debut.isNotBlank() && debutIso == null)) return saisieRefusee("admin.annonce.erreur.dates")
+        return action { s ->
+            s.publierAnnonce(nature, fr.trim(), en.trim(), zh.trim(), debutIso, finIso)
+            lireAnnonces(s)
+            _ecran.update { it.copy(message = translate("admin.annonce.publiee")) }
+        }
+    }
+
+    fun retirerAnnonce(annonce: AnnonceSite): Job = action { s ->
+        s.retirerAnnonce(annonce.id)
+        lireAnnonces(s)
+        _ecran.update { it.copy(message = translate("admin.annonce.retiree")) }
+    }
+
+    fun purger(): Job = action { s ->
+        val effacees = s.purger().values.sum()
+        lireServeur(s)
+        _ecran.update { it.copy(message = translate("admin.serveur.purge.faite", effacees.toString())) }
+    }
+
+    fun essayerCourriel(): Job = action { s ->
+        if (s.essayerCourriel()) _ecran.update { it.copy(message = translate("admin.serveur.courriel.envoye")) }
+        else _ecran.update { it.copy(erreur = translate("admin.serveur.courriel.echec")) }
+    }
+
+    fun noterEssaiRestauration(): Job = action { s ->
+        s.noterEssaiRestauration()
+        // Relu en entier : l'alerte disparaît avec l'essai noté
+        lireServeur(s)
+        _ecran.update { it.copy(message = translate("admin.serveur.restauration.notee")) }
+    }
+
+    fun reglerResume(actif: Boolean): Job = action { s ->
+        val resume = s.reglerResume(actif)
+        _ecran.update { it.copy(serveur = it.serveur?.copy(digest = resume)) }
+    }
+
+    /** Applique les migrations en attente avec un [code] de double authentification frais. */
+    fun appliquerMigrations(code: String): Job {
+        if (code.isBlank()) return saisieRefusee("admin.extraction.erreur.code")
+        return action { s ->
+            val appliquees = try {
+                s.appliquerMigrations(code)
+            } catch (e: ApiException) {
+                // Une partie a pu passer avant l'échec : l'état affiché est relu.
+                if (e.code == "migration_failed") lireServeur(s)
+                throw e
+            }
+            lireServeur(s)
+            _ecran.update { it.copy(message = translate("admin.serveur.migrations.faites", appliquees.size.toString())) }
+        }
     }
 
     // --- Pilotage -----------------------------------------------------------------------------
@@ -273,7 +404,8 @@ class AdministrationSiteViewModel(
     }
 
     private suspend fun lireComptes(s: ServiceAdministration) {
-        val comptes = s.comptes(_ecran.value.statutComptes)
+        val statut = _ecran.value.statutComptes
+        val comptes = s.comptes(statut)
         val demandesType = try {
             s.demandesTypeCompte()
         } catch (e: ApiException) {
@@ -281,7 +413,42 @@ class AdministrationSiteViewModel(
             if (e.status != 404) throw e
             emptyList()
         }
-        _ecran.update { it.copy(comptes = comptes, demandesType = demandesType) }
+        _ecran.update {
+            // Statut changé pendant la lecture : la liste de l'autre statut arrive, celle-ci est dépassée.
+            if (it.statutComptes != statut) it.copy(demandesType = demandesType)
+            else it.copy(comptes = comptes, demandesType = demandesType, comptesASuivre = comptes.size >= ClientAdministration.PAGE_COMPTES)
+        }
+    }
+
+    /** Page suivante de la liste des comptes. */
+    fun comptesSuivants(): Job = action { s ->
+        val ecran = _ecran.value
+        val page = s.comptes(ecran.statutComptes, ecran.comptes.size)
+        _ecran.update {
+            if (it.statutComptes != ecran.statutComptes) it
+            else it.copy(comptes = (it.comptes + page).distinctBy { c -> c.id }, comptesASuivre = page.size >= ClientAdministration.PAGE_COMPTES)
+        }
+    }
+
+    // --- Fiche d'un compte --------------------------------------------------------------------
+
+    fun ouvrirCompte(compteId: String): Job = action { s ->
+        val fiche = s.ficheCompte(compteId)
+        _ecran.update { it.copy(ficheCompte = fiche) }
+    }
+
+    fun fermerFicheCompte() = _ecran.update { it.copy(ficheCompte = null) }
+
+    /** Ferme les sessions ouvertes du compte : il devra se reconnecter partout. */
+    fun fermerSessions(compte: CompteAdmin): Job = action { s ->
+        val fermees = s.fermerSessions(compte.id)
+        val fiche = s.ficheCompte(compte.id)
+        _ecran.update {
+            it.copy(
+                    ficheCompte = if (it.ficheCompte?.account?.id == compte.id) fiche else it.ficheCompte,
+                    message = translate("admin.fiche.sessionsFermees", fermees.toString(), nom(compte))
+            )
+        }
     }
 
     fun deciderTypeCompte(compte: CompteAdmin, accepter: Boolean): Job = action { s ->
@@ -303,7 +470,7 @@ class AdministrationSiteViewModel(
     // --- Comptes ------------------------------------------------------------------------------
 
     fun choisirStatutComptes(statut: String): Job {
-        _ecran.update { it.copy(statutComptes = statut, comptes = emptyList()) }
+        _ecran.update { it.copy(statutComptes = statut, comptes = emptyList(), comptesASuivre = false) }
         return action { lireComptes(it) }
     }
 
@@ -353,6 +520,7 @@ class AdministrationSiteViewModel(
     fun accepterOrganisation(demande: DemandeOrganisation): Job = action { s ->
         s.accepterOrganisation(demande.id)
         lireDemandes(s)
+        if (_ecran.value.organisations != null) lireOrganisations(s)
         _ecran.update { it.copy(message = translate("admin.organisations.acceptee", demande.name)) }
     }
 
@@ -362,6 +530,43 @@ class AdministrationSiteViewModel(
         lireDemandes(s)
         _ecran.update { it.copy(message = translate("admin.organisations.refusee", demande.name)) }
     }
+
+    private suspend fun lireOrganisations(s: ServiceAdministration) {
+        val organisations = siPresente { s.organisations() }
+        _ecran.update { it.copy(organisations = organisations) }
+    }
+
+    fun chargerOrganisations(): Job = action { lireOrganisations(it) }
+
+    fun ouvrirOrganisation(organisation: OrganisationAdmin): Job = action { s ->
+        val detail = s.organisation(organisation.id)
+        _ecran.update { it.copy(organisation = detail) }
+    }
+
+    fun fermerOrganisation() = _ecran.update { it.copy(organisation = null) }
+
+    /** Intervention sur les membres de l'organisation ouverte : le serveur rend l'organisation relue. */
+    private fun intervenir(message: String, bloc: suspend (ServiceAdministration, String) -> DetailOrganisation): Job = action { s ->
+        val ouverte = _ecran.value.organisation?.workspace ?: return@action
+        val detail = bloc(s, ouverte.id)
+        _ecran.update { it.copy(organisation = if (it.organisation?.workspace?.id == ouverte.id) detail else it.organisation) }
+        lireOrganisations(s)
+        lireServeur(s)
+        _ecran.update { it.copy(message = message) }
+    }
+
+    fun ajouterMembre(courriel: String, role: String): Job {
+        if (!courriel.contains('@')) return saisieRefusee("admin.organisations.membre.courrielInvalide")
+        return intervenir(translate("admin.organisations.membre.ajoute", courriel.trim())) { s, id -> s.ajouterMembre(id, courriel, role) }
+    }
+
+    fun changerRoleMembre(membre: MembreAdmin, role: String): Job {
+        if (role == membre.role) return Job().apply { complete() }
+        return intervenir(translate("admin.organisations.membre.roleChange", membre.displayName)) { s, id -> s.changerRoleMembre(id, membre.userId, role) }
+    }
+
+    fun retirerMembre(membre: MembreAdmin): Job =
+            intervenir(translate("admin.organisations.membre.retire", membre.displayName)) { s, id -> s.retirerMembre(id, membre.userId) }
 
     // --- Base partagée ------------------------------------------------------------------------
 
@@ -388,10 +593,12 @@ class AdministrationSiteViewModel(
     private fun revueDe(comparaison: ComparaisonProposition, contenu: JsonObject): RevueProposition? {
         val table = (contenu["table"] as? JsonPrimitive)?.content ?: return null
         val rowId = (contenu["rowId"] as? JsonPrimitive)?.content ?: return null
-        val lignes = (contenu["rows"] as? JsonObject)?.mapValues { (_, l) -> (l as? JsonArray).orEmpty().mapNotNull { it as? JsonObject } }
-                ?: return null
+        val lignes = lignesDe(contenu) ?: return null
         return RevueProposition.construire(table, rowId, lignes, comparaison.changements(table, lignes))
     }
+
+    private fun lignesDe(contenu: JsonObject): LignesFiche? =
+            (contenu["rows"] as? JsonObject)?.mapValues { (_, l) -> (l as? JsonArray).orEmpty().mapNotNull { it as? JsonObject } }
 
     fun fermerProposition() = _ecran.update { it.copy(comparaison = null, revue = null, decisions = emptyMap()) }
 
@@ -455,10 +662,62 @@ class AdministrationSiteViewModel(
         return decider(translate("admin.propositions.complementDemande")) { s, p -> s.demanderComplement(p.id, p.rowVersion, reponse) }
     }
 
+    // Fiches de la base partagée, corrigées ou retirées directement
+
+    private suspend fun lireFiches(s: ServiceAdministration) {
+        val e = _ecran.value
+        val fiches = siPresente { s.fichesPartagees(e.tableFiches, e.texteFiches) }
+        _ecran.update { if (it.tableFiches == e.tableFiches && it.texteFiches == e.texteFiches) it.copy(fichesPartagees = fiches) else it }
+    }
+
+    fun chercherFiches(table: String, texte: String): Job {
+        _ecran.update {
+            // La liste d'une autre table ne reste pas affichée sous le nouveau choix
+            it.copy(tableFiches = table, texteFiches = texte, fichesPartagees = if (table == it.tableFiches) it.fichesPartagees else FichesPartagees())
+        }
+        return action { lireFiches(it) }
+    }
+
+    fun ouvrirFiche(fiche: FichePartageeResume): Job = action { s ->
+        val lue = s.fichePartagee(fiche.table, fiche.rowId)
+        val lignes = lignesDe(lue.content) ?: throw SyncException(translate("admin.fiches.illisible"))
+        _ecran.update { it.copy(ficheOuverte = FicheOuverte(fiche, lue.pending, RevueProposition.edition(fiche.table, fiche.rowId, lignes))) }
+    }
+
+    fun fermerFiche() = _ecran.update { it.copy(ficheOuverte = null) }
+
+    /** Corrige une case de la fiche ouverte ; la valeur d'origine annule la correction. */
+    fun corrigerFiche(cellule: CelluleRevue, valeur: JsonElement?) = _ecran.update { e ->
+        val fiche = e.ficheOuverte?.takeIf { !it.enAttente } ?: return@update e
+        val decisions = if (valeur == null || ComparaisonFiche.memeValeur(valeur, cellule.apres)) fiche.decisions - cellule.index
+        else fiche.decisions + (cellule.index to DecisionCellule(retouche = valeur))
+        e.copy(ficheOuverte = fiche.copy(decisions = decisions))
+    }
+
+    private fun changerFiche(message: String, bloc: suspend (ServiceAdministration, FicheOuverte) -> Unit): Job = action { s ->
+        val fiche = _ecran.value.ficheOuverte?.takeIf { !it.enAttente } ?: return@action
+        bloc(s, fiche)
+        _ecran.update { it.copy(ficheOuverte = null) }
+        lireChangements(s)
+        lireFiches(s)
+        _ecran.update { it.copy(message = message) }
+    }
+
+    /** Les corrections deviennent une nouvelle version, en attente de publication. */
+    fun enregistrerFiche(): Job = changerFiche(translate("admin.fiches.enregistree")) { s, f ->
+        if (!f.modifiee) throw SyncException(translate("admin.fiches.rienChange"))
+        s.nouvelleVersionFiche(f.resume.table, f.resume.rowId, f.revue.contenu(f.decisions))
+    }
+
+    fun retirerFiche(motif: String): Job = changerFiche(translate("admin.fiches.retiree")) { s, f ->
+        s.retirerFiche(f.resume.table, f.resume.rowId, motif)
+    }
+
     fun annulerChangement(changement: ChangementEnAttente): Job = action { s ->
         s.annulerChangement(changement.id)
         lireChangements(s)
         lirePropositions(s)
+        if (_ecran.value.fichesPartagees != null) lireFiches(s)
         _ecran.update { it.copy(message = translate("admin.publication.annule")) }
     }
 
@@ -468,6 +727,7 @@ class AdministrationSiteViewModel(
         apresPublication()
         lireChangements(s)
         lirePropositions(s)
+        if (_ecran.value.fichesPartagees != null) lireFiches(s)
         _ecran.update {
             it.copy(message = translate("admin.publication.faite", publication.version.toString(), publication.changes.toString()))
         }
@@ -513,6 +773,12 @@ class AdministrationSiteViewModel(
     fun chargerInvitations(): Job = action { s ->
         val cles = s.invitations()
         _ecran.update { it.copy(invitations = cles) }
+    }
+
+    fun revoquerInvitation(cle: InvitationAdmin): Job = action { s ->
+        s.revoquerInvitation(cle.id)
+        val cles = s.invitations()
+        _ecran.update { it.copy(invitations = cles, message = translate("admin.cles.revoquee.faite")) }
     }
 
     private companion object {

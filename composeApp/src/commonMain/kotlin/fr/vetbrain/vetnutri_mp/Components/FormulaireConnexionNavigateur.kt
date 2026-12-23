@@ -17,7 +17,17 @@ data class EtatFormulaireConnexion(
         val libelleConditions: String,
         val adresseConditions: String,
         val libelleConfidentialite: String,
-        val adresseConfidentialite: String
+        val adresseConfidentialite: String,
+        val libelleGuide: String,
+        val adresseGuide: String,
+        val libelleTelecharger: String,
+        val adresseTelecharger: String,
+        /** Séparateur et liens « Continuer avec Google / Apple » (adresse vide : bouton masqué). */
+        val libelleOu: String = "",
+        val libelleGoogle: String = "",
+        val adresseGoogle: String = "",
+        val libelleApple: String = "",
+        val adresseApple: String = ""
 )
 
 /**

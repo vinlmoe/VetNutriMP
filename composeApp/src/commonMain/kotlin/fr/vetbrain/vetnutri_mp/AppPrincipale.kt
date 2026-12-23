@@ -76,7 +76,12 @@ data class OptionsApplication(
     /** Version web : compte, espace et déconnexion du bouton de compte de la page principale. */
     val actionsCompte: fr.vetbrain.vetnutri_mp.Components.ActionsCompteEnLigne? = null,
     /** Version web : adresse de la page (liens des cas et des boîtes de dépôt), plutôt que le site par défaut. */
-    val site: String? = null
+    val site: String? = null,
+    /**
+     * Applications installées : compteur des écritures de la base (null s'il n'est pas fiable) ;
+     * la sauvegarde automatique ne repasse que s'il a bougé ([BackupService.temoinDeChangement]).
+     */
+    val temoinChangementsBase: (suspend () -> Long?)? = null
 )
 
 /** Version web : les écrans masquent ce qui n'a pas de sens en ligne (fichiers locaux, base embarquée). */
@@ -246,6 +251,15 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
             preferencesRepository = preferencesRepository
         )
     }
+    val fabricationAlimentViewModel = rememberViewModel {
+        FabricationAlimentViewModel(
+            foodRepository = foodRepository,
+            referenceEvRepository = referenceRepository,
+            equationRepository = equationRepository,
+            explorationRepository = multiRationExplorationRepository,
+            biblioRefRepository = biblioRefRepository
+        )
+    }
     val crossAnalysisViewModel = rememberViewModel {
         CrossConsultationAnalysisViewModel(
             animalRepository = animalRepository,
@@ -272,6 +286,7 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
             try { ensureDefaultBiblioRef(biblioRefRepository) } catch (ignored: Exception) { ignored.rethrowIfCancellation(); AppLog.d("App", "Exception ignorée : ${ignored.message}") }
         }
         LaunchedEffect(Unit) {
+            startupService.getBackupService()?.temoinDeChangement = options.temoinChangementsBase
             startupService.initialize()
             backupService = startupService.getBackupService()
         }
@@ -362,6 +377,7 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
         legacyMigrationViewModel = legacyMigrationViewModel,
         bulkAddBiblioToFoodsViewModel = bulkAddBiblioToFoodsViewModel,
         multiRationViewModel = multiRationViewModel,
+        fabricationAlimentViewModel = fabricationAlimentViewModel,
         previsionPoidsViewModel = previsionPoidsViewModel,
         casViewModel = casViewModel
     )
@@ -433,6 +449,7 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
                     restoreRecoveryBackup = { backup -> startupService.restoreBackup(backup) }
                 )
                 else -> Column(modifier = Modifier.fillMaxSize()) {
+                    fr.vetbrain.vetnutri_mp.View.BandeauAnnonces(synchronisation)
                     AppNavHost(nav, models, repos, examSession)
                 }
             }

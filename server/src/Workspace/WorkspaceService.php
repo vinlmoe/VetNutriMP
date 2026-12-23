@@ -39,6 +39,7 @@ final class WorkspaceService
         private readonly KeyRing $keyRing,
         private readonly Revisions $revisions,
         private readonly Clock $clock,
+        private readonly WorkspaceLog $log,
     ) {
     }
 
@@ -220,22 +221,30 @@ final class WorkspaceService
             return null;
         }
         $ligne = $this->db->fetchOne(
-            'SELECT w.type, m.role FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+            'SELECT w.*, m.role, u.totp_enabled FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+             JOIN users u ON u.id = m.user_id
              WHERE m.workspace_id = ? AND m.user_id = ?',
             [$workspaceId, $userId]
         );
-        return $ligne === null ? null : new Membership($workspaceId, (string) $ligne['type'], $userId, (string) $ligne['role']);
+        if ($ligne === null) {
+            return null;
+        }
+        // « ?? null » : colonne absente entre la mise en ligne et l'application de la migration 0031.
+        $exigee = $ligne['totp_required_from'] ?? null;
+        $manque = $exigee !== null && (int) $ligne['totp_enabled'] === 0 && Dates::fromDb((string) $exigee) <= $this->clock->now();
+        return new Membership($workspaceId, (string) $ligne['type'], $userId, (string) $ligne['role'], $manque);
     }
 
     /**
      * Membres d'un espace avec leur nom affiché (déchiffré).
      *
-     * @return list<array{userId: string, displayName: string, profession: string, role: string, joinedAt: string|null}>
+     * @param bool $avecSecurite joint totpEnabled (responsables seulement)
+     * @return list<array{userId: string, displayName: string, profession: string, role: string, joinedAt: string|null, totpEnabled?: bool}>
      */
-    public function members(string $workspaceId): array
+    public function members(string $workspaceId, bool $avecSecurite = false): array
     {
         $lignes = $this->db->fetchAll(
-            "SELECT m.user_id, m.role, m.created_at, u.display_name_enc, u.profession
+            "SELECT m.user_id, m.role, m.created_at, u.display_name_enc, u.profession, u.totp_enabled
              FROM workspace_members m JOIN users u ON u.id = m.user_id
              WHERE m.workspace_id = ?
              ORDER BY FIELD(m.role, 'responsable', 'veterinaire', 'assistant', 'lecture'), m.created_at, m.user_id",
@@ -247,7 +256,50 @@ final class WorkspaceService
             'profession' => (string) $l['profession'],
             'role' => (string) $l['role'],
             'joinedAt' => Dates::dbToIso((string) $l['created_at']),
-        ], $lignes);
+        ] + ($avecSecurite ? ['totpEnabled' => (int) $l['totp_enabled'] === 1] : []), $lignes);
+    }
+
+    /** Jours laissés aux membres pour activer la double authentification quand un responsable l'exige. */
+    public const DELAI_TOTP_JOURS = 7;
+
+    /**
+     * Exige (ou n'exige plus) la double authentification des membres d'un espace partagé. Passé
+     * le délai, un membre qui ne l'a pas activée est refusé par Access. Les étudiants d'une école
+     * ne sont pas membres : rien ne change pour eux.
+     *
+     * @return bool vrai si le réglage a changé
+     */
+    public function requireTotp(string $workspaceId, string $acteurId, bool $exiger): bool
+    {
+        return $this->db->transaction(function () use ($workspaceId, $acteurId, $exiger): bool {
+            $espace = $this->db->fetchOne('SELECT type, totp_required_from FROM workspaces WHERE id = ? FOR UPDATE', [$workspaceId])
+                ?? throw ApiException::notFound('workspace_not_found', 'Espace de travail introuvable.');
+            if ($espace['type'] === WorkspaceType::PERSONAL) {
+                throw ApiException::forbidden('personal_workspace', 'Ce réglage est réservé aux cabinets et aux écoles.');
+            }
+            if (($espace['totp_required_from'] !== null) === $exiger) {
+                return false;
+            }
+            if ($exiger && (int) $this->db->fetchValue('SELECT totp_enabled FROM users WHERE id = ?', [$acteurId]) !== 1) {
+                throw ApiException::conflict('totp_own_required', 'Activez d\'abord la double authentification de votre propre compte.');
+            }
+            $this->db->execute('UPDATE workspaces SET totp_required_from = ? WHERE id = ?', [
+                $exiger ? Dates::toDb($this->clock->now()->modify('+' . self::DELAI_TOTP_JOURS . ' days')) : null,
+                $workspaceId,
+            ]);
+            $this->log->record($workspaceId, $acteurId, $exiger ? 'workspace_totp_on' : 'workspace_totp_off');
+            return true;
+        });
+    }
+
+    /** @return list<string> membres actifs sans double authentification */
+    public function membersWithoutTotp(string $workspaceId): array
+    {
+        return array_map('strval', array_column($this->db->fetchAll(
+            "SELECT m.user_id FROM workspace_members m JOIN users u ON u.id = m.user_id
+             WHERE m.workspace_id = ? AND u.status = 'active' AND u.totp_enabled = 0",
+            [$workspaceId]
+        ), 'user_id'));
     }
 
     /**
@@ -297,12 +349,13 @@ final class WorkspaceService
 
     /**
      * Ajoute un membre à un cabinet ou une école (invitation acceptée).
-     * 409 already_member s'il en fait déjà partie.
+     * 409 already_member s'il en fait déjà partie. $acteurId : qui l'ajoute (null : le compte
+     * lui-même, par une clé ou un domaine) ; $parLeSite : administrateur du site.
      */
-    public function addMember(string $workspaceId, string $userId, string $role): Membership
+    public function addMember(string $workspaceId, string $userId, string $role, ?string $acteurId = null, bool $parLeSite = false): Membership
     {
         self::validerRole($role);
-        return $this->db->transaction(function () use ($workspaceId, $userId, $role): Membership {
+        return $this->db->transaction(function () use ($workspaceId, $userId, $role, $acteurId, $parLeSite): Membership {
             $espace = $this->verrouillerEspace($workspaceId);
             if ($espace['type'] === WorkspaceType::PERSONAL) {
                 throw ApiException::forbidden('personal_workspace', 'L\'espace personnel ne se partage pas.');
@@ -312,15 +365,16 @@ final class WorkspaceService
                 throw ApiException::conflict('already_member', 'Ce compte est déjà membre de cet espace.');
             }
             $this->insererMembre($workspaceId, $userId, $role);
+            $this->log->record($workspaceId, $acteurId ?? $userId, 'member_join', $userId, ['role' => $role] + self::origine($parLeSite));
             return new Membership($workspaceId, (string) $espace['type'], $userId, $role);
         });
     }
 
     /** Change le rôle d'un membre ; refuse de supprimer le dernier responsable. */
-    public function changeRole(string $workspaceId, string $userId, string $role): Membership
+    public function changeRole(string $workspaceId, string $userId, string $role, ?string $acteurId = null, bool $parLeSite = false): Membership
     {
         self::validerRole($role);
-        return $this->db->transaction(function () use ($workspaceId, $userId, $role): Membership {
+        return $this->db->transaction(function () use ($workspaceId, $userId, $role, $acteurId, $parLeSite): Membership {
             $espace = $this->verrouillerEspace($workspaceId);
             if ($espace['type'] === WorkspaceType::PERSONAL) {
                 throw ApiException::forbidden('personal_workspace', 'Le rôle dans l\'espace personnel ne change pas.');
@@ -335,6 +389,12 @@ final class WorkspaceService
                 'UPDATE workspace_members SET role = ?, updated_at = ? WHERE workspace_id = ? AND user_id = ?',
                 [$role, Dates::toDb($this->clock->now()), $workspaceId, $userId]
             );
+            if ($role === Role::LECTURE) {
+                $this->oublierEspaceDesCas($workspaceId, $userId);
+            }
+            if ($actuel->role !== $role) {
+                $this->log->record($workspaceId, $acteurId, 'member_role', $userId, ['from' => $actuel->role, 'to' => $role] + self::origine($parLeSite));
+            }
             return new Membership($workspaceId, $actuel->workspaceType, $userId, $role);
         });
     }
@@ -344,9 +404,9 @@ final class WorkspaceService
      * les clés d'invitation qu'il a créées sont révoquées.
      * Refuse de retirer le dernier responsable et de vider l'espace personnel.
      */
-    public function removeMember(string $workspaceId, string $userId): void
+    public function removeMember(string $workspaceId, string $userId, ?string $acteurId = null, bool $parLeSite = false): void
     {
-        $this->db->transaction(function () use ($workspaceId, $userId): void {
+        $this->db->transaction(function () use ($workspaceId, $userId, $acteurId, $parLeSite): void {
             $espace = $this->verrouillerEspace($workspaceId);
             if ($espace['type'] === WorkspaceType::PERSONAL) {
                 throw ApiException::forbidden('personal_workspace', 'On ne quitte pas son espace personnel.');
@@ -358,7 +418,71 @@ final class WorkspaceService
             }
             $this->db->execute('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [$workspaceId, $userId]);
             $this->revoquerClesDe($workspaceId, $userId);
+            $this->oublierEspaceDesCas($workspaceId, $userId);
+            $this->log->record(
+                $workspaceId,
+                $acteurId,
+                $acteurId === $userId ? 'member_leave' : 'member_remove',
+                $userId,
+                ['role' => $actuel->role] + self::origine($parLeSite)
+            );
         });
+    }
+
+    /**
+     * Transmet la responsabilité à un membre : il devient responsable, puis $deId prend $monRole
+     * (null : il quitte l'espace), d'un seul tenant. L'espace n'est jamais sans responsable.
+     *
+     * @return list<string> autres responsables actifs, à prévenir
+     */
+    public function transfer(string $workspaceId, string $deId, string $aId, ?string $monRole): array
+    {
+        if ($deId === $aId) {
+            throw ApiException::validation('Choisissez un autre membre.', 'userId');
+        }
+        return $this->db->transaction(function () use ($workspaceId, $deId, $aId, $monRole): array {
+            $espace = $this->verrouillerEspace($workspaceId);
+            if ($espace['type'] === WorkspaceType::PERSONAL) {
+                throw ApiException::forbidden('personal_workspace', 'L\'espace personnel ne se transmet pas.');
+            }
+            // Relu sous verrou : le rôle a pu changer depuis la vérification de l'accès.
+            if ($this->membership($workspaceId, $deId)?->role !== Role::RESPONSABLE) {
+                throw ApiException::forbidden('insufficient_role', 'Seul un responsable transmet l\'organisation.');
+            }
+            if ($this->membership($workspaceId, $aId) === null) {
+                throw ApiException::notFound('member_not_found', 'Ce compte n\'est pas membre de cet espace.');
+            }
+            $this->exigerCompteActif($aId);
+            // Sans double authentification quand l'espace l'exige, il ne pourrait pas le gérer.
+            if (($espace['totp_required_from'] ?? null) !== null
+                && (int) $this->db->fetchValue('SELECT totp_enabled FROM users WHERE id = ?', [$aId]) !== 1) {
+                throw ApiException::conflict('transfer_totp_missing', 'Ce membre doit d\'abord activer sa double authentification, exigée par l\'organisation.');
+            }
+            $this->changeRole($workspaceId, $aId, Role::RESPONSABLE, $deId);
+            if ($monRole === null) {
+                $this->removeMember($workspaceId, $deId, $deId);
+            } else {
+                $this->changeRole($workspaceId, $deId, $monRole, $deId);
+            }
+            $this->log->record($workspaceId, $deId, 'workspace_transfer', $aId);
+            return array_map('strval', array_column($this->db->fetchAll(
+                "SELECT m.user_id FROM workspace_members m JOIN users u ON u.id = m.user_id
+                 WHERE m.workspace_id = ? AND m.role = 'responsable' AND u.status = 'active' AND m.user_id NOT IN (?, ?)",
+                [$workspaceId, $deId, $aId]
+            ), 'user_id'));
+        });
+    }
+
+    /**
+     * L'espace choisi pour ouvrir les cas reçus ne reste pas désigné quand le compte le quitte
+     * ou n'y écrit plus : le réglage revient à « l'espace ouvert ».
+     */
+    private function oublierEspaceDesCas(string $workspaceId, string $userId): void
+    {
+        $this->db->execute(
+            'UPDATE users SET case_workspace_id = NULL WHERE id = ? AND case_workspace_id = ?',
+            [$userId, $workspaceId]
+        );
     }
 
     /**
@@ -388,9 +512,12 @@ final class WorkspaceService
             'id' => $id,
             'type' => (string) $ligne['type'],
             'name' => $this->cipher->decrypt($id, 'workspaces', 'name_enc', $id, (string) $ligne['name_enc']),
-            'coordonnees' => $coordonnees === null ? null : json_decode($coordonnees, true, 16, JSON_THROW_ON_ERROR),
+            'coordonnees' => $coordonnees === null ? null : self::lireCoordonnees($coordonnees),
             'createdAt' => Dates::dbToIso((string) $ligne['created_at']),
             'updatedAt' => Dates::dbToIso((string) $ligne['updated_at']),
+            // Effacement programmé, et double authentification exigée à partir de cette date (null : non).
+            'closingAt' => Dates::dbToIso(isset($ligne['closing_at']) ? (string) $ligne['closing_at'] : null),
+            'totpRequiredFrom' => Dates::dbToIso(isset($ligne['totp_required_from']) ? (string) $ligne['totp_required_from'] : null),
         ];
     }
 
@@ -436,9 +563,35 @@ final class WorkspaceService
         ]);
     }
 
+    /**
+     * Coordonnées enregistrées ; null si elles ne se relisent pas (un espace illisible ne doit
+     * jamais faire échouer la liste des espaces de ses membres).
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function lireCoordonnees(string $json): ?array
+    {
+        try {
+            $valeur = json_decode($json, true, 16, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return null;
+        }
+        return is_array($valeur) ? $valeur : null;
+    }
+
     /** @param array<string, mixed> $coordonnees */
     private function chiffrerCoordonnees(string $workspaceId, array $coordonnees): string
     {
+        // Un seul niveau de valeurs simples : des coordonnées imbriquées s'enregistraient puis
+        // faisaient échouer la relecture, donc la liste des espaces de CHAQUE membre.
+        if (count($coordonnees) > 30) {
+            throw ApiException::validation('Coordonnées invalides.', 'coordonnees');
+        }
+        foreach ($coordonnees as $cle => $valeur) {
+            if (!is_string($cle) || $cle === '' || strlen($cle) > 60 || !($valeur === null || is_scalar($valeur))) {
+                throw ApiException::validation('Coordonnées invalides : des champs simples sont attendus.', 'coordonnees');
+            }
+        }
         $json = json_encode($coordonnees, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         if (strlen($json) > self::COORDONNEES_MAX) {
             throw ApiException::validation('Coordonnées trop longues.', 'coordonnees');
@@ -452,7 +605,7 @@ final class WorkspaceService
         if (!Uuid::isValid($workspaceId)) {
             throw ApiException::notFound('workspace_not_found', 'Espace de travail introuvable.');
         }
-        return $this->db->fetchOne('SELECT id, type FROM workspaces WHERE id = ? FOR UPDATE', [$workspaceId])
+        return $this->db->fetchOne('SELECT * FROM workspaces WHERE id = ? FOR UPDATE', [$workspaceId])
             ?? throw ApiException::notFound('workspace_not_found', 'Espace de travail introuvable.');
     }
 
@@ -500,6 +653,12 @@ final class WorkspaceService
         }
     }
 
+    /** @return array<string, bool> détail du journal d'une action du site */
+    private static function origine(bool $parLeSite): array
+    {
+        return $parLeSite ? ['bySite' => true] : [];
+    }
+
     private static function validerNom(string $nom): string
     {
         $nom = trim($nom);
@@ -508,6 +667,10 @@ final class WorkspaceService
         }
         if (mb_strlen($nom) > self::NOM_MAX) {
             throw ApiException::validation('Le nom de l\'espace est trop long.', 'name');
+        }
+        // Le nom est cité dans des courriels du site : ni paragraphe ajouté, ni lien.
+        if (preg_match('/[\x00-\x1F\x7F\x{2028}\x{2029}]|:\/\/|\bwww\./iu', $nom) !== 0) {
+            throw ApiException::validation('Le nom de l\'espace ne peut contenir ni retour à la ligne ni adresse web.', 'name');
         }
         return $nom;
     }

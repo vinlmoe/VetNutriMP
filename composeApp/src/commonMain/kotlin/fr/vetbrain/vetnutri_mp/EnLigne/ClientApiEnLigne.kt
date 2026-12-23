@@ -85,6 +85,22 @@ class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) : f
                 .also { ouverte(it) }
     }
 
+    /** Fournisseurs d'identité proposés par le serveur (Google, Apple) ; aucun s'il est plus ancien. */
+    suspend fun fournisseursExternes(): List<String> = try {
+        appel(HttpMethod.Get, "/auth/external/providers", null,
+                fr.vetbrain.vetnutri_mp.Compte.ReponseFournisseurs.serializer()).providers
+    } catch (e: ApiException) {
+        if (e.status == 404) emptyList() else throw e
+    }
+
+    /**
+     * Fin d'une connexion par Google ou Apple (`POST /auth/external/complete`, corps de
+     * [fr.vetbrain.vetnutri_mp.Compte.ConnexionExterne.corpsFin]) : ouvre la session comme [connecter].
+     */
+    suspend fun terminerConnexionExterne(corps: String): ProfilApi =
+            appel(HttpMethod.Post, "/auth/external/complete", corps, ProfilApi.serializer(), avecCsrf = false)
+                    .also { ouverte(it) }
+
     /** Origine du site (pages publiées : conditions d'utilisation, confidentialité). */
     val origine: String get() = base
 
@@ -363,7 +379,7 @@ class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) : f
             }
         }
         return ApiException(statut, corps.error.ifBlank { "http_$statut" }, message,
-                reponse.headers["Retry-After"]?.trim()?.toIntOrNull())
+                reponse.headers["Retry-After"]?.trim()?.toIntOrNull(), texte)
     }
 
     /** Défi anti-robot : [difficulty] bits à zéro, à présenter au plus tôt [minDelay] s après sa remise. */

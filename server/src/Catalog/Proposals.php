@@ -556,6 +556,24 @@ final class Proposals
     }
 
     /**
+     * Fiche partagée à modifier : contenu actuel, et si un changement attend déjà la publication.
+     *
+     * @return array{content: array<string, mixed>, version: int, pending: bool}
+     */
+    public function sharedFiche(string $table, string $rowId): array
+    {
+        $lue = $this->fichePartagee($table, $rowId);
+        return [
+            'content' => $lue['fiche'],
+            'version' => (int) $lue['root']['version'],
+            'pending' => $this->db->fetchValue(
+                'SELECT 1 FROM catalog_pending_changes WHERE target_table = ? AND fiche_key = ?',
+                [$table, $rowId]
+            ) !== null,
+        ];
+    }
+
+    /**
      * Retrait du marché d'une fiche partagée, sans remplaçant (changement en attente).
      *
      * @return array<string, mixed>

@@ -1,9 +1,13 @@
 package fr.vetbrain.vetnutri_mp.Service
 
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
+import fr.vetbrain.vetnutri_mp.Data.AlimentExcelRow
 import fr.vetbrain.vetnutri_mp.Data.BiblioRef
+import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
+import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class AlimentExcelServiceTest {
@@ -348,5 +352,47 @@ class AlimentExcelServiceTest {
 
         val refs = result.aliments.map { it.biblioRefs.single() }
         assertEquals(refs[0].uuid, refs[1].uuid)
+    }
+
+    // ── Colonnes de nutriments ─────────────────────────────────────────────
+
+    @Test
+    fun exportThenImport_chaqueColonneGardeSaPropreValeur() {
+        val attendu = AlimentExcelRow.ALL_NUTRIENTS.mapIndexed { i, label -> label to i + 0.5 }.toMap()
+        val aliment = AlimentEv(nom = "Toutes les colonnes").apply {
+            attendu.forEach { (label, valeur) ->
+                setNutrient(assertNotNull(AlimentExcelRow.nutrimentExact(label), label), valeur)
+            }
+        }
+
+        val relu = service.importFromCsv(service.exportToCsv(listOf(aliment)))
+
+        assertEquals(emptyList(), relu.errors)
+        assertEquals(attendu, relu.aliments.single().valMap.entries.associate { it.key.label to it.value.value })
+    }
+
+    @Test
+    fun importFromCsv_leRetinolNEcrasePasLaVitamineA() {
+        val csv = "UUID;Nom;VITA (UI);RETINOL (µg)\nr1;Foie;26,5;40,5"
+
+        val aliment = service.importFromCsv(csv).aliments.single()
+
+        assertEquals(26.5, aliment.valMap[NutrientVitam.VITA]?.value)
+        assertEquals(40.5, aliment.valMap[NutrientVitam.RETINOL]?.value)
+    }
+
+    @Test
+    fun importFromCsv_signaleParColonneLesValeursQuiNeSontPasDesNombres() {
+        val csv = "UUID;Nom;PROTEINE (g);LIPIDE;Remarques\n" +
+            "a;Un;12 %;5;à revoir\nb;Deux;traces;<0,1;\nc;Trois;;7,5;"
+
+        val resultat = service.importFromCsv(csv)
+
+        assertEquals(3, resultat.aliments.size)
+        assertEquals(2, resultat.errors.size, resultat.errors.toString())
+        assertTrue("PROTEINE (g)" in resultat.errors[0] && "2 valeurs" in resultat.errors[0])
+        assertTrue("lignes 2, 3" in resultat.errors[0] && "12 %" in resultat.errors[0])
+        assertTrue("LIPIDE" in resultat.errors[1] && "ligne 3" in resultat.errors[1])
+        assertEquals(7.5, resultat.aliments[2].valMap[NutrientMain.LIPIDE]?.value)
     }
 }

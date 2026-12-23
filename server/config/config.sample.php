@@ -114,6 +114,25 @@ return [
         'max_row_bytes' => 8388608,
     ],
 
+    'invitations' => [
+        // Courriels d'invitation d'une promotion par responsable et par jour
+        // (l'hébergeur peut limiter les envois d'un site : voir son offre).
+        'class_daily_max' => 300,
+    ],
+
+    'admin' => [
+        // Secondes pendant lesquelles les agrégats du pilotage (nombres de tout le
+        // site) sont gardés dans var/cache ; les files d'attente se relisent
+        // toujours. 0 : recalculés à chaque ouverture.
+        'stats_cache_seconds' => 600,
+    ],
+
+    'maintenance' => [
+        // Heures entre deux rattrapages des lignes supprimées par la tâche
+        // planifiée (balayage de toutes les tables). 0 : à chaque passage.
+        'scrub_interval_hours' => 24,
+    ],
+
     'http' => [
         // Taille maximale du corps d'une requête (octets) : au-delà, 413
         // too_large sans lire le corps. Rester sous post_max_size de PHP.
@@ -150,6 +169,29 @@ return [
         // Secondes entre la remise du défi et l'inscription (remplir le formulaire).
         'challenge_min_delay' => 4,
         'busy_threshold' => 30,
+    ],
+
+    // Connexion par un compte Google ou Apple (OpenID Connect, sans secret client : le jeton
+    // d'identité, signé par le fournisseur, revient directement au serveur). Un fournisseur est
+    // proposé dès que son identifiant client est renseigné. Adresse de retour à déclarer chez le
+    // fournisseur : <base_url>/api/v1/auth/external/google/callback (…/apple/callback).
+    //  - Google : console Google Cloud > Identifiants > ID client OAuth « Application Web » ;
+    //  - Apple : Certificates, Identifiers & Profiles > Services ID (« Sign in with Apple »),
+    //    domaine du site et adresse de retour déclarés.
+    'external_login' => [
+        'google' => ['client_id' => null],
+        'apple' => ['client_id' => null],
+        // Cache des clés publiques des fournisseurs ('' : dossier var/jwks du serveur, hors racine web ;
+        // null : aucun). Jamais un dossier que d'autres comptes peuvent écrire.
+        'jwks_cache_dir' => '',
+    ],
+
+    // Page publique /telecharger. Un lien à null n'est pas proposé.
+    'downloads' => [
+        'latest' => 'https://github.com/vinlmoe/VetNutriMP/releases/latest',
+        'releases' => 'https://github.com/vinlmoe/VetNutriMP/releases',
+        'app_store' => 'https://apps.apple.com/app/id6751589592',
+        'google_play' => 'https://play.google.com/store/apps/details?id=fr.vetbrain.vetnutri_mp',
     ],
 
     'maintenance' => [

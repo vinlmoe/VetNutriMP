@@ -57,10 +57,16 @@ val LocalOuvrirAdministrationSite = androidx.compose.runtime.compositionLocalOf<
 /**
  * Liens vers les conditions générales d'utilisation et la politique de confidentialité publiées
  * par le site [site] (adresse du serveur ; à défaut, [PagesLegales.SITE_PAR_DEFAUT]), dans la
- * langue de l'interface (anglais pour une autre langue que le français).
+ * langue de l'interface (anglais pour une autre langue que le français). [avecLiensDuSite] : aussi
+ * le guide d'utilisation et le téléchargement des applications (version web).
  */
 @Composable
-fun LiensLegaux(site: String?, modifier: Modifier = Modifier, avecIntro: Boolean = false) {
+fun LiensLegaux(
+        site: String?,
+        modifier: Modifier = Modifier,
+        avecIntro: Boolean = false,
+        avecLiensDuSite: Boolean = fr.vetbrain.vetnutri_mp.LocalModeEnLigne.current
+) {
     val uri = LocalUriHandler.current
     val langue = LocalizationManager.currentLocale
     val ouvrir: (String) -> Unit = { adresse ->
@@ -74,7 +80,11 @@ fun LiensLegaux(site: String?, modifier: Modifier = Modifier, avecIntro: Boolean
     }
     Column(modifier) {
         if (avecIntro) Text(translate("legal.serviceEnLigne"), style = MaterialTheme.typography.caption)
-        Row(horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+            if (avecLiensDuSite) {
+                TextButton(onClick = { ouvrir(PagesLegales.guide(site, langue)) }) { Text(translate("legal.guide")) }
+                TextButton(onClick = { ouvrir(PagesLegales.telechargement(site)) }) { Text(translate("legal.telecharger")) }
+            }
             TextButton(onClick = { ouvrir(PagesLegales.conditions(site, langue)) }) { Text(translate("legal.cgu")) }
             TextButton(onClick = { ouvrir(PagesLegales.confidentialite(site, langue)) }) { Text(translate("legal.confidentialite")) }
         }
@@ -197,7 +207,20 @@ private fun ContenuMonCompte(synchronisation: SynchronisationService, site: Stri
                     style = MaterialTheme.typography.caption, color = VetNutriColors.Primary
             )
         }
-        OutlinedButton(onClick = viewModel::ouvrirFormulaireProfil, enabled = !ecran.chargement) { Text(translate("profil.modifier")) }
+        profil.emailChange?.let {
+            Text(
+                    translate("compte.adresse.enAttente", it.email, dateHeureIsoLisible(it.expiresAt)),
+                    style = MaterialTheme.typography.caption, color = VetNutriColors.Primary
+            )
+            TextButton(onClick = { viewModel.annulerChangementAdresse() }, enabled = !ecran.chargement) { Text(translate("compte.adresse.annuler")) }
+        }
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+            OutlinedButton(onClick = viewModel::ouvrirFormulaireProfil, enabled = !ecran.chargement) { Text(translate("profil.modifier")) }
+            if (profil.emailModifiable) {
+                OutlinedButton(onClick = viewModel::ouvrirFormulaireAdresse, enabled = !ecran.chargement) { Text(translate("compte.adresse.changer")) }
+            }
+        }
+        if (ecran.formulaireAdresse) DialogueAdresse(profil.email, ecran, viewModel)
         if (ecran.formulaireProfil) DialogueProfil(profil, ecran, viewModel)
     }
 
@@ -304,7 +327,8 @@ private fun ContenuMonCompte(synchronisation: SynchronisationService, site: Stri
                         }
                         impact.blockers.forEach { o ->
                             Text(
-                                    translate("compte.suppression.obstacle", o.name, o.otherMembers.toString(), o.students.toString()),
+                                    if (o.mustClose) translate("compte.suppression.aFermer", o.name)
+                                    else translate("compte.suppression.obstacle", o.name, o.otherMembers.toString(), o.students.toString()),
                                     color = VetNutriColors.Error, style = MaterialTheme.typography.body2
                             )
                         }
@@ -340,6 +364,49 @@ private fun ContenuMonCompte(synchronisation: SynchronisationService, site: Stri
                 dismissButton = { TextButton(onClick = viewModel::annulerSuppression) { Text(translate("general.cancel")) } }
         )
     }
+}
+
+/** Nouvelle adresse de connexion : mot de passe (et code) redemandés, lien envoyé à la nouvelle adresse. */
+@Composable
+private fun DialogueAdresse(actuelle: String, ecran: fr.vetbrain.vetnutri_mp.ViewModel.EcranMonCompte, viewModel: MonCompteViewModel) {
+    var courriel by remember { mutableStateOf("") }
+    var motDePasse by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    AlertDialog(
+            onDismissRequest = viewModel::fermerFormulaireAdresse,
+            title = { Text(translate("compte.adresse.changer")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
+                    Text(translate("compte.adresse.aide", actuelle), style = MaterialTheme.typography.body2)
+                    OutlinedTextField(
+                            value = courriel, onValueChange = { courriel = it.take(254) }, singleLine = true,
+                            label = { Text(translate("compte.adresse.nouvelle")) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                            value = motDePasse, onValueChange = { motDePasse = it }, singleLine = true,
+                            label = { Text(translate("compte.suppression.motDePasse")) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth()
+                    )
+                    if (ecran.totpDemande) {
+                        OutlinedTextField(
+                                value = code, onValueChange = { code = it.take(64) }, singleLine = true,
+                                label = { Text(translate("compte.suppression.totp")) }, modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
+                }
+            },
+            confirmButton = {
+                Button(
+                        onClick = { viewModel.changerAdresse(courriel, motDePasse, code) },
+                        enabled = !ecran.chargement && courriel.isNotBlank() && motDePasse.isNotEmpty() && (!ecran.totpDemande || code.isNotBlank()),
+                        colors = ButtonDefaults.buttonColors(backgroundColor = VetNutriColors.Primary, contentColor = Color.White)
+                ) { Text(translate("compte.adresse.envoyer")) }
+            },
+            dismissButton = { TextButton(onClick = viewModel::fermerFormulaireAdresse) { Text(translate("general.cancel")) } }
+    )
 }
 
 /** Modification des données personnelles ; le changement de type de compte part en demande. */
@@ -389,7 +456,7 @@ private fun DialogueProfil(
                             },
                             modifier = Modifier.fillMaxWidth()
                     )
-                    Text(translate("profil.courriel.aide"), style = MaterialTheme.typography.caption)
+                    if (!profil.emailModifiable) Text(translate("profil.courriel.aide"), style = MaterialTheme.typography.caption)
                     ecran.erreur?.let { Text(it, color = VetNutriColors.Error, style = MaterialTheme.typography.body2) }
                 }
             },

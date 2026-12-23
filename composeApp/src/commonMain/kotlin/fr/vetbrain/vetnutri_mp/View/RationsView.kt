@@ -413,8 +413,7 @@ fun RationsView(
                         ) {
                                 Text(
                                         text =
-                                                effectiveTypeExpressionBesoin.unitReqEnum
-                                                        .translateEnum(),
+                                                libelleExpressionBesoin(effectiveTypeExpressionBesoin),
                                         style = MaterialTheme.typography.caption,
                                         color = VetNutriColors.Primary
                                 )
@@ -448,8 +447,7 @@ fun RationsView(
                                                 ) {
                                                         Text(
                                                                 text =
-                                                                        type.unitReqEnum
-                                                                                .translateEnum(),
+                                                                        libelleExpressionBesoin(type),
                                                                 style =
                                                                         MaterialTheme.typography.body2
                                                         )
@@ -624,6 +622,7 @@ fun RationsView(
                                 showAddAlimentView = false
                                 rationForAddAliment = null
                         },
+                        besoinEnergetiqueTotal = besoinEnergetiqueTotal,
                         equationRepository = equationRepository,
                         onAddAliment = { aliment, quantite ->
                                 // Ajout asynchrone pour garantir la version complète de l'aliment
@@ -678,10 +677,6 @@ fun RationsView(
                                         viewModel.selectRation(updatedRation)
                                         // Référence locale pour les ajouts suivants
                                         rationForAddAliment = updatedRation
-
-                                        showSnackbar(
-                                                "${translate(RationKeys.ADD_FOOD_TO_RATION)} '${alimentComplet.nom}' (${quantite} g)"
-                                        )
                                         // Ne pas fermer la vue pour permettre l'ajout multiple
                                         // d'aliments
                                 }
@@ -770,7 +765,8 @@ fun RationsView(
                                 modifier = modifier,
                                 nutrimentsSelectionnesPreferences = nutrimentsSelectionnesPreferences,
                                 poidsEffectif = poidsEffectif,
-                                poidsMetabolique = poidsMetabolique,
+                                pourcentageCouverture = pourcentageCouverture,
+                        poidsMetabolique = poidsMetabolique,
                                 preferencesApplication = preferencesApplication,
                                 rationAnalysisScope = rationAnalysisScope,
                                 rationsActuelles = rationsActuelles,
@@ -996,7 +992,7 @@ fun RationsView(
                                                                         ration,
                                                                         adjustedAliments
                                                                 )
-                                                                showSnackbar(result.message)
+                                                                // Un message propose d'annuler (AnimalDetailView)
                                                         }
                                                 }
                                         } else {
@@ -1072,3 +1068,8 @@ fun RationsView(
                 }
         }
 }
+
+/** « Pour 1000 kcal de besoin » : le dénominateur est le besoin de l'animal, pas l'énergie de la ration. */
+private fun libelleExpressionBesoin(type: fr.vetbrain.vetnutri_mp.Enumer.TypeExpressionBesoin): String =
+        if (type == fr.vetbrain.vetnutri_mp.Enumer.TypeExpressionBesoin.PAR_KCAL) translate("rations.pour1000kcalDeBesoin")
+        else type.unitReqEnum.translateEnum()

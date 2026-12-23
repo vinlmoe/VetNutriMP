@@ -9,6 +9,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
@@ -115,10 +117,10 @@ fun StartupScreen(
         // Variables pour la vérification de mise à jour de l'application (desktop uniquement)
         var appUpdateResult by remember { mutableStateOf<UpdateChecker.UpdateCheckResult?>(null) }
         var showAppUpdateDialog by remember { mutableStateOf(false) }
-        var showAppUpdateErrorDialog by remember { mutableStateOf(false) }
         var appUpdateError by remember { mutableStateOf<String?>(null) }
         var isCheckingAppUpdate by remember { mutableStateOf(false) }
         var showTestersDialog by remember { mutableStateOf(false) }
+    var presentationDepliee by remember { mutableStateOf(false) }
         
         // Flag pour empêcher le réaffichage du dialogue après un import récent
         var hasJustImported by remember { mutableStateOf(false) }
@@ -347,7 +349,6 @@ fun StartupScreen(
                                                 journaliserMiseAJour("=".repeat(50))
                                         } else if (updateResult.error != null) {
                                                 appUpdateError = updateResult.error
-                                                showAppUpdateErrorDialog = true
                                                 journaliserMiseAJour("❌ ERREUR LORS DE LA VÉRIFICATION:")
                                                 journaliserMiseAJour("Message d'erreur: ${updateResult.error}")
                                                 journaliserMiseAJour("Stack trace complet:")
@@ -359,7 +360,6 @@ fun StartupScreen(
                                 } catch (e: Exception) {
                                         e.rethrowIfCancellation()
                                         appUpdateError = translate("startup.update_check_error", e.message ?: "")
-                                        showAppUpdateErrorDialog = true
                                         journaliserMiseAJour("❌ EXCEPTION CAPTURÉE LORS DE LA VÉRIFICATION:")
                                         journaliserMiseAJour("Type d'exception: ${e::class.simpleName}")
                                         journaliserMiseAJour("Message: ${e.message}")
@@ -485,9 +485,10 @@ fun StartupScreen(
                         modifier = modifier.fillMaxSize(),
                         color = MaterialTheme.colors.background
                 ) {
+            Column(modifier = Modifier.fillMaxSize()) {
                         Column(
                                 modifier =
-                                        Modifier.fillMaxSize()
+                                        Modifier.weight(1f).fillMaxWidth()
                                                 .padding(24.dp)
                                                 .verticalScroll(rememberScrollState()),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -595,6 +596,19 @@ fun StartupScreen(
 
                                 Spacer(modifier = Modifier.height(16.dp))
 
+                    // Présentation repliée : l'état de la base et les boutons passent d'abord
+                    TextButton(onClick = { presentationDepliee = !presentationDepliee }) {
+                        Text(
+                            translate("startup.about", translate(LocalizationKeys.Startup.AUTHOR_NAME)),
+                            style = MaterialTheme.typography.body2,
+                            color = VetNutriColors.Secondary
+                        )
+                        Icon(
+                            if (presentationDepliee) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null, tint = VetNutriColors.Secondary
+                        )
+                    }
+                    if (presentationDepliee) {
                                 // Informations sur l'auteur
                                 Card(
                                         modifier = Modifier.fillMaxWidth(),
@@ -674,7 +688,19 @@ fun StartupScreen(
                                         }
                                 }
 
-                                Spacer(modifier = Modifier.height(32.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
+                    }
+
+                    appUpdateError?.let {
+                        Text(
+                            translate("startup.updateCheckFailed"),
+                            style = MaterialTheme.typography.caption,
+                            color = VetNutriColors.Secondary,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
 
                                 // État de la base de données
                                 if (isCheckingDatabase) {
@@ -717,7 +743,6 @@ fun StartupScreen(
                                 } else {
                                         EtatBaseDemarrage(
                                                 launchDatabaseUpdateAutomatically = ::launchDatabaseUpdateAutomatically,
-                                                coroutineScope = coroutineScope,
                                                 currentJsonVersion = currentJsonVersion,
                                                 databaseStatus = databaseStatus,
                                                 databaseVersionManager = databaseVersionManager,
@@ -727,11 +752,8 @@ fun StartupScreen(
                                                 jsonUpdateAvailable = jsonUpdateAvailable,
                                                 catalogueDuServeur = catalogueDuServeur,
                                                 modifier = modifier,
-                                                onDatabaseReady = onDatabaseReady,
                                                 onShowBackupDialog = onShowBackupDialog,
                                                 showExamDialogState = showExamDialogState,
-                                                showStartupScreenState = showStartupScreenState,
-                                                showTermsDialogState = showTermsDialogState,
                                                 showUpdateButtonByDefaultState = showUpdateButtonByDefaultState,
                                                 showUpdateDialogState = showUpdateDialogState
                                         )
@@ -751,6 +773,30 @@ fun StartupScreen(
                                         )
                                 }
                         }
+
+                val statut = databaseStatus
+                if (!isCheckingDatabase && statut != null) BarreContinuer(
+                    conditionsAcceptees = hasAcceptedTerms,
+                    miseAJourEnCours = isUpdatingDatabase,
+                    baseVide = statut.foodCount == 0 && !catalogueDuServeur,
+                    miseAJourProposee = (statut.needsUpdate || jsonUpdateAvailable) && !catalogueDuServeur,
+                    onLireConditions = { showTermsDialog = true },
+                    onContinuer = {
+                        coroutineScope.launch {
+                            try {
+                                createPreferencesStorage().saveString("startup_complete", "true")
+                            } catch (ignored: Exception) {
+                                ignored.rethrowIfCancellation()
+                                AppLog.d("StartupScreen", "Exception ignorée : ${ignored.message}")
+                            }
+                        }
+                        showStartupScreen = false
+                        // Mise à jour refusée : ne plus la proposer par défaut
+                        showUpdateButtonByDefault = false
+                        onDatabaseReady()
+                    }
+                )
+            }
                 }
 
                 // Dialogue automatique de mise à jour JSON (priorité haute)
@@ -1151,17 +1197,44 @@ fun StartupScreen(
                 )
         }
         
-        if (showAppUpdateErrorDialog && appUpdateError != null) {
-                UpdateErrorDialog(
-                        errorMessage = appUpdateError!!,
-                        onDismiss = { 
-                                showAppUpdateErrorDialog = false
-                                appUpdateError = null
-                        }
-                )
-        }
-
         if (showTestersDialog) {
                 TestersDialog(onDismiss = { showTestersDialog = false })
         }
+}
+
+/** Barre toujours visible en bas de l'écran de démarrage : accepter les conditions, puis continuer. */
+@Composable
+private fun BarreContinuer(
+    conditionsAcceptees: Boolean,
+    miseAJourEnCours: Boolean,
+    baseVide: Boolean,
+    miseAJourProposee: Boolean,
+    onLireConditions: () -> Unit,
+    onContinuer: () -> Unit
+) {
+    Surface(elevation = 8.dp, modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val taille = Modifier.fillMaxWidth().height(48.dp)
+            if (!conditionsAcceptees) {
+                Text(
+                    translate("terms.required_message"),
+                    style = MaterialTheme.typography.caption,
+                    textAlign = TextAlign.Center
+                )
+                Button(onClick = onLireConditions, modifier = taille) { Text(translate("terms.read_accept")) }
+            } else if (miseAJourProposee) {
+                OutlinedButton(onClick = onContinuer, enabled = !miseAJourEnCours, modifier = taille) {
+                    Text(translate(if (baseVide) "startup.continueWithoutDb" else LocalizationKeys.Startup.CONTINUE_NO_UPDATE))
+                }
+            } else {
+                Button(onClick = onContinuer, enabled = !miseAJourEnCours, modifier = taille) {
+                    Text(translate(LocalizationKeys.Startup.CONTINUE))
+                }
+            }
+        }
+    }
 }

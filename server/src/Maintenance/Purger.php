@@ -39,10 +39,17 @@ final class Purger
         private readonly ?DeletedRowScrubber $scrubber = null,
         private readonly ?\VetNutri\Http\RequestThrottle $throttle = null,
         private readonly ?\VetNutri\Cases\SharedCases $sharedCases = null,
+        private readonly ?\VetNutri\Auth\External\ExternalLogins $externalLogins = null,
+        /** Fichier daté du dernier rattrapage des lignes supprimées (null : à chaque passage). */
+        private readonly ?string $marqueurRattrapage = null,
+        private readonly int $intervalleRattrapage = 86400,
+        private readonly ?\VetNutri\Workspace\WorkspaceLog $workspaceLog = null,
+        private readonly ?\VetNutri\Workspace\WorkspaceClosure $closure = null,
+        private readonly ?\VetNutri\User\EmailChanges $emailChanges = null,
     ) {
     }
 
-    /** @return array{sessions: int, tokens: int, loginAttempts: int, staleAccounts: int, catalogHistory: int, knownDevices: int, deletedRows: int, requestCounters: int, caseInvites: int} */
+    /** @return array{sessions: int, tokens: int, loginAttempts: int, staleAccounts: int, catalogHistory: int, knownDevices: int, deletedRows: int, requestCounters: int, caseInvites: int, externalLogins: int, workspaceLog: int, closedWorkspaces: int, emailChanges: int} */
     public function run(): array
     {
         return [
@@ -53,12 +60,40 @@ final class Purger
             'catalogHistory' => $this->purgeCatalogHistory(),
             'knownDevices' => $this->knownDevices?->purge() ?? 0,
             // Lignes supprimées avant que la suppression ne vide leur contenu.
-            'deletedRows' => $this->scrubber?->scrubExisting() ?? 0,
+            'deletedRows' => $this->rattraperLignesSupprimees(),
             // Compteurs de requêtes des fenêtres passées.
             'requestCounters' => $this->throttle?->purge() ?? 0,
             // Invitations par adresse échues (adresse de tiers effacée).
             'caseInvites' => $this->sharedCases?->purgeInvites() ?? 0,
+            // Connexions par Google ou Apple échues (identité vérifiée effacée).
+            'externalLogins' => $this->externalLogins?->purge() ?? 0,
+            // Journal des espaces au-delà de sa durée de garde.
+            'workspaceLog' => $this->workspaceLog?->purge() ?? 0,
+            // Cliniques et écoles fermées par un responsable, délai écoulé (rappels compris).
+            'closedWorkspaces' => $this->closure?->run() ?? 0,
+            // Changements d'adresse jamais confirmés (nouvelle adresse effacée).
+            'emailChanges' => $this->emailChanges?->purge() ?? 0,
         ];
+    }
+
+    /**
+     * Le contenu d'une ligne est vidé dès sa suppression : ce rattrapage, qui balaie chaque
+     * table de données, n'est qu'un filet. Il passe une fois par jour, non à chaque heure.
+     */
+    private function rattraperLignesSupprimees(): int
+    {
+        if ($this->scrubber === null) {
+            return 0;
+        }
+        $marqueur = $this->marqueurRattrapage;
+        if ($marqueur !== null && is_file($marqueur) && time() - (int) filemtime($marqueur) < $this->intervalleRattrapage) {
+            return 0;
+        }
+        $videes = $this->scrubber->scrubExisting();
+        if ($marqueur !== null && (is_dir(dirname($marqueur)) || @mkdir(dirname($marqueur), 0700, true))) {
+            @touch($marqueur);
+        }
+        return $videes;
     }
 
     /**

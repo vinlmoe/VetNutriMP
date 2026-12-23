@@ -40,7 +40,9 @@ fun ExcelImportExportSection(
         modifier: Modifier = Modifier,
         excelFoodService: ExcelFoodService? = null,
         // Aliments proposés à la sélection d'export ; null : export de tous les aliments
-        loadFoods: (suspend () -> List<AlimentEv>)? = null
+        loadFoods: (suspend () -> List<AlimentEv>)? = null,
+        // Choix du fichier à importer (remplacé dans les tests)
+        choisirFichierCsv: suspend () -> String? = { openCsvFileForImport() }
 ) {
         // États pour la gestion des dialogues
         var showPreviewDialog by remember { mutableStateOf(false) }
@@ -473,7 +475,7 @@ fun ExcelImportExportSection(
                 }
 
                 // Résultat d'import
-                importResult?.let { result ->
+                importResult?.takeUnless { it.previewMode }?.let { result ->
                         Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 backgroundColor = if (result.success)
@@ -570,6 +572,10 @@ fun ExcelImportExportSection(
                                 // Contenu capturé au clic : l'état peut changer pendant l'import
                                 val contenu = csvContent
                                 if (contenu != null && excelFoodService != null) {
+                                        // Fermé dès le clic : un second clic n'importe pas une seconde fois
+                                        showImportDialog = false
+                                        isImporting = true
+                                        importResult = null
                                         coroutineScope.launch {
                                                 try {
                                                         val finalResult =
@@ -580,13 +586,14 @@ fun ExcelImportExportSection(
                                                                         importOnlyIfNewer = importOnlyIfNewer
                                                                 )
                                                         importResult = finalResult
-                                                        showImportDialog = false
                                                 } catch (e: Exception) {
                                                         e.rethrowIfCancellation()
                                                         importResult = ExcelFoodService.ExcelImportResult(
                                                                 success = false,
                                                                 message = "Erreur lors de l'import final : ${e.message}"
                                                         )
+                                                } finally {
+                                                        isImporting = false
                                                 }
                                         }
                                 } else {
@@ -640,40 +647,22 @@ fun ExcelImportExportSection(
                                         onClick = {
                                                 showImportOptionsDialog = false
                                                 coroutineScope.launch {
-                                                val csv = openCsvFileForImport()
+                                                val csv = choisirFichierCsv()
                                                 if (csv != null) {
                                                                 isImporting = true
                                                                 try {
-                                                                        if (excelFoodService != null && csvSupported) {
-                                                                                // Import réel avec le contenu du fichier
-                                                                                csvContent = csv
-                                                                                val result =
-                                                                                        excelFoodService.importFoodsFromCsv(
-                                                                                                csv,
-                                                                                                selectedDataB,
-                                                                                                mergeNutrients = mergeNutrients,
-                                                                                                importOnlyIfNewer = importOnlyIfNewer
+                                                                        // Lecture seule : l'écriture attend « Confirmer l'import »
+                                                                        csvContent = csv
+                                                                        importResult =
+                                                                                excelFoodService?.previewCsvImport(
+                                                                                        csv,
+                                                                                        selectedDataB
+                                                                                )
+                                                                                        ?: ExcelFoodService.ExcelImportResult(
+                                                                                                success = false,
+                                                                                                message = "Service non disponible"
                                                                                         )
-                                                                                importResult = result
-                                                                                showImportDialog = true
-                                                                        } else {
-                                                                                // Fallback: utiliser l'exemple
-                                                                                val csvExample =
-                                                                                        excelFoodService?.generateExampleCsv()
-                                                                                                ?: "Exemple CSV"
-                                                                                csvContent = csvExample
-                                                                                val result =
-                                                                                        excelFoodService?.previewCsvImport(
-                                                                                                csvExample,
-                                                                                                selectedDataB
-                                                                                        )
-                                                                                                ?: ExcelFoodService.ExcelImportResult(
-                                                                                                        success = false,
-                                                                                                        message = "Service non disponible"
-                                                                                                )
-                                                                                importResult = result
-                                                                                showImportDialog = true
-                                                                        }
+                                                                        showImportDialog = true
                                                                 } catch (e: Exception) {
                                                                         e.rethrowIfCancellation()
                                                                         importResult = ExcelFoodService.ExcelImportResult(
@@ -730,7 +719,7 @@ fun ExcelImportDialog(
                                         style = MaterialTheme.typography.body1
                                 )
                                 
-                                if (result.importedCount > 0 || result.updatedCount > 0) {
+                                if (!result.previewMode && (result.importedCount > 0 || result.updatedCount > 0)) {
                                         Row(
                                                 horizontalArrangement = Arrangement.spacedBy(16.dp)
                                         ) {
@@ -769,28 +758,19 @@ fun ExcelImportDialog(
                                                 modifier = Modifier.height(120.dp),
                                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                                items(result.errors.take(5)) { error ->
+                                                items(result.errors) { error ->
                                                         Text(
                                                                 "• $error",
                                                                 style = MaterialTheme.typography.caption,
                                                                 color = Color(0xFFFF6B35)
                                                         )
                                                 }
-                                                if (result.errors.size > 5) {
-                                                        item {
-                                                                Text(
-                                                                        "... et ${result.errors.size - 5} autres erreurs",
-                                                                        style = MaterialTheme.typography.caption,
-                                                                        color = Color.Gray
-                                                                )
-                                                        }
-                                                }
                                         }
                                 }
                         }
                 },
                 confirmButton = {
-                        if (result.previewMode) {
+                        if (result.previewMode && result.success) {
                                 Button(
                                         onClick = onConfirm,
                                         colors = ButtonDefaults.buttonColors(
@@ -811,7 +791,7 @@ fun ExcelImportDialog(
                         }
                 },
                 dismissButton = {
-                        if (result.previewMode) {
+                        if (result.previewMode && result.success) {
                                 OutlinedButton(onClick = onCancel) {
                                         Text(translate("general.cancel"))
                                 }

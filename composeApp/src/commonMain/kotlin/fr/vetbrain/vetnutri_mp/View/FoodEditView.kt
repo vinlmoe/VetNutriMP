@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.vetbrain.vetnutri_mp.Components.IconButtonWithTooltip
+import fr.vetbrain.vetnutri_mp.Components.IconeOuvrirReference
 import fr.vetbrain.vetnutri_mp.Components.DropdownField
 import fr.vetbrain.vetnutri_mp.Components.MultiSelectionCard
 import fr.vetbrain.vetnutri_mp.Components.NutrientSection
@@ -48,7 +49,8 @@ import fr.vetbrain.vetnutri_mp.Utils.Recherche
 fun FoodEditView(
         viewModel: FoodEditViewModel,
         onNavigateBack: () -> Unit,
-        onNavigateToSettings: () -> Unit,
+        /** Null : écran ouvert par-dessus un autre, sans accès aux Paramètres. */
+        onNavigateToSettings: (() -> Unit)?,
         onFoodSaved: (AlimentEv) -> Unit = {},
         modifier: Modifier = Modifier
 ) {
@@ -515,6 +517,7 @@ private fun BiblioRefTab(
                                                                         )
                                                                 }
                                                         }
+                                                        IconeOuvrirReference(ref)
                                                         IconButton(onClick = { onRemove(ref) }) {
                                                                 Icon(
                                                                         Icons.Default.Close,

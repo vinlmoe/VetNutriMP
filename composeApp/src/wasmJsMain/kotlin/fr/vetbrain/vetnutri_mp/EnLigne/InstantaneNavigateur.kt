@@ -15,6 +15,7 @@ private fun telechargerInstantaneJs(): Promise<JsAny?> = js(
         // qui ne l'a pas encore (404) : instantané complet.
         let r = await fetch('/api/v1/catalog/snapshot?light=1', options);
         if (r.status === 404) { r = await fetch('/api/v1/catalog/snapshot', options); }
+        if (r.status === 404) { return true; } // rien n'est encore publié
         if (!r.ok) { throw new Error('HTTP ' + r.status); }
         globalThis.__vetnutriInstantane = await r.text();
         return null;
@@ -86,7 +87,10 @@ class InstantaneNavigateur private constructor() : SourceInstantane {
 
         /** Télécharge l'instantané (cookie de session du navigateur, même origine). */
         suspend fun charger(): SourceInstantane {
-            telechargerInstantaneJs().await<JsAny?>()
+            // Dit au catalogue de ne pas redemander à chaque lecture une base partagée qui n'existe pas
+            if (telechargerInstantaneJs().await<JsAny?>() != null) {
+                throw fr.vetbrain.vetnutri_mp.Sync.ApiException(404, "catalog_not_published", "Aucune base partagée publiée.")
+            }
             return InstantaneNavigateur()
         }
     }

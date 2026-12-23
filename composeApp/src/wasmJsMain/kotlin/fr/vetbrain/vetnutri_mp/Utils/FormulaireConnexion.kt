@@ -28,7 +28,9 @@ private fun afficherJs(
         titre: String, intro: String, info: String, libelleEmail: String, libelleMotDePasse: String,
         introTotp: String, libelleTotp: String, totpDemande: Boolean, erreur: String, enCours: Boolean,
         libelleConnexion: String, libelleInscription: String,
-        libelleConditions: String, adresseConditions: String, libelleConfidentialite: String, adresseConfidentialite: String
+        libelleConditions: String, adresseConditions: String, libelleConfidentialite: String, adresseConfidentialite: String,
+        libelleGuide: String, adresseGuide: String, libelleTelecharger: String, adresseTelecharger: String,
+        libelleOu: String, libelleGoogle: String, adresseGoogle: String, libelleApple: String, adresseApple: String
 ): Unit = js(
         """{
         const el = (id) => document.getElementById(id);
@@ -55,6 +57,19 @@ private fun afficherJs(
         const lien = (id, libelle, adresse) => { const a = el(id); a.textContent = libelle; a.href = adresse; };
         lien('connexion-conditions', libelleConditions, adresseConditions);
         lien('connexion-confidentialite', libelleConfidentialite, adresseConfidentialite);
+        lien('connexion-guide', libelleGuide, adresseGuide);
+        lien('connexion-telecharger', libelleTelecharger, adresseTelecharger);
+        // Continuer avec Google / Apple : la page part chez le fournisseur (même onglet).
+        const externe = (id, libelle, adresse) => {
+            const a = el(id);
+            a.hidden = !adresse;
+            a.textContent = libelle;
+            if (adresse) { a.href = adresse; } else { a.removeAttribute('href'); }
+            a.setAttribute('aria-disabled', enCours ? 'true' : 'false');
+        };
+        externe('connexion-google', libelleGoogle, adresseGoogle);
+        externe('connexion-apple', libelleApple, adresseApple);
+        texte('connexion-ou', (adresseGoogle || adresseApple) ? libelleOu : '');
         f.dataset.occupe = enCours ? '1' : '0';
         f.hidden = false;
         if (totpDemande && !enCours) { el('connexion-totp').focus(); }
@@ -107,7 +122,9 @@ private class FormulairePage : FormulaireConnexionNavigateur {
                 etat.titre, etat.intro, etat.info.orEmpty(), etat.libelleEmail, etat.libelleMotDePasse,
                 etat.introTotp, etat.libelleTotp, etat.totpDemande, etat.erreur.orEmpty(), etat.enCours,
                 etat.libelleConnexion, etat.libelleInscription,
-                etat.libelleConditions, etat.adresseConditions, etat.libelleConfidentialite, etat.adresseConfidentialite
+                etat.libelleConditions, etat.adresseConditions, etat.libelleConfidentialite, etat.adresseConfidentialite,
+                etat.libelleGuide, etat.adresseGuide, etat.libelleTelecharger, etat.adresseTelecharger,
+                etat.libelleOu, etat.libelleGoogle, etat.adresseGoogle, etat.libelleApple, etat.adresseApple
         )
     }
 

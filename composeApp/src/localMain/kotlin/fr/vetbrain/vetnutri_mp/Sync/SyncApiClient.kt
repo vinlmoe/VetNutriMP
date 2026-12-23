@@ -98,6 +98,37 @@ class SyncApiClient(
         return profil
     }
 
+    /** Connexions par le navigateur proposées par le serveur (compte VetNutri, Google, Apple) ; aucun s'il est plus ancien. */
+    suspend fun fournisseursExternes(): List<String> = try {
+        appel(HttpMethod.Get, "/auth/external/providers", null, fr.vetbrain.vetnutri_mp.Compte.ReponseFournisseurs.serializer(), csrf = false)
+                .pourApplication()
+    } catch (e: ApiException) {
+        if (e.status == 404) emptyList() else throw e
+    }
+
+    /**
+     * Fin d'une connexion par Google ou Apple commencée dans le navigateur
+     * (`POST /auth/external/complete` avec le secret de l'application) : ouvre une session durable
+     * comme [connecter]. Tant que le navigateur n'a pas fini : ApiException `external_login_pending`.
+     */
+    suspend fun terminerConnexionExterne(corps: String): ProfilApi {
+        val appareil = sessions.lireAppareil(baseUrl)
+        // Pas de session envoyée : celle d'un autre compte resterait ouverte si la connexion échoue.
+        val avant = sessionCourante()
+        session = null
+        val profil = try {
+            appel(HttpMethod.Post, "/auth/external/complete", corps, ProfilApi.serializer(), csrf = false, appareil = appareil)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            // Session d'avant gardée tant que la connexion n'aboutit pas (attente, annulation).
+            if (session == null && !(e is ApiException && e.authentificationRequise)) session = avant
+            throw e
+        }
+        val ouverte = session ?: throw SyncException("Le serveur n'a pas ouvert de session.")
+        enregistrer(ouverte.copy(csrfToken = profil.csrfToken))
+        return profil
+    }
+
     suspend fun profil(): ProfilApi {
         val profil = appel(HttpMethod.Get, "/auth/me", null, ProfilApi.serializer())
         session?.let { enregistrer(it.copy(csrfToken = profil.csrfToken)) }
@@ -315,7 +346,7 @@ class SyncApiClient(
                 else -> "Erreur du serveur ($statut)."
             }
         }
-        return ApiException(statut, corps.error.ifBlank { "http_$statut" }, message, reponse.headers["Retry-After"]?.trim()?.toIntOrNull())
+        return ApiException(statut, corps.error.ifBlank { "http_$statut" }, message, reponse.headers["Retry-After"]?.trim()?.toIntOrNull(), texte)
     }
 
     /** Cookie de session reçu : enregistré (ouvert ou renouvelé) ou oublié (effacé par le serveur). */

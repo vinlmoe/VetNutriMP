@@ -75,6 +75,8 @@ class CompteTest {
 
     @Test
     fun adressesDesPagesPubliees() {
+        assertEquals("https://site.test/guide-utilisateur.pdf", PagesLegales.guide("https://site.test/", "fr"))
+        assertEquals("https://site.test/user-guide.pdf", PagesLegales.guide("https://site.test", "zh"))
         assertEquals("https://site.test/cgu.html", PagesLegales.conditions("https://site.test/", "fr"))
         assertEquals("https://site.test/privacy.html", PagesLegales.confidentialite("https://site.test", "zh"))
         assertEquals(PagesLegales.SITE_PAR_DEFAUT + "/terms.html", PagesLegales.conditions(null, "en"))
@@ -204,6 +206,55 @@ class CompteTest {
         session.compteSupprime()
         attendre("retour à la connexion") { (session.etat.value as? EtatSessionWeb.Connexion)?.info != null }
         assertNull(c.magasin.espace, "données de l'espace oubliées")
+    }
+
+    @Test
+    fun adresseDeConnexionChangeeApresConfirmation() = runBlocking {
+        var attente: String? = null
+        var recent = true
+        val envois = mutableListOf<String>()
+        val api = object : fr.vetbrain.vetnutri_mp.Examens.AppelApi {
+            override suspend fun appelJson(methode: String, chemin: String, corps: String?): String = when {
+                chemin == "/account/profile" -> {
+                    val change = if (!recent) "" else ", \"emailChange\": " + (attente?.let { "{\"email\": \"$it\", \"expiresAt\": \"2026-12-23T10:00:00Z\"}" } ?: "null")
+                    "{\"user\": {\"id\": \"u\", \"email\": \"a@test.invalid\", \"displayName\": \"A\", \"profession\": \"veterinaire\"}$change}"
+                }
+                chemin == "/account/email" && methode == "DELETE" -> { attente = null; "" }
+                chemin == "/account/email" -> {
+                    envois += corps!!
+                    if ("\"totp\"" !in corps) throw fr.vetbrain.vetnutri_mp.Sync.ApiException(401, "totp_required", "Code demandé.")
+                    attente = "b@test.invalid"
+                    "{\"status\": \"accepted\"}"
+                }
+                chemin == "/workspace-requests" -> "{\"requests\": []}"
+                else -> "{}"
+            }
+        }
+        val vm = MonCompteViewModel({ ClientCompte(api) }, { _, _ -> true }, Dispatchers.Unconfined)
+        vm.charger().join()
+        assertTrue(vm.ecran.value.profil!!.emailModifiable)
+        assertNull(vm.ecran.value.profil!!.emailChange)
+
+        vm.ouvrirFormulaireAdresse()
+        vm.changerAdresse("sans arobase", "secret", "").join()
+        assertNotNull(vm.ecran.value.erreur)
+        assertEquals(emptyList(), envois)
+        vm.changerAdresse(" b@test.invalid ", "secret", "").join()
+        assertTrue(vm.ecran.value.totpDemande && vm.ecran.value.formulaireAdresse)
+        vm.changerAdresse(" b@test.invalid ", "secret", "123456").join()
+        assertFalse(vm.ecran.value.formulaireAdresse)
+        assertEquals("b@test.invalid", vm.ecran.value.profil!!.emailChange!!.email)
+        assertEquals("a@test.invalid", vm.ecran.value.profil!!.email, "l'adresse actuelle sert jusqu'à la confirmation")
+
+        // Le profil enregistré ne fait pas disparaître la demande
+        vm.enregistrerProfil("A", "", "", "veterinaire").join()
+        assertNotNull(vm.ecran.value.profil!!.emailChange)
+        vm.annulerChangementAdresse().join()
+        assertNull(vm.ecran.value.profil!!.emailChange)
+
+        recent = false
+        vm.charger().join()
+        assertFalse(vm.ecran.value.profil!!.emailModifiable, "serveur antérieur : pas de bouton")
     }
 
     @Test

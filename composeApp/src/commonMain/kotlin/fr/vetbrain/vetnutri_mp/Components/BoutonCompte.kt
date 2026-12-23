@@ -156,6 +156,7 @@ private fun DialogueCompteApplication(service: SynchronisationService, onFermer:
                         if (etat.reconnexionRequise) {
                             Text(translate("sync.connexion.reconnexion"), color = VetNutriColors.Error, style = MaterialTheme.typography.body2)
                         }
+                        fr.vetbrain.vetnutri_mp.View.ConnexionExterneApplication(viewModel, serveur, enabled = !ecran.actionEnCours)
                         OutlinedTextField(
                                 value = email, onValueChange = { email = it }, singleLine = true,
                                 label = { Text(translate("sync.connexion.email")) },

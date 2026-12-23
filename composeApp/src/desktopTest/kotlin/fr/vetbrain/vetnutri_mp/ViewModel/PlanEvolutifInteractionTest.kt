@@ -202,6 +202,47 @@ class PlanEvolutifInteractionTest {
     }
 
     @Test
+    fun quantiteValideeEnQuittantLaRation_vaASaRation() = run {
+        val c = consultationEnBase()
+        val autre = Ration(uuid = "autre", idConsult = "c", name = "Autre", alimentMutableList = mutableListOf(
+            AlimentRation(uuid = "b1", refAlimUnif = "huile", quantite = 5.0, aliment = huile)))
+        vm.updateConsultation(c.copy(rations = (c.rations + autre).toMutableList())); idle()
+        attendreQue { consultation().rations.size == 2 }
+        vm.selectRation(autre); idle()
+        // Tapée dans « actuelle », enregistrée après le changement de ration
+        vm.updateAlimentQuantity("a1", 350.0, "actuelle"); idle()
+        attendreQue { ration("actuelle").alimentMutableList.single().quantite == 350.0 }
+        assertEquals(5.0, ration("autre").alimentMutableList.single().quantite)
+        assertEquals("autre", vm.selectedRation.value?.uuid, "la ration affichée ne change pas")
+        assertEquals(350.0, repo.getConsultationById("c")?.rations?.first { it.uuid == "actuelle" }?.alimentMutableList?.single()?.quantite)
+    }
+
+    @Test
+    fun ajoutAliment_filtreSurLEspeceDeLAnimal() = run {
+        vm.setAnimal(AnimalEv(uuid = "a", nom = "Mina", specieId = Espece.CHAT.label)); idle()
+        assertEquals(Espece.CHAT, vm.addAlimentFilters.value.selectedEspece)
+        // Fiche corrigée : le filtre suit la nouvelle espèce
+        vm.updateAnimal(AnimalEv(uuid = "a", nom = "Mina", specieId = Espece.CHIEN.label)); idle()
+        attendreQue { vm.addAlimentFilters.value.selectedEspece == Espece.CHIEN }
+        // Troupeau de deux espèces : aucun filtre
+        fun groupe(e: Espece) = TypeAnimalTroupeau(nom = e.name, espece = e.name)
+        vm.setAnimal(AnimalEv(uuid = "t", nom = "T", typesTroupeau = mutableListOf(groupe(Espece.CHIEN), groupe(Espece.CHAT)))); idle()
+        attendreQue { vm.addAlimentFilters.value.selectedEspece == null }
+    }
+
+    @Test
+    fun retourSurLaFiche_animalReluOuAbsent() = run {
+        consultationEnBase()
+        var pret = 0; var absent = 0
+        vm.relireAnimal({ absent++ }, { pret++ }); idle()
+        attendreQue { pret == 1 && vm.selectedConsultation.value?.uuid == "c" }
+        vm.setAnimal(AnimalEv(uuid = "supprimé", nom = "X")); idle()
+        vm.relireAnimal({ absent++ }, { pret++ }); idle()
+        attendreQue { absent == 1 }
+        assertEquals(1, pret)
+    }
+
+    @Test
     fun lectureSeule_aucuneEcritureEnBase() = run {
         val c = consultationEnBase()
         attendreQue { vm.selectedConsultation.value?.uuid == "c" }

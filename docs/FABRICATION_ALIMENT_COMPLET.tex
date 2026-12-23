@@ -1,0 +1,270 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,booktabs,longtable,array,xcolor,float,hyperref,enumitem}
+\usepackage[htt]{hyphenat}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\lib}[1]{\og #1\fg{}}
+\setlist{nosep,leftmargin=*}
+\emergencystretch=5em
+
+\title{VetNutriMP --- Fabrication d'un aliment complet}
+\author{Exploration multiration, application Compose (\code{composeApp/})}
+\date{22 décembre 2026}
+
+\begin{document}
+\maketitle
+
+\section{Objet}
+
+L'exploration multiration cherche des rations pour une grille de poids et de coefficients~K. Son second mode,
+\lib{Fabriquer un aliment complet}, cherche \textbf{un seul produit} qui convienne à toute la grille quand il est
+donné seul. Il part de matières premières et rend :
+
+\begin{itemize}
+  \item la formule (part et masse de chaque matière) ;
+  \item le diagramme de fabrication, avec le bilan de masse et d'eau de chaque étape ;
+  \item les courbes de température du milieu et du produit ;
+  \item la perte de chaque nutriment sensible à la chaleur, étape par étape ;
+  \item la conformité du produit fini, par référentiel, poids et~K ;
+  \item la publication d'où vient chaque constante de perte.
+\end{itemize}
+
+Le produit fini s'enregistre comme un aliment complet ordinaire, pertes déduites. Il sert ensuite dans les rations. Il
+s'exporte aussi sans être enregistré (section~\ref{sec:export}).
+
+\textbf{Portée.} C'est un outil de formulation et d'enseignement. Il ne valide ni un barème de stérilisation, ni une
+étiquette : un barème se valide par des mesures au point le plus froid du produit, une teneur par un dosage.
+
+\section{Formule}
+
+\subsection{Seuils ramenés à l'énergie}
+
+Un animal de poids~$P$ mange $K \times \mathrm{BEE}(P)$. Un besoin absolu~$b$ devient donc une densité, pour 1000~kcal :
+\[
+  d = \frac{1000\,b}{K \times \mathrm{BEE}(P)} .
+\]
+Pour chaque référentiel, nutriment et niveau, l'application garde la densité la plus exigeante de la grille : la plus
+haute pour un minimum (souvent au K le plus faible), la plus basse pour un maximum. Si le minimum d'un profil dépasse
+le maximum d'un autre, aucun aliment unique ne convient, et un avis le dit.
+
+\subsection{Programme linéaire}
+
+Les inconnues sont les parts $x_i$ du mélange de départ, avant ajout d'eau et séchage :
+$\sum_i x_i = 1$, $m_i \le x_i \le M_i$. Avec $t_{ij}$ la teneur de la matière~$i$ en nutriment~$j$, $r_{ij}$ la fraction
+conservée depuis son étape d'entrée et $e_i$ son énergie, un minimum~$d_j$ s'écrit
+\[
+  \sum_i x_i \left( t_{ij}\, r_{ij} - \frac{d_j\, e_i}{1000} \right) + s_j \ge 0 , \qquad s_j \ge 0 .
+\]
+L'écart~$s_j$ est exprimé en fraction du seuil et pénalisé : 1000 pour un minimum ou un maximum, 50 pour un seuil
+optimal. Il existe donc toujours une formule ; si tous les seuils ne peuvent pas être tenus, la plus proche est donnée
+et les seuils manqués sont listés. Un seuil qu'aucun mélange permis ne peut atteindre, même seul, est retiré du calcul
+et signalé : étant prioritaire, il déformerait toute la formule sans jamais être tenu.
+
+\begin{description}[style=nextline]
+  \item[Proche d'une recette] minimise l'écart aux parts souhaitées.
+  \item[Au moindre coût] minimise le coût pour 1000~kcal. Le rapport coût sur énergie se résout par une suite de
+        programmes linéaires (méthode de Dinkelbach).
+  \item[Recette fixe] évalue les parts saisies sans rien corriger.
+\end{description}
+
+\subsection{Énergie du produit fini}
+
+Par défaut, l'équation des aliments complets du référentiel est appliquée à la composition finie, comme pour un
+aliment du commerce. Cette énergie dépend de la formule, et la formule de l'énergie : le calcul itère jusqu'à un écart
+inférieur à $5\cdot 10^{-5}$ (40~essais au plus, sinon un avis). L'autre choix additionne l'énergie des matières.
+
+\subsection{Solveur}
+
+\code{Utils/LinearProgrammingSolver} sert aussi à l'ajustement d'une ration. Sur des formules de cette taille (une
+dizaine de matières, une soixantaine de seuils), sa pénalité \lib{Big-M} de l'ordre de $10^{10}$ effaçait les écarts de
+coût, et il pouvait rendre des parts fausses ou infinies. Il compare maintenant d'abord les variables artificielles,
+puis le coût, refait le tableau depuis le modèle tous les 40~pivots, et traite un déplacement sans limite comme un
+échec. Contrôle sur 400~modèles aléatoires résolus aussi par HiGHS (SciPy) : 16~résultats faux ou absents avant,
+aucun après (écart relatif maximal $1{,}1\cdot 10^{-13}$).
+
+\section{Procédé et bilan de matière}
+
+Quatre procédés types servent de départ : croquettes extrudées, aliment humide stérilisé, aliment frais pasteurisé,
+granulés pressés. Chaque étape a un type, une consigne (température du milieu), une durée de montée, un palier, une
+constante de temps du produit et, au besoin, une humidité visée. Les réglages proposés sont des points de départ
+vraisemblables, à remplacer par ceux de l'atelier.
+
+La masse et l'humidité à la sortie d'une étape viennent de la conservation de la matière sèche~$S$ : pour une humidité
+visée~$h$ (en~\%), la masse vaut $S / (1 - h/100)$. L'eau n'est ajoutée ou retirée que si le type d'étape le permet ;
+sinon l'humidité reste celle du produit et un avis le signale. Une humidité inconnue compte pour zéro et est signalée
+aussi.
+
+\section{Températures}
+
+Le milieu va en ligne droite de la température du produit à la consigne, puis y reste. Le produit le suit avec un
+retard du premier ordre :
+\[
+  \frac{\mathrm{d}T}{\mathrm{d}t} = \frac{T_a(t) - T}{\tau} .
+\]
+La solution est exacte sur chaque segment. $\tau$ est la constante de temps du produit : 6~s dans
+l'extrudeuse et 15~min pendant la stérilisation des procédés types.
+
+Le temps équivalent à une température de référence, $\int 10^{(T - T_\mathrm{ref})/z}\,\mathrm{d}t$, donne :
+\begin{itemize}
+  \item $F_0$ : $T_\mathrm{ref} = 121{,}1$~\textdegree C, $z = 10$~\textdegree C ; minimum usuel de 3~min pour une
+        conserve peu acide ;
+  \item $P_{70}$ : $T_\mathrm{ref} = 70$~\textdegree C, $z = 7{,}5$~\textdegree C ; repère de 2~min.
+\end{itemize}
+
+\section{Destruction des nutriments}
+
+Destruction du premier ordre, de paramètres $D$ (minutes pour perdre 90~\% à $T_\mathrm{ref}$) et $z$ (degrés qui
+divisent~$D$ par~10) :
+\[
+  r = 10^{-\frac{1}{D}\int 10^{(T - T_\mathrm{ref})/z}\,\mathrm{d}t} \times (1 - p_\mathrm{ext}) .
+\]
+$p_\mathrm{ext}$ est une perte forfaitaire à chaque étape d'extrusion : cisaillement et oxydation, que la chaleur seule
+n'explique pas. Une matière ajoutée après une étape n'en subit pas la chaleur (huile ou prémélange à l'enrobage).
+Un nutriment absent de la liste est considéré comme stable. Quand un article donne une énergie d'activation~$E_a$ et
+non~$z$, la conversion est $z = \ln(10)\,R\,T^2 / E_a$.
+
+\begin{table}[H]
+\centering\small
+\caption{Constantes proposées, toutes modifiables dans l'onglet \lib{Pertes}.}
+\begin{tabular}{@{}lrrrrl@{}}
+\toprule
+Nutriment & $D$ (min) & $T_\mathrm{ref}$ (\textdegree C) & $z$ (\textdegree C) & Extrusion (\%) & Fiabilité \\
+\midrule
+Thiamine (B1)            & 165  & 121,1 & 26   & 30 & mesurée \\
+Vitamine A, rétinol      & 40   & 122   & 23   & 40 & mesurée \\
+Vitamine C               & 246  & 121,1 & 17,3 & 50 & mesurée \\
+Riboflavine (B2)         & 540  & 120   & 34   & 0  & mesurée \\
+Acide pantothénique (B5) & 2340 & 121,1 & 24,5 & 0  & mesurée \\
+Acide folique (B9)       & 33   & 120   & 37   & 20 & estimée \\
+Pyridoxine (B6)          & 2700 & 121,1 & 24   & 0  & extrapolée \\
+Cyanocobalamine (B12)    & 150  & 121,1 & 23   & 0  & estimée \\
+Vitamine E               & 400  & 121,1 & 25   & 10 & estimée \\
+Vitamine D               & ---  & ---   & ---  & 30 & estimée \\
+Lysine (inactive)        & 800  & 121,1 & 21   & 0  & sans source \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Pertes saisies}
+
+La perte d'un nutriment se saisit à la place du calcul, dans l'onglet \lib{Pertes} des réglages ou avec le crayon de
+l'onglet \lib{Pertes} des résultats (la formule est alors recalculée). Trois modes, pour chaque nutriment :
+\begin{description}
+  \item[Calculée] la formule ci-dessus ;
+  \item[Perte totale] la perte $p$ entre le mélange de départ et le produit fini, par exemple dosée avant et après. Elle
+        se répartit entre les étapes en proportion du logarithme des pertes calculées :
+        \[
+          r_e = (1 - p)^{w_e}, \qquad w_e = \frac{\ln c_e}{\sum_k \ln c_k},
+        \]
+        où $c_e$ est la fraction que l'étape~$e$ conserverait d'après le calcul. Le produit des~$r_e$ vaut $1-p$. Sans
+        perte calculée (nutriment tenu pour stable), toute la perte va à l'étape où le produit est le plus chaud ;
+  \item[Par étape] la perte de ce qui entre dans l'étape. Une étape laissée vide garde sa perte calculée.
+\end{description}
+
+La perte totale s'entend pour une matière présente dès la première étape : une matière ajoutée ensuite ne subit que les
+étapes restantes. Dans une étape, la courbe de rétention suit l'allure de la perte calculée, à défaut la durée. Une perte
+saisie n'a pas de publication : elle s'appuie sur la référence citée par l'utilisateur. Retirer une étape retire ses
+pertes saisies ; changer de procédé type revient au calcul pour les nutriments saisis par étape, avec un message. L'eau,
+l'énergie, les rapports et les sommes d'acides aminés ne se saisissent pas. Une perte de protéines ou de matières grasses
+ne change pas la masse du produit.
+
+\section{Provenance des constantes}
+
+Chaque constante est reliée aux publications d'où elle vient (\code{Data/SourcesThermiques}). L'onglet
+\lib{Publications} les montre pour la fabrication calculée : ce que dit la publication, la constante qui en est tirée,
+ce qui a été lu, et les constantes restées sans source. Changer une valeur la détache de la publication d'origine :
+elle ne s'appuie plus que sur la référence que l'utilisateur cite dans la bibliographie de l'application. Les
+publications utilisées se copient dans cette bibliographie, se citent dans la fiche de l'aliment créé et figurent dans
+la fiche exportée (CSV).
+
+\textbf{Aucune de ces publications n'a été lue en texte intégral.} Les valeurs viennent du résumé (R), d'un extrait ou
+d'un tableau (E), ou d'un autre texte qui les cite (C) ; dans ce dernier cas l'original reste à vérifier. Une donnée
+bibliographique introuvable est laissée vide.
+
+\begingroup\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}p{7.2cm}c>{\raggedright\arraybackslash}p{5.6cm}@{}}
+\caption{Publications et constantes qui en sont tirées.}\\
+\toprule Constante & Constat & Lu & Publication \\ \midrule \endfirsthead
+\toprule Constante & Constat & Lu & Publication \\ \midrule \endhead
+\bottomrule \endfoot
+Thiamine : $D$ & Aliment pour chat en conserve : 5,11, 4,30 et 2,96 mg/kg de thiamine après 45, 60 et 90 min d'autoclave, soit D d'environ 190 min. Une thèse de la même équipe donne environ 147 min. Valeur retenue : 165 min. & R & DeNoya S., Aldrich G., Jones C. K. (2014). \emph{Effects of processing on water soluble B-vitamins in a canned cat diet}. Joint Annual Meeting ADSA-ASAS. \href{https://asas.confex.com/asas/jam2014/webprogram/Paper7571.html}{lien} \\[2pt]
+Thiamine : $z$ & Trois plats de bigorneaux chauffés de 104 à 121,1 \textdegree C : z de 25 à 26 \textdegree C. & R & Ariahu C. C., Ogunsua A. O. (2000). \emph{Thermal degradation kinetics of thiamine in periwinkle based formulated low acidity foods}. International Journal of Food Science \& Technology 35(3), 315-321. \href{https://academic.oup.com/ijfst/article/35/3/315/7912807}{lien} \\[2pt]
+Thiamine : comparaison & Pour comparaison, purée de pois : D 304~$\pm$~32 min à 121,1 \textdegree C et z 30~$\pm$~3 \textdegree C. La thiamine s'y détruit presque deux fois moins vite que dans l'aliment pour chat. & E & Simpson R., Torres J. A., Bouzas J., Nasri H. (1993). \emph{An unsteady-state method to determine kinetic parameters for heat inactivation of quality factors: conduction-heated foods}. \href{https://katalog.lib.cas.cz/KNAV/EdsRecord/edsair,edsair.doi...........66f5e3e20e48ce459d7619e31eb40bf4}{lien} \\[2pt]
+Thiamine : extrusion & Revue sur l'aliment sec extrudé : environ 70 \% de la thiamine conservée au mieux en moyenne, avec de grands écarts entre études. & E & Morin P., Gorman A., Lambrakis L. (2021). \emph{A literature review on vitamin retention during the extrusion of dry pet food}. Animal Feed Science and Technology. \href{https://www.sciencedirect.com/science/article/abs/pii/S0377840121001619}{lien} \\[2pt]
+Vitamine A : $D$ & Purée de foie de bœuf, 103 à 127 \textdegree C : constante de vitesse de 17,9 à 162,3~$\times 10^{-5}$ par seconde, premier ordre. & R & Wilkinson S. A., Earle M. D., Cleland A. C. (1981). \emph{Kinetics of vitamin A degradation in beef liver puree on heat processing}. Journal of Food Science 46(1), 32. \href{https://doi.org/10.1111/j.1365-2621.1981.tb14523.x}{doi:10.1111/j.1365-2621.1981.tb14523.x} \\[2pt]
+Vitamine A : $D$, $z$ & Tableau de synthèse, purée de foie de bœuf : D 2 400 s (40 min) à 122 \textdegree C et z 23 \textdegree C. & E & Awuah G. B., Ramaswamy H. S., Economides A. (2007). \emph{Thermal processing and quality: principles and overview}. Chemical Engineering and Processing 46(6), 584-602. \href{https://doi.org/10.1016/j.cep.2006.08.004}{doi:10.1016/j.cep.2006.08.004} \\[2pt]
+Vitamine A : extrusion & Aliments secs extrudés pour chien : 20 à 65 \% de la vitamine A perdue selon la température. Valeur retenue : 40 \%. & E & Tran Q. D., Hendriks, van der Poel (2008). \emph{Effects of extrusion processing on nutrients in dry pet food}. Journal of the Science of Food and Agriculture 88(9), 1487-1493. \href{https://doi.org/10.1002/jsfa.3247}{doi:10.1002/jsfa.3247} \\[2pt]
+Vitamine C : $D$ & Petits pois en conserve : D 246 min à 121 \textdegree C, lu dans un article qui le cite. L'attribution à cette étude n'est pas confirmée. & C & \emph{A kinetic study of the loss of vitamin C, color, and firmness during thermal processing of canned peas}. Journal of Food Science. \href{https://www.researchgate.net/publication/229994954_A_Kinetic_Study_of_the_Loss_of_Vitamin_C_Color_and_Firmness_During_Thermal_Processing_of_Canned_Peas}{lien} \\[2pt]
+Vitamine C : $z$ & Petits pois en conserve, 110 à 132 \textdegree C : énergie d'activation de 41 kcal/mol, soit z d'environ 17 \textdegree C. & C & Lathrop, Leung (1980). \emph{Rates of ascorbic acid degradation during thermal processing of canned peas}. Journal of Food Science 45(1), 152-153. \href{https://scilit.com/publications/3a7f22cd30833bd56f6f9dde401c1a59}{lien} \\[2pt]
+Vitamine C : extrusion & La vitamine C compte parmi les plus sensibles à l'extrusion, même enrobée. Le chiffre de 50 \% (aliments pour poissons, 110 à 150 \textdegree C) vient d'un extrait qui cite Gadient et Fenster (1994), original non retrouvé. Une forme stabilisée est bien mieux conservée. & C & Riaz, Asif et al. (2009). \emph{Stability of vitamins during extrusion}. Critical Reviews in Food Science and Nutrition. \href{https://pubmed.ncbi.nlm.nih.gov/19234945/}{lien} \\[2pt]
+Riboflavine : $D$, $z$ & Lait de soja : constantes de vitesse à 90, 120 et 140 \textdegree C, soit D 540 min à 120 \textdegree C et z d'environ 34 \textdegree C. & E & Sheraz M. A., Kazi S. H., Ahmed S., Anwar Z., Ahmad I. (2014). \emph{Photo, thermal and chemical degradation of riboflavin}. Beilstein Journal of Organic Chemistry 10, 1999-2012. \href{https://doi.org/10.3762/bjoc.10.208}{doi:10.3762/bjoc.10.208} \\[2pt]
+Ac. pantothénique : $D$, $z$ & Purées de viande et de pois, 118 à 143 \textdegree C : D de 38 à 40 h à 121 \textdegree C ; énergie d'activation de 20 à 38 kcal/mol, soit z entre 19 et 36 \textdegree C. Valeur retenue : 24,5 \textdegree C. & R & Hamm, Lund (1978). \emph{Kinetic parameters for thermal inactivation of pantothenic acid}. Journal of Food Science 43(2), 631-633. \href{https://doi.org/10.1111/j.1365-2621.1978.tb02371.x}{doi:10.1111/j.1365-2621.1978.tb02371.x} \\[2pt]
+Acide folique : $z$ & 5-méthyltétrahydrofolate en solution tampon, pH 7 : énergie d'activation de 80 kJ/mol, soit z d'environ 37 \textdegree C. L'acide folique ajouté est nettement plus stable. & R & Nguyen M. T., Oey I., Hendrickx M. (2003). \emph{Model studies on the stability of folic acid and 5-methyltetrahydrofolic acid degradation during thermal treatment in combination with high hydrostatic pressure}. Journal of Agricultural and Food Chemistry 51(11), 3352-3357. \href{https://doi.org/10.1021/jf026234e}{doi:10.1021/jf026234e} \\[2pt]
+Acide folique : $D$ & Aliment pour chat en conserve : plus de 90 \% de l'acide folique perdu. D de 33 min correspond à 75 \% de 5-méthylfolate détruit en 20 min à 120 \textdegree C, valeur lue dans un extrait dont l'article d'origine n'est pas identifié. & C & DeNoya S., Aldrich G., Jones C. K. (2014). \emph{Effects of processing on water soluble B-vitamins in a canned cat diet}. Joint Annual Meeting ADSA-ASAS. \href{https://asas.confex.com/asas/jam2014/webprogram/Paper7571.html}{lien} \\[2pt]
+Acide folique : extrusion & Aliments secs extrudés pour chien : 14 à 30 \% de l'acide folique perdu selon la température. Valeur retenue : 20 \%. & E & Tran Q. D., Hendriks, van der Poel (2008). \emph{Effects of extrusion processing on nutrients in dry pet food}. Journal of the Science of Food and Agriculture 88(9), 1487-1493. \href{https://doi.org/10.1002/jsfa.3247}{doi:10.1002/jsfa.3247} \\[2pt]
+Pyridoxine : $D$, $z$ & Modèle de céréale sèche, 155 à 200 \textdegree C : énergie d'activation de 29,8 kcal/mol. D et z à 121 \textdegree C sont extrapolés bien en dessous des températures mesurées. & R & Evans S. R., Gregory J. F., Kirk J. R. (1981). \emph{Thermal degradation kinetics of pyridoxine hydrochloride in dehydrated model food systems}. Journal of Food Science 46(2), 555-558. \href{https://doi.org/10.1111/j.1365-2621.1981.tb04909.x}{doi:10.1111/j.1365-2621.1981.tb04909.x} \\[2pt]
+Vitamine B12 : $z$ & Lait de vache, 102,5 à 141,6 \textdegree C : énergie d'activation de 130~$\pm$~5 kJ/mol, soit z d'environ 23 \textdegree C. Le lait protégerait la vitamine. & R & Ceribeli C., Otte J., Cardoso D. R., Ahrné L. M. (2023). \emph{Kinetics of vitamin B12 thermal degradation in cow's milk}. Journal of Food Engineering 357, 111633. \href{https://doi.org/10.1016/j.jfoodeng.2023.111633}{doi:10.1016/j.jfoodeng.2023.111633} \\[2pt]
+Vitamine B12 : $D$ & Aliment pour chat en conserve : plus de 50 \% de la vitamine B12 perdue. D de 150 min est estimé à partir de cette perte. & R & DeNoya S., Aldrich G., Jones C. K. (2014). \emph{Effects of processing on water soluble B-vitamins in a canned cat diet}. Joint Annual Meeting ADSA-ASAS. \href{https://asas.confex.com/asas/jam2014/webprogram/Paper7571.html}{lien} \\[2pt]
+Vitamine E : $D$ & Régimes pour animaux de laboratoire : la plus stable des vitamines liposolubles à l'autoclave. D de 400 min est estimé d'après 85 à 99 \% conservés en 20 min à 121 \textdegree C, chiffre d'origine non confirmée. & C & \emph{Thermal sterilization affects the content of selected compounds in diets for laboratory animals}. Acta Scientiarum Polonorum Technologia Alimentaria. \href{https://www.jafs.com.pl/Thermal-sterilization-affects-the-content-of-selected-compounds-in-diets-for-laboratory-animals,65672,0,2.html}{lien} \\[2pt]
+Vitamine E : extrusion & Aliments secs extrudés pour chien : aucune perte de vitamine E à l'essai le moins chaud, davantage aux plus chauds. Valeur retenue : 10 \%. & E & Tran Q. D., Hendriks, van der Poel (2008). \emph{Effects of extrusion processing on nutrients in dry pet food}. Journal of the Science of Food and Agriculture 88(9), 1487-1493. \href{https://doi.org/10.1002/jsfa.3247}{doi:10.1002/jsfa.3247} \\[2pt]
+Vitamine D : extrusion & Aliment extrudé et séché : 68 \% de la vitamine D3 retrouvés après fabrication et conservation. Valeur retenue : 30 \%. Aucune constante à la chaleur seule n'a été trouvée. & R & Mooney. \emph{Stability of essential nutrients in pet food manufacturing and storage}. Kansas State University. \href{https://krex.k-state.edu/server/api/core/bitstreams/a9e2da80-4b1f-48a5-93a4-37a7c0e81801/content}{lien} \\[2pt]
+$F_0$ minimal & Spores de Clostridium botulinum : 2,45 min à 121 \textdegree C. Le minimum usuel de 3 min en découle. & E & FAO. \emph{Temps de destruction thermique de Clostridium botulinum (intitulé descriptif)}. Document X6932E. \href{https://www.fao.org/4/x6932e/X6932E03.htm}{lien} \\[2pt]
+$P_{70}$ repère & Équivalent de 2 min à 70 \textdegree C, z 7,5 \textdegree C, pour diviser Listeria par un million. & E & MAPAQ. \emph{Barème de pasteurisation équivalent à 70 \textdegree C (intitulé descriptif)}. Gouvernement du Québec. \href{https://www.mapaq.gouv.qc.ca/SiteCollectionDocuments/TransformationPortail/PRIS/Baremedepasteurisationequivalent70-2.pdf}{lien} \\[2pt]
+\end{longtable}
+\endgroup
+
+La constante $z$ de la vitamine~E n'a pas de source : 25~\textdegree C est un choix par défaut, voisin des autres vitamines.
+Rien n'a été trouvé pour la lysine disponible, l'EPA, le DHA, la taurine et la niacine : aucune perte n'est proposée
+d'office pour eux.
+
+\section{Export du produit fini}
+\label{sec:export}
+
+Trois formats, depuis l'onglet \lib{Formule}, sans rien écrire dans la base :
+\begin{itemize}
+  \item \textbf{fichier VetNutri} (JSON) : l'aliment et les publications citées, à importer dans une autre installation ;
+  \item \textbf{tableur} (CSV) : une ligne au format de l'import CSV des aliments, sans la bibliographie ;
+  \item \textbf{fiche imprimable} (PDF) : ingrédients, composition pour 100~g et pour 1000~kcal, part conservée, quantités
+        par jour, étapes de fabrication, seuils non respectés, avertissements et pertes saisies par l'utilisateur.
+\end{itemize}
+
+Exporté plusieurs fois sous le même nom, ou enregistré puis exporté, l'aliment garde le même identifiant : le réimporter
+met la fiche à jour au lieu d'en créer une seconde. La fiche de fabrication (CSV) reste un export à part, plus détaillé.
+
+\section{Limites}
+
+\begin{itemize}
+  \item La température calculée est celle d'un seul point, le centre si $\tau$ est réglé pour lui. Dans une boîte chauffée par conduction, la surface
+        est plus chaude plus longtemps : la perte moyenne est sous-estimée.
+  \item Les constantes viennent d'autres aliments (purée de foie, lait, petits pois, solutions tampons). L'humidité, le
+        pH, l'oxygène et les métaux les changent. Elles donnent un ordre de grandeur.
+  \item La perte à l'extrusion est un forfait : elle ne dépend ni de la vis, ni de l'humidité, ni du débit.
+  \item Les pertes pendant la conservation du produit ne sont pas calculées.
+  \item Les effets de la cuisson sur la digestibilité (réaction de Maillard, gélatinisation) ne sont pas modélisés.
+  \item Une teneur non renseignée compte pour zéro. Le résultat donne la part du mélange concernée.
+  \item Le catalogue fourni contient surtout des aliments pour rations ménagères. Les matières industrielles (farines
+        de viande, carbonate de calcium, prémélanges) sont à créer par l'utilisateur.
+\end{itemize}
+
+\section{Repères dans le code}
+
+\begin{itemize}
+  \item \code{Data/ProcedeThermique.kt} : étapes, courbes, temps équivalents, cinétiques, procédés types, bilan ;
+  \item \code{Data/FormulationAliment.kt} : seuils pour 1000~kcal, programme linéaire ;
+  \item \code{Data/FabricationAliment.kt} : \code{FabricantAliment.fabriquer}, produit fini, conformité, avis ;
+  \item \code{Data/SourcesThermiques.kt} : publications, constats, provenance de chaque constante ;
+  \item \code{Data/FabricationEnregistree.kt} : fabrication enregistrée (identifiants et réglages, pas les résultats) ;
+  \item \code{ViewModel/ExportAlimentFini.kt} : exports du produit fini ;
+  \item \code{ViewModel/FabricationAlimentViewModel.kt} et \code{View/Fabrication*.kt} : écran.
+\end{itemize}
+
+Les fabrications enregistrées sont dans la même table que les explorations (\code{MULTI\_RATION\_EXPLORATIONS}) : ni
+migration, ni changement du format de synchronisation. Tests : \code{ProcedeThermiqueTest},
+\code{FabricationAlimentTest}, \code{FabricationEnregistreeTest}, \code{SourcesThermiquesTest},
+\code{FabricationAlimentViewModelTest}, \code{LinearProgrammingSolverTest}.
+
+\end{document}

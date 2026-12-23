@@ -67,6 +67,79 @@ class AdministrationTest {
         val extractions = mutableListOf("e-1")
         val transmissions = mutableListOf<String>()
 
+        /** Vrai : serveur avec l'état du serveur, les organisations existantes et la fiche d'un compte. */
+        var serveurRecent = true
+        val migrations = mutableListOf("0027_administration")
+        var courrielPart = true
+        var resume: String? = "daily"
+        var cleRevoquee = false
+        val annonces = mutableListOf<String>()
+        /** Essai de restauration noté ; null : jamais. */
+        var essaiRestauration: String? = null
+        /** Fiche partagée f-1 : un changement attend la publication. */
+        var ficheEnAttente = false
+        private fun essai() = """{"lastAt": ${essaiRestauration?.let { "\"$it\"" } ?: "null"}, "days": ${if (essaiRestauration == null) "null" else "0"},
+            "due": ${essaiRestauration == null}, "everyDays": 180}"""
+        /** Membres de la clinique w-1 : compte → rôle. */
+        val membres = linkedMapOf("u-9" to "veterinaire")
+
+        private fun organisation() =
+                """{"id": "w-1", "type": "cabinet", "name": "Clinique des Alpes", "createdAt": "2026-11-01T10:00:00Z", "members": ${membres.size},
+                    "activeManagers": ${membres.count { it.value == "responsable" }}, "students": 0, "activeKeys": 1, "lastLoginAt": null}"""
+
+        private fun routeRecente(methode: String, route: String, o: JsonObject?): String = when {
+            route == "/admin/server" ->
+                """{"generatedAt": "2026-12-15T10:00:00Z", "environment": "production", "phpVersion": "8.3.6", "databaseVersion": "8.0.36",
+                    "databaseBytes": 3450000000, "diskFreeBytes": null,
+                    "migrations": {"applied": 26, "last": "0026_connexion_externe", "pending": [${migrations.joinToString(",") { "\"$it\"" }}]},
+                    "purge": {"at": "2026-12-15T09:00:00Z", "origin": "cron", "result": {"sessions": 3, "tokens": 0}, "lastCronAt": "2026-12-15T09:00:00Z"},
+                    "mail": {"transport": "mail", "from": "no-reply@test.invalid"}, "accountValidation": true, "workspaceValidation": true,
+                    "restoreTest": ${essai()},
+                    "digest": ${if (resume == null) "null" else """{"mail": "$resume", "lastSentAt": null}"""},
+                    "alerts": [{"code": "single_admin", "count": null}${if (migrations.isEmpty()) "" else """, {"code": "migrations_pending", "count": 1}"""}]}"""
+            route == "/admin/server/restore-test" -> { essaiRestauration = "2026-12-22T10:00:00Z"; """{"restoreTest": ${essai()}}""" }
+            route == "/admin/notices" && methode == "GET" -> """{"notices": [${annonces.joinToString()}]}"""
+            route == "/admin/notices" -> {
+                val a = """{"id": "n-${annonces.size}", "kind": "${o!!.getValue("kind").jsonPrimitive.content}", "fr": "${o!!.getValue("fr").jsonPrimitive.content}", "startsAt": "2026-12-22T08:00:00Z", "endsAt": "${o!!.getValue("endsAt").jsonPrimitive.content}"}"""
+                annonces += a
+                a
+            }
+            route.startsWith("/admin/notices/") -> { annonces.clear(); "" }
+            route == "/admin/server/purge" -> """{"result": {"sessions": 2, "tokens": 5}}"""
+            route == "/admin/server/digest" -> {
+                resume = o!!["mail"]!!.jsonPrimitive.content
+                """{"digest": {"mail": "$resume", "lastSentAt": null}}"""
+            }
+            route == "/admin/server/mail-test" -> """{"sent": $courrielPart}"""
+            route == "/admin/server/migrate" -> {
+                if (o!!["code"]!!.jsonPrimitive.content != "123456") throw ApiException(403, "totp_invalid", "Code invalide.")
+                """{"applied": [${migrations.joinToString(",") { "\"$it\"" }}]}""".also { migrations.clear() }
+            }
+            route == "/admin/workspaces" -> """{"workspaces": [${organisation()}]}"""
+            route.startsWith("/admin/workspaces/w-1") -> {
+                val id = route.substringAfterLast('/')
+                when (methode) {
+                    "POST" -> {
+                        if (o!!["email"]!!.jsonPrimitive.content != "u-3@test.invalid") throw ApiException(404, "user_not_found", "Aucun compte n'a cette adresse.")
+                        membres["u-3"] = o["role"]!!.jsonPrimitive.content
+                    }
+                    "PATCH" -> membres[id] = o!!["role"]!!.jsonPrimitive.content
+                    "DELETE" -> membres.remove(id)
+                }
+                """{"workspace": ${organisation()}, "members": [${membres.entries.joinToString(",") { (u, role) ->
+                    """{"userId": "$u", "displayName": "Dr $u", "email": "$u@test.invalid", "status": "active", "role": "$role", "joinedAt": null, "lastLoginAt": null}"""
+                }}]}"""
+            }
+            route.endsWith("/sessions/close") -> """{"closed": 2}"""
+            route.endsWith("/revoke") -> """{"revoked": true}""".also { cleRevoquee = true }
+            else -> """{"account": ${compte(route.substringAfterLast('/'))},
+                "workspaces": [{"id": "w-1", "type": "cabinet", "name": "Clinique des Alpes", "role": "veterinaire"}],
+                "schools": [{"id": "e-1", "name": "École test", "enrolledAt": "2026-10-01T10:00:00Z"}],
+                "sessions": [{"createdAt": "2026-12-10T10:00:00Z", "lastSeenAt": "2026-12-14T10:00:00Z", "persistent": true}],
+                "log": [{"id": 9, "adminId": "u-0", "action": "account_validate", "targetType": "user", "targetId": "u-1", "details": [],
+                    "createdAt": "2026-12-03T10:00:00Z", "adminName": "Dr Moi", "targetName": "Dr u-1", "workspaceName": null}]}"""
+        }
+
         private fun codeRechercheBon(o: JsonObject?) {
             if (voieWebRecherche != true) throw ApiException(403, "research_web_disabled", "Ligne de commande seulement.")
             if (o?.get("code")?.jsonPrimitive?.content != codeRecherche) throw ApiException(403, "totp_invalid", "Code invalide ou déjà utilisé.")
@@ -222,6 +295,20 @@ class AdministrationTest {
                     }
                     "{}"
                 }
+                route.startsWith("/admin/catalog/fiches") && !serveurRecent -> throw ApiException(404, "not_found", "Route inconnue")
+                route == "/admin/catalog/fiches" ->
+                    """{"fiches": [{"table": "FOOD", "rowId": "f-1", "label": "Croquettes test", "detail": "Marque", "version": 3, "pending": $ficheEnAttente}], "more": true}"""
+                route == "/admin/catalog/fiches/FOOD/f-1" ->
+                    """{"content": {"table": "FOOD", "rowId": "f-1", "rows": {
+                        "FOOD": [{"uuid": "f-1", "nameDef": "Croquettes test", "brand": null, "version": 3}],
+                        "NUTRIENT_VALUES": [{"refAliment": "f-1", "nutrientLabel": "Calcium", "value": 1.2}],
+                        "ESPECES_ALIMENTS": [{"refAliment": "f-1", "espece": "CHIEN", "id": null}]}}, "version": 3, "pending": $ficheEnAttente}"""
+                route == "/admin/catalog/fiches/FOOD/f-1/new-version" || route == "/admin/catalog/fiches/FOOD/f-1/deprecate" -> {
+                    if (ficheEnAttente) throw ApiException(409, "pending_change_exists", "Un changement attend déjà.")
+                    ficheEnAttente = true
+                    changements++
+                    """{"pendingChange": {"id": $changements}}"""
+                }
                 route == "/admin/catalog/pending" ->
                     """{"changes": [${(1..changements).joinToString(",") { """{"id": $it, "action": "new_version", "table": "FOOD", "targetId": "f-1", "label": "Croquettes test"}""" }}]}"""
                 route.startsWith("/admin/catalog/pending/") -> {
@@ -291,6 +378,11 @@ class AdministrationTest {
                         "futurIndicateur": {"inconnu": 1},
                         "series": [${(0 until mois).joinToString(",") { """{"month": "2026-${(it % 12 + 1).toString().padStart(2, '0')}", "signups": $it, "animals": 2, "consultations": 3, "proposals": 0, "cases": 1, "submissions": 0}""" }}]}"""
                 }
+                route.startsWith("/admin/server") || route.startsWith("/admin/notices") || route.startsWith("/admin/workspaces") || route.endsWith("/sessions/close")
+                        || route.startsWith("/admin/invitations/") || route.startsWith("/admin/accounts/") -> {
+                    if (!serveurRecent) throw ApiException(404, "not_found", "Route inconnue")
+                    routeRecente(methode, route, o)
+                }
                 else -> throw ApiException(404, "not_found", "Route inconnue : $methode $chemin")
             }
         }
@@ -304,6 +396,167 @@ class AdministrationTest {
 
     private fun racineDepot(): java.io.File = java.io.File(System.getProperty("user.dir")).let { d ->
         if (java.io.File(d, "server").isDirectory) d else d.parentFile
+    }
+
+    @Test
+    fun lEtatDuServeurAlerteEtLesMigrationsDemandentUnCode() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        val etat = assertNotNull(vm.ecran.value.serveur)
+        assertEquals(listOf("single_admin", "migrations_pending"), etat.alerts.map { it.code })
+        assertEquals(listOf(false, true), etat.alerts.map { it.urgente })
+        assertEquals(true to "3,4", tailleArrondie(etat.databaseBytes))
+        assertEquals(false to "12", tailleArrondie(12_345_678))
+
+        // Sans code, rien ne part ; un code faux n'applique rien.
+        val avant = api.appels.size
+        vm.appliquerMigrations(" ").join()
+        assertEquals(avant, api.appels.size)
+        vm.appliquerMigrations("000000").join()
+        assertNotNull(vm.ecran.value.erreur)
+        assertEquals(1, api.migrations.size)
+        vm.appliquerMigrations(" 123456 ").join()
+        assertNull(vm.ecran.value.erreur)
+        assertEquals(emptyList(), vm.ecran.value.serveur!!.migrations.pending)
+
+        vm.purger().join()
+        assertTrue("7" in assertNotNull(vm.ecran.value.message))
+        vm.essayerCourriel().join()
+        assertNotNull(vm.ecran.value.message)
+        api.courrielPart = false
+        vm.essayerCourriel().join()
+        assertNotNull(vm.ecran.value.erreur, "un envoi en échec ne passe pas pour une réussite")
+        assertNull(vm.ecran.value.message)
+    }
+
+    @Test
+    fun uneAnnonceSePublieEtSeRetire() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        vm.chargerServeur().join()
+        assertEquals(emptyList(), vm.ecran.value.annonces)
+        vm.publierAnnonce("info", " ", "", "", "", "2026-12-23 10:00").join()
+        vm.publierAnnonce("info", "Bonjour", "", "", "demain", "2026-12-23 10:00").join()
+        vm.publierAnnonce("info", "Bonjour", "", "", "", "").join()
+        assertNotNull(vm.ecran.value.erreur)
+        assertEquals(emptyList(), api.annonces, "une saisie fausse ne part pas")
+        vm.publierAnnonce("maintenance", " Ce soir ", "", "", "", "2026-12-23 10:00").join()
+        assertNull(vm.ecran.value.erreur)
+        val annonce = vm.ecran.value.annonces!!.single()
+        assertEquals("maintenance" to "Ce soir", annonce.kind to annonce.fr)
+        vm.retirerAnnonce(annonce).join()
+        assertEquals(emptyList(), vm.ecran.value.annonces)
+    }
+
+    @Test
+    fun leResumeQuotidienSeCoupePourSoi() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        assertTrue(assertNotNull(vm.ecran.value.serveur!!.digest).actif)
+        vm.reglerResume(false).join()
+        assertEquals("none", api.resume)
+        assertEquals(false, vm.ecran.value.serveur!!.digest!!.actif)
+
+        // Migration pas encore appliquée, ou serveur antérieur : pas de réglage.
+        api.resume = null
+        vm.chargerServeur().join()
+        assertNull(vm.ecran.value.serveur!!.digest)
+    }
+
+    @Test
+    fun lesCodesDuServeurOntLeurLibelleDansLesTroisLangues() {
+        val sources = { chemin: String -> java.io.File(racineDepot(), "server/src/$chemin").readText() }
+        val alertes = Regex("ajouter\\('([a-z_]+)'").findAll(sources("Admin/ServerStatus.php")).map { it.groupValues[1] }.toList()
+        assertEquals(AlerteServeur.CODES.toSet(), alertes.toSet())
+        val purge = Regex("'([a-zA-Z]+)' => \\$").findAll(
+                sources("Maintenance/Purger.php").substringAfter("return [").substringBefore("];")
+        ).map { it.groupValues[1] }.toList()
+        assertTrue(purge.size >= 10)
+        val site = listOf("Admin/Organisations.php", "Routes/admin_server.php", "Routes/admin.php", "Routes/account.php", "Auth/AuthController.php", "Admin/SiteNotices.php", "Workspace/WorkspaceClosure.php").flatMap { f ->
+            Regex("record\\([^,]+(?:->id)?, '([a-z_]+)'").findAll(sources(f)).map { it.groupValues[1] }
+        }
+        assertTrue("notice_create" in site && "user_email_change" in site && "user_email_change_request" in site && "server_restore_test" in site && "workspace_erased" in site && "workspace_member_add" in site && "server_migrate" in site && "invitation_revoke" in site)
+        val espace = java.io.File(racineDepot(), "server/src").walkTopDown().filter { it.extension == "php" }.flatMap { f ->
+            Regex("(?:log|workspaceLog\\(\\))->record\\(([^;]*);").findAll(f.readText())
+                    .filter { f.name != "WorkspaceRequests.php" }
+                    .flatMap { m -> Regex("'((?:member|key|class|student|workspace|logo)_[a-z_]+)'").findAll(m.groupValues[1]).map { it.groupValues[1] } }
+        }.toSet() - "workspace_id"
+        assertTrue(espace.containsAll(setOf("member_join", "class_invite", "class_revoke", "member_leave", "key_create", "student_remove", "logo_set", "workspace_update", "student_unenroll", "workspace_totp_on", "workspace_closing", "workspace_export", "workspace_transfer")), "$espace")
+        val cles = alertes.map { "admin.serveur.alerte.$it" } + purge.map { "admin.serveur.purge.nature.$it" } +
+                site.map { "admin.journal.action.$it" } + espace.filterNot { it.startsWith("workspace_member") }.map { "membres.journal.action.$it" } +
+                StatutCompte.TOUS.map { "admin.comptes.etat.$it" } + "admin.comptes.statut.all"
+        for (langue in listOf("fr", "en", "zh")) {
+            val textes = java.io.File(racineDepot(), "composeApp/src/commonMain/resources/strings_$langue.json").readText()
+            assertEquals(emptyList(), cles.filterNot { "\"$it\"" in textes }, langue)
+        }
+    }
+
+    @Test
+    fun uneOrganisationSansResponsableSeRetablit() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        vm.chargerOrganisations().join()
+        val clinique = vm.ecran.value.organisations!!.single()
+        assertTrue(clinique.sansResponsable)
+        vm.ouvrirOrganisation(clinique).join()
+        assertEquals(listOf("u-9"), vm.ecran.value.organisation!!.members.map { it.userId })
+
+        val avant = api.appels.size
+        vm.ajouterMembre("pas une adresse", "responsable").join()
+        assertEquals(avant, api.appels.size)
+        vm.ajouterMembre("inconnu@test.invalid", "responsable").join()
+        assertNotNull(vm.ecran.value.erreur)
+        vm.ajouterMembre(" u-3@test.invalid ", "responsable").join()
+        assertNull(vm.ecran.value.erreur)
+        assertFalse(vm.ecran.value.organisation!!.workspace.sansResponsable)
+        assertFalse(vm.ecran.value.organisations!!.single().sansResponsable, "la liste est relue")
+
+        val u9 = vm.ecran.value.organisation!!.members.first { it.userId == "u-9" }
+        vm.changerRoleMembre(u9, "lecture").join()
+        assertEquals("lecture", api.membres["u-9"])
+        vm.retirerMembre(u9).join()
+        assertEquals(listOf("u-3"), vm.ecran.value.organisation!!.members.map { it.userId })
+        vm.fermerOrganisation()
+        assertNull(vm.ecran.value.organisation)
+    }
+
+    @Test
+    fun ficheDUnCompteSessionsEtCleRevoquee() = runBlocking {
+        val vm = viewModel()
+        vm.charger().join()
+        vm.ouvrirCompte("u-1").join()
+        val fiche = assertNotNull(vm.ecran.value.ficheCompte)
+        assertEquals("u-1", fiche.account.id)
+        assertEquals("Clinique des Alpes", fiche.workspaces.single().name)
+        assertEquals("École test", fiche.schools.single().name)
+        assertEquals("Dr Moi", fiche.log.single().adminName)
+        vm.fermerSessions(fiche.account).join()
+        assertTrue(api.appels.any { it.second == "/admin/users/u-1/sessions/close" })
+        assertTrue("2" in assertNotNull(vm.ecran.value.message))
+
+        vm.chargerInvitations().join()
+        vm.revoquerInvitation(vm.ecran.value.invitations.single()).join()
+        assertTrue(api.cleRevoquee)
+
+        vm.choisirStatutComptes(StatutCompte.SANS_FILTRE).join()
+        assertTrue(api.appels.any { it.second.startsWith("/admin/accounts?status=all&") })
+        assertFalse(vm.ecran.value.comptesASuivre)
+    }
+
+    @Test
+    fun unServeurAnterieurGardeLAdministrationSansEtatNiOrganisations() = runBlocking {
+        api.serveurRecent = false
+        val vm = viewModel()
+        vm.charger().join()
+        vm.chercherFiches("FOOD", "").join()
+        assertNull(vm.ecran.value.fichesPartagees)
+        assertNull(vm.ecran.value.erreur)
+        vm.chargerOrganisations().join()
+        assertNull(vm.ecran.value.erreur)
+        assertNull(vm.ecran.value.serveur)
+        assertTrue(vm.ecran.value.serveurIndisponible)
+        assertNull(vm.ecran.value.organisations)
+        assertEquals(listOf("u-1", "u-2"), vm.ecran.value.comptes.map { it.id })
     }
 
     @Test
@@ -803,6 +1056,79 @@ class AdministrationTest {
         assertEquals(listOf("Calcium", "Phosphore"), valeurs.map { it["nutrientLabel"]!!.jsonPrimitive.content })
         assertEquals(1.15, valeurs.first()["value"]!!.jsonPrimitive.double)
         assertEquals("Croquettes test", contenu["rows"]!!.jsonObject["FOOD"]!!.jsonArray.single().jsonObject["nameDef"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun uneFichePartageeSeCorrigeSansProposition() = runBlocking<Unit> {
+        val vm = viewModel()
+        vm.charger().join()
+        vm.chercherFiches("FOOD", " croquettes ").join()
+        assertTrue(api.appels.last().second.contains("q=croquettes&"))
+        val trouvee = vm.ecran.value.fichesPartagees!!.fiches.single()
+        assertTrue(vm.ecran.value.fichesPartagees!!.more)
+
+        vm.ouvrirFiche(trouvee).join()
+        val fiche = assertNotNull(vm.ecran.value.ficheOuverte)
+        assertFalse(fiche.modifiee)
+        val calcium = fiche.revue.cellules.single { it.table == "NUTRIENT_VALUES" }
+        val marque = fiche.revue.cellules.single { it.colonne == "brand" }
+        assertFalse(fiche.revue.cellules.single { it.table == "ESPECES_ALIMENTS" }.retouchable, "une ligne sans valeur ne se corrige pas")
+
+        assertFalse(fiche.revue.cellules.single { it.colonne == "version" }.retouchable, "la version est posée par le serveur")
+
+        // Rien de corrigé : rien ne part. La valeur d'origine annule une correction.
+        vm.enregistrerFiche().join()
+        assertNotNull(vm.ecran.value.erreur)
+        vm.corrigerFiche(calcium, JsonPrimitive(2.0))
+        vm.corrigerFiche(calcium, JsonPrimitive(1.2))
+        assertFalse(vm.ecran.value.ficheOuverte!!.modifiee)
+        assertEquals(0, api.changements)
+
+        vm.corrigerFiche(calcium, JsonPrimitive(1.35))
+        vm.corrigerFiche(marque, JsonPrimitive("Marque"))
+        assertEquals(2, fiche.revue.retouchees(vm.ecran.value.ficheOuverte!!.decisions))
+        vm.enregistrerFiche().join()
+        assertNull(vm.ecran.value.erreur)
+        assertNull(vm.ecran.value.ficheOuverte)
+        val lignes = Json.parseToJsonElement(api.appels.last { it.second.endsWith("/new-version") }.third!!).jsonObject["content"]!!.jsonObject["rows"]!!.jsonObject
+        assertEquals(1.35, lignes["NUTRIENT_VALUES"]!!.jsonArray.single().jsonObject["value"]!!.jsonPrimitive.double)
+        assertEquals("Marque", lignes["FOOD"]!!.jsonArray.single().jsonObject["brand"]!!.jsonPrimitive.content)
+        assertEquals("CHIEN", lignes["ESPECES_ALIMENTS"]!!.jsonArray.single().jsonObject["espece"]!!.jsonPrimitive.content)
+        assertEquals(1, vm.ecran.value.changements.size)
+        assertTrue(vm.ecran.value.fichesPartagees!!.fiches.single().pending)
+
+        // Déjà en attente : la fiche se lit, sans correction ni retrait
+        vm.ouvrirFiche(vm.ecran.value.fichesPartagees!!.fiches.single()).join()
+        vm.corrigerFiche(calcium, JsonPrimitive(9.0))
+        assertFalse(vm.ecran.value.ficheOuverte!!.modifiee)
+        vm.retirerFiche("").join()
+        assertTrue(api.appels.none { it.second.endsWith("/deprecate") })
+
+        api.ficheEnAttente = false
+        vm.ouvrirFiche(trouvee).join()
+        vm.retirerFiche(" Plus vendue ").join()
+        assertTrue("\"reason\":\"Plus vendue\"" in api.appels.last { it.second.endsWith("/deprecate") }.third!!)
+    }
+
+    @Test
+    fun valeurSaisieAuTypeDeLaColonne() {
+        val valeurs = fr.vetbrain.vetnutri_mp.EnLigne.CodecsEnLigne.NUTRIENT_VALUES
+        assertEquals(1.5, valeurs.saisie("value", " 1,5 ")!!.jsonPrimitive.double)
+        assertNull(valeurs.saisie("value", "beaucoup"))
+        assertNull(valeurs.saisie("value", ""), "une valeur obligatoire ne se vide pas")
+        val aliment = fr.vetbrain.vetnutri_mp.EnLigne.CodecsEnLigne.FOOD
+        assertTrue(aliment.saisie("brand", "12")!!.jsonPrimitive.isString, "un texte reste un texte")
+        assertNull(aliment.saisie("inconnue", "x"))
+    }
+
+    @Test
+    fun unEssaiDeRestaurationSeNote() = runBlocking<Unit> {
+        val vm = viewModel()
+        vm.charger().join()
+        assertTrue(vm.ecran.value.serveur!!.restoreTest!!.due)
+        vm.noterEssaiRestauration().join()
+        assertFalse(vm.ecran.value.serveur!!.restoreTest!!.due)
+        assertNotNull(vm.ecran.value.message)
     }
 
     @Test

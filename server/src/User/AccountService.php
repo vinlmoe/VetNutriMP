@@ -18,6 +18,7 @@ use VetNutri\Support\Dates;
 use VetNutri\Sync\SyncService;
 use VetNutri\Workspace\Revisions;
 use VetNutri\Workspace\Role;
+use VetNutri\Workspace\WorkspaceClosure;
 use VetNutri\Workspace\WorkspaceService;
 use VetNutri\Workspace\WorkspaceType;
 
@@ -47,7 +48,7 @@ final class AccountService
     public const EXPORT_FORMAT = 'vetnutri-account-export';
     public const EXPORT_VERSION = 1;
 
-    private const MESSAGE_FICHES_CITEES = 'Des fiches que vous avez partagées (aliments, équations ou références) sont encore citées par d\'autres espaces : votre compte ne peut pas être supprimé tant que ces citations existent. Demandez aux espaces concernés de les remplacer, ou écrivez à l\'administrateur.';
+    private const MESSAGE_FICHES_CITEES = 'Des fiches que vous avez partagées (aliments, équations ou références) sont encore citées par d\'autres espaces : %s ne peut pas être supprimé%s tant que ces citations existent. Demandez aux espaces concernés de les remplacer, ou écrivez à l\'administrateur.';
 
     public function __construct(
         private readonly Database $db,
@@ -60,6 +61,7 @@ final class AccountService
         private readonly Clock $clock,
         private readonly ?Revisions $revisions = null,
         private readonly ?\VetNutri\Cases\Directory $directory = null,
+        private readonly ?EmailChanges $emailChanges = null,
     ) {
     }
 
@@ -173,7 +175,7 @@ final class AccountService
         foreach ($this->appartenances($user->id) as $a) {
             $resume = ['id' => $a['id'], 'type' => $a['type'], 'name' => $a['name'], 'role' => $a['role']];
             if ($a['obstacle']) {
-                $obstacles[] = $resume + ['otherMembers' => $a['autresMembres'], 'students' => $a['etudiants']];
+                $obstacles[] = $resume + ['otherMembers' => $a['autresMembres'], 'students' => $a['etudiants'], 'mustClose' => $a['aFermer']];
             } elseif ($a['detenu']) {
                 $detenus[] = $resume;
             } else {
@@ -197,7 +199,12 @@ final class AccountService
         $dernierAdmin = $this->estDernierAdministrateur($user);
         $cites = $this->citationsDAutresEspaces(array_column($detenus, 'id'));
         $remises = (int) $this->db->fetchValue('SELECT COUNT(*) FROM exam_submissions WHERE student_user_id = ?', [$user->id]);
+        $cas = $this->db->tableExists('shared_cases')
+            ? (int) $this->db->fetchValue('SELECT COUNT(*) FROM shared_cases WHERE sender_id = ?', [$user->id])
+            : 0;
         return [
+            // Cas envoyés pour avis, effacés avec le compte (leurs commentaires aussi).
+            'sharedCasesDeleted' => $cas,
             'canDelete' => $obstacles === [] && $groupesObstacles === [] && !$dernierAdmin && $cites === [],
             // Fiches partagées que d'autres espaces citent encore (table citée => lignes qui citent).
             'citedByOtherWorkspaces' => $cites,
@@ -229,7 +236,7 @@ final class AccountService
                 continue;
             }
             $espace = $this->workspaces->get($a['id']);
-            $espaces[] = $espace + ['role' => $a['role'], 'rows' => $this->lignesEspace($a['id'])];
+            $espaces[] = $espace + ['role' => $a['role'], 'rows' => $this->workspaceRows($a['id'])];
         }
         return [
             'format' => self::EXPORT_FORMAT,
@@ -237,6 +244,8 @@ final class AccountService
             'exportedAt' => Dates::toIso($this->clock->now()),
             'roomSchemaVersion' => RoomTables::ROOM_VERSION,
             'profile' => $user->toArray(),
+            // Nouvelle adresse de connexion demandée, pas encore confirmée
+            'emailChange' => $this->emailChanges?->pending($user->id),
             'terms' => Terms::status($user->termsVersion, Dates::dbToIso($user->termsAcceptedAt)),
             // Inscription à l'annuaire des référents (null : pas inscrit)
             'directory' => $this->directory?->export($user->id),
@@ -265,7 +274,130 @@ final class AccountService
             'researchDecisions' => $this->decisionsRecherche($user->id),
             'schools' => $this->ecoles($user->id),
             'examSubmissions' => $this->remises($user->id),
+            // Comptes Google ou Apple liés (connexion par un fournisseur d'identité)
+            'externalIdentities' => $this->identitesExternes($user->id),
+            // Cas envoyés pour avis (titre, message, dates ; le contenu est la fiche de l'espace,
+            // exportée plus haut), commentaires écrits, boîtes de dépôt, demandes d'organisation.
+            'sharedCases' => $this->casEnvoyes($user->id),
+            'caseComments' => $this->commentairesDeCas($user->id),
+            'caseDropboxes' => $this->boitesDeDepot($user->id),
+            'workspaceRequests' => $this->demandesDOrganisation($user->id),
+            // Journaux des espaces : actions du compte, ou qui le concernent (l'autre personne n'est pas nommée)
+            'workspaceLog' => $this->journauxDesEspaces($user->id),
         ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function casEnvoyes(string $userId): array
+    {
+        if (!$this->db->tableExists('shared_cases')) {
+            return [];
+        }
+        return array_map(fn (array $l): array => [
+            'id' => (string) $l['id'],
+            'title' => $this->cipher->decrypt(null, 'shared_cases', 'title_enc', (string) $l['id'], (string) $l['title_enc']),
+            'message' => $this->cipher->decryptNullable(null, 'shared_cases', 'message_enc', (string) $l['id'], $l['message_enc'] === null ? null : (string) $l['message_enc']),
+            'bytes' => (int) $l['content_bytes'],
+            'anonymized' => (bool) $l['anonymized'],
+            'createdAt' => Dates::dbToIso((string) $l['created_at']),
+            'expiresAt' => $l['expires_at'] === null ? null : Dates::dbToIso((string) $l['expires_at']),
+            'revokedAt' => $l['revoked_at'] === null ? null : Dates::dbToIso((string) $l['revoked_at']),
+        ], $this->db->fetchAll(
+            'SELECT id, title_enc, message_enc, content_bytes, anonymized, created_at, expires_at, revoked_at
+             FROM shared_cases WHERE sender_id = ? ORDER BY created_at, id',
+            [$userId]
+        ));
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function commentairesDeCas(string $userId): array
+    {
+        if (!$this->db->tableExists('shared_case_comments')) {
+            return [];
+        }
+        return array_map(fn (array $l): array => [
+            'id' => (string) $l['id'],
+            'caseId' => (string) $l['case_id'],
+            'kind' => (string) $l['kind'],
+            'body' => $this->cipher->decrypt(null, 'shared_case_comments', 'body_enc', (string) $l['id'], (string) $l['body_enc']),
+            'createdAt' => Dates::dbToIso((string) $l['created_at']),
+        ], $this->db->fetchAll(
+            'SELECT id, case_id, kind, body_enc, created_at FROM shared_case_comments WHERE author_id = ? ORDER BY created_at, id',
+            [$userId]
+        ));
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function boitesDeDepot(string $userId): array
+    {
+        if (!$this->db->tableExists('shared_case_dropboxes')) {
+            return [];
+        }
+        return array_map(fn (array $l): array => [
+            'id' => (string) $l['id'],
+            'title' => $this->cipher->decrypt(null, 'shared_case_dropboxes', 'title_enc', (string) $l['id'], (string) $l['title_enc']),
+            'createdAt' => Dates::dbToIso((string) $l['created_at']),
+        ], $this->db->fetchAll('SELECT id, title_enc, created_at FROM shared_case_dropboxes WHERE owner_id = ? ORDER BY created_at, id', [$userId]));
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function journauxDesEspaces(string $userId): array
+    {
+        if (!$this->db->tableExists('workspace_log')) {
+            return [];
+        }
+        return array_map(static fn (array $l): array => [
+            'workspaceId' => (string) $l['workspace_id'],
+            'action' => (string) $l['action'],
+            'isAuthor' => $l['actor_id'] === $userId,
+            'isTarget' => $l['target_user_id'] === $userId,
+            'details' => $l['details'] === null ? null : json_decode((string) $l['details'], true),
+            'createdAt' => Dates::dbToIso((string) $l['created_at']),
+        ], $this->db->fetchAll(
+            'SELECT workspace_id, action, actor_id, target_user_id, details, created_at
+             FROM workspace_log WHERE actor_id = ? OR target_user_id = ? ORDER BY id',
+            [$userId, $userId]
+        ));
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function demandesDOrganisation(string $userId): array
+    {
+        if (!$this->db->tableExists('workspace_requests')) {
+            return [];
+        }
+        return array_map(fn (array $l): array => [
+            'id' => (string) $l['id'],
+            'type' => (string) $l['type'],
+            'name' => $this->cipher->decrypt(null, 'workspace_requests', 'name_enc', (string) $l['id'], (string) $l['name_enc']),
+            'message' => $this->cipher->decryptNullable(null, 'workspace_requests', 'message_enc', (string) $l['id'], $l['message_enc'] === null ? null : (string) $l['message_enc']),
+            'status' => (string) $l['status'],
+            'reason' => $this->cipher->decryptNullable(null, 'workspace_requests', 'reason_enc', (string) $l['id'], $l['reason_enc'] === null ? null : (string) $l['reason_enc']),
+            'createdAt' => Dates::dbToIso((string) $l['created_at']),
+            'decidedAt' => $l['decided_at'] === null ? null : Dates::dbToIso((string) $l['decided_at']),
+        ], $this->db->fetchAll(
+            'SELECT id, type, name_enc, message_enc, status, reason_enc, created_at, decided_at
+             FROM workspace_requests WHERE user_id = ? ORDER BY created_at, id',
+            [$userId]
+        ));
+    }
+
+    /**
+     * Comptes Google ou Apple liés : fournisseur, adresse transmise, dates (table absente : aucun).
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function identitesExternes(string $userId): array
+    {
+        if (!$this->db->tableExists('user_identities')) {
+            return [];
+        }
+        return array_map(fn (array $l): array => [
+            'provider' => (string) $l['provider'],
+            'email' => $this->cipher->decryptNullable(null, 'user_identities', 'email_enc', (string) $l['id'], $l['email_enc'] === null ? null : (string) $l['email_enc']),
+            'createdAt' => Dates::dbToIso((string) $l['created_at']),
+            'lastUsedAt' => Dates::dbToIso($l['last_used_at'] === null ? null : (string) $l['last_used_at']),
+        ], $this->db->fetchAll('SELECT id, provider, email_enc, created_at, last_used_at FROM user_identities WHERE user_id = ? ORDER BY created_at', [$userId]));
     }
 
     /**
@@ -273,7 +405,7 @@ final class AccountService
      *
      * @return array<string, list<array<string, mixed>>>
      */
-    private function lignesEspace(string $workspaceId): array
+    public function workspaceRows(string $workspaceId): array
     {
         $resultat = [];
         foreach (RoomTables::ORDER as $table) {
@@ -333,6 +465,13 @@ final class AccountService
                 'displayName' => $this->dechiffrerNullable($ecole, 'school_students', 'display_name_enc', $cle, $l['display_name_enc']),
                 'email' => $this->dechiffrerNullable($ecole, 'school_students', 'email_enc', $cle, $l['email_enc']),
                 'studentNumber' => $this->dechiffrerNullable($ecole, 'school_students', 'student_number_enc', $cle, $l['student_number_enc']),
+                'groups' => array_map(
+                    fn (array $g): string => $this->cipher->decrypt($ecole, 'student_groups', 'name_enc', (string) $g['id'], (string) $g['name_enc']),
+                    $this->db->fetchAll(
+                        'SELECT g.id, g.name_enc FROM student_group_members m JOIN student_groups g ON g.id = m.group_id WHERE m.workspace_id = ? AND m.user_id = ?',
+                        [$ecole, $userId]
+                    )
+                ),
                 'enrolledAt' => Dates::dbToIso((string) $l['created_at']),
             ];
         }, $lignes);
@@ -402,31 +541,17 @@ final class AccountService
             $appartenances = $this->appartenances($user->id, true);
             $obstacles = array_values(array_filter($appartenances, static fn (array $a): bool => $a['obstacle']));
             if ($obstacles !== []) {
+                if (array_filter($obstacles, static fn (array $a): bool => !$a['aFermer']) === []) {
+                    throw new ApiException(409, 'organisation_to_close', 'Des membres ou des étudiants ont été retirés récemment de votre organisation : fermez-la d\'abord (« Organisation », « Sécurité »), ou attendez ' . WorkspaceClosure::DELAI_JOURS . ' jours après le dernier retrait.', [
+                        'workspaces' => array_map(static fn (array $a): array => ['id' => $a['id'], 'type' => $a['type'], 'name' => $a['name']], $obstacles),
+                    ]);
+                }
                 throw new ApiException(409, 'sole_responsible', 'Vous êtes le seul responsable d\'un cabinet ou d\'une école qui a d\'autres membres : confiez ce rôle à un autre membre (ou retirez les membres) avant de supprimer votre compte.', [
                     'workspaces' => array_map(static fn (array $a): array => ['id' => $a['id'], 'type' => $a['type'], 'name' => $a['name']], $obstacles),
                 ]);
             }
             $detenus = array_values(array_filter($appartenances, static fn (array $a): bool => $a['detenu']));
-            $groupes = $this->groupesCatalogue(array_column($detenus, 'id'), true);
-            $groupesObstacles = array_values(array_filter($groupes, static fn (array $g): bool => $g['obstacle']));
-            if ($groupesObstacles !== []) {
-                throw new ApiException(409, 'sole_group_responsible', 'Un de vos espaces est le seul responsable d\'un groupe de partage qui a d\'autres membres : nommez un autre espace responsable avant de supprimer votre compte.', [
-                    'groups' => array_map(static fn (array $g): array => ['id' => $g['id'], 'name' => $g['name']], $groupesObstacles),
-                ]);
-            }
-            $cites = $this->citationsDAutresEspaces(array_column($detenus, 'id'));
-            if ($cites !== []) {
-                throw new ApiException(409, 'cited_by_other_workspaces', self::MESSAGE_FICHES_CITEES, ['citedRows' => $cites]);
-            }
-            foreach ($groupes as $g) {
-                if ($g['supprime']) {
-                    $this->db->execute('DELETE FROM catalog_groups WHERE id = ?', [$g['id']]);
-                }
-            }
-            $this->detacherLesAutresEspaces(array_column($detenus, 'id'));
-            foreach ($detenus as $a) {
-                $this->db->execute('DELETE FROM workspaces WHERE id = ?', [$a['id']]);
-            }
+            $this->effacerEspaces(array_column($detenus, 'id'), true);
             // Traces d'auteur dans les espaces quittés et la base partagée.
             foreach (RoomTables::ORDER as $table) {
                 foreach (['created_by', 'updated_by'] as $colonne) {
@@ -450,13 +575,76 @@ final class AccountService
         return $resultat;
     }
 
+    /**
+     * 409 si l'effacement de ces espaces (fermeture d'une organisation) rencontre un obstacle :
+     * groupe de partage sans autre responsable, fiches citées par d'autres espaces.
+     *
+     * @param list<string> $espaces
+     */
+    public function assertErasable(array $espaces): void
+    {
+        $this->exigerEffacables($espaces, false);
+    }
+
+    /**
+     * Efface des espaces et tout leur contenu (fermeture d'une organisation), avec les mêmes
+     * garanties pour les autres espaces que la suppression d'un compte. Dans une transaction.
+     *
+     * @param list<string> $espaces
+     */
+    public function eraseWorkspaces(array $espaces): void
+    {
+        $this->effacerEspaces($espaces, false);
+    }
+
+    /** @param list<string> $espaces */
+    private function effacerEspaces(array $espaces, bool $avecLeCompte): void
+    {
+        foreach ($this->exigerEffacables($espaces, $avecLeCompte) as $g) {
+            if ($g['supprime']) {
+                $this->db->execute('DELETE FROM catalog_groups WHERE id = ?', [$g['id']]);
+            }
+        }
+        $this->detacherLesAutresEspaces($espaces);
+        foreach ($espaces as $id) {
+            // Demande de création : elle garderait le nom de l'organisation effacée.
+            $this->db->execute('DELETE FROM workspace_requests WHERE workspace_id = ?', [$id]);
+            $this->db->execute('DELETE FROM workspaces WHERE id = ?', [$id]);
+        }
+    }
+
+    /**
+     * @param list<string> $espaces
+     * @return list<array{id: string, name: string, autresMembres: int, partages: int, supprime: bool, obstacle: bool}>
+     *         groupes de partage touchés
+     */
+    private function exigerEffacables(array $espaces, bool $avecLeCompte): array
+    {
+        $groupes = $this->groupesCatalogue($espaces, true);
+        $obstacles = array_values(array_filter($groupes, static fn (array $g): bool => $g['obstacle']));
+        if ($obstacles !== []) {
+            throw new ApiException(409, 'sole_group_responsible', ($avecLeCompte ? 'Un de vos espaces' : 'Cette organisation')
+                . ' est le seul responsable d\'un groupe de partage qui a d\'autres membres : nommez un autre espace responsable avant de '
+                . ($avecLeCompte ? 'supprimer votre compte.' : 'la fermer.'), [
+                'groups' => array_map(static fn (array $g): array => ['id' => $g['id'], 'name' => $g['name']], $obstacles),
+            ]);
+        }
+        $cites = $this->citationsDAutresEspaces($espaces);
+        if ($cites !== []) {
+            throw new ApiException(409, 'cited_by_other_workspaces',
+                $avecLeCompte ? sprintf(self::MESSAGE_FICHES_CITEES, 'votre compte', '') : sprintf(self::MESSAGE_FICHES_CITEES, 'l\'organisation', 'e'),
+                ['citedRows' => $cites]);
+        }
+        return $groupes;
+    }
+
     // --- Outils ------------------------------------------------------------------
 
     /**
      * Espaces du compte, avec ce que la suppression en ferait.
      *
      * @return list<array{id: string, type: string, name: string, role: string, joinedAt: string|null,
-     *                    autresMembres: int, etudiants: int, detenu: bool, obstacle: bool}>
+     *                    autresMembres: int, etudiants: int, detenu: bool, obstacle: bool, aFermer: bool}>
      */
     private function appartenances(string $userId, bool $verrouiller = false): array
     {
@@ -479,7 +667,12 @@ final class AccountService
                 [$id, $userId]
             );
             $detenu = $type === WorkspaceType::PERSONAL || ($autres === 0 && $etudiants === 0);
-            $obstacle = !$detenu && $role === Role::RESPONSABLE && $autresResponsables === 0;
+            // Vidée de ses membres ou de ses étudiants depuis peu : elle passe par la fermeture
+            // (délai, personnes prévenues), sinon un responsable effacerait aussitôt le travail
+            // de ceux qu'il vient de retirer.
+            $aFermer = $detenu && $type !== WorkspaceType::PERSONAL && $this->videeDepuisPeu($id);
+            $detenu = $detenu && !$aFermer;
+            $obstacle = $aFermer || (!$detenu && $role === Role::RESPONSABLE && $autresResponsables === 0);
             $resultat[] = [
                 'id' => $id,
                 'type' => $type,
@@ -490,9 +683,20 @@ final class AccountService
                 'etudiants' => $etudiants,
                 'detenu' => $detenu,
                 'obstacle' => $obstacle,
+                'aFermer' => $aFermer,
             ];
         }
         return $resultat;
+    }
+
+    /** Des membres ou des étudiants ont été retirés pendant la durée du délai de fermeture. */
+    private function videeDepuisPeu(string $workspaceId): bool
+    {
+        return $this->db->fetchValue(
+            "SELECT 1 FROM workspace_log WHERE workspace_id = ? AND created_at > ?
+             AND action IN ('member_remove', 'student_remove', 'student_unenroll') LIMIT 1",
+            [$workspaceId, Dates::toDb($this->clock->now()->modify('-' . WorkspaceClosure::DELAI_JOURS . ' days'))]
+        ) !== null;
     }
 
     /**

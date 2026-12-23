@@ -25,12 +25,19 @@ final class Access
 
     /**
      * @param list<string> $roles rôles autorisés ; vide = tout membre
-     * @throws ApiException 404 workspace_not_found, 403 insufficient_role
+     * @param bool $pourPartir le compte quitte l'espace : permis même sans la double authentification exigée
+     * @throws ApiException 404 workspace_not_found, 403 workspace_totp_required, 403 insufficient_role
      */
-    public function require(string $userId, string $workspaceId, array $roles = []): Membership
+    public function require(string $userId, string $workspaceId, array $roles = [], bool $pourPartir = false): Membership
     {
         $appartenance = $this->workspaces->membership($workspaceId, $userId)
             ?? throw ApiException::notFound('workspace_not_found', 'Espace de travail introuvable.');
+        if ($appartenance->totpMissing && !$pourPartir) {
+            throw ApiException::forbidden(
+                'workspace_totp_required',
+                'Cette organisation exige la double authentification : activez-la dans Paramètres, « Mon compte », pour y accéder de nouveau.'
+            );
+        }
         if ($roles !== [] && !$appartenance->hasRole($roles)) {
             throw ApiException::forbidden('insufficient_role', 'Votre rôle dans cet espace ne permet pas cette action.');
         }
@@ -42,15 +49,15 @@ final class Access
      *
      * @param list<string> $roles
      */
-    public function requireForRequest(Request $request, string $workspaceId, array $roles = []): Membership
+    public function requireForRequest(Request $request, string $workspaceId, array $roles = [], bool $pourPartir = false): Membership
     {
-        return $this->require($request->requireUser()->id, $workspaceId, $roles);
+        return $this->require($request->requireUser()->id, $workspaceId, $roles, $pourPartir);
     }
 
     /** @param list<string> $roles */
     public function can(string $userId, string $workspaceId, array $roles = []): bool
     {
         $appartenance = $this->workspaces->membership($workspaceId, $userId);
-        return $appartenance !== null && ($roles === [] || $appartenance->hasRole($roles));
+        return $appartenance !== null && !$appartenance->totpMissing && ($roles === [] || $appartenance->hasRole($roles));
     }
 }

@@ -60,63 +60,6 @@ final class UserRepository
     }
 
     /**
-     * Compte créé par un fournisseur d'identité (Google, Apple) : sans mot de passe, adresse
-     * vérifiée par le fournisseur. Une inscription jamais confirmée (pending_email) avec la même
-     * adresse est remplacée, comme par une nouvelle inscription : la personne qui saisit une
-     * adresse ne garde pas le compte que le titulaire ouvre. Le statut suit ensuite la
-     * confirmation de l'adresse (confirmEmail : clé d'invitation, domaine validé, administrateur).
-     * 409 email_taken si un compte confirmé a déjà l'adresse.
-     */
-    public function createExternal(
-        string $email,
-        string $displayName,
-        string $profession,
-        ?string $ordinalNumber,
-        ?string $invitationId,
-        ?string $school,
-    ): User {
-        $email = self::validerEmail($email);
-        $school = self::validateSchool($school);
-        $displayName = self::validateDisplayName($displayName);
-        if (!in_array($profession, User::PROFESSIONS, true)) {
-            throw ApiException::validation('Profession inconnue.', 'profession');
-        }
-        $ordinalNumber = self::validateOrdinalNumber($ordinalNumber);
-        $id = $this->db->transaction(function () use ($email, $displayName, $profession, $ordinalNumber, $invitationId, $school): string {
-            $this->db->execute(
-                "DELETE FROM users WHERE email_bidx = ? AND status = 'pending_email'",
-                [$this->blindIndex->email($email)]
-            );
-            $id = Uuid::v4();
-            $maintenant = Dates::toDb($this->clock->now());
-            try {
-                $this->db->insert('users', [
-                    'id' => $id,
-                    'email_enc' => $this->cipher->encrypt(null, 'users', 'email_enc', $id, $email),
-                    'email_bidx' => $this->blindIndex->email($email),
-                    'display_name_enc' => $this->cipher->encrypt(null, 'users', 'display_name_enc', $id, $displayName),
-                    'ordinal_number_enc' => $this->cipher->encryptNullable(null, 'users', 'ordinal_number_enc', $id, $ordinalNumber),
-                    'school_enc' => $this->cipher->encryptNullable(null, 'users', 'school_enc', $id, $school),
-                    'profession' => $profession,
-                    'password_hash' => null,
-                    'status' => User::STATUS_PENDING_EMAIL,
-                    'role' => User::ROLE_USER,
-                    'pending_invitation_id' => $invitationId,
-                    'created_at' => $maintenant,
-                    'updated_at' => $maintenant,
-                ]);
-            } catch (\PDOException $e) {
-                if (Database::isDuplicateKey($e)) {
-                    throw ApiException::conflict('email_taken', 'Un compte existe déjà avec cette adresse.');
-                }
-                throw $e;
-            }
-            return $id;
-        });
-        return $this->confirmEmail($id);
-    }
-
-    /**
      * Crée un compte en statut pending_email. Valide les champs (422) et le
      * mot de passe. 409 email_taken si l'adresse existe déjà : le contrôleur
      * d'inscription doit le tester AVANT (findByEmail) et répondre comme si de
@@ -239,6 +182,9 @@ final class UserRepository
         return $this->findById($id) ?? throw ApiException::notFound('user_not_found', 'Compte introuvable.');
     }
 
+    /** Valeur de listByStatus() pour les comptes de tout statut (administration). */
+    public const STATUT_TOUS = 'all';
+
     /** Recherche par adresse (index aveugle de l'adresse normalisée). */
     public function findByEmail(string $email): ?User
     {
@@ -283,8 +229,10 @@ final class UserRepository
             } elseif (!$this->validationRequise) {
                 // Pas de validation des inscriptions : l'adresse confirmée suffit.
                 $this->activate($userId, null);
-            } elseif (($domaine = $this->domainesAuto?->matching($user->email)) !== null) {
-                // Adresse confirmée d'un domaine validé automatiquement (école, organisme)
+            } elseif (($domaine = $this->domainesAuto?->matching($user->email)) !== null && !$this->domainesAuto->membreDEcole($domaine, $user->profession)) {
+                // Adresse confirmée d'un domaine validé automatiquement (école, organisme).
+                // Sauf pour entrer comme membre d'une école (profession déclarée librement) :
+                // ce compte attend un administrateur, qui le rattache en le validant.
                 $this->activate($userId, null);
                 $rattachement = $this->domainesAuto->rattacher($domaine, $userId, $user->profession);
                 $this->journal?->record(null, 'user_auto_validate', 'user', $userId, ['domain' => $domaine] + ($rattachement ?? []));
@@ -315,6 +263,16 @@ final class UserRepository
             }
             $this->changerStatut($user, User::STATUS_ACTIVE, $autres);
             $this->workspaces->createPersonal($userId);
+            // Validé par un administrateur après la confirmation de son adresse : le domaine
+            // validé le rattache maintenant (membre d'une école, retenu à l'inscription).
+            if ($validePar !== null && $user->status === User::STATUS_PENDING_ADMIN && $user->emailVerifiedAt !== null
+                && ($domaine = $this->domainesAuto?->matching($user->email)) !== null
+                && $this->domainesAuto->membreDEcole($domaine, $user->profession)) {
+                $rattachement = $this->domainesAuto->rattacher($domaine, $userId, $user->profession);
+                if ($rattachement !== null) {
+                    $this->journal?->record($validePar, 'user_domain_attach', 'user', $userId, ['domain' => $domaine] + $rattachement);
+                }
+            }
             return $this->requireById($userId);
         });
     }
@@ -460,10 +418,10 @@ final class UserRepository
      * Après une connexion réussie : date de connexion et, si l'algorithme ou
      * le coût a changé, nouvelle empreinte du mot de passe.
      */
-    public function recordLogin(User $user, ?string $motDePasse): void
+    public function recordLogin(User $user, string $motDePasse): void
     {
         $maintenant = Dates::toDb($this->clock->now());
-        if ($motDePasse !== null && $user->passwordHash !== null && $this->passwords->needsRehash($user->passwordHash)) {
+        if ($this->passwords->needsRehash($user->passwordHash)) {
             $this->db->execute(
                 'UPDATE users SET password_hash = ?, last_login_at = ? WHERE id = ?',
                 [$this->passwords->hash($motDePasse), $maintenant, $user->id]
@@ -471,6 +429,12 @@ final class UserRepository
             return;
         }
         $this->db->execute('UPDATE users SET last_login_at = ? WHERE id = ?', [$maintenant, $user->id]);
+    }
+
+    /** Connexion par un fournisseur d'identité (Google, Apple) : date de dernière connexion. */
+    public function recordExternalLogin(string $userId): void
+    {
+        $this->db->execute('UPDATE users SET last_login_at = ? WHERE id = ?', [Dates::toDb($this->clock->now()), $userId]);
     }
 
     /**
@@ -567,6 +531,15 @@ final class UserRepository
             }
             $valeurs[] = $userId;
             $this->db->execute('UPDATE users SET ' . implode(', ', $champs) . ' WHERE id = ?', $valeurs);
+            if ($accepter && $this->db->tableExists('directory_entries')) {
+                // L'annuaire ne montre que des vétérinaires et des enseignants, sous leur type
+                // du moment : la fiche suit le nouveau type, ou disparaît avec le droit d'y être.
+                if (in_array($demande, ['veterinaire', 'enseignant'], true)) {
+                    $this->db->execute('UPDATE directory_entries SET kind = ? WHERE user_id = ?', [$demande, $userId]);
+                } else {
+                    $this->db->execute('DELETE FROM directory_entries WHERE user_id = ?', [$userId]);
+                }
+            }
             return ['user' => $this->requireById($userId), 'from' => $user->profession, 'to' => $demande];
         });
     }
@@ -612,12 +585,13 @@ final class UserRepository
      */
     public function listByStatus(string $statut, int $limite = 100, int $decalage = 0): array
     {
-        if (!array_key_exists($statut, self::TRANSITIONS)) {
+        if ($statut !== self::STATUT_TOUS && !array_key_exists($statut, self::TRANSITIONS)) {
             throw ApiException::validation('Statut inconnu.', 'status');
         }
+        $tous = $statut === self::STATUT_TOUS;
         $lignes = $this->db->fetchAll(
-            'SELECT * FROM users WHERE status = ? ORDER BY created_at, id LIMIT ? OFFSET ?',
-            [$statut, max(1, min($limite, 500)), max(0, $decalage)]
+            'SELECT * FROM users' . ($tous ? '' : ' WHERE status = ?') . ' ORDER BY created_at, id LIMIT ? OFFSET ?',
+            [...($tous ? [] : [$statut]), max(1, min($limite, 500)), max(0, $decalage)]
         );
         return array_map(fn (array $l): User => $this->versUser($l), $lignes);
     }
@@ -700,7 +674,7 @@ final class UserRepository
             (string) $l['status'],
             (string) $l['role'],
             (bool) $l['totp_enabled'],
-            $date($l['password_hash']),
+            (string) $l['password_hash'],
             $date($l['pending_invitation_id']),
             (string) $l['created_at'],
             $date($l['email_verified_at']),
