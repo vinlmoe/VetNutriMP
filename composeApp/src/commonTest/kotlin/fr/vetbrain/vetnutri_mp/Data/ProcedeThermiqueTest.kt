@@ -57,7 +57,9 @@ class ProcedeThermiqueTest {
             assertEquals(procede.etapes.sumOf { it.dureeTotale }, profil.dureeTotale, 1e-9)
             profil.points.zipWithNext { a, b ->
                 assertTrue(b.temps >= a.temps)
-                if (procede.etapes[b.etape].inertie > 0 && a.etape != b.etape) assertEquals(a.produit, b.produit, 1e-9)
+                // Seule la filière d'une extrudeuse change la température d'un coup : l'eau s'y évapore
+                if (procede.etapes[a.etape].type == TypeEtape.EXTRUSION && a.etape != b.etape) assertTrue(b.produit < 100.0 && b.produit < a.produit)
+                else if (procede.etapes[b.etape].inertie > 0 && a.etape != b.etape) assertEquals(a.produit, b.produit, 1e-9)
             }
         }
     }

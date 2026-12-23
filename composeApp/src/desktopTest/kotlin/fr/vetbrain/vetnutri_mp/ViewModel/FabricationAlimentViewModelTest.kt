@@ -1,6 +1,8 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder
+import fr.vetbrain.vetnutri_mp.Data.MilieuEchange
+import fr.vetbrain.vetnutri_mp.Data.FormeEmballage
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Data.ApiEnvelope
 import fr.vetbrain.vetnutri_mp.Data.BiblioRef
@@ -224,7 +226,19 @@ class FabricationAlimentViewModelTest {
         fun etape(t: TypeEtape) = vm.parametres.value.procede.etapes.first { it.type == t }
         val sterilisation = etape(TypeEtape.STERILISATION).id
         val f0 = vm.profil.value!!.f0
-        vm.reglerPenetration(sterilisation, Penetration(8.04, 1.956), aussiLaSuivante = true)
+        // Sans formule calculée : un aliment courant, à l'humidité saisie au mélange
+        val produit = vm.produitAEtape(sterilisation)
+        assertTrue(!produit.calculee && produit.composition.eau == 78.0)
+        assertTrue(produit.composition.proteines > produit.composition.glucides)
+        val boite = { id: String, milieu: MilieuEchange -> vm.penetrationEtape(id, FormeEmballage.BOITE, listOf(72.0, 104.0), produit.composition, milieu) }
+        // Le procédé type est réglé comme cela : boîte de 400 g, vapeur puis eau
+        listOf(TypeEtape.STERILISATION to MilieuEchange.VAPEUR, TypeEtape.REFROIDISSEMENT to MilieuEchange.EAU).forEach { (type, milieu) ->
+            val p = assertNotNull(boite(etape(type).id, milieu))
+            assertEquals(etape(type).inertie, p.inertie, 0.1)
+            assertEquals(etape(type).retard, p.retard, 0.01)
+        }
+        assertNull(vm.penetrationEtape(sterilisation, FormeEmballage.BOITE, listOf(72.0, Double.NaN), produit.composition, MilieuEchange.EAU))
+        vm.reglerPenetration(listOf(TypeEtape.STERILISATION, TypeEtape.REFROIDISSEMENT).associate { etape(it).id to Penetration(8.04, 1.956) })
         listOf(TypeEtape.STERILISATION, TypeEtape.REFROIDISSEMENT).forEach { assertEquals(8.0 to 1.96, etape(it).let { e -> e.inertie to e.retard }) }
         assertEquals(1.0, etape(TypeEtape.EMBOITAGE).retard)
         assertTrue(vm.profil.value!!.f0 > f0)

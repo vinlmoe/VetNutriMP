@@ -107,6 +107,8 @@ data class ResultatFabrication(
         val profil: ProfilThermique,
         val recette: List<LigneRecette>,
         val bilan: List<BilanMatiere>,
+        /** Chaleur utile de chaque étape pour le lot ; vide si la composition du produit est incomplète, null à une étape qui gèle. */
+        val chaleur: List<ChaleurEtape?>,
         /** Masse de matières premières pour le lot (kg). */
         val masseMatieres: Double,
         val teneurs: List<TeneurProduit>,
@@ -124,6 +126,9 @@ data class ResultatFabrication(
 ) {
     val seuilsManques: List<SeuilEvalue>
         get() = seuils.filter { !it.respecte }
+
+    /** Une grandeur du lot (kWh, kg) ramenée à une tonne de produit fini. */
+    fun parTonne(duLot: Double): Double = duLot / configuration.tailleLot * 1000.0
 }
 
 /** Numérateur et dénominateur des rapports calculés par l'analyse d'une ration. */
@@ -418,6 +423,7 @@ class FabricantAliment(private val equationRepository: EquationSource) {
                 profil = profil,
                 recette = recette,
                 bilan = bilanLot,
+                chaleur = compositionThermique(produits.first())?.let { bilanChaleur(profil, bilanLot, it, config.procede.temperatureInitiale) }.orEmpty(),
                 masseMatieres = recette.sumOf { it.masse },
                 teneurs = teneursProduit,
                 humidite = bilanLot.last().humidite,
@@ -498,7 +504,8 @@ class FabricantAliment(private val equationRepository: EquationSource) {
         val sansHumidite = matieres.indices.filter { parts[it] > 0.0 && humidites[it] == null }
         if (sansHumidite.isNotEmpty()) add(AvisFabrication("humiditeInconnue", listOf(sansHumidite.joinToString { matieres[it].nom })))
         bilan.filter { it.humiditeHorsPortee }.forEach { b ->
-            add(AvisFabrication("humiditeHorsPortee", listOf((b.etape + 1).toString(), formaterQuantite(b.humidite))))
+            val detente = config.procede.etapes[b.etape].type == TypeEtape.EXTRUSION && b.eauRetiree > 0.0
+            add(AvisFabrication(if (detente) "detenteTropSeche" else "humiditeHorsPortee", listOf((b.etape + 1).toString(), formaterQuantite(b.humidite))))
         }
         // Aucune formule ne peut convenir à tous les profils : la densité minimale de l'un dépasse
         // la densité maximale d'un autre
@@ -536,6 +543,13 @@ class FabricantAliment(private val equationRepository: EquationSource) {
                 add(AvisFabrication("f0Insuffisant", listOf(formaterQuantite(profil.f0))))
             if (procede.etapes.any { it.type == TypeEtape.PASTEURISATION } && profil.p70 < ProfilThermique.P70_REPERE)
                 add(AvisFabrication("p70Insuffisant", listOf(formaterQuantite(profil.p70))))
+            // Sans stérilisation, des spores survivent : elles germent si le cœur reste tiède
+            if (procede.etapes.any { it.type == TypeEtape.PASTEURISATION } && procede.etapes.none { it.type == TypeEtape.STERILISATION }) {
+                val fin = profil.points.last().produit
+                val tiede = profil.dureeRefroidissement(ProfilThermique.FROID_HAUT, ProfilThermique.FROID_BAS)
+                if (tiede > ProfilThermique.FROID_DUREE_MAX) add(AvisFabrication("refroidissementLent", listOf(formaterQuantite(tiede))))
+                else if (fin > ProfilThermique.FROID_BAS) add(AvisFabrication("refroidissementIncomplet", listOf(formaterQuantite(fin))))
+            }
         }
     }
 }

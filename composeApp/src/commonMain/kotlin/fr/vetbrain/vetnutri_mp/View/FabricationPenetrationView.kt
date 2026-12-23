@@ -16,13 +16,15 @@ import fr.vetbrain.vetnutri_mp.Components.FlowRow
 import fr.vetbrain.vetnutri_mp.Components.PuceFiltre
 import fr.vetbrain.vetnutri_mp.Data.Calage
 import fr.vetbrain.vetnutri_mp.Data.ComparaisonMesures
-import fr.vetbrain.vetnutri_mp.Data.DIFFUSIVITE_HUMIDE
 import fr.vetbrain.vetnutri_mp.Data.EtapeFabrication
 import fr.vetbrain.vetnutri_mp.Data.FormeEmballage
 import fr.vetbrain.vetnutri_mp.Data.MESURES_MINIMUM
+import fr.vetbrain.vetnutri_mp.Data.MilieuEchange
+import fr.vetbrain.vetnutri_mp.Data.Penetration
 import fr.vetbrain.vetnutri_mp.Data.TypeEtape
 import fr.vetbrain.vetnutri_mp.Data.lireMesures
-import fr.vetbrain.vetnutri_mp.Data.penetrationEmballage
+import fr.vetbrain.vetnutri_mp.Data.milieuCourant
+import fr.vetbrain.vetnutri_mp.Data.proprietesThermiques
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.ViewModel.FabricationAlimentViewModel
@@ -38,7 +40,8 @@ import kotlinx.coroutines.delay
 internal fun OutilsPenetration(viewModel: FabricationAlimentViewModel, e: EtapeFabrication, cle: String) {
     var outil by remember(cle) { mutableStateOf<Int?>(null) }
     FlowRow(mainAxisSpacing = 6.dp, crossAxisSpacing = 0.dp) {
-        OutlinedButton(onClick = { outil = 0 }) { Text(translate("fabrication.emballage.ouvrir"), fontSize = 12.sp) }
+        // Une congélation suit une autre loi : la chaleur dégagée par la glace
+        if (e.type != TypeEtape.CONGELATION) OutlinedButton(onClick = { outil = 0 }) { Text(translate("fabrication.emballage.ouvrir"), fontSize = 12.sp) }
         OutlinedButton(onClick = { outil = 1 }) { Text(translate("fabrication.calage.ouvrir"), fontSize = 12.sp) }
     }
     when (outil) {
@@ -64,19 +67,31 @@ private fun BoutonsReglage(actif: Boolean, onDismiss: () -> Unit, onAppliquer: (
 private fun DialogueEmballage(viewModel: FabricationAlimentViewModel, e: EtapeFabrication, onDismiss: () -> Unit) {
     val parametres by viewModel.parametres.collectAsState()
     val suivante = parametres.procede.etapes.let { l -> l.getOrNull(l.indexOfFirst { it.id == e.id } + 1) }?.takeIf { it.type == TypeEtape.REFROIDISSEMENT }
+    val produit = remember { viewModel.produitAEtape(e.id) }
     var forme by remember { mutableStateOf(FormeEmballage.BOITE) }
     val dimensions = remember { mutableStateMapOf<Pair<FormeEmballage, Int>, Double>() }
-    var diffusivite by remember { mutableStateOf(DIFFUSIVITE_HUMIDE * 1e7) }
+    var humidite by remember { mutableStateOf(produit.composition.eau) }
+    // Null : le milieu courant de l'étape pour cette forme
+    var milieu by remember { mutableStateOf<MilieuEchange?>(null) }
+    var milieuSuivant by remember { mutableStateOf(MilieuEchange.EAU) }
     var aussiLaSuivante by remember { mutableStateOf(true) }
+    val choisi = milieu ?: milieuCourant(e.type, forme)
     val saisies = List(forme.dimensions) { dimensions[forme to it] ?: Double.NaN }
-    val penetration = remember(forme, saisies, diffusivite) { penetrationEmballage(forme, saisies, diffusivite * 1e-7) }
+    val composition = remember(humidite) { if (humidite.isFinite() && humidite in 0.0..99.0) produit.composition.avecHumidite(humidite) else null }
+
+    fun penetration(etape: EtapeFabrication, m: MilieuEchange): Penetration? = composition?.let { viewModel.penetrationEtape(etape.id, forme, saisies, it, m) }
+    val chauffage = remember(forme, saisies, composition, choisi) { penetration(e, choisi) }
+    val froid = remember(forme, saisies, composition, milieuSuivant, suivante) { suivante?.let { penetration(it, milieuSuivant) } }
 
     DialogueAdaptatif(
             titre = translate("fabrication.emballage.titre"),
             onDismiss = onDismiss,
             boutons = {
-                BoutonsReglage(penetration != null, onDismiss) {
-                    penetration?.let { viewModel.reglerPenetration(e.id, it, aussiLaSuivante && suivante != null) }
+                BoutonsReglage(chauffage != null, onDismiss) {
+                    viewModel.reglerPenetration(buildMap {
+                        chauffage?.let { put(e.id, it) }
+                        if (suivante != null && aussiLaSuivante) froid?.let { put(suivante.id, it) }
+                    })
                 }
             }
     ) {
@@ -88,21 +103,42 @@ private fun DialogueEmballage(viewModel: FabricationAlimentViewModel, e: EtapeFa
             val cle = forme to i
             ChampMesure(translate("fabrication.emballage.${forme.name}.$i"), dimensions[cle], cle, Modifier.fillMaxWidth()) { v -> dimensions[cle] = v ?: Double.NaN }
         }
-        ChampMesure(translate("fabrication.emballage.diffusivite"), diffusivite, "diffusivite", Modifier.fillMaxWidth()) { v -> diffusivite = v ?: Double.NaN }
-        Aide(translate("fabrication.emballage.diffusiviteAide"))
-        if (penetration != null) {
-            Text(translate("fabrication.reglage.valeurs", nombre(penetration.inertie, 1), nombre(penetration.retard, 2), nombre(penetration.inertie * ln(10.0), 1)),
-                    fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            if (suivante != null) Row(
+        ChampMesure(translate("fabrication.emballage.humidite"), humidite, "humidite", Modifier.fillMaxWidth(), invalide = composition == null) { v -> humidite = v ?: Double.NaN }
+        val proprietes = composition?.let { proprietesThermiques(it, e.consigne) }
+        Aide(translate(if (produit.calculee) "fabrication.emballage.compositionCalculee" else "fabrication.emballage.compositionType") +
+                (proprietes?.let { " " + translate("fabrication.emballage.proprietes", nombre(it.diffusivite * 1e7, 2), nombre(it.conductivite, 2)) } ?: ""))
+        ChoixMilieu(e, choisi) { milieu = it }
+        if (chauffage != null) ValeursPenetration(chauffage)
+        if (suivante != null) {
+            Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().clickable { aussiLaSuivante = !aussiLaSuivante }
             ) {
                 Checkbox(checked = aussiLaSuivante, onCheckedChange = { aussiLaSuivante = it }, colors = CheckboxDefaults.colors(checkedColor = VetNutriColors.Primary))
                 Text(translate("fabrication.emballage.suivante", nomEtape(suivante)), fontSize = 13.sp)
             }
+            if (aussiLaSuivante) {
+                ChoixMilieu(suivante, milieuSuivant) { milieuSuivant = it }
+                if (froid != null) ValeursPenetration(froid)
+            }
         }
+        Aide(translate("fabrication.emballage.milieuAide"))
         Bandeau(translate("fabrication.emballage.limite"), AmbreAvertissement, Icons.Default.Info)
     }
+}
+
+/** Ce qui entoure l'emballage pendant une étape, de l'échange le plus fort au plus faible. */
+@Composable
+private fun ChoixMilieu(etape: EtapeFabrication, milieu: MilieuEchange, onChoix: (MilieuEchange) -> Unit) {
+    Text(translate("fabrication.emballage.milieu", nomEtape(etape)), fontSize = 13.sp)
+    FlowRow(mainAxisSpacing = 6.dp, crossAxisSpacing = 6.dp) {
+        MilieuEchange.entries.filter { it != MilieuEchange.VAPEUR || etape.type != TypeEtape.REFROIDISSEMENT }.forEach { m -> PuceFiltre(translate("fabrication.emballage.milieu.${m.name}"), milieu == m, { onChoix(m) }) }
+    }
+}
+
+@Composable
+private fun ValeursPenetration(p: Penetration) {
+    Text(translate("fabrication.reglage.valeurs", nombre(p.inertie, 1), nombre(p.retard, 2), nombre(p.inertie * ln(10.0), 1)), fontSize = 14.sp, fontWeight = FontWeight.Bold)
 }
 
 @Composable

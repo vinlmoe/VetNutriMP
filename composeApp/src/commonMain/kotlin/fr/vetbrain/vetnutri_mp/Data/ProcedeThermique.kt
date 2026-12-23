@@ -186,6 +186,25 @@ class ProfilThermique(
     /** Température du cœur à la fin de l'étape [i]. */
     fun temperatureSortie(i: Int): Double = points.last { it.etape == i }.produit
 
+    /** Température moyenne de tout le produit au début de l'étape [i], ou à sa fin. */
+    fun temperatureMoyenne(i: Int, sortie: Boolean): Double {
+        val k = if (sortie) points.indexOfLast { it.etape == i } else points.indexOfFirst { it.etape == i }
+        return if (couches.isEmpty()) points[k].produit else couches.sumOf { it[k] } / couches.size
+    }
+
+    /** Temps (min) passé par le cœur entre [haut] et [bas] °C après son point le plus chaud. */
+    fun dureeRefroidissement(haut: Double, bas: Double): Double {
+        val sommet = coeur.indices.maxBy { coeur[it] }
+        return (sommet + 1 until points.size).sumOf { i ->
+            val a = coeur[i - 1]
+            val b = coeur[i]
+            val duree = points[i].temps - points[i - 1].temps
+            // Part du segment, pris droit, qui est dans la plage
+            val part = if (a == b) { if (a in bas..haut) 1.0 else 0.0 } else (minOf(maxOf(a, b), haut) - maxOf(minOf(a, b), bas)).coerceAtLeast(0.0) / abs(a - b)
+            duree * part
+        }
+    }
+
     companion object {
         const val TREF_F0 = 121.1
         const val Z_F0 = 10.0
@@ -197,6 +216,11 @@ class ProfilThermique(
 
         /** 70 °C pendant 2 min : repère usuel d'une pasteurisation (Listeria monocytogenes). */
         const val P70_REPERE = 2.0
+
+        /** Refroidissement rapide d'un plat cuit : de 63 à 10 °C au cœur en 2 h au plus (restauration collective, arrêté du 21 décembre 2009). */
+        const val FROID_HAUT = 63.0
+        const val FROID_BAS = 10.0
+        const val FROID_DUREE_MAX = 120.0
 
         private val LN10 = ln(10.0)
 
@@ -326,6 +350,7 @@ fun simulerProcede(procede: ProcedeFabrication): ProfilThermique {
     val conduction = procede.etapes.any { it.retard > 1.0 && it.inertie > 0.0 }
     val couches = if (conduction) List(COUCHES.size) { ReponseThermique(procede.temperatureInitiale) } else emptyList()
     val temperatures = couches.map { mutableListOf<Double>() }
+    var humidite: Double? = null
     procede.etapes.forEachIndexed { i, e ->
         val depart = coeur.temperature
         var milieu = if (e.montee > 0.0) depart else e.consigne
@@ -365,6 +390,13 @@ fun simulerProcede(procede: ProcedeFabrication): ProfilThermique {
         milieu = e.consigne
         phase(e.duree, 0.0)
         bornes += temps
+        if (e.type == TypeEtape.EXTRUSION) {
+            // L'étape d'après reçoit le produit refroidi par l'évaporation
+            val t = temperatureApresDetente(coeur.temperature, humidite, e.humiditeSortie)
+            coeur.placer(t)
+            couches.forEach { it.placer(t) }
+        }
+        humidite = e.humiditeSortie ?: humidite
     }
     return ProfilThermique(procede.etapes, points, bornes, temperatures.map { it.toDoubleArray() })
 }
@@ -598,17 +630,17 @@ fun procedeType(type: ProcedeType): ProcedeFabrication {
                 etape(TypeEtape.MELANGE, 10.0, 0.0, 15.0, 10.0, 78.0),
                 etape(TypeEtape.CUISSON, 80.0, 5.0, 10.0, 4.0),
                 etape(TypeEtape.EMBOITAGE, 60.0, 0.0, 10.0, 25.0),
-                // Boîte de 400 g (72 × 104 mm) chauffée par conduction
-                etape(TypeEtape.STERILISATION, 121.0, 12.0, 70.0, 19.0).copy(retard = 1.95),
-                etape(TypeEtape.REFROIDISSEMENT, 20.0, 5.0, 60.0, 19.0).copy(retard = 1.95),
+                // Boîte de 400 g (72 × 104 mm) chauffée par conduction dans la vapeur, refroidie dans l'eau
+                etape(TypeEtape.STERILISATION, 121.0, 12.0, 70.0, 19.6).copy(retard = 1.95),
+                etape(TypeEtape.REFROIDISSEMENT, 20.0, 5.0, 60.0, 26.1).copy(retard = 1.9),
                 etape(TypeEtape.CONDITIONNEMENT, 20.0, 0.0, 20.0, 30.0)
         ))
         ProcedeType.PASTEURISE -> ProcedeFabrication(4.0, listOf(
                 etape(TypeEtape.MELANGE, 10.0, 0.0, 15.0, 10.0, 70.0),
                 etape(TypeEtape.EMBOITAGE, 10.0, 0.0, 10.0, 20.0),
-                // Boudin de 60 mm de diamètre
-                etape(TypeEtape.PASTEURISATION, 85.0, 5.0, 60.0, 15.7).copy(retard = 1.6),
-                etape(TypeEtape.REFROIDISSEMENT, 2.0, 5.0, 75.0, 15.7).copy(retard = 1.6),
+                // Boudin de 60 mm de diamètre, dans l'eau chaude puis glacée
+                etape(TypeEtape.PASTEURISATION, 85.0, 5.0, 60.0, 22.6).copy(retard = 1.55),
+                etape(TypeEtape.REFROIDISSEMENT, 2.0, 5.0, 90.0, 23.9).copy(retard = 1.55),
                 etape(TypeEtape.CONDITIONNEMENT, 4.0, 0.0, 15.0, 30.0)
         ))
         ProcedeType.GRANULES -> ProcedeFabrication(20.0, listOf(
@@ -639,10 +671,15 @@ data class BilanMatiere(
         val humidite: Double,
         /** L'humidité visée ne peut pas être atteinte par ce type d'étape. */
         val humiditeHorsPortee: Boolean = false
-)
+) {
+    /** Humidité (%) avant que l'eau retirée ne s'évapore : celle du fourreau d'une extrudeuse. */
+    val humiditeAvantEvaporation: Double
+        get() = (masse + eauRetiree).let { if (it > 0.0) 100.0 * (masse * humidite / 100.0 + eauRetiree) / it else 0.0 }
+}
 
 /**
- * Masse et humidité à la sortie de chaque étape, par conservation de la matière sèche.
+ * Masse et humidité à la sortie de chaque étape, par conservation de la matière sèche. Une
+ * extrudeuse n'évapore pas plus que ne le permet la chaleur du produit.
  * [entrees] : matières incorporées à chaque étape.
  */
 fun bilanMatiere(etapes: List<EtapeFabrication>, entrees: List<List<EntreeMatiere>>): List<BilanMatiere> {
@@ -661,6 +698,11 @@ fun bilanMatiere(etapes: List<EtapeFabrication>, entrees: List<List<EntreeMatier
             val delta = seche * cible / (100.0 - cible) - eau
             when {
                 delta > 0.0 && e.type.ajouteEau -> ajoutee = delta
+                delta < 0.0 && e.type == TypeEtape.EXTRUSION -> {
+                    // À la filière, seule la chaleur du produit évapore l'eau
+                    retiree = minOf(-delta, masse * partEvaporableALaFiliere(e.consigne, 100.0 * eau / masse))
+                    horsPortee = -delta - retiree > 1e-6 * masse
+                }
                 delta < 0.0 && e.type.retireEau -> retiree = -delta
                 abs(delta) > 1e-6 * masse -> horsPortee = true
             }

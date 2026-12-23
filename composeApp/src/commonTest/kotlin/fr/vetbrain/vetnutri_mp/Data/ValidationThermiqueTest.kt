@@ -95,36 +95,67 @@ class ValidationThermiqueTest {
         }
     }
 
-    /** Hagen-Plantinga et al. (2017), doi 10.1017/jns.2017.17 : F0 de 30, 30 et 39 min. Les dimensions seules, mais la diffusivité proposée a été choisie sur cet essai. */
+    private fun boite(dimensions: List<Double>, depart: Double, consigne: Double, montee: Double, palier: Double, descente: Double): ProfilThermique {
+        val chaud = penetrationEmballage(FormeEmballage.BOITE, dimensions, CompositionProduit.HUMIDE, depart, consigne, MilieuEchange.VAPEUR)!!
+        val froid = penetrationEmballage(FormeEmballage.BOITE, dimensions, CompositionProduit.HUMIDE, consigne, 20.0, MilieuEchange.EAU)!!
+        return simulerProcede(ProcedeFabrication(depart, listOf(
+                EtapeFabrication(type = TypeEtape.STERILISATION, consigne = consigne, montee = montee, duree = palier, inertie = chaud.inertie, retard = chaud.retard),
+                EtapeFabrication(type = TypeEtape.REFROIDISSEMENT, consigne = 20.0, montee = descente, duree = 75.0, inertie = froid.inertie, retard = froid.retard)
+        )))
+    }
+
+    /** Hagen-Plantinga et al. (2017), doi 10.1017/jns.2017.17 : F0 de 30, 30 et 39 min. Les dimensions et la composition seules, sans constante choisie sur cet essai. */
     @Test
     fun boiteDe400g_f0RetrouveParSesDimensions() {
-        val p = penetrationEmballage(FormeEmballage.BOITE, listOf(72.0, 104.0))!!
-        val f0 = listOf(Triple(113.0, 23.8, 232.0), Triple(120.0, 27.9, 103.0), Triple(127.0, 35.7, 60.0)).map { (t, montee, palier) ->
-            simulerProcede(ProcedeFabrication(20.0, listOf(
-                    EtapeFabrication(type = TypeEtape.STERILISATION, consigne = t, montee = montee, duree = palier, inertie = p.inertie, retard = p.retard),
-                    EtapeFabrication(type = TypeEtape.REFROIDISSEMENT, consigne = 20.0, montee = 6.0, duree = 60.0, inertie = p.inertie, retard = p.retard)
-            ))).f0
-        }
+        val f0 = listOf(Triple(113.0, 23.8, 232.0), Triple(120.0, 27.9, 103.0), Triple(127.0, 35.7, 60.0))
+                .map { (t, montee, palier) -> boite(listOf(72.0, 104.0), 20.0, t, montee, palier, 6.0).f0 }
         listOf(30.0, 30.0, 39.0).forEachIndexed { i, publie -> assertTrue(f0[i] / publie in 0.85..1.15, "$f0") }
     }
 
     /**
      * Dainton, Dogan et Aldrich (2021), doi 10.3390/foods10102506 : boîte 300 × 407 (76 mm, 98 mm de
      * contenu sous 14 mm de vide), 55,7 °C au départ, 81 min à 121 °C puis eau à 20 °C. F0 de 18,5 à
-     * 20,2 min, dont 8,2 à 9,6 au refroidissement. Le calcul donne 13 min, dont 5,6 au
+     * 20,2 min, dont 8,2 à 9,6 au refroidissement. Le calcul donne 12,9 min, dont 6,5 au
      * refroidissement : un tiers de moins, ce qu'expliquerait un cœur plus chaud de 1,7 °C.
      */
     @Test
     fun boiteDe405g_leRefroidissementCompteDansF0() {
-        val p = penetrationEmballage(FormeEmballage.BOITE, listOf(76.2, 98.0))!!
-        val profil = simulerProcede(ProcedeFabrication(55.7, listOf(
-                EtapeFabrication(type = TypeEtape.STERILISATION, consigne = 121.0, montee = 10.0, duree = 71.25, inertie = p.inertie, retard = p.retard),
-                EtapeFabrication(type = TypeEtape.REFROIDISSEMENT, consigne = 20.0, montee = 5.0, duree = 75.0, inertie = p.inertie, retard = p.retard)
-        )))
+        val profil = boite(listOf(76.2, 98.0), 55.7, 121.0, 10.0, 71.25, 5.0)
         val (chauffage, froid) = profil.tempsEquivalents(ProfilThermique.TREF_F0, ProfilThermique.Z_F0).toList()
         assertTrue(profil.f0 in 12.0..20.2, "$chauffage + $froid")
-        // La part du refroidissement dans F0 : 44 à 48 % mesurés
-        assertTrue(froid / profil.f0 in 0.38..0.50, "$chauffage + $froid")
+        // La part du refroidissement dans F0 : 44 à 48 % mesurés, 50 % calculés
+        assertTrue(froid / profil.f0 in 0.38..0.52, "$chauffage + $froid")
+    }
+
+    /**
+     * Les deux boîtes de Dainton et al. (2023), dimensions extérieures d'après leurs formats (209.5 × 107 et
+     * 307 × 109.3) : l'inertie prévue au chauffage dans la vapeur et au refroidissement dans l'eau, face à
+     * celle que donnent les températures mesurées. L'échange de 137 W/m²·K vient d'un autre essai (Mohamed, 2007).
+     */
+    @Test
+    fun boites_inertiePrevueAuChauffageEtAuRefroidissement() {
+        listOf(listOf(65.9, 36.5), listOf(87.3, 40.2)).forEachIndexed { i, dimensions ->
+            val (e, calage, _) = cales[i]
+            val chaud = penetrationEmballage(FormeEmballage.BOITE, dimensions, CompositionProduit.HUMIDE, e.coeur.first(), 122.3, MilieuEchange.VAPEUR)!!
+            val froid = penetrationEmballage(FormeEmballage.BOITE, dimensions, CompositionProduit.HUMIDE, 122.3, e.froid, MilieuEchange.EAU)!!
+            assertEquals(1.0, chaud.inertie / calage.etapesReglees[0].inertie, 0.2, e.nom)
+            assertEquals(1.0, froid.inertie / calage.etapesReglees[1].inertie, 0.2, e.nom)
+            // Une surface à la température de l'eau refroidirait trop vite
+            val sans = penetrationEmballage(FormeEmballage.BOITE, dimensions, CompositionProduit.HUMIDE, 122.3, e.froid, MilieuEchange.VAPEUR)!!
+            assertTrue(sans.inertie < 0.9 * calage.etapesReglees[1].inertie, "${e.nom} : ${sans.inertie}")
+        }
+    }
+
+    /** Galli et al. (2024), doi 10.3389/fvets.2024.1309754 : 26 % de la vitamine A perdue après le préconditionnement, 34 % après extrusion et séchage entre 90 et 100 °C. */
+    @Test
+    fun sechage_partDuProduitRefroidiParLaFiliere() {
+        val croquettes = procedeType(ProcedeType.CROQUETTES)
+        val sechage = croquettes.etapes.indexOfFirst { it.type == TypeEtape.SECHAGE }
+        val profil = simulerProcede(croquettes)
+        val vitamineA = CinetiqueNutriment.PAR_DEFAUT.first { it.nutriment == NutrientVitam.VITA.label }
+        // Au plus 11 % de ce qui restait (8 points sur 74) ; à 130 °C à l'entrée du séchoir, le calcul en perdait 21 %
+        assertTrue(100.0 * (1.0 - vitamineA.retentions(profil)[sechage]) in 5.0..11.0)
+        assertTrue(profil.temperatureMoyenne(sechage, sortie = false) in 65.0..85.0)
     }
 
     /** Yang et al. (2020), d'où viennent les pertes forfaitaires, et Galli et al. (2024) : aliments extrudés ou granulés. */

@@ -174,9 +174,15 @@ modifiée par l'utilisateur perd sa source ; il cite une référence de la bibli
 **Pénétration de la chaleur** : une étape a une `inertie` (τ) et un `retard` (facteur j ; 1 = produit homogène, le
 calcul d'avant ; 2,04 = cœur d'une boîte en conduction). `ReponseThermique` (quatre retards en série, solution exacte)
 suit la conduction complète ; les pertes sont la moyenne de huit couches (`ProfilThermique.lnRetention`), F0 et P70
-restent au cœur. `Data/PenetrationChaleur.kt` : `penetrationEmballage` (dimensions), `lireMesures`, `calerSurMesures`,
-`comparerMesures` ; relevés gardés dans `ProcedeFabrication.mesures` / `etapeMesures`, retirés avec leur étape. Écran :
+restent au cœur. `Data/PenetrationChaleur.kt` : `penetrationEmballage` (dimensions, `CompositionProduit`, départ, consigne,
+`MilieuEchange` = échange en surface, nombre de Biot), `lireMesures`, `calerSurMesures`, `comparerMesures` ; relevés gardés dans `ProcedeFabrication.mesures` / `etapeMesures`, retirés avec leur étape. Écran :
 `View/FabricationPenetrationView.kt`.
+**Chaleur** : `Data/ProprietesThermiques.kt` (Choi et Okos : conductivité, masse volumique, chaleur massique selon la
+composition ; `temperatureApresDetente` : l'eau évaporée à la filière refroidit le produit, `simulerProcede` fait partir
+l'étape d'après de là), `Data/BilanChaleur.kt` (`bilanChaleur` : kWh utiles par étape, null si elle gèle ;
+`ResultatFabrication.chaleur`). Un réglage de procédé type vient de `penetrationEmballage` (vérifié par
+`FabricationAlimentViewModelTest`). Avis `refroidissementLent` / `refroidissementIncomplet` : pasteurisation sans
+stérilisation, `ProfilThermique.FROID_*`.
 **Validation** : `ValidationThermiqueTest` compare le calcul à des essais publiés (six emballages, F0 de boîtes, aliments
 secs). Une constante ou une formule changée s'y vérifie ; ne pas élargir une tolérance sans mettre à jour la section
 « Confrontation à des mesures publiées » du document et les textes `fabrication.source.*` qui citent ces écarts.
@@ -188,7 +194,7 @@ identifiant d'étape) ; `retentions` et `courbeRetention` finissent sur la valeu
 d'`AlimentExcelService`, PDF `DocumentType.FICHE_ALIMENT`), préparé par `preparerExport` sans écrire dans la base ; même
 identifiant d'un export à l'autre. La fiche dit toujours les seuils non respectés et les teneurs partielles.
 `Utils/LinearProgrammingSolver` est partagé avec `RationConstraintAdjuster` : pas de Big-M, tableau recalculé tous les
-40 pivots. Tests : `ProcedeThermiqueTest`, `PenetrationChaleurTest`, `ValidationThermiqueTest`, `FabricationAlimentTest`, `FabricationEnregistreeTest`,
+40 pivots. Tests : `ProcedeThermiqueTest`, `PenetrationChaleurTest`, `BilanChaleurTest`, `ValidationThermiqueTest`, `FabricationAlimentTest`, `FabricationEnregistreeTest`,
 `SourcesThermiquesTest`, `FabricationAlimentViewModelTest`, `LinearProgrammingSolverTest`.
 
 ### Notation d'examen (analyses croisées)

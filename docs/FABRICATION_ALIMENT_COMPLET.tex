@@ -120,9 +120,10 @@ chaque segment, quel que soit le pas.
 
 Deux aides règlent $\tau$ et $j$, dans la carte de l'étape :
 \begin{description}
-  \item[D'après l'emballage] les dimensions (boîte, barquette ou sachet, boudin) donnent $\tau$ et $j$ par la solution de
-        la conduction, avec une diffusivité de $1{,}65\cdot 10^{-7}$~m$^2$/s, modifiable. Une boîte de $72 \times 104$~mm a
-        $\tau = 19$~min et $j = 1{,}95$ : ce sont les réglages du procédé type stérilisé.
+  \item[D'après l'emballage] les dimensions (boîte, barquette ou sachet, boudin), la composition du produit et le milieu
+        qui l'entoure donnent $\tau$ et $j$ par la solution de la conduction (section~\ref{sec:conduction}). Une boîte de
+        $72 \times 104$~mm a $\tau = 19{,}6$~min et $j = 1{,}95$ dans la vapeur, puis $\tau = 26{,}1$~min et $j = 1{,}90$ dans
+        l'eau froide : ce sont les réglages du procédé type stérilisé.
   \item[Caler sur des mesures] des températures relevées au cœur (minutes ; \textdegree C) sont collées, et $\tau$ et $j$
         sont cherchés pour les suivre, étape par étape. L'erreur réunit l'écart de température et l'écart de valeur
         stérilisatrice, converti en degrés. Les relevés restent affichés sur la courbe, avec l'écart qui demeure.
@@ -134,6 +135,72 @@ Le temps équivalent à une température de référence, $\int 10^{(T - T_\mathr
         conserve peu acide ;
   \item $P_{70}$ : $T_\mathrm{ref} = 70$~\textdegree C, $z = 7{,}5$~\textdegree C ; repère de 2~min.
 \end{itemize}
+
+\subsection{Conduction, composition et échange en surface}
+\label{sec:conduction}
+
+\paragraph{Propriétés du produit.} La conductivité~$k$, la masse volumique~$\rho$ et la chaleur massique~$c_p$ viennent de
+la composition (eau, protéines, lipides, glucides, fibres, cendres), par les polynômes en température de Choi et
+Okos (1986) :
+\[
+  \frac{1}{\rho} = \sum_i \frac{x_i}{\rho_i}, \qquad k = \sum_i \rho\,\frac{x_i}{\rho_i}\,k_i, \qquad c_p = \sum_i x_i\,c_{p,i},
+  \qquad \alpha = \frac{k}{\rho\,c_p} .
+\]
+Les coefficients ont été comparés à ceux de la bibliothèque CoolProp~8.1 : mêmes valeurs, à 1~\% près pour l'eau. La
+composition est celle de la dernière formule calculée, à l'humidité de l'étape ; à défaut, celle d'un aliment courant. Un
+aliment à 78~\% d'eau a $\alpha = 1{,}39\cdot 10^{-7}$~m$^2$/s à 20~\textdegree C et $1{,}63\cdot 10^{-7}$ à 120~\textdegree C. Le
+refroidissement est donc un peu plus lent que le chauffage.
+
+\paragraph{Solution.} Dans chaque direction de demi-épaisseur (ou de rayon)~$L$, le nombre de Biot $\mathrm{Bi} = hL/k$ compare
+l'échange en surface~$h$ à la conduction. Les racines $\beta_n$ vérifient $\beta\tan\beta = \mathrm{Bi}$ (plaque) ou
+$\beta J_1(\beta) = \mathrm{Bi}\,J_0(\beta)$ (cylindre). L'écart du cœur au milieu est le produit des séries de chaque
+direction ; $\tau$ et $j$ sont la droite qui le suit entre 30 et 3~\% de l'écart de départ. Les propriétés, constantes dans
+cette solution, sont prises à la température du milieu plus 0,3~fois l'écart de départ : face à un calcul par différences
+finies où elles varient (quatre boîtes), $F_0$ est retrouvé à 8~\% près.
+
+\begin{table}[H]
+\centering\small
+\caption{Échange en surface retenu, et inertie au refroidissement d'un boudin de 60~mm à 70~\% d'eau.}
+\begin{tabular}{@{}lrrp{7.6cm}@{}}
+\toprule
+Milieu & $h$ (W/m$^2\cdot$K) & $\tau$ (min) & Origine \\
+\midrule
+Vapeur pure & 5000 & 19,0 & Condensation : la surface prend la température de la vapeur ; la valeur exacte ne change rien \\
+Eau, ou vapeur et air & 137 & 24,0 & \href{https://doi.org/10.1111/j.1745-4530.2007.00140.x}{Mohamed (2007)} : $137 \pm 7$ en moyenne, boîtes refroidies par immersion (résumé lu) \\
+Air soufflé, 3~m/s & 21 & 58,9 & Corrélation de Churchill et Bernstein : 20 à 26 pour 60 à 100~mm ; 11 à 14 à 1~m/s \\
+Air calme & 10 & 106,7 & Corrélation de Churchill et Chu et rayonnement : 8 à 13 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+L'eau agitée d'un autoclave échange davantage (plus de 1000~W/m$^2\cdot$K dans des essais à grande vitesse) : la valeur
+retenue est prudente au chauffage. Avant cette version, la surface était toujours à la température du milieu : l'inertie
+de ce boudin y valait 15,7~min, même dans l'air calme.
+
+\paragraph{Refroidissement d'un produit pasteurisé.} Des bactéries sporulées survivent à une pasteurisation. Un avis paraît
+si le cœur reste plus de 2~h entre 63 et 10~\textdegree C, ou s'il finit au-dessus de 10~\textdegree C. C'est le repère de la
+restauration collective (arrêté du 21~décembre 2009, lu dans des guides professionnels et non au Journal officiel) ; il ne
+remplace pas une analyse des dangers.
+
+\subsection{Sortie de l'extrudeuse}
+
+Sous pression, le produit dépasse 100~\textdegree C dans le fourreau. À l'air libre, c'est impossible : une part de l'eau
+s'évapore et prend sa chaleur au produit. Pour une humidité qui passe de $h_1$ à $h_2$~\% :
+\[
+  T_2 = \min\left(100,\; T_1 - \frac{h_1 - h_2}{100 - h_2}\,\frac{L_v}{c_p}\right), \qquad L_v = 2257~\text{kJ/kg}.
+\]
+De 25 à 20~\%, le produit passe de 130 à 72~\textdegree C environ : c'est la température d'entrée au séchoir. Elle valait
+130~\textdegree C avant cette version, et le séchage détruisait 21~\% de la vitamine~A au lieu de 8~\%. L'évaporation
+s'arrête à 40~\textdegree C : un mélange riche en viande fraîche, à 44~\% d'eau, ne descend qu'à 36~\% environ. Un avis le
+dit, et le séchoir retire le reste.
+
+\subsection{Chaleur utile}
+
+À chaque étape, la chaleur fournie au produit est ce qui sort (produit et vapeur) moins ce qui entre (produit et matières
+ajoutées à la température initiale), avec les chaleurs massiques ci-dessus et $L_v = 2501 - 2{,}44\,T$~kJ/kg. Elle est donnée
+en kWh par tonne de produit fini dans le diagramme, et en kWh pour le lot dans le CSV. C'est un minimum : les pertes
+des machines, l'air du séchoir, l'eau de l'autoclave et l'emballage n'y sont pas. L'eau évaporée à la filière ne
+demande rien de plus, elle refroidit le produit. Une étape qui gèle le produit n'est pas calculée.
 
 \section{Destruction des nutriments}
 
@@ -261,7 +328,7 @@ Vitamine E : comparaison & À l'inverse, 53 à 58 \% de la vitamine E perdue dan
 Vitamine D : extrusion & Aliment extrudé et séché : 68 \% de la vitamine D3 retrouvés après fabrication et conservation. Valeur retenue : 30 \%. Aucune constante à la chaleur seule n'a été trouvée. & R & Mooney. \emph{Stability of essential nutrients in pet food manufacturing and storage}. Kansas State University. \href{https://krex.k-state.edu/server/api/core/bitstreams/a9e2da80-4b1f-48a5-93a4-37a7c0e81801/content}{lien} \\[2pt]
 Vitamine D : extrusion, pressage & Aliment extrudé à 100, 140 et 180 \textdegree C : 26, 47 et 60 \% de la vitamine D3 non enrobée perdue ; 12 \% au pressage. Au-delà de 130 \textdegree C, la perte retenue de 30 \% est donc trop faible. & I & Yang P., Wang H., Zhu M., Ma Y. (2020). \emph{Evaluation of extrusion temperatures, pelleting parameters, and vitamin forms on vitamin stability in feed}. Animals, 10(5), 894. \href{https://doi.org/10.3390/ani10050894}{doi:10.3390/ani10050894} \\[2pt]
 Vitamine K : extrusion, pressage & Vitamine K3 non enrobée : 88 à 94 \% perdue à l'extrusion (100 à 180 \textdegree C), environ 70 \% au pressage. Enrobée, 52 à 65 \% à l'extrusion. & I & Yang P., Wang H., Zhu M., Ma Y. (2020). \emph{Evaluation of extrusion temperatures, pelleting parameters, and vitamin forms on vitamin stability in feed}. Animals, 10(5), 894. \href{https://doi.org/10.3390/ani10050894}{doi:10.3390/ani10050894} \\[2pt]
-Emballage : comparaison & Aliment pour chat, boîte de 400 g (72 × 104 mm) : F0 de 30 min à 113 et à 120 \textdegree C, 39 min à 127 \textdegree C. Calculés d'après les seules dimensions : 26, 33 et 37 min. & I & Hagen-Plantinga E. A., Orlanes D. F., Bosch G., Hendriks W. H., van der Poel A. F. B. (2017). \emph{Retorting conditions affect palatability and physical characteristics of canned cat food}. Journal of Nutritional Science, 6, e23. \href{https://doi.org/10.1017/jns.2017.17}{doi:10.1017/jns.2017.17} \\[2pt]
+Emballage : comparaison & Aliment pour chat, boîte de 400 g (72 × 104 mm) : F0 de 30 min à 113 et à 120 \textdegree C, 39 min à 127 \textdegree C. Calculés d'après les seules dimensions : 26, 32 et 35 min. & I & Hagen-Plantinga E. A., Orlanes D. F., Bosch G., Hendriks W. H., van der Poel A. F. B. (2017). \emph{Retorting conditions affect palatability and physical characteristics of canned cat food}. Journal of Nutritional Science, 6, e23. \href{https://doi.org/10.1017/jns.2017.17}{doi:10.1017/jns.2017.17} \\[2pt]
 $F_0$ minimal & Spores de Clostridium botulinum : 2,45 min à 121 \textdegree C. Le minimum usuel de 3 min en découle. & E & FAO. \emph{Temps de destruction thermique de Clostridium botulinum (intitulé descriptif)}. Document X6932E. \href{https://www.fao.org/4/x6932e/X6932E03.htm}{lien} \\[2pt]
 $P_{70}$ repère & Équivalent de 2 min à 70 \textdegree C, z 7,5 \textdegree C, pour diviser Listeria par un million. & E & MAPAQ. \emph{Barème de pasteurisation équivalent à 70 \textdegree C (intitulé descriptif)}. Gouvernement du Québec. \href{https://www.mapaq.gouv.qc.ca/SiteCollectionDocuments/TransformationPortail/PRIS/Baremedepasteurisationequivalent70-2.pdf}{lien} \\[2pt]
 \end{longtable}
@@ -317,24 +384,48 @@ retard, la petite boîte ne pouvait pas être suivie à moins de 4~\textdegree C
 Essai & Barème & Publié & Calculé \\
 \midrule
 Hagen-Plantinga et al. (2017), boîte de 400~g & 113~\textdegree C, 232~min & 30 & 26 \\
-                                            & 120~\textdegree C, 103~min & 30 & 33 \\
-                                            & 127~\textdegree C, 60~min  & 39 & 37 \\
-\href{https://doi.org/10.3390/foods10102506}{Dainton, Dogan et Aldrich (2021)}, boîte de 405~g & 121~\textdegree C, 81~min & 18,5 à 20,2 & 13,0 \\
-\quad dont refroidissement                     &                          & 8,2 à 9,6   & 5,6 \\
+                                            & 120~\textdegree C, 103~min & 30 & 32 \\
+                                            & 127~\textdegree C, 60~min  & 39 & 35 \\
+\href{https://doi.org/10.3390/foods10102506}{Dainton, Dogan et Aldrich (2021)}, boîte de 405~g & 121~\textdegree C, 81~min & 18,5 à 20,2 & 12,9 \\
+\quad dont refroidissement                     &                          & 8,2 à 9,6   & 6,5 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-La diffusivité proposée a été choisie parce qu'elle redonne le premier essai : il ne la vérifie donc pas. Le second est
-indépendant. Le calcul y est un tiers trop bas, soit 1,7~\textdegree C au cœur, du côté de la prudence. Dans un troisième
+Aucune constante n'est choisie sur ces essais : les propriétés viennent de la composition, l'échange dans l'eau d'une autre
+publication. Le premier est retrouvé à 13~\% près. Dans le second, le calcul est un tiers trop bas, soit 1,7~\textdegree C au
+cœur, du côté de la prudence ; la part du refroidissement dans $F_0$ y est de 50~\%, pour 44 à 48~\% mesurés. Dans un troisième
 essai (Dainton et al., 2022 ; boîtes de 156~g, 63~min à 123~\textdegree C, $F_0$ de 79~min), le produit chauffe bien plus vite que par
-conduction : les dimensions donnent 35~min. Il faut alors caler sur des mesures.
+conduction : les dimensions donnent 36~min. Il faut alors caler sur des mesures.
+
+L'inertie prévue se compare aussi à celle que donnent les températures mesurées dans les deux boîtes de Dainton et
+al. (2023), avec leurs dimensions extérieures :
+
+\begin{table}[H]
+\centering\small
+\caption{Inertie $\tau$ (min) des deux boîtes, prévue par les dimensions et calée sur les mesures.}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Chauffage, vapeur} & \multicolumn{2}{c}{Refroidissement, eau} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Boîte & mesurée & prévue & mesurée & prévue \\
+\midrule
+85~g ($65{,}9 \times 36{,}5$~mm)  & 7,8  & 8,4  & 10,6 & 12,3 \\
+156~g ($87{,}3 \times 40{,}2$~mm) & 10,9 & 11,8 & 15,3 & 16,7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+L'écart est de 8 à 16~\%, toujours vers un produit plus lent. $F_0$ y est très sensible : les dimensions seules donnent 8,7 et
+9,7~min pour 12,7 et 12,8 publiés. Sans échange en surface, le refroidissement serait prévu 18~\% trop rapide pour
+la boîte de 156~g.
 
 \subsection{Extrusion et pressage}
 
 Les pertes forfaitaires sont tirées des essais eux-mêmes (Yang et al., 2020) : les retrouver ne prouve rien. Pour la
-vitamine~A, le procédé type des croquettes perd 55~\%, entre une usine d'aliment pour chien (34~\%, Galli et al., 2024) et
-un essai de laboratoire (54 à 69~\%).
+vitamine~A, le procédé type des croquettes perd 48~\%, entre une usine d'aliment pour chien (34~\%, Galli et al., 2024) et
+un essai de laboratoire (54 à 69~\%). Dans cette usine, l'extrusion et un séchage entre 90 et 100~\textdegree C ajoutent
+8~points à la perte ; le séchage calculé retire 8~\% de ce qui reste.
 
 \subsection{Ce qui n'a pas été vérifié}
 
@@ -362,12 +453,17 @@ met la fiche à jour au lieu d'en créer une seconde. La fiche de fabrication (C
 \section{Limites}
 
 \begin{itemize}
-  \item $F_0$ dépend beaucoup des réglages : pour le procédé type stérilisé (19~min), 1~\textdegree C de plus à l'autoclave
+  \item $F_0$ dépend beaucoup des réglages : pour le procédé type stérilisé (19,4~min), 1~\textdegree C de plus à l'autoclave
         l'augmente de 24~\% ; une inertie plus longue de 20~\% le diminue de 35~\%. Des dimensions ou un exemple ne remplacent
         pas des sondes au point froid.
   \item Un contenu liquide, ou en morceaux dans une sauce, chauffe par convection : les dimensions ne suffisent pas.
   \item Les huit couches sous-estiment de 2 à 3~points la perte moyenne d'une conduction complète.
-  \item La chaleur de congélation et celle de l'évaporation ne sont pas calculées.
+  \item La chaleur de congélation n'est pas calculée : l'inertie d'une congélation est à saisir. Le séchoir est décrit par la
+        température du produit, pas par celle de l'air.
+  \item Les courbes et les pertes suivent les humidités réglées dans les étapes, pas celles de la recette. Pour un mélange plus
+        humide, le produit entre au séchoir plus froid que sur la courbe : la perte au séchage est un peu surestimée.
+  \item L'échange dans l'air dépend de la vitesse, du diamètre et de l'espace entre les produits : du simple au double. Des
+        produits serrés sur une étagère refroidissent plus lentement que ce calcul.
   \item La recette compte autant que la chaleur : à barème égal, une étude trouve de 46 à 83~\% de thiamine perdue selon la
         source de levure.
   \item Les constantes viennent d'autres aliments (purée de foie, lait, petits pois, solutions tampons). L'humidité, le
@@ -385,7 +481,9 @@ met la fiche à jour au lieu d'en créer une seconde. La fiche de fabrication (C
 
 \begin{itemize}
   \item \code{Data/ProcedeThermique.kt} : étapes, courbes, temps équivalents, cinétiques, procédés types, bilan ;
-  \item \code{Data/PenetrationChaleur.kt} : inertie et retard d'après l'emballage, lecture des mesures, calage ;
+  \item \code{Data/PenetrationChaleur.kt} : inertie et retard d'après l'emballage, milieux, lecture des mesures, calage ;
+  \item \code{Data/ProprietesThermiques.kt} : propriétés selon la composition, sortie de l'extrudeuse ;
+  \item \code{Data/BilanChaleur.kt} : chaleur utile de chaque étape ;
   \item \code{Data/FormulationAliment.kt} : seuils pour 1000~kcal, programme linéaire ;
   \item \code{Data/FabricationAliment.kt} : \code{FabricantAliment.fabriquer}, produit fini, conformité, avis ;
   \item \code{Data/SourcesThermiques.kt} : publications, constats, provenance de chaque constante ;
@@ -396,7 +494,7 @@ met la fiche à jour au lieu d'en créer une seconde. La fiche de fabrication (C
 
 Les fabrications enregistrées sont dans la même table que les explorations (\code{MULTI\_RATION\_EXPLORATIONS}) : ni
 migration, ni changement du format de synchronisation. Tests : \code{ProcedeThermiqueTest},
-\code{PenetrationChaleurTest}, \code{ValidationThermiqueTest},
+\code{PenetrationChaleurTest}, \code{BilanChaleurTest}, \code{ValidationThermiqueTest},
 \code{FabricationAlimentTest}, \code{FabricationEnregistreeTest}, \code{SourcesThermiquesTest},
 \code{FabricationAlimentViewModelTest}, \code{LinearProgrammingSolverTest}.
 

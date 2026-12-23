@@ -4,6 +4,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.catch
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository
+import fr.vetbrain.vetnutri_mp.Data.penetrationEmballage
+import fr.vetbrain.vetnutri_mp.Data.compositionThermique
+import fr.vetbrain.vetnutri_mp.Data.MilieuEchange
+import fr.vetbrain.vetnutri_mp.Data.FormeEmballage
+import fr.vetbrain.vetnutri_mp.Data.CompositionProduit
 import fr.vetbrain.vetnutri_mp.Data.TraceConstante
 import fr.vetbrain.vetnutri_mp.Data.SourcesThermiques
 import fr.vetbrain.vetnutri_mp.Data.PublicationThermique
@@ -301,14 +306,36 @@ class FabricationAlimentViewModel(
         )
     }
 
-    /** Reporte l'inertie et le retard d'un emballage sur l'étape, et sur le refroidissement qui la suit si [aussiLaSuivante]. */
-    fun reglerPenetration(id: String, penetration: Penetration, aussiLaSuivante: Boolean) {
+    /** Produit présent à une étape ; [calculee] faux : composition d'un aliment courant, faute de formule. */
+    data class ProduitEtape(val composition: CompositionProduit, val calculee: Boolean)
+
+    /** Le produit de la dernière formule calculée, à l'humidité de l'étape [id] ; à défaut, un aliment courant à l'humidité saisie. */
+    fun produitAEtape(id: String): ProduitEtape {
+        val etapes = _parametres.value.procede.etapes
+        val resultat = _resultat.value
+        val rangCalcule = resultat?.configuration?.procede?.etapes?.indexOfFirst { it.id == id } ?: -1
+        val calculee = if (rangCalcule >= 0) resultat?.produit?.let(::compositionThermique) else null
+        val humidite = if (calculee != null) resultat?.bilan?.getOrNull(rangCalcule)?.humidite
+        else etapes.take(etapes.indexOfFirst { it.id == id } + 1).lastOrNull { it.humiditeSortie != null }?.humiditeSortie
+        val composition = calculee ?: if (humidite != null && humidite < HUMIDITE_SEC) CompositionProduit.CROQUETTE else CompositionProduit.HUMIDE
+        return ProduitEtape(humidite?.takeIf { it.isFinite() && it in 0.0..99.0 }?.let(composition::avecHumidite) ?: composition, calculee != null)
+    }
+
+    /** Inertie et retard de l'étape [id] d'après l'emballage ; null si une saisie manque. */
+    fun penetrationEtape(id: String, forme: FormeEmballage, dimensions: List<Double>, composition: CompositionProduit, milieu: MilieuEchange): Penetration? {
+        val etapes = _parametres.value.procede.etapes
+        val rang = etapes.indexOfFirst { it.id == id }
+        val etape = etapes.getOrNull(rang) ?: return null
+        // Le produit arrive à la température où l'étape d'avant tend à l'amener
+        val depart = etapes.getOrNull(rang - 1)?.consigne ?: _parametres.value.procede.temperatureInitiale
+        return penetrationEmballage(forme, dimensions, composition, depart, etape.consigne, milieu)
+    }
+
+    /** Reporte sur des étapes (par identifiant) l'inertie et le retard d'un emballage. */
+    fun reglerPenetration(reglages: Map<String, Penetration>) {
         modifierEtapes { etapes ->
-            val rang = etapes.indexOfFirst { it.id == id }
-            etapes.mapIndexed { i, e ->
-                if (i == rang || (aussiLaSuivante && i == rang + 1))
-                    e.copy(inertie = round(penetration.inertie * 10.0) / 10.0, retard = round(penetration.retard * 100.0) / 100.0)
-                else e
+            etapes.map { e ->
+                reglages[e.id]?.let { e.copy(inertie = round(it.inertie * 10.0) / 10.0, retard = round(it.retard * 100.0) / 100.0) } ?: e
             }
         }
         _revision.update { it + 1 }
@@ -704,11 +731,12 @@ class FabricationAlimentViewModel(
             lignes += listOf(l.matiere.nom, nomEtape(etapes[l.matiere.etape]), nombre(l.part, 4), nombre(l.masse, 4), l.cout?.let { nombre(it, 2) } ?: "")
         }
         lignes += emptyList<String>()
-        lignes += listOf("etape", "milieu_C", "montee_min", "palier_min", "produit_max_C", "produit_sortie_C", "eau_ajoutee_kg", "eau_evaporee_kg", "masse_sortie_kg", "humidite_pct")
+        lignes += listOf("etape", "milieu_C", "montee_min", "palier_min", "produit_max_C", "produit_sortie_C", "eau_ajoutee_kg", "eau_evaporee_kg", "masse_sortie_kg", "humidite_pct", "chaleur_utile_kWh")
         r.bilan.forEach { b ->
             val e = etapes[b.etape]
             lignes += listOf(nomEtape(e), nombre(e.consigne, 1), nombre(e.montee, 2), nombre(e.duree, 2), nombre(r.profil.temperatureMax(b.etape), 1),
-                    nombre(r.profil.temperatureSortie(b.etape), 1), nombre(b.eauAjoutee, 3), nombre(b.eauRetiree, 3), nombre(b.masse, 3), nombre(b.humidite, 2))
+                    nombre(r.profil.temperatureSortie(b.etape), 1), nombre(b.eauAjoutee, 3), nombre(b.eauRetiree, 3), nombre(b.masse, 3), nombre(b.humidite, 2),
+                    r.chaleur.getOrNull(b.etape)?.let { nombre(it.total, 2) } ?: "")
         }
         lignes += emptyList<String>()
         lignes += listOf("nutriment", "unite", "teneur_100g", "sans_perte_100g", "conserve_pct", "teneur_1000kcal", "part_non_renseignee_pct")
@@ -739,6 +767,9 @@ class FabricationAlimentViewModel(
                         if (label == NutrientVitam.RETINOL.label) " (" + translate("fabrication.retinol") + ")" else ""
 
         /** Nom donné à l'étape, sinon celui de son type. */
+        /** Au-dessous de cette humidité (%), l'aliment courant est une croquette. */
+        private const val HUMIDITE_SEC = 40.0
+
         fun nomEtape(e: EtapeFabrication): String = e.nom.trim().ifEmpty { translate("fabrication.etape.${e.type.name}") }
 
         /** Trois chiffres significatifs, sans notation scientifique. */

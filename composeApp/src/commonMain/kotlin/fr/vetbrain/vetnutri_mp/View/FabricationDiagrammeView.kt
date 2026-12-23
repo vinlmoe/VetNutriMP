@@ -40,6 +40,7 @@ import fr.vetbrain.vetnutri_mp.Data.ProcedeFabrication
 import fr.vetbrain.vetnutri_mp.Data.ProfilThermique
 import fr.vetbrain.vetnutri_mp.Data.ResultatFabrication
 import fr.vetbrain.vetnutri_mp.Data.TypeEtape
+import fr.vetbrain.vetnutri_mp.Data.temperatureApresFiliere
 import fr.vetbrain.vetnutri_mp.Data.comparerMesures
 import fr.vetbrain.vetnutri_mp.Data.nomTraduitNutriment
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
@@ -87,6 +88,10 @@ internal fun DiagrammeFabrication(procede: ProcedeFabrication, profil: ProfilThe
             else translate("fabrication.diagramme.aide", nombre(resultat.configuration.tailleLot, 1)),
             fontSize = 12.sp, color = couleurDiscrete()
     )
+    if (resultat != null) {
+        val fournie = resultat.chaleur.filterNotNull().sumOf { it.total.coerceAtLeast(0.0) }
+        if (fournie > 0.0) Text(translate("fabrication.diagramme.chaleurTotale", nombre(resultat.parTonne(fournie), 0)), fontSize = 12.sp, color = couleurDiscrete())
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val etroit = maxWidth < AppSizes.breakpointCompact
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
@@ -151,6 +156,13 @@ private fun CadreEtape(e: EtapeFabrication, i: Int, profil: ProfilThermique, res
             }
             Text(translate("fabrication.diagramme.milieu", nombre(e.consigne, 1), nombre(e.dureeTotale, 1)), fontSize = 12.sp)
             Text(translate("fabrication.diagramme.produitT", nombre(maximum, 0), nombre(profil.temperatureSortie(i), 0)), fontSize = 12.sp)
+            resultat?.let { temperatureApresFiliere(profil, it.bilan, i) }?.takeIf { it < profil.temperatureSortie(i) - 1.0 }?.let {
+                Text(translate("fabrication.diagramme.detente", nombre(it, 0)), fontSize = 12.sp)
+            }
+            resultat?.chaleur?.getOrNull(i)?.let { c ->
+                val parTonne = resultat.parTonne(c.total)
+                if (abs(parTonne) >= 0.5) Text(translate(if (parTonne > 0.0) "fabrication.diagramme.chaleurFournie" else "fabrication.diagramme.chaleurRetiree", nombre(abs(parTonne), 0)), fontSize = 12.sp)
+            }
             // Perte la plus forte de l'étape, tous nutriments
             resultat?.teneurs?.maxByOrNull { it.pertesParEtape.getOrElse(i) { 0.0 } }?.let { t ->
                 val perte = t.pertesParEtape.getOrElse(i) { 0.0 }

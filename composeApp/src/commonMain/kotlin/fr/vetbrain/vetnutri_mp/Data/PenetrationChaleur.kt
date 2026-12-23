@@ -2,10 +2,12 @@ package fr.vetbrain.vetnutri_mp.Data
 
 import fr.vetbrain.vetnutri_mp.Data.ProfilThermique.Companion.tempsEquivalent
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.pow
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 // Comment régler l'inertie et le facteur de retard d'une étape : d'après les dimensions de
@@ -27,29 +29,52 @@ enum class FormeEmballage(val dimensions: Int) {
 }
 
 /**
- * Diffusivité thermique (m²/s) d'un aliment humide autour de 120 °C : avec elle, les F0 publiés d'une
- * boîte de 400 g se retrouvent à partir de ses seules dimensions. Eau : 1,7 × 10⁻⁷.
+ * Ce qui chauffe ou refroidit l'emballage. [coefficient] : échange de chaleur en surface
+ * (W/m²·K). Plus il est faible, plus la surface reste loin de la température du milieu.
  */
-const val DIFFUSIVITE_HUMIDE = 1.65e-7
+enum class MilieuEchange(val coefficient: Double) {
+    /** Vapeur pure qui se condense : la surface prend aussitôt sa température. */
+    VAPEUR(5000.0),
+    /** Eau ou mélange vapeur-air. Mohamed (2007) : 137 ± 7 pour des boîtes refroidies dans l'eau. */
+    EAU(137.0),
+    /** Air soufflé à 3 m/s sur 60 à 100 mm de diamètre (corrélation de Churchill et Bernstein : 20 à 26 ; 11 à 14 à 1 m/s). */
+    AIR_PULSE(21.0),
+    /** Air sans mouvement, rayonnement compris (corrélation de Churchill et Chu : 8 à 13). */
+    AIR_CALME(10.0)
+}
+
+/** Milieu courant d'une étape pour cet emballage : barquettes et sachets demandent une contre-pression, sans vapeur pure. */
+fun milieuCourant(etape: TypeEtape, forme: FormeEmballage): MilieuEchange =
+        if (etape == TypeEtape.STERILISATION && forme == FormeEmballage.BOITE) MilieuEchange.VAPEUR else MilieuEchange.EAU
 
 /**
- * Pénétration de la chaleur par conduction jusqu'au cœur, la surface étant à la température du
- * milieu (vapeur ou eau agitée). Un contenu liquide, qui bouge, chauffe plus vite. Null si une
- * dimension n'est pas valable.
+ * Pénétration de la chaleur par conduction jusqu'au cœur : solution exacte de Fourier avec un
+ * échange [echange] (W/m²·K) en surface. Un contenu liquide, qui bouge, chauffe plus vite. Null si
+ * une valeur n'est pas valable.
  */
-fun penetrationEmballage(forme: FormeEmballage, dimensions: List<Double>, diffusivite: Double = DIFFUSIVITE_HUMIDE): Penetration? {
-    if (dimensions.size != forme.dimensions || dimensions.any { !it.isFinite() || it <= 0.0 } || !diffusivite.isFinite() || diffusivite <= 0.0) return null
-    val metres = dimensions.map { it / 1000.0 }
-    fun ecart(secondes: Double): Double = when (forme) {
-        FormeEmballage.BOITE -> ecartCylindre(diffusivite * secondes / (metres[0] / 2).pow(2)) * ecartPlaque(diffusivite * secondes / metres[1].pow(2))
-        FormeEmballage.BARQUETTE -> metres.fold(1.0) { produit, e -> produit * ecartPlaque(diffusivite * secondes / (e * e)) }
-        FormeEmballage.BOUDIN -> ecartCylindre(diffusivite * secondes / (metres[0] / 2).pow(2))
+fun penetrationEmballage(
+        forme: FormeEmballage,
+        dimensions: List<Double>,
+        produit: ProprietesThermiques,
+        echange: Double = MilieuEchange.VAPEUR.coefficient
+): Penetration? {
+    if (dimensions.size != forme.dimensions || (dimensions + echange + produit.conductivite + produit.diffusivite).any { !it.isFinite() || it <= 0.0 }) return null
+    val demis = dimensions.map { it / 2000.0 }
+    val series = demis.mapIndexed { i, demi ->
+        val biot = echange * demi / produit.conductivite
+        val ronde = forme == FormeEmballage.BOUDIN || (forme == FormeEmballage.BOITE && i == 0)
+        (if (ronde) serieCylindre(biot) else seriePlaque(biot)) to produit.diffusivite / (demi * demi)
+    }
+
+    /** Écart au milieu, de 1 à 0, au cœur après [secondes] : produit des directions. */
+    fun ecart(secondes: Double): Double = series.fold(1.0) { produitEcarts, (serie, vitesse) ->
+        produitEcarts * serie.sumOf { (racine, poids) -> poids * exp(-racine * racine * vitesse * secondes) }.coerceIn(0.0, 1.0)
     }
 
     /** Instant où il reste au cœur la part [part] de l'écart de départ. */
     fun instant(part: Double): Double {
         var bas = 0.0
-        var haut = metres.min().pow(2) / diffusivite
+        var haut = demis.min().pow(2) / produit.diffusivite
         while (ecart(haut) > part) haut *= 2
         repeat(80) {
             val milieu = (bas + haut) / 2
@@ -64,23 +89,65 @@ fun penetrationEmballage(forme: FormeEmballage, dimensions: List<Double>, diffus
     return Penetration(tau / 60.0, (0.3 * exp(t1 / tau)).coerceIn(1.0, RETARD_MAX))
 }
 
-/** Écart au milieu, de 1 à 0, au centre d'une plaque d'épaisseur e ; [fo] = α t / e². */
-private fun ecartPlaque(fo: Double): Double {
-    var somme = 0.0
-    for (n in 0 until 30) {
-        val k = 2 * n + 1
-        somme += (if (n % 2 == 0) 1 else -1) * exp(-(k * PI).pow(2) * fo) / k
+/**
+ * Part de l'écart entre le milieu et le départ où prendre les propriétés du produit, constantes dans
+ * la solution de Fourier. Face à la conduction calculée avec des propriétés qui varient avec la
+ * température (différences finies, quatre boîtes), 0,3 redonne F0 et le refroidissement à 8 % près.
+ */
+private const val PART_REFERENCE = 0.3
+
+/** [penetrationEmballage] pour un produit de [composition] connue, qui part de [depart] dans un milieu à [consigne] (°C). */
+fun penetrationEmballage(
+        forme: FormeEmballage,
+        dimensions: List<Double>,
+        composition: CompositionProduit,
+        depart: Double,
+        consigne: Double,
+        milieu: MilieuEchange
+): Penetration? = proprietesThermiques(composition, consigne + PART_REFERENCE * (depart - consigne))
+        ?.let { penetrationEmballage(forme, dimensions, it, milieu.coefficient) }
+
+/** Termes gardés dans chaque série ; les suivants s'éteignent bien avant 30 % d'écart. */
+private const val TERMES = 5
+
+/** Racine de [f] entre [bas], où elle est négative, et [haut]. */
+private fun racine(bas: Double, haut: Double, f: (Double) -> Double): Double {
+    var a = bas
+    var b = haut
+    repeat(60) {
+        val milieu = (a + b) / 2
+        if (f(milieu) < 0.0) a = milieu else b = milieu
     }
-    return (4.0 / PI * somme).coerceIn(0.0, 1.0)
+    return (a + b) / 2
 }
 
-/** Racines de J0 et coefficients 2 / (β J1(β)) de la solution au centre d'un cylindre. */
-private val RACINES = doubleArrayOf(2.404826, 5.520078, 8.653728, 11.791534, 14.930918)
-private val COEFFICIENTS = doubleArrayOf(1.601975, -1.064799, 0.851399, -0.729645, 0.648524)
+/** Racines de β tan β = Bi et poids de chaque terme au centre d'une plaque ; Bi compté sur la demi-épaisseur. */
+private fun seriePlaque(biot: Double): List<Pair<Double, Double>> = List(TERMES) { n ->
+    // β sin β − Bi cos β change de signe une fois entre nπ et nπ + π/2
+    val signe = if (n % 2 == 0) 1.0 else -1.0
+    val b = racine(n * PI, n * PI + PI / 2) { signe * (it * sin(it) - biot * cos(it)) }
+    b to 4.0 * sin(b) / (2.0 * b + sin(2.0 * b))
+}
 
-/** Même écart au centre d'un cylindre infini de rayon R ; [fo] = α t / R². */
-private fun ecartCylindre(fo: Double): Double =
-        if (fo < 0.015) 1.0 else RACINES.indices.sumOf { COEFFICIENTS[it] * exp(-RACINES[it].pow(2) * fo) }.coerceIn(0.0, 1.0)
+/** Zéros de J0 et de J1, qui encadrent les racines de β J1(β) = Bi J0(β). */
+private val ZEROS_J0 = doubleArrayOf(2.404826, 5.520078, 8.653728, 11.791534, 14.930918)
+private val ZEROS_J1 = doubleArrayOf(0.0, 3.831706, 7.015587, 10.173468, 13.323692)
+
+/** Même série au centre d'un cylindre infini ; Bi compté sur le rayon. */
+private fun serieCylindre(biot: Double): List<Pair<Double, Double>> = List(TERMES) { n ->
+    val signe = if (n % 2 == 0) 1.0 else -1.0
+    val b = racine(ZEROS_J1[n], ZEROS_J0[n]) { signe * (it * bessel(1, it) - biot * bessel(0, it)) }
+    val j0 = bessel(0, b)
+    val j1 = bessel(1, b)
+    b to 2.0 * j1 / (b * (j0 * j0 + j1 * j1))
+}
+
+/** Fonction de Bessel J0 ou J1 par sa forme intégrale : exacte à la précision des nombres pour x < 20. */
+private fun bessel(ordre: Int, x: Double): Double {
+    val pas = 48
+    fun f(i: Int) = (i * PI / pas).let { cos(ordre * it - x * sin(it)) }
+    return ((f(0) + f(pas)) / 2 + (1 until pas).sumOf { f(it) }) / pas
+}
 
 // --- D'après des températures mesurées ------------------------------------------------------------
 

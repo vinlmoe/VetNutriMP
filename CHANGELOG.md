@@ -26,12 +26,20 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 - Fabrication : pertes au pressage, vitamine K, et avis sur les vitamines B9 et B12, dont les pertes publiées en conserve
   se contredisent. Calcul comparé à des essais publiés (tests et document).
   Modèle, sources et limites : `docs/FABRICATION_ALIMENT_COMPLET.tex`.
+- Fabrication, « D'après l'emballage » : propriétés thermiques calculées d'après la recette (Choi et Okos) et échange de
+  chaleur selon ce qui entoure le produit (vapeur, eau, air soufflé, air calme), réglé à part pour le refroidissement.
+- Fabrication : avis quand un produit pasteurisé refroidit trop lentement (plus de 2 h entre 63 et 10 °C) ou reste tiède,
+  et quand l'humidité demandée à la sortie de l'extrudeuse n'est pas possible.
+- Fabrication : chaleur utile de chaque étape, en kWh par tonne dans le diagramme et en kWh dans le CSV.
 
 ### Modifié
 
 - Fabrication : le cœur d'un produit épais chauffe avec retard, et les pertes sont la moyenne de tout le contenu, bords
   compris. L'extrusion et le refroidissement évaporent de l'eau. Constantes revues d'après cinq articles lus en entier
   (B2, B5, B6, B9, B12 surtout). Une fabrication déjà enregistrée garde ses étapes et ses constantes.
+- Fabrication : à la sortie de l'extrudeuse, l'eau qui s'évapore refroidit le produit. Le séchage part de cette température
+  et détruit moins de vitamines (vitamine A : 8 % au lieu de 21 %), y compris dans une fabrication déjà enregistrée.
+- Fabrication : les procédés types stérilisé et pasteurisé refroidissent plus lentement, comme dans l'eau.
 
 ### Corrigé
 

@@ -14,6 +14,10 @@ import kotlin.test.assertTrue
 class PenetrationChaleurTest {
 
     private val alpha = 1.65e-7
+    private val produit = ProprietesThermiques(conductivite = 0.6, masseVolumique = 1000.0, chaleurMassique = 0.6 / (1000.0 * alpha))
+
+    /** Surface à la température du milieu. */
+    private val sansResistance = 1e7
     private fun sterilisation(inertie: Double, retard: Double, montee: Double = 0.0, duree: Double = 90.0) =
             EtapeFabrication("s", TypeEtape.STERILISATION, consigne = 121.0, montee = montee, duree = duree, inertie = inertie, retard = retard)
 
@@ -59,7 +63,7 @@ class PenetrationChaleurTest {
             }
             return etats.indices.sumOf { poids[it] * etats[it] }
         }
-        val p = penetrationEmballage(FormeEmballage.BOITE, listOf(72.0, 104.0), alpha)!!
+        val p = penetrationEmballage(FormeEmballage.BOITE, listOf(72.0, 104.0), produit, sansResistance)!!
         val profil = simulerProcede(ProcedeFabrication(20.0, listOf(
                 sterilisation(p.inertie, p.retard, montee = 5.0, duree = 80.0),
                 EtapeFabrication("r", TypeEtape.REFROIDISSEMENT, consigne = 20.0, montee = 5.0, duree = 85.0, inertie = p.inertie, retard = p.retard)
@@ -93,22 +97,56 @@ class PenetrationChaleurTest {
 
     @Test
     fun emballage_donneLesSolutionsConnues() {
-        val plaque = penetrationEmballage(FormeEmballage.BARQUETTE, listOf(5000.0, 5000.0, 20.0), alpha)!!
+        val plaque = penetrationEmballage(FormeEmballage.BARQUETTE, listOf(5000.0, 5000.0, 20.0), produit, sansResistance)!!
         assertEquals(0.02.pow(2) / (PI * PI * alpha) / 60.0, plaque.inertie, 0.02)
         // Relevé entre 30 et 3 % d'écart, un peu avant l'asymptote 4/π = 1,27
         assertEquals(4.0 / PI, plaque.retard, 0.03)
-        val boudin = penetrationEmballage(FormeEmballage.BOUDIN, listOf(60.0), alpha)!!
+        val boudin = penetrationEmballage(FormeEmballage.BOUDIN, listOf(60.0), produit, sansResistance)!!
         assertEquals(0.03.pow(2) / (2.4048.pow(2) * alpha) / 60.0, boudin.inertie, 0.02)
         assertEquals(1.602, boudin.retard, 0.01)
         // Boîte : 1/τ = α (β²/R² + π²/H²)
-        val boite = penetrationEmballage(FormeEmballage.BOITE, listOf(72.0, 72.0), alpha)!!
+        val boite = penetrationEmballage(FormeEmballage.BOITE, listOf(72.0, 72.0), produit, sansResistance)!!
         assertEquals(1 / (alpha * ((2.4048 / 0.036).pow(2) + (PI / 0.072).pow(2))) / 60.0, boite.inertie, 0.1)
         assertEquals(RETARD_CONDUCTION, boite.retard, 0.03)
         // Deux fois plus grand : quatre fois plus lent
-        assertEquals(4.0, penetrationEmballage(FormeEmballage.BOITE, listOf(144.0, 144.0), alpha)!!.inertie / boite.inertie, 1e-6)
-        assertNull(penetrationEmballage(FormeEmballage.BOITE, listOf(72.0, Double.NaN)))
-        assertNull(penetrationEmballage(FormeEmballage.BOITE, listOf(72.0, 0.0)))
-        assertNull(penetrationEmballage(FormeEmballage.BOUDIN, listOf(60.0), 0.0))
+        assertEquals(4.0, penetrationEmballage(FormeEmballage.BOITE, listOf(144.0, 144.0), produit, sansResistance)!!.inertie / boite.inertie, 1e-4)
+        assertNull(penetrationEmballage(FormeEmballage.BOITE, listOf(72.0, Double.NaN), produit))
+        assertNull(penetrationEmballage(FormeEmballage.BOITE, listOf(72.0, 0.0), produit))
+        assertNull(penetrationEmballage(FormeEmballage.BOUDIN, listOf(60.0), produit, 0.0))
+    }
+
+    /** Première racine et poids des tables de conduction (Bi = 1), puis produit si mince ou si peu refroidi que tout y est à la même température. */
+    @Test
+    fun echangeEnSurface_redonneLesTablesEtLeCorpsHomogene() {
+        // Bi = h × demi-épaisseur / k = 1
+        val plaque = penetrationEmballage(FormeEmballage.BARQUETTE, listOf(5000.0, 5000.0, 20.0), produit, 60.0)!!
+        assertEquals(0.01.pow(2) / (0.8603.pow(2) * alpha) / 60.0, plaque.inertie, 0.05)
+        assertEquals(1.1191, plaque.retard, 0.01)
+        val boudin = penetrationEmballage(FormeEmballage.BOUDIN, listOf(60.0), produit, 20.0)!!
+        assertEquals(0.03.pow(2) / (1.2558.pow(2) * alpha) / 60.0, boudin.inertie, 0.2)
+        assertEquals(1.2071, boudin.retard, 0.01)
+        // Bi très petit : masse × chaleur massique / (échange × surface), sans retard
+        val lent = penetrationEmballage(FormeEmballage.BOUDIN, listOf(60.0), produit, 0.1)!!
+        assertEquals(1.0, lent.inertie / (0.06 / 4.0 * produit.masseVolumique * produit.chaleurMassique / 0.1 / 60.0), 0.01)
+        assertEquals(1.0, lent.retard, 0.01)
+        // Moins le milieu échange, plus le cœur est lent
+        val inerties = MilieuEchange.entries.map { penetrationEmballage(FormeEmballage.BOITE, listOf(72.0, 104.0), CompositionProduit.HUMIDE, 121.0, 20.0, it)!!.inertie }
+        assertTrue(inerties.zipWithNext().all { (a, b) -> b > a * 1.1 }, "$inerties")
+    }
+
+    @Test
+    fun refroidissement_dansLAirBienPlusLentQueDansLEau() {
+        fun boudin(milieu: MilieuEchange) = simulerProcede(ProcedeFabrication(10.0, listOf(
+                EtapeFabrication(type = TypeEtape.PASTEURISATION, consigne = 85.0, montee = 5.0, duree = 60.0, inertie = 22.6, retard = 1.55),
+                penetrationEmballage(FormeEmballage.BOUDIN, listOf(60.0), CompositionProduit.HUMIDE.avecHumidite(70.0), 85.0, 2.0, milieu)!!
+                        .let { EtapeFabrication(type = TypeEtape.REFROIDISSEMENT, consigne = 2.0, montee = 5.0, duree = 600.0, inertie = it.inertie, retard = it.retard) }
+        )))
+        val (eau, souffle, calme) = listOf(MilieuEchange.EAU, MilieuEchange.AIR_PULSE, MilieuEchange.AIR_CALME).map { boudin(it).dureeRefroidissement(63.0, 10.0) }
+        assertTrue(eau < 60.0 && souffle in 100.0..140.0 && calme in 180.0..260.0, "$eau / $souffle / $calme")
+        // Le calcul se compte sur la courbe : même durée que la lecture point par point
+        val p = boudin(MilieuEchange.EAU)
+        val sommet = p.points.maxBy { it.produit }.temps
+        assertEquals((0 until 60_000).count { sommet + it * 0.01 <= p.dureeTotale && p.temperatureA(sommet + it * 0.01) in 10.0..63.0 } * 0.01, eau, 0.1)
     }
 
     @Test
