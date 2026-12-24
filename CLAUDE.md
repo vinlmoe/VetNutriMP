@@ -1061,7 +1061,7 @@ rétinol seul (µg / 0,3 ; carotène dans `BETACAR`), `ENA` sans les fibres (`CE
 `VITB9` = folates totaux, `O6` = `AG182` + `AG204`. Un aliment changé prend une `lastUpdateDate` postérieure à la précédente et le fichier une nouvelle `version`,
 sinon les bases installées ne le reprennent pas. `ValeursAlimentsInitiauxTest` refuse une colonne qui en recopie une autre,
 une vitamine hors de l'ordre de grandeur de son unité, des acides aminés pour 100 g d'aliment, une partie plus lourde que le tout.
-Une valeur inconnue s'omet : jamais 0. Corrections de la 3.3.21, valeurs suspectes et points à décider (vitamine E en mg dans les
+Une valeur inconnue s'omet : jamais 0. Corrections de la 3.3.21 (livrée sous le numéro 3.4.2, aligné sur la version de l'application), valeurs suspectes et points à décider (vitamine E en mg dans les
 aliments **et** les référentiels, à changer ensemble ; sel des recettes) : `docs/VERIFICATION_FONCTIONS_ET_BASE_2026-12-23.tex`.
 
 ### Archive iOS (Xcode Cloud)

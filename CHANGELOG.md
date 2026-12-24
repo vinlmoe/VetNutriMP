@@ -4,7 +4,7 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ## Non publié
 
-Données initiales **3.3.21** : à publier en même temps que le catalogue du serveur (`bin/import-catalog.php` avec
+Données initiales **3.4.2**, numéro aligné sur celui de l'application (3.3.21 pendant leur préparation) : à publier en même temps que le catalogue du serveur (`bin/import-catalog.php` avec
 `--allow-in-place-update`). **Les analyses des rations qui citent les aliments corrigés changent.** Vérification complète,
 valeurs corrigées et points à décider : `docs/VERIFICATION_FONCTIONS_ET_BASE_2026-12-23.tex`.
 
