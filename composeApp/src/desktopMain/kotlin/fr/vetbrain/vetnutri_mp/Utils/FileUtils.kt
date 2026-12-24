@@ -1,11 +1,13 @@
 package fr.vetbrain.vetnutri_mp.Utils
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import java.io.File
 import java.io.OutputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import javax.swing.JFileChooser
+import javax.swing.JOptionPane
 import javax.swing.filechooser.FileNameExtensionFilter
 
 /** Classe utilitaire pour la gestion des fichiers sur la plateforme desktop */
@@ -45,8 +47,8 @@ object FileUtils {
     fun openJsonFileDialog(): String? {
         val fileChooser =
                 JFileChooser().apply {
-                    dialogTitle = "Importer un fichier JSON"
-                    fileFilter = FileNameExtensionFilter("Fichiers JSON (*.json)", "json")
+                    dialogTitle = translate("fichier.importerJson")
+                    fileFilter = FileNameExtensionFilter(translate("fichier.typeJson"), "json")
                 }
 
         return if (fileChooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
@@ -54,6 +56,7 @@ object FileUtils {
                 File(fileChooser.selectedFile.absolutePath).readText()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
+                UserErrors.report(translate("fichier.illisible"), e)
                 null
             }
         } else {
@@ -68,8 +71,8 @@ object FileUtils {
     fun openJsonFilesDialog(): List<File>? {
         val fileChooser =
                 JFileChooser().apply {
-                    dialogTitle = "Importer des fichiers JSON (ou un dossier)"
-                    fileFilter = FileNameExtensionFilter("Fichiers JSON (*.json)", "json")
+                    dialogTitle = translate("fichier.importerJsons")
+                    fileFilter = FileNameExtensionFilter(translate("fichier.typeJson"), "json")
                     isMultiSelectionEnabled = true
                     fileSelectionMode = JFileChooser.FILES_AND_DIRECTORIES
                     applyLastDirectory(this)
@@ -82,30 +85,56 @@ object FileUtils {
         }
     }
 
-    /** Sauvegarde un contenu binaire via une boîte de dialogue. */
-    fun saveBinaryFileDialog(bytes: ByteArray, defaultFileName: String = "document.pdf"): Boolean {
-        val fileChooser =
-                JFileChooser().apply {
-                    dialogTitle = "Enregistrer un fichier"
-                    applyLastDirectory(this)
-                    selectedFile = java.io.File(defaultFileName)
+    /** Nom proposé : sans caractère interdit dans un nom de fichier (« 23/12/2026 » désignerait des dossiers). */
+    internal fun nomPropose(nom: String, extension: String): String {
+        val propre = nom.map { if (it in "\\/:*?\"<>|" || it.isISOControl()) '-' else it }.joinToString("").trim()
+        return avecExtension(propre.ifEmpty { "vetnutri" }, extension)
+    }
+
+    internal fun avecExtension(nom: String, extension: String): String =
+            if (nom.endsWith(".$extension", ignoreCase = true)) nom else "$nom.$extension"
+
+    /**
+     * « Enregistrer sous », sur l'EDT : confirme avant de remplacer un fichier, et dit un échec d'écriture, à ne pas
+     * confondre avec une annulation. Vrai si le fichier est écrit.
+     */
+    fun enregistrer(titre: String, nom: String, extension: String, description: String, ecriture: (File) -> Unit): Boolean {
+        val selecteur =
+                object : JFileChooser() {
+                    fun cible(): File = selectedFile.let { File(it.parentFile, avecExtension(it.name, extension)) }
+
+                    override fun approveSelection() {
+                        if (cible().exists()) {
+                            val reponse = JOptionPane.showConfirmDialog(
+                                    this, translate("fichier.remplacer", cible().name), titre, JOptionPane.YES_NO_OPTION
+                            )
+                            if (reponse != JOptionPane.YES_OPTION) return
+                        }
+                        super.approveSelection()
+                    }
                 }
-        val userSelection = fileChooser.showSaveDialog(null)
-        return if (userSelection == JFileChooser.APPROVE_OPTION) {
-            return try {
-                val file = fileChooser.selectedFile
-                java.nio.file.Files.write(file.toPath(), bytes)
-                rememberDirectory(file)
+        selecteur.dialogTitle = titre
+        selecteur.fileFilter = FileNameExtensionFilter(description, extension)
+        applyLastDirectory(selecteur)
+        selecteur.selectedFile = File(nomPropose(nom, extension))
+        if (selecteur.showSaveDialog(null) != JFileChooser.APPROVE_OPTION) return false
+        return ecrire(selecteur.cible(), ecriture)
+    }
+
+    internal fun ecrire(fichier: File, ecriture: (File) -> Unit): Boolean =
+            try {
+                ecriture(fichier)
+                rememberDirectory(fichier)
                 true
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                AppLog.e("FileUtils", e.message ?: "Erreur", e)
+                UserErrors.report(translate("fichier.ecritureImpossible", fichier.name, e.messageLisible()), e)
                 false
             }
-        } else {
-            false
-        }
-    }
+
+    /** Enregistre un document PDF à l'endroit choisi. */
+    fun saveBinaryFileDialog(bytes: ByteArray, defaultFileName: String = "document.pdf"): Boolean =
+            enregistrer(translate("fichier.enregistrer"), defaultFileName, "pdf", translate("fichier.typePdf")) { it.writeBytes(bytes) }
 
     /**
      * Lit le contenu d'un fichier JSON à partir d'un chemin spécifié
@@ -122,79 +151,13 @@ object FileUtils {
         }
     }
 
-    /**
-     * Ouvre une boîte de dialogue pour enregistrer un contenu JSON dans un fichier
-     *
-     * @param content Contenu JSON à sauvegarder
-     * @param defaultFileName Nom de fichier suggéré
-     * @return true si la sauvegarde a réussi, false sinon
-     */
-    fun saveJsonFileDialog(content: String, defaultFileName: String): Boolean {
-        val fileChooser =
-                JFileChooser().apply {
-                    dialogTitle = "Exporter un fichier JSON"
-                    applyLastDirectory(this)
-                    selectedFile = File(defaultFileName)
-                    fileFilter = FileNameExtensionFilter("Fichiers JSON (*.json)", "json")
-                }
-        return if (fileChooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
-            try {
-                val file: File =
-                        if (fileChooser.selectedFile.path.endsWith(".json", ignoreCase = true)) {
-                            fileChooser.selectedFile
-                        } else {
-                            File(fileChooser.selectedFile.path + ".json")
-                        }
-                file.writeText(content)
-                rememberDirectory(file)
-                true
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                false
-            }
-        } else {
-            false
-        }
-    }
+    /** Enregistre un texte JSON à l'endroit choisi. */
+    fun saveJsonFileDialog(content: String, defaultFileName: String): Boolean =
+            enregistrer(translate("fichier.exporterJson"), defaultFileName, "json", translate("fichier.typeJson")) { it.writeText(content) }
 
-    /**
-     * Ouvre une boîte de dialogue pour enregistrer un contenu JSON en streaming.
-     *
-     * @param defaultFileName Nom de fichier suggéré
-     * @param writeTo Fonction qui écrit le contenu dans l'OutputStream fourni
-     * @return true si la sauvegarde a réussi, false sinon
-     */
-    fun saveJsonFileDialogStream(
-        defaultFileName: String,
-        writeTo: (OutputStream) -> Unit
-    ): Boolean {
-        val fileChooser =
-            JFileChooser().apply {
-                dialogTitle = "Exporter un fichier JSON"
-                applyLastDirectory(this)
-                selectedFile = File(defaultFileName)
-                fileFilter = FileNameExtensionFilter("Fichiers JSON (*.json)", "json")
+    /** Enregistre un gros export JSON, écrit au fil de l'eau par [writeTo]. */
+    fun saveJsonFileDialogStream(defaultFileName: String, writeTo: (OutputStream) -> Unit): Boolean =
+            enregistrer(translate("fichier.exporterJson"), defaultFileName, "json", translate("fichier.typeJson")) { fichier ->
+                fichier.outputStream().use(writeTo)
             }
-        return if (fileChooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
-            try {
-                val file: File =
-                    if (fileChooser.selectedFile.path.endsWith(".json", ignoreCase = true)) {
-                        fileChooser.selectedFile
-                    } else {
-                        File(fileChooser.selectedFile.path + ".json")
-                    }
-                file.outputStream().use { stream ->
-                    writeTo(stream)
-                    stream.flush()
-                }
-                rememberDirectory(file)
-                true
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                false
-            }
-        } else {
-            false
-        }
-    }
 }

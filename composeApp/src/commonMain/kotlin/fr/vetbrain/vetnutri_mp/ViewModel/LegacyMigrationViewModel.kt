@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.detectLegacyV2DbFolder
 import fr.vetbrain.vetnutri_mp.previewLegacyV2Migration
@@ -67,7 +69,7 @@ class LegacyMigrationViewModel(
                 _step.value = Step.Preview(dbFolderPath, counts)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _step.value = Step.Error("Erreur lors de la lecture : ${e.message}")
+                _step.value = Step.Error(translate("legacy.erreurLecture", e.messageLisible()))
             }
         }
     }
@@ -83,7 +85,7 @@ class LegacyMigrationViewModel(
                 _step.value = Step.Done(result)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _step.value = Step.Error("Erreur lors de la migration : ${e.message}")
+                _step.value = Step.Error(translate("legacy.erreurMigration", e.messageLisible()))
             }
         }
     }

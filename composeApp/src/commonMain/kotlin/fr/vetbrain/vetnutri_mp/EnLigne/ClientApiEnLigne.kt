@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.EnLigne
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Sync.ApiException
 import fr.vetbrain.vetnutri_mp.Sync.ChangementEnvoye
 import fr.vetbrain.vetnutri_mp.Sync.CorpsEnvoi
@@ -16,6 +17,7 @@ import fr.vetbrain.vetnutri_mp.Sync.ReponseEnvoi
 import fr.vetbrain.vetnutri_mp.Sync.ReponseReception
 import fr.vetbrain.vetnutri_mp.Sync.ReseauException
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
+import fr.vetbrain.vetnutri_mp.Sync.messageDuServeur
 import fr.vetbrain.vetnutri_mp.Sync.VersionCatalogue
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
@@ -327,7 +329,7 @@ class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) : f
             r to r.bodyAsText()
         } catch (e: Throwable) {
             e.rethrowIfCancellation()
-            throw ReseauException("Serveur injoignable : vérifiez la connexion.", e)
+            throw ReseauException(translate("sync.erreur.injoignable"), e)
         }
         lireCookie(reponse)
         if (reponse.status.value !in 200..299) {
@@ -347,7 +349,7 @@ class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) : f
                 json.decodeFromString(lecteur, texte)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                throw SyncException("Réponse inattendue du serveur.", e)
+                throw SyncException(translate("sync.erreur.reponse"), e)
             }
         }
     }
@@ -368,16 +370,7 @@ class ClientApiEnLigne(private val http: HttpClient, adresseServeur: String) : f
             ErreurServeur()
         }
         val statut = reponse.status.value
-        val message = corps.message.ifBlank {
-            when (statut) {
-                401 -> "Session expirée : reconnectez-vous."
-                403 -> "Action non autorisée."
-                404 -> "Ressource introuvable."
-                429 -> "Trop de tentatives : réessayez plus tard."
-                503 -> "Serveur occupé : réessayez dans quelques instants."
-                else -> "Erreur du serveur ($statut)."
-            }
-        }
+        val message = messageDuServeur(corps.error, corps.message, statut)
         return ApiException(statut, corps.error.ifBlank { "http_$statut" }, message,
                 reponse.headers["Retry-After"]?.trim()?.toIntOrNull(), texte)
     }

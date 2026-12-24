@@ -60,7 +60,8 @@ import fr.vetbrain.vetnutri_mp.Theme.VetNutriTheme
 import fr.vetbrain.vetnutri_mp.ViewModel.EtatSessionWeb
 import fr.vetbrain.vetnutri_mp.ViewModel.SessionWebViewModel
 import fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel
-import fr.vetbrain.vetnutri_mp.View.SettingsSections.libelleRole
+import fr.vetbrain.vetnutri_mp.View.SettingsSections.detailsEspace
+import fr.vetbrain.vetnutri_mp.View.SettingsSections.nomEspace
 import org.jetbrains.compose.resources.painterResource
 import vetnutrimp.composeapp.generated.resources.Res
 import vetnutrimp.composeapp.generated.resources.logo_vetnutri
@@ -390,8 +391,8 @@ private fun ChoixEspaceWebView(
                     elevation = 1.dp
             ) {
                 Column(Modifier.padding(AppSizes.paddingMedium)) {
-                    Text(espace.name, style = MaterialTheme.typography.subtitle1)
-                    Text(libelleEspace(espace), style = MaterialTheme.typography.caption)
+                    Text(nomEspace(espace), style = MaterialTheme.typography.subtitle1)
+                    Text(detailsEspace(espace), style = MaterialTheme.typography.caption)
                     espace.closingAt?.let {
                         Text(translate("membres.fermeture.avis", fr.vetbrain.vetnutri_mp.Utils.dateHeureIsoLisible(it)), style = MaterialTheme.typography.caption, color = MaterialTheme.colors.error)
                     }
@@ -410,16 +411,6 @@ private fun AttenteLigneWeb(texte: String) {
         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = VetNutriColors.Primary)
         Text(texte)
     }
-}
-
-private fun libelleEspace(espace: EspaceApi): String {
-    val type = when (espace.type) {
-        "personal" -> translate("web.espace.personnel")
-        "cabinet" -> translate("web.espace.cabinet")
-        "school", "ecole" -> translate("web.espace.ecole")
-        else -> espace.type
-    }
-    return espace.role?.let { "$type · ${libelleRole(it)}" } ?: type
 }
 
 @Composable
@@ -443,7 +434,7 @@ private fun EspaceWebView(conteneur: ConteneurWeb, etat: EtatSessionWeb.EspaceOu
         val arriveeCas by session.arriveeCas.collectAsState()
         val actions = fr.vetbrain.vetnutri_mp.Components.ActionsCompteEnLigne(
                 compte = etat.profil.user.displayName ?: etat.profil.user.email,
-                espace = "${etat.espace.name} · ${libelleEspace(etat.espace)}",
+                espace = "${nomEspace(etat.espace)} · ${detailsEspace(etat.espace)}",
                 onActualiser = { session.actualiser() },
                 onChangerEspace = if (etat.profil.workspaces.size > 1) session::changerEspace else null,
                 onDeconnecter = session::deconnecter,
@@ -506,7 +497,7 @@ private fun CompteWebSection(
     ) {
         Text(translate("web.compte.titre"), style = MaterialTheme.typography.h6)
         Text(etat.profil.user.displayName?.let { "$it · ${etat.profil.user.email}" } ?: etat.profil.user.email)
-        Text("${translate("web.compte.espace")} : ${etat.espace.name} (${libelleEspace(etat.espace)})")
+        Text("${translate("web.compte.espace")} : ${nomEspace(etat.espace)} (${detailsEspace(etat.espace)})")
         Text(translate("web.compte.intro"), style = MaterialTheme.typography.caption)
         Row(horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)) {
             OutlinedButton(onClick = onActualiser) { Text(translate("web.actualiser")) }

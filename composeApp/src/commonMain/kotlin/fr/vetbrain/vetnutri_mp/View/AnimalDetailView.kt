@@ -373,6 +373,7 @@ private fun AnimalDetailLayout(
                 messageEnCours?.cancel()
                 val resultat = snackbarHostState.showSnackbar(
                         message = modification.alimentRetire?.let { translate("rations.alimentRetire", it) }
+                                ?: modification.recetteAjoutee?.let { translate("rations.recetteAjoutee", it) }
                                 ?: translate("rations.quantitesAjustees"),
                         actionLabel = translate(fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.General.CANCEL),
                         duration = SnackbarDuration.Long

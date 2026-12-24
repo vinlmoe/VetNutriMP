@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.cancel
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -61,7 +63,7 @@ class BulkAddBiblioToFoodsViewModel(
                                 }
                         } catch (e: Exception) {
                                 e.rethrowIfCancellation()
-                                _error.value = "Erreur lors du chargement des bibliographies : ${e.message}"
+                                _error.value = translate("biblioAliments.erreurLecture", e.messageLisible())
                         }
                 }
         }
@@ -109,10 +111,10 @@ class BulkAddBiblioToFoodsViewModel(
                                         foodRepository.endBatch()
                                 }
                                 _resultMessage.value =
-                                        "Bibliographie ajoutée à $updatedCount aliment(s)."
+                                        translate("biblioAliments.ajoutee", "$updatedCount")
                         } catch (e: Exception) {
                                 e.rethrowIfCancellation()
-                                _error.value = "Erreur lors de l'application : ${e.message ?: "Erreur inconnue"}"
+                                _error.value = translate("biblioAliments.erreurAjout", e.messageLisible())
                         } finally {
                                 _loading.value = false
                         }

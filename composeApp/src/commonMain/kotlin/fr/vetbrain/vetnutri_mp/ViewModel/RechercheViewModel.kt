@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import androidx.lifecycle.ViewModel
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Recherche.AccordRecherche
@@ -93,7 +94,7 @@ class AccordRechercheViewModel(
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             AppLog.w("Recherche", "Action refusée : ${e.message}")
-            _ecran.update { it.copy(erreur = translate("recherche.erreur", e.message ?: "")) }
+            _ecran.update { it.copy(erreur = translate("recherche.erreur", e.messageLisible())) }
         } finally {
             _ecran.update { it.copy(chargement = false) }
         }
@@ -112,7 +113,7 @@ class AccordRechercheViewModel(
      */
     fun donnerAccord(): Job = action { s ->
         val etat = _ecran.value
-        val accord = etat.accord.orUserError("l'accord de l'espace n'est pas chargé") ?: return@action
+        val accord = etat.accord.orUserError(translate("erreur.raison.accordNonCharge")) ?: return@action
         if (!etat.caseCochee || !accord.canDecide) return@action
         if (!etat.texteAJour) {
             _ecran.update { it.copy(caseCochee = false, erreur = translate("recherche.accord.texteAncien", accord.currentPolicyVersion, etat.versionTexte)) }
@@ -128,7 +129,7 @@ class AccordRechercheViewModel(
 
     fun confirmerRetrait(): Job = action { s ->
         _ecran.update { it.copy(retraitDemande = false) }
-        val accord = _ecran.value.accord.orUserError("l'accord de l'espace n'est pas chargé") ?: return@action
+        val accord = _ecran.value.accord.orUserError(translate("erreur.raison.accordNonCharge")) ?: return@action
         // Retrait : toujours possible, quelle que soit la version (le serveur ne la vérifie pas).
         val nouveau = s.definirAccord(false, accord.currentPolicyVersion)
         _ecran.update { it.copy(accord = nouveau, message = translate("recherche.accord.retire")) }
@@ -185,7 +186,7 @@ class ExclusionRechercheViewModel(
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             AppLog.w("Recherche", "Opposition non enregistrée : ${e.message}")
-            _ecran.update { it.copy(erreur = translate("recherche.erreur", e.message ?: "")) }
+            _ecran.update { it.copy(erreur = translate("recherche.erreur", e.messageLisible())) }
         } finally {
             _ecran.update { it.copy(chargement = false) }
         }

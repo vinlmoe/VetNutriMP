@@ -23,15 +23,14 @@ import fr.vetbrain.vetnutri_mp.Enumer.NutrientMin
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientResolver
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
 import fr.vetbrain.vetnutri_mp.Enumer.VariableKind
-import fr.vetbrain.vetnutri_mp.Localization.translateEnum
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository
 import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
-import fr.vetbrain.vetnutri_mp.Utils.EquationEvaluator
 import fr.vetbrain.vetnutri_mp.Utils.ExpressionEvaluator
-import fr.vetbrain.vetnutri_mp.Utils.ResultatValidation
-import fr.vetbrain.vetnutri_mp.Utils.TypeEquationValidation
+import fr.vetbrain.vetnutri_mp.Utils.UserErrors
+import fr.vetbrain.vetnutri_mp.Utils.VariablesEquation
 import fr.vetbrain.vetnutri_mp.Utils.genUUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -66,7 +65,7 @@ class EquationViewModel(
     // État de sélection d'une référence bibliographique
     private val _selectedBiblioRef = MutableStateFlow<BiblioRef?>(null)
 
-    // Messages d'opération
+    // Ce qui a empêché une opération ; une réussite se voit à l'écran et ne dit rien
     private val _operationMessage = MutableStateFlow<String?>(null)
     val operationMessage: StateFlow<String?> = _operationMessage.asStateFlow()
 
@@ -91,22 +90,6 @@ class EquationViewModel(
     private val _pendingReferenceUuids = MutableStateFlow<Set<String>>(emptySet())
     val pendingReferenceUuids: StateFlow<Set<String>> = _pendingReferenceUuids.asStateFlow()
 
-    // Équations spécifiques actuellement sélectionnées (pour les combobox)
-    private val _equationBW = MutableStateFlow<Equation?>(null)
-    val equationBW: StateFlow<Equation?> = _equationBW.asStateFlow()
-
-    private val _equationBEE = MutableStateFlow<Equation?>(null)
-    val equationBEE: StateFlow<Equation?> = _equationBEE.asStateFlow()
-
-    private val _equationME = MutableStateFlow<Equation?>(null)
-    val equationME: StateFlow<Equation?> = _equationME.asStateFlow()
-
-    private val _equationDEcom = MutableStateFlow<Equation?>(null)
-    val equationDEcom: StateFlow<Equation?> = _equationDEcom.asStateFlow()
-
-    private val _equationDEraw = MutableStateFlow<Equation?>(null)
-    val equationDEraw: StateFlow<Equation?> = _equationDEraw.asStateFlow()
-
     // Variables d'état privées
     private val _unrecognizedVariables = MutableStateFlow<List<String>>(emptyList())
     val unrecognizedVariables: StateFlow<List<String>> = _unrecognizedVariables.asStateFlow()
@@ -120,9 +103,7 @@ class EquationViewModel(
                         } else {
                             val variablesUtilisees =
                                     ExpressionEvaluator.extraireVariables(equation.equationScript)
-                            variablesUtilisees.mapNotNull { variable ->
-                                getVariableDisplayName(variable)
-                            }
+                            variablesUtilisees.mapNotNull { VariablesEquation.libelle(it) }
                         }
                     }
                     .stateIn(
@@ -130,63 +111,6 @@ class EquationViewModel(
                             started = SharingStarted.WhileSubscribed(5000),
                             initialValue = emptyList()
                     )
-
-    /** Obtient le nom d'affichage d'une variable sous le format "label (displayName)" */
-    private fun getVariableDisplayName(variable: String): String? {
-        // Vérifier si c'est une variable VariableKind (par label court ou identifiant long)
-        val variableKind =
-                VariableKind.entries.find { it.label == variable || it.variable == variable }
-        if (variableKind != null) {
-            return "${variableKind.translateEnum()} (${variableKind.dup})"
-        }
-
-        // Vérifier si c'est un nutriment et obtenir son nom d'affichage
-        val nutrientMain =
-                fr.vetbrain.vetnutri_mp.Enumer.NutrientMain.entries.find { it.label == variable }
-        if (nutrientMain != null) {
-            return "${nutrientMain.translateEnum()} (${nutrientMain.nameToString()})"
-        }
-
-        // Pour les autres nutriments, utiliser le label comme nom d'affichage
-        if (fr.vetbrain.vetnutri_mp.Enumer.NutrientLipid.entries.any { it.label == variable } ||
-                        fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam.entries.any {
-                            it.label == variable
-                        } ||
-                        fr.vetbrain.vetnutri_mp.Enumer.NutrientMacro.entries.any {
-                            it.label == variable
-                        } ||
-                        fr.vetbrain.vetnutri_mp.Enumer.NutrientMin.entries.any {
-                            it.label == variable
-                        } ||
-                        fr.vetbrain.vetnutri_mp.Enumer.NutrientOther.entries.any {
-                            it.label == variable
-                        } ||
-                        fr.vetbrain.vetnutri_mp.Enumer.AAEnum.entries.any { it.label == variable }
-        ) {
-            return "${variable} (${variable})"
-        }
-
-        // Nutriments personnalisés
-        val customNutrient = CustomNutrientRegistry.getByLabel(variable)
-        if (customNutrient != null) {
-            return "${customNutrient.nameToString()} (${variable})"
-        }
-
-        // Variables système avec leurs descriptions
-        return when (variable) {
-            else -> {
-                // Si c'est une variable reconnue par NutrientResolver mais pas trouvée ci-dessus
-                if (NutrientResolver.isRecognizedLabel(variable)) {
-                    "${variable} (Variable reconnue)"
-                } else {
-                    null
-                }
-            }
-        }
-    }
-
-    // État pour la référence courante
-    private val _currentReferenceId = MutableStateFlow<String?>(null)
 
     init {
         loadEquations()
@@ -204,38 +128,9 @@ class EquationViewModel(
                 // Charger toutes les équations du repository
                 val equationsList = equationRepository.getAllEquations()
                 _equations.value = equationsList
-
-                // Si une référence est sélectionnée, charger ses équations spécifiques
-                val referenceId = _currentReferenceId.value
-                if (referenceId != null && referenceId.isNotEmpty()) {
-                    // Charger la référence pour obtenir ses équations actuelles
-                    referenceRepository.getById(referenceId)?.let { reference ->
-                        // Trouver les équations correspondantes dans la liste chargée
-                        _equationBW.value =
-                                equationsList.find { equation ->
-                                    equation.uuid == reference.equationBW?.uuid
-                                }
-                        _equationBEE.value =
-                                equationsList.find { equation ->
-                                    equation.uuid == reference.equationBEE?.uuid
-                                }
-                        _equationME.value =
-                                equationsList.find { equation ->
-                                    equation.uuid == reference.equationME?.uuid
-                                }
-                        _equationDEcom.value =
-                                equationsList.find { equation ->
-                                    equation.uuid == reference.equationDEcom?.uuid
-                                }
-                        _equationDEraw.value =
-                                equationsList.find { equation ->
-                                    equation.uuid == reference.equationDEraw?.uuid
-                                }
-                    }
-                }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _operationMessage.value = "Erreur lors du chargement des équations: ${e.message}"
+                _operationMessage.value = message("equation.vm.loadErrorFormat", e)
                 AppLog.e("EquationViewModel", e.message ?: "Erreur", e)
             } finally {
                 _isLoading.value = false
@@ -269,7 +164,7 @@ class EquationViewModel(
                 val duplicated =
                         source.copy(
                                 uuid = genUUID(),
-                                name = source.name + " (Copie)",
+                                name = source.name + translate("general.copySuffix"),
                                 // Conserver tous les autres champs :
                                 description = source.description,
                                 equationScript = source.equationScript,
@@ -291,10 +186,9 @@ class EquationViewModel(
 
                 equationRepository.saveEquation(duplicated)
                 loadEquations()
-                _operationMessage.value = "Équation dupliquée avec succès"
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _operationMessage.value = "Erreur lors de la duplication: ${e.message}"
+                _operationMessage.value = message("equation.vm.duplicateErrorFormat", e)
             }
         }
     }
@@ -303,6 +197,7 @@ class EquationViewModel(
     fun createNewEquation() {
         _currentEquation.value = Equation()
         _pendingReferenceUuids.value = emptySet()
+        _unrecognizedVariables.value = emptyList()
     }
 
     /**
@@ -323,12 +218,15 @@ class EquationViewModel(
                 val equation = equationRepository.getEquationById(equationId)
                 if (equation != null) {
                     _currentEquation.value = equation
+                    _unrecognizedVariables.value =
+                            ExpressionEvaluator.extraireVariables(equation.equationScript)
+                                    .filterNot { VariablesEquation.estConnue(it) }
                 } else {
-                    _operationMessage.value = "Erreur: Équation non trouvée"
+                    _operationMessage.value = translate("equation.vm.notFound")
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _operationMessage.value = "Erreur: ${e.message}"
+                _operationMessage.value = message("equation.vm.loadErrorFormat", e)
             } finally {
                 _isLoading.value = false
             }
@@ -382,12 +280,13 @@ class EquationViewModel(
 
         // Classer les variables trouvées
         variablesUtilisees.forEach { variable ->
-            val correspondingVariableKind = allVariableKinds.find { it.label == variable }
+            val correspondingVariableKind =
+                    allVariableKinds.find { it.label == variable || it.variable == variable }
             if (correspondingVariableKind != null) {
                 detectedVariables.add(correspondingVariableKind)
             } else {
                 // Vérifier si c'est une variable de nutriment
-                if (!isNutrientVariable(variable)) {
+                if (!VariablesEquation.estNutriment(variable)) {
                     unrecognizedVars.add(variable)
                 }
             }
@@ -399,58 +298,6 @@ class EquationViewModel(
 
         // Mettre à jour la liste des variables non reconnues
         _unrecognizedVariables.value = unrecognizedVars
-    }
-
-    /** Vérifie si une variable est un nutriment connu */
-    private fun isNutrientVariable(variable: String): Boolean {
-        val nutrientsMain = NutrientMain.entries.map { it.label }
-        val nutrientsLipides = NutrientLipid.entries.map { it.label }
-        val nutrientsVitamines = NutrientVitam.entries.map { it.label }
-        val nutrientsMacro = NutrientMacro.entries.map { it.label }
-        val nutrientsMin = NutrientMin.entries.map { it.label }
-        val acideAmines = AAEnum.entries.map { it.label }
-
-        // Debug temporaire pour DM
-        if (variable == "DM") {
-        }
-
-        return variable in
-                (nutrientsMain +
-                        nutrientsLipides +
-                        nutrientsVitamines +
-                        nutrientsMacro +
-                        nutrientsMin +
-                        acideAmines)
-    }
-
-    /** Convertit un EquationKind en TypeEquationValidation */
-    private fun mapEquationKindToValidationType(kind: EquationKind): TypeEquationValidation {
-        return when (kind) {
-            EquationKind.ENERGYNEED -> TypeEquationValidation.BESOIN_ENERGETIQUE
-            EquationKind.MW -> TypeEquationValidation.BESOIN_ENERGETIQUE
-            EquationKind.NEED -> TypeEquationValidation.BESOIN_NUTRITIONNEL
-            EquationKind.ENERGYDENSITY -> TypeEquationValidation.DENSITE_ENERGETIQUE
-            EquationKind.COMPLEMENTARY_NUTRIENT -> TypeEquationValidation.DENSITE_ENERGETIQUE
-            else -> TypeEquationValidation.GENERALE
-        }
-    }
-
-    /** Obtient la liste des variables de nutriments disponibles */
-    private fun getNutrientsVariables(): Set<String> {
-        val nutrientsMain = NutrientMain.entries.map { it.label }
-        val nutrientsLipides = NutrientLipid.entries.map { it.label }
-        val nutrientsVitamines = NutrientVitam.entries.map { it.label }
-        val nutrientsMacro = NutrientMacro.entries.map { it.label }
-        val nutrientsMin = NutrientMin.entries.map { it.label }
-        val acideAmines = AAEnum.entries.map { it.label }
-
-        return (nutrientsMain +
-                        nutrientsLipides +
-                        nutrientsVitamines +
-                        nutrientsMacro +
-                        nutrientsMin +
-                        acideAmines)
-                .toSet()
     }
 
     /** Met à jour la note bibliographique */
@@ -491,12 +338,6 @@ class EquationViewModel(
         val acideAmines = AAEnum.entries.toList()
         val nutrientAnalysis = NutrientAnalysis.entries.toList()
 
-        // Debug temporaire pour DM
-        val dmNutrient = nutrientsMain.find { it.label == "DM" }
-        if (dmNutrient != null) {
-        } else {
-        }
-
         return nutrientsMain +
                 nutrientsLipides +
                 nutrientsVitamines +
@@ -533,7 +374,7 @@ class EquationViewModel(
                 loadAllReferences()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _operationMessage.value = "Erreur références: ${e.message}"
+                _operationMessage.value = message("equation.vm.referencesErrorFormat", e)
             }
         }
     }
@@ -545,23 +386,23 @@ class EquationViewModel(
 
         // Valider les données
         if (equation.name.isBlank()) {
-            _operationMessage.value = "Erreur: nom vide"
+            _operationMessage.value = translate("equation.vm.nameRequired")
             return false
         }
 
         if (equation.description.isBlank()) {
-            _operationMessage.value = "Erreur: description vide"
+            _operationMessage.value = translate("equation.vm.descriptionRequired")
             return false
         }
 
         if (equation.equationScript.isBlank()) {
-            _operationMessage.value = "Erreur: script vide"
+            _operationMessage.value = translate("equation.vm.scriptRequired")
             return false
         }
 
         // Vérifier si la bibliographie est renseignée
         if (equation.bib.completeRef.isBlank()) {
-            _operationMessage.value = "Erreur: référence bibliographique manquante"
+            _operationMessage.value = translate("equation.vm.biblioRequired")
             return false
         }
 
@@ -589,18 +430,12 @@ class EquationViewModel(
                 }
 
                 _saveSuccessful.value = true
-                _operationMessage.value =
-                        if (isConsistent) {
-                            "Équation sauvegardée avec succès"
-                        } else {
-                            "Équation sauvegardée avec des variables non reconnues"
-                        }
                 // Recharger immédiatement les listes utilisées par les écrans d'édition
                 loadEquations()
                 loadBiblioRefs()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _operationMessage.value = "Erreur lors de la sauvegarde: ${e.message}"
+                _operationMessage.value = message("equation.vm.saveErrorFormat", e)
                 _saveSuccessful.value = false
             } finally {
                 _isLoading.value = false
@@ -632,8 +467,7 @@ class EquationViewModel(
                             val forbiddenVars =
                                     variablesInExpression.filter { it in setOf("BE", "BEE") }
                             if (forbiddenVars.isNotEmpty()) {
-                                _operationMessage.value =
-                                        "Erreur: Une équation de besoin énergétique ne peut pas utiliser les variables BE ou BEE (référence circulaire)"
+                                UserErrors.report(translate("equation.vm.circulaireEnergie"))
                                 true
                             } else false
                         }
@@ -641,8 +475,7 @@ class EquationViewModel(
                             // Interdire MW dans les équations de poids métabolique
                             val forbiddenVars = variablesInExpression.filter { it == "MW" }
                             if (forbiddenVars.isNotEmpty()) {
-                                _operationMessage.value =
-                                        "Erreur: Une équation de poids métabolique ne peut pas utiliser la variable MW (référence circulaire)"
+                                UserErrors.report(translate("equation.vm.circulairePoids"))
                                 true
                             } else false
                         }
@@ -655,15 +488,7 @@ class EquationViewModel(
 
             // Vérifier que toutes les variables sont reconnues
             val unrecognizedVariables =
-                    variablesInExpression.filter { variable ->
-                        // Vérifier si la variable est reconnue dans VariableKind (label court ou
-                        // identifiant long)
-                        VariableKind.values().none {
-                            it.label == variable || it.variable == variable
-                        } &&
-                                // Vérifier si c'est une variable de nutriment
-                                !isNutrientVariable(variable)
-                    }
+                    variablesInExpression.filterNot { VariablesEquation.estConnue(it) }
 
             if (unrecognizedVariables.isNotEmpty()) {
                 return false
@@ -684,7 +509,7 @@ class EquationViewModel(
                             "wL" -> 4.0
                             else -> {
                                 // Pour les variables de nutriments, utiliser une valeur par défaut
-                                if (isNutrientVariable(variable)) {
+                                if (VariablesEquation.estNutriment(variable)) {
                                     10.0
                                 } else {
                                     // Pour les variables VariableKind
@@ -705,30 +530,6 @@ class EquationViewModel(
         }
     }
 
-    /** Supprime l'équation en cours d'édition */
-    fun deleteEquation() {
-        if (_currentEquation.value.uuid.isEmpty()) {
-            return
-        }
-
-        coroutineScope.launch {
-            _isLoading.value = true
-            try {
-                equationRepository.deleteEquation(_currentEquation.value.uuid)
-                _operationMessage.value = "Équation supprimée avec succès"
-                _saveSuccessful.value = true
-                _currentEquation.value = Equation()
-                loadEquations()
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                _operationMessage.value = "Erreur lors de la suppression: ${e.message}"
-                _saveSuccessful.value = false
-            } finally {
-                _isLoading.value = false
-            }
-        }
-    }
-
     /** Supprime une équation par son identifiant */
     fun deleteEquationById(equationId: String) {
         if (equationId.isEmpty()) {
@@ -739,13 +540,10 @@ class EquationViewModel(
             _isLoading.value = true
             try {
                 equationRepository.deleteEquation(equationId)
-                _operationMessage.value = "Équation supprimée avec succès"
-                _saveSuccessful.value = true
                 loadEquations()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _operationMessage.value = "Erreur lors de la suppression: ${e.message}"
-                _saveSuccessful.value = false
+                _operationMessage.value = message("equation.vm.deleteErrorFormat", e)
             } finally {
                 _isLoading.value = false
             }
@@ -758,350 +556,6 @@ class EquationViewModel(
         _currentEquation.value = _currentEquation.value.copy(bib = biblioRef ?: BiblioRef())
     }
 
-    /** Définit la référence actuellement sélectionnée */
-    fun setCurrentReferenceId(id: String?) {
-        _currentReferenceId.value = id
-    }
-
-    /** Met à jour l'équation de poids corporel pour la référence courante. */
-    fun setEquationBW(referenceId: String, equationId: String) {
-        coroutineScope.launch(AppDispatchers.IO) {
-            _isLoading.value = true
-            _operationMessage.value = null
-
-            try {
-                val reference = referenceRepository.getById(referenceId)
-                val equation = equationRepository.getEquationById(equationId)
-
-                if (reference != null && equation != null) {
-                    reference.equationBW = equation
-                    referenceRepository.update(reference)
-                    _currentReferenceId.value = referenceId
-                    _operationMessage.value = "Équation de poids corporel mise à jour avec succès"
-                } else {
-                    _operationMessage.value = "Référence ou équation non trouvée"
-                }
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                _operationMessage.value =
-                        "Erreur lors de la mise à jour de l'équation: ${e.message}"
-            } finally {
-                _isLoading.value = false
-            }
-        }
-    }
-
-    /**
-     * Met à jour l'équation de poids corporel pour la référence courante avec l'équation fournie.
-     */
-    fun setEquationBW(equation: Equation?) {
-        coroutineScope.launch(AppDispatchers.IO) {
-            _isLoading.value = true
-            _operationMessage.value = null
-
-            try {
-                val referenceId = _currentReferenceId.value
-                if (referenceId.isNullOrEmpty()) {
-                    _operationMessage.value = "Aucune référence sélectionnée"
-                    return@launch
-                }
-
-                if (equation == null) {
-                    val reference = referenceRepository.getById(referenceId)
-                    if (reference != null) {
-                        reference.equationBW = Equation()
-                        referenceRepository.update(reference)
-                        _equationBW.value = null
-                        _operationMessage.value = "Équation de poids corporel supprimée"
-                    } else {
-                        _operationMessage.value = "Référence non trouvée"
-                    }
-                } else {
-                    val success = referenceRepository.updateEquationBW(referenceId, equation)
-                    if (success) {
-                        _equationBW.value = equation
-                        _operationMessage.value =
-                                "Équation de poids corporel mise à jour avec succès"
-                    } else {
-                        _operationMessage.value = "Échec de la mise à jour de l'équation"
-                    }
-                }
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                _operationMessage.value =
-                        "Erreur lors de la mise à jour de l'équation: ${e.message}"
-            } finally {
-                _isLoading.value = false
-            }
-        }
-    }
-
-    /** Met à jour l'équation de besoin énergétique de base pour la référence courante. */
-    fun setEquationBEE(referenceId: String, equationId: String) {
-        coroutineScope.launch(AppDispatchers.IO) {
-            _isLoading.value = true
-            _operationMessage.value = null
-
-            try {
-                val reference = referenceRepository.getById(referenceId)
-                val equation = equationRepository.getEquationById(equationId)
-
-                if (reference != null && equation != null) {
-                    reference.equationBEE = equation
-                    referenceRepository.update(reference)
-                    _currentReferenceId.value = referenceId
-                    _operationMessage.value = "Équation d'énergie basale mise à jour avec succès"
-                } else {
-                    _operationMessage.value = "Référence ou équation non trouvée"
-                }
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                _operationMessage.value =
-                        "Erreur lors de la mise à jour de l'équation: ${e.message}"
-            } finally {
-                _isLoading.value = false
-            }
-        }
-    }
-
-    /**
-     * Met à jour l'équation de besoin énergétique de base pour la référence courante avec
-     * l'équation fournie.
-     */
-    fun setEquationBEE(equation: Equation?) {
-        coroutineScope.launch(AppDispatchers.IO) {
-            _isLoading.value = true
-            _operationMessage.value = null
-
-            try {
-                val referenceId = _currentReferenceId.value
-                if (referenceId.isNullOrEmpty()) {
-                    _operationMessage.value = "Aucune référence sélectionnée"
-                    return@launch
-                }
-
-                if (equation == null) {
-                    val reference = referenceRepository.getById(referenceId)
-                    if (reference != null) {
-                        reference.equationBEE = Equation()
-                        referenceRepository.update(reference)
-                        _equationBEE.value = null
-                        _operationMessage.value = "Équation d'énergie basale supprimée"
-                    } else {
-                        _operationMessage.value = "Référence non trouvée"
-                    }
-                } else {
-                    val success = referenceRepository.updateEquationBEE(referenceId, equation)
-                    if (success) {
-                        _equationBEE.value = equation
-                        _operationMessage.value =
-                                "Équation d'énergie basale mise à jour avec succès"
-                    } else {
-                        _operationMessage.value = "Échec de la mise à jour de l'équation"
-                    }
-                }
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                _operationMessage.value =
-                        "Erreur lors de la mise à jour de l'équation: ${e.message}"
-            } finally {
-                _isLoading.value = false
-            }
-        }
-    }
-
-    /** Met à jour l'équation d'énergie digestible commerciale pour la référence spécifiée. */
-    fun setEquationDEcom(referenceId: String, equationId: String) {
-        coroutineScope.launch(AppDispatchers.IO) {
-            _isLoading.value = true
-            _operationMessage.value = null
-
-            try {
-                val reference = referenceRepository.getById(referenceId)
-                val equation = equationRepository.getEquationById(equationId)
-
-                if (reference != null && equation != null) {
-                    reference.equationDEcom = equation
-                    referenceRepository.update(reference)
-                    _currentReferenceId.value = referenceId
-                    _operationMessage.value = "Équation DE commerciale mise à jour avec succès"
-                } else {
-                    _operationMessage.value = "Référence ou équation non trouvée"
-                }
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                _operationMessage.value =
-                        "Erreur lors de la mise à jour de l'équation: ${e.message}"
-            } finally {
-                _isLoading.value = false
-            }
-        }
-    }
-
-    /**
-     * Met à jour l'équation d'énergie métabolisable pour la référence courante avec l'équation
-     * fournie.
-     */
-    fun setEquationME(equation: Equation?) {
-        coroutineScope.launch(AppDispatchers.IO) {
-            _isLoading.value = true
-            _operationMessage.value = null
-
-            try {
-                val referenceId = _currentReferenceId.value
-                if (referenceId.isNullOrEmpty()) {
-                    _operationMessage.value = "Aucune référence sélectionnée"
-                    return@launch
-                }
-
-                if (equation == null) {
-                    val reference = referenceRepository.getById(referenceId)
-                    if (reference != null) {
-                        reference.equationME = Equation()
-                        referenceRepository.update(reference)
-                        _equationME.value = null
-                        _operationMessage.value = "Équation d'énergie métabolisable supprimée"
-                    } else {
-                        _operationMessage.value = "Référence non trouvée"
-                    }
-                } else {
-                    val success = referenceRepository.updateEquationME(referenceId, equation)
-                    if (success) {
-                        _equationME.value = equation
-                        _operationMessage.value =
-                                "Équation d'énergie métabolisable mise à jour avec succès"
-                    } else {
-                        _operationMessage.value = "Échec de la mise à jour de l'équation"
-                    }
-                }
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                _operationMessage.value =
-                        "Erreur lors de la mise à jour de l'équation: ${e.message}"
-            } finally {
-                _isLoading.value = false
-            }
-        }
-    }
-
-    /** Met à jour l'équation d'énergie digestible brute pour la référence spécifiée. */
-    fun setEquationDEraw(referenceId: String, equationId: String) {
-        coroutineScope.launch(AppDispatchers.IO) {
-            _isLoading.value = true
-            _operationMessage.value = null
-
-            try {
-                val reference = referenceRepository.getById(referenceId)
-                val equation = equationRepository.getEquationById(equationId)
-
-                if (reference != null && equation != null) {
-                    reference.equationDEraw = equation
-                    referenceRepository.update(reference)
-                    _currentReferenceId.value = referenceId
-                    _operationMessage.value = "Équation DE brute mise à jour avec succès"
-                } else {
-                    _operationMessage.value = "Référence ou équation non trouvée"
-                }
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                _operationMessage.value =
-                        "Erreur lors de la mise à jour de l'équation: ${e.message}"
-            } finally {
-                _isLoading.value = false
-            }
-        }
-    }
-
-    /**
-     * Met à jour l'équation d'énergie digestible commerciale pour la référence courante avec
-     * l'équation fournie.
-     */
-    fun setEquationDEcom(equation: Equation?) {
-        coroutineScope.launch(AppDispatchers.IO) {
-            _isLoading.value = true
-            _operationMessage.value = null
-
-            try {
-                val referenceId = _currentReferenceId.value
-                if (referenceId.isNullOrEmpty()) {
-                    _operationMessage.value = "Aucune référence sélectionnée"
-                    return@launch
-                }
-
-                if (equation == null) {
-                    val reference = referenceRepository.getById(referenceId)
-                    if (reference != null) {
-                        reference.equationDEcom = Equation()
-                        referenceRepository.update(reference)
-                        _equationDEcom.value = null
-                        _operationMessage.value =
-                                "Équation d'énergie digestible commerciale supprimée"
-                    } else {
-                        _operationMessage.value = "Référence non trouvée"
-                    }
-                } else {
-                    val success = referenceRepository.updateEquationDEcom(referenceId, equation)
-                    if (success) {
-                        _equationDEcom.value = equation
-                        _operationMessage.value =
-                                "Équation d'énergie digestible commerciale mise à jour avec succès"
-                    } else {
-                        _operationMessage.value = "Échec de la mise à jour de l'équation"
-                    }
-                }
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                _operationMessage.value =
-                        "Erreur lors de la mise à jour de l'équation: ${e.message}"
-            } finally {
-                _isLoading.value = false
-            }
-        }
-    }
-
-    /**
-     * Met à jour l'équation d'énergie digestible brute pour la référence courante avec l'équation
-     * fournie.
-     */
-    fun setEquationDEraw(equation: Equation?) {
-        coroutineScope.launch(AppDispatchers.IO) {
-            _isLoading.value = true
-            _operationMessage.value = null
-
-            try {
-                val referenceId = _currentReferenceId.value
-                if (referenceId.isNullOrEmpty()) {
-                    _operationMessage.value = "Aucune référence sélectionnée"
-                    return@launch
-                }
-
-                if (equation == null) {
-                    val reference = referenceRepository.getById(referenceId)
-                    if (reference != null) {
-                        reference.equationDEraw = Equation()
-                        referenceRepository.update(reference)
-                        _equationDEraw.value = null
-                        _operationMessage.value = "Équation d'énergie digestible brute supprimée"
-                    } else {
-                        _operationMessage.value = "Référence non trouvée"
-                    }
-                } else {
-                    val success = referenceRepository.updateEquationDEraw(referenceId, equation)
-                    if (success) {
-                        _equationDEraw.value = equation
-                        _operationMessage.value =
-                                "Équation d'énergie digestible brute mise à jour avec succès"
-                    } else {
-                        _operationMessage.value = "Échec de la mise à jour de l'équation"
-                    }
-                }
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                _operationMessage.value =
-                        "Erreur lors de la mise à jour de l'équation: ${e.message}"
-            } finally {
-                _isLoading.value = false
-            }
-        }
-    }
+    private fun message(cle: String, e: Exception): String =
+            translate(cle, e.message ?: translate("general.unknownError"))
 }

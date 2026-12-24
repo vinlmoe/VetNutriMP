@@ -26,10 +26,11 @@ import fr.vetbrain.vetnutri_mp.Localization.translate
  * @param elementsSelectionnes Liste mutable des éléments actuellement sélectionnés
  * @param onSelectionChange Callback appelé lorsque la sélection change
  * @param getLabel Fonction pour obtenir le libellé à afficher pour chaque élément
- * @param getIdentifiant Fonction pour obtenir l'identifiant unique de chaque élément
+ * @param getIdentifiant Identifiant unique de chaque élément (clé de liste, jamais affiché)
  * @param couleurArrierePlan Couleur d'arrière-plan des badges des éléments sélectionnés
  * @param modifier Modificateur Compose optionnel
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun <T> MultiSelectionCard(
         titre: String,
@@ -72,7 +73,7 @@ fun <T> MultiSelectionCard(
             }
 
             if (elementsSelectionnes.isNotEmpty()) {
-                Row(
+                FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -82,17 +83,10 @@ fun <T> MultiSelectionCard(
                                 shape = MaterialTheme.shapes.small,
                                 modifier = Modifier.padding(vertical = 2.dp)
                         ) {
-                            Column(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(text = getLabel(element))
-                                Text(
-                                        text = "(${getIdentifiant(element)})",
-                                        style = MaterialTheme.typography.caption,
-                                        color = Color.Gray
-                                )
-                            }
+                            Text(
+                                    text = getLabel(element),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
                         }
                     }
                     if (elementsSelectionnes.size > 5) {
@@ -143,14 +137,7 @@ fun <T> MultiSelectionCard(
                                             verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Checkbox(checked = elementsSelectionnes.contains(element), onCheckedChange = null)
-                                        Column(modifier = Modifier.padding(start = 8.dp)) {
-                                            Text(text = getLabel(element))
-                                            Text(
-                                                    text = "(${getIdentifiant(element)})",
-                                                    style = MaterialTheme.typography.caption,
-                                                    color = Color.Gray
-                                            )
-                                        }
+                                        Text(text = getLabel(element), modifier = Modifier.padding(start = 8.dp))
                                     }
                                 }
                             }

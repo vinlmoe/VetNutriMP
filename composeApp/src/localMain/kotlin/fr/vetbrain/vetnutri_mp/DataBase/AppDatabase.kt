@@ -110,6 +110,8 @@ suspend fun getRoomDatabase(builder: RoomDatabase.Builder<AppDatabase>, dbPath: 
         withContext(AppDispatchers.IO) { openRoomDatabase(builder, dbPath) }
 
 private suspend fun openRoomDatabase(builder: RoomDatabase.Builder<AppDatabase>, dbPath: String): AppDatabase {
+    // « Réinitialiser » demandé sur un téléphone ou une tablette au lancement précédent
+    appliquerMiseDeCoteDemandee(dbPath)
     // Base créée par une version plus récente (ou retour sur une branche plus ancienne) : la mettre
     // de côté AVANT la sauvegarde .bak et l'ouverture Room, pour ne jamais la perdre.
     protectDatabaseAgainstVersionChange(dbPath, DATABASE_SCHEMA_VERSION)?.let { message ->

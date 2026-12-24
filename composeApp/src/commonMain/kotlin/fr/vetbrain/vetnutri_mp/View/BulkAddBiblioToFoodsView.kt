@@ -69,12 +69,12 @@ fun BulkAddBiblioToFoodsView(
                         modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                        "${selectedBiblioRefIds.size} sélectionnée(s)",
+                        translate("commun.nbSelectionnees", "${selectedBiblioRefIds.size}"),
                         style = MaterialTheme.typography.caption
                 )
                 if (filteredBiblioRefs.isEmpty()) {
                     Text(
-                            "Aucune référence bibliographique disponible.",
+                            translate("biblioAliments.aucune"),
                             style = MaterialTheme.typography.body2
                     )
                 } else {
@@ -124,13 +124,13 @@ fun BulkAddBiblioToFoodsView(
                             onPrimaryAction = { aliments ->
                                 if (selectedBiblioRefIds.isEmpty()) {
                                     localWarning =
-                                            "Sélectionnez au moins une référence bibliographique."
+                                            translate("biblioAliments.aChoisir")
                                 } else {
                                     localWarning = null
                                     viewModel.applyToFoods(aliments.map { it.uuid })
                                 }
                             },
-                            primaryActionLabel = "Ajouter la bibliographie sélectionnée",
+                            primaryActionLabel = translate("biblioAliments.ajouter"),
                             modifier = Modifier.fillMaxSize().padding(16.dp)
                     )
                 }

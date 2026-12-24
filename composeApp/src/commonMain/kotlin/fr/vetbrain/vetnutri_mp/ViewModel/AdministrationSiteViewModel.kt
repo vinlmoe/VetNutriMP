@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Compte.AnnonceSite
 import fr.vetbrain.vetnutri_mp.Examens.DatesExamens
 import androidx.lifecycle.ViewModel
@@ -196,7 +197,7 @@ class AdministrationSiteViewModel(
             if (e is ApiException && e.code in REFUS_D_ACCES) {
                 _ecran.update { it.copy(accesRefuse = true) }
             } else {
-                _ecran.update { it.copy(erreur = translate("admin.erreur", e.message ?: "")) }
+                _ecran.update { it.copy(erreur = translate("admin.erreur", e.messageLisible())) }
             }
         } finally {
             _ecran.update { it.copy(chargement = false) }

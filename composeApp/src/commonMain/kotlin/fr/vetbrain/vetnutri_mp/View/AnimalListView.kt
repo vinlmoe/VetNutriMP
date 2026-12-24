@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -30,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Utils.orUserError
 import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
 import fr.vetbrain.vetnutri_mp.Components.IconButtonWithTooltip
+import fr.vetbrain.vetnutri_mp.Components.JournalImport
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
 import fr.vetbrain.vetnutri_mp.Data.especesTroupeau
 import fr.vetbrain.vetnutri_mp.Data.ConsultationKeyword
@@ -485,7 +484,7 @@ fun AnimalListView(
                         OutlinedButton(
                                 onClick = {
                                     exportLink?.binId
-                                            .orUserError("le lien de partage n'est plus disponible")
+                                            .orUserError(translate("erreur.raison.lienPartage"))
                                             ?.let { pendingCopyText = it }
                                 }
                         ) { Text(translate(General.COPY)) }
@@ -607,16 +606,7 @@ fun AnimalListView(
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         LinearProgressIndicator(progress = apiProgress.toFloat())
-                        Box(
-                            modifier =
-                                Modifier.fillMaxWidth().height(120.dp).verticalScroll(
-                                    rememberScrollState()
-                                )
-                        ) {
-                            Column {
-                                apiLogs.takeLast(10).forEach { line -> Text(line) }
-                            }
-                        }
+                        JournalImport(apiLogs)
                     }
                 },
                 confirmButton = {}
@@ -652,10 +642,13 @@ fun AnimalListView(
                             }
                         }
                         is AnimalListViewModel.ImportResult.Error -> {
-                            Text(
-                                translate(AnimalList.IMPORT_ERROR_MESSAGE, r.message),
-                                color = MaterialTheme.colors.error
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    translate(AnimalList.IMPORT_ERROR_MESSAGE, r.message),
+                                    color = MaterialTheme.colors.error
+                                )
+                                JournalImport(apiLogs, erreursSeulement = true)
+                            }
                         }
                         else -> {}
                     }
@@ -671,7 +664,7 @@ fun AnimalListView(
                             if (idAOuvrir != null) {
                                 coroutineScope.launch {
                                     viewModel.getAnimalById(idAOuvrir)
-                                            .orUserError("l'animal importé est introuvable")
+                                            .orUserError(translate("erreur.raison.animalImporte"))
                                             ?.let { onSelectAnimal(it) }
                                 }
                             }

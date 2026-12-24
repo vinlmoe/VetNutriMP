@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Data
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import kotlin.math.pow
 import kotlin.math.sqrt
 
@@ -250,11 +251,11 @@ fun preparerCopieJson(fichier: FichierJson, examId: String, exerciseId: String, 
     val envelope = try {
         jsonCopies.decodeFromString(ApiEnvelope.serializer(), extraireEnregistrementJsonBin(fichier.contenu))
     } catch (e: kotlinx.serialization.SerializationException) {
-        return CopiePreparee(fichier.nom, erreur = e.message ?: "JSON invalide")
+        return CopiePreparee(fichier.nom, erreur = translate("copie.illisible"))
     } catch (e: IllegalArgumentException) {
-        return CopiePreparee(fichier.nom, erreur = e.message ?: "JSON invalide")
+        return CopiePreparee(fichier.nom, erreur = translate("copie.illisible"))
     }
-    if (envelope.animals.isEmpty()) return CopiePreparee(fichier.nom, erreur = "aucun animal")
+    if (envelope.animals.isEmpty()) return CopiePreparee(fichier.nom, erreur = translate("copie.aucunAnimal"))
     val numeroParDefaut = fichier.nom.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.').trim()
     var rattaches = 0
     var autreExamen = 0

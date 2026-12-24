@@ -1,9 +1,9 @@
 package fr.vetbrain.vetnutri_mp
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -239,18 +239,18 @@ actual fun performDatabaseFactoryReset(): String? {
         val failures = setAsideDatabaseFiles(getDatabasePath(), "reset")
 
         if (failures.isNotEmpty()) {
-            return "Impossible de mettre la base de côté: ${failures.joinToString(", ")}"
+            return translate("bureau.baseNonEcartee", failures.joinToString(", "))
         }
 
         val restartResult = restartCurrentDesktopProcess()
         if (restartResult.isFailure) {
-            return "Base reinitialisee, mais redemarrage impossible: ${restartResult.exceptionOrNull()?.message}"
+            return translate("bureau.redemarrageImpossible", restartResult.exceptionOrNull().messageLisible())
         }
 
         exitProcess(0)
     } catch (e: Exception) {
         e.rethrowIfCancellation()
-        "Echec du factory reset: ${e.message}"
+        e.messageLisible()
     }
 }
 
@@ -265,15 +265,15 @@ actual fun importAnimalsFromFile(
     (appScope ?: CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)).launch {
     val selectedFile =
             chooseFileOnEdt(
-                    dialogTitle = "Sélectionner un fichier JSON d'animaux",
-                    fileFilter = FileNameExtensionFilter("Fichiers JSON", "json")
+                    dialogTitle = translate("fichier.choisirAnimaux"),
+                    fileFilter = FileNameExtensionFilter(translate("fichier.typeJson"), "json")
             ) ?: return@launch
 
         if (clearFoodsBeforeImport) {
             val clearError = runCatching { viewModel.getFoodRepository()?.clearAllFoods() }.exceptionOrNull()
             if (clearError != null) {
                 viewModel.setImportError(
-                        "Erreur lors de la suppression des aliments: ${clearError.message}"
+                        translate("import.erreurSuppressionAliments", clearError.messageLisible())
                 )
                 return@launch
             }
@@ -283,7 +283,7 @@ actual fun importAnimalsFromFile(
                 .onSuccess { jsonContent -> viewModel.importAnimalsFromJson(jsonContent) }
                 .onFailure { error ->
                     viewModel.setImportError(
-                            "Erreur lors de la lecture du fichier: ${error.message}"
+                            translate("import.erreurLectureFichier", error.messageLisible())
                     )
                 }
     }
@@ -297,8 +297,8 @@ actual fun importFoodsFromFile(viewModel: SettingsViewModel) {
     (appScope ?: CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)).launch {
     val selectedFile =
             chooseFileOnEdt(
-                    dialogTitle = "Sélectionner un fichier JSON",
-                    fileFilter = createExtensionFilter("Fichiers JSON (*.json)", "json")
+                    dialogTitle = translate("fichier.choisirJson"),
+                    fileFilter = createExtensionFilter(translate("fichier.typeJson"), "json")
             ) ?: return@launch
 
         runCatching { selectedFile.readText() }
@@ -311,7 +311,7 @@ actual fun importFoodsFromFile(viewModel: SettingsViewModel) {
                 .onFailure { error ->
                     viewModel.setImportResult(
                             SettingsViewModel.ImportResult.Error(
-                                    "Erreur lors de la lecture du fichier: ${error.message}"
+                                    translate("import.erreurLectureFichier", error.messageLisible())
                             )
                     )
                 }
@@ -326,18 +326,15 @@ actual fun importNutritionalRequirementsFromFile(viewModel: ImportViewModel) {
     (appScope ?: CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)).launch {
     val selectedFile =
             chooseFileOnEdt(
-                    dialogTitle = "Sélectionner un fichier de références nutritionnelles (.vbnr.json)",
+                    dialogTitle = translate("fichier.choisirReferentiels"),
                     fileFilter = createExtensionFilter(
-                            "Fichiers de références nutritionnelles (.vbnr.json, .json)",
+                            translate("fichier.typeReferentiels"),
                             "vbnr.json",
                             "json"
                     )
             )
 
-    if (selectedFile == null) {
-        viewModel.setNutritionalRequirementImportError("Importation annulée par l'utilisateur")
-        return@launch
-    }
+    if (selectedFile == null) return@launch // choix annulé : rien à signaler
 
     // Lecture sur IO puis délégation au ViewModel pour centraliser l'état d'import.
         try {
@@ -348,7 +345,7 @@ actual fun importNutritionalRequirementsFromFile(viewModel: ImportViewModel) {
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             viewModel.setNutritionalRequirementImportError(
-                    "Erreur lors de la lecture du fichier: ${e.message}"
+                    translate("import.erreurLectureFichier", e.messageLisible())
             )
         }
     }
@@ -359,14 +356,11 @@ actual fun importApiFromFile(viewModel: SettingsViewModel) {
     (appScope ?: CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)).launch {
     val selectedFile =
             chooseFileOnEdt(
-                    dialogTitle = "Sélectionner un fichier d'export API (.json)",
-                    fileFilter = createExtensionFilter("Fichiers JSON (.json)", "json")
+                    dialogTitle = translate("fichier.choisirExportApi"),
+                    fileFilter = createExtensionFilter(translate("fichier.typeJson"), "json")
             )
 
-    if (selectedFile == null) {
-        viewModel.setImportResult(SettingsViewModel.ImportResult.Error("❌ Import API annulé"))
-        return@launch
-    }
+    if (selectedFile == null) return@launch // choix annulé : rien à signaler
 
     viewModel.startApiImport()
         try {
@@ -384,7 +378,7 @@ actual fun importApiFromFile(viewModel: SettingsViewModel) {
                     )
             // Découper l'import en étapes et mettre à jour la progression/logs via callbacks
             // simples
-            viewModel.appendApiImportLog("Lecture du fichier terminée")
+            viewModel.appendApiImportLog(translate("import.lectureTerminee"))
             val counts = withContext(Dispatchers.IO) {
                 exportRepo.importAll(
                         apiJson = content,
@@ -403,9 +397,6 @@ actual fun importApiFromFile(viewModel: SettingsViewModel) {
             counts.requireComplete()
             viewModel.updateApiImportProgress(1.0)
             val total = counts.animals + counts.foods + counts.equations + counts.references + counts.conseils
-            viewModel.appendApiImportLog(
-                    "Import terminé → animals=${counts.animals}, foods=${counts.foods}, equations=${counts.equations}, refs=${counts.references}, conseils=${counts.conseils}"
-            )
             viewModel.setImportResult(
                     SettingsViewModel.ImportResult.Success(
                             count = total,
@@ -419,9 +410,9 @@ actual fun importApiFromFile(viewModel: SettingsViewModel) {
             )
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            viewModel.appendApiImportLog("Erreur: ${e.message}")
+            viewModel.appendApiImportLog(translate("commun.erreurDetail", e.messageLisible()))
             viewModel.setImportResult(
-                    SettingsViewModel.ImportResult.Error("Erreur import API: ${e.message}")
+                    SettingsViewModel.ImportResult.Error(e.messageLisible())
             )
         } finally {
             viewModel.finishApiImport()
@@ -470,7 +461,7 @@ actual suspend fun openJsonFilesContent(): List<fr.vetbrain.vetnutri_mp.Data.Fic
 
 actual suspend fun openImageFileBase64(): String? = runSwingDialog {
     val choix = javax.swing.JFileChooser().apply {
-        fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Images PNG ou JPEG", "png", "jpg", "jpeg")
+        fileFilter = javax.swing.filechooser.FileNameExtensionFilter(translate("fichier.typeImage"), "png", "jpg", "jpeg")
     }
     if (choix.showOpenDialog(null) != javax.swing.JFileChooser.APPROVE_OPTION) null
     else java.util.Base64.getEncoder().encodeToString(choix.selectedFile.readBytes())
@@ -514,7 +505,9 @@ actual suspend fun exportPdfDocument(
             result
         } catch (t: Throwable) {
             t.rethrowIfCancellation()
-            AppLog.e("main", t.message ?: "Erreur", t)
+            fr.vetbrain.vetnutri_mp.Utils.UserErrors.report(
+                fr.vetbrain.vetnutri_mp.Localization.translate("fichier.pdfImpossible", t.messageLisible()), t
+            )
             false
         }
     }
@@ -525,7 +518,7 @@ actual fun detectLegacyV2DbFolder(): String? = LegacyV2Detector.findDbFolder()
 actual suspend fun browseLegacyV2DbFolder(): String? =
     runSwingDialog {
         val chooser = javax.swing.JFileChooser().apply {
-            dialogTitle = "Sélectionner le dossier 'db' de VetNutri 2"
+            dialogTitle = translate("fichier.choisirDossierV2")
             fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
         }
         if (chooser.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) {
@@ -557,7 +550,7 @@ actual suspend fun runLegacyV2Migration(
         ?: return LegacyMigrationViewModel.MigrationResult(
             imported = LegacyMigrationViewModel.MigrationCounts(),
             skipped = LegacyMigrationViewModel.MigrationCounts(),
-            errors = listOf("Base de données non initialisée")
+            errors = listOf(translate("bureau.baseAbsente"))
         )
     return runV2Migration(dbFolderPath, db, onLog)
 }

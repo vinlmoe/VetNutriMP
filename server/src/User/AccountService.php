@@ -546,7 +546,7 @@ final class AccountService
                         'workspaces' => array_map(static fn (array $a): array => ['id' => $a['id'], 'type' => $a['type'], 'name' => $a['name']], $obstacles),
                     ]);
                 }
-                throw new ApiException(409, 'sole_responsible', 'Vous êtes le seul responsable d\'un cabinet ou d\'une école qui a d\'autres membres : confiez ce rôle à un autre membre (ou retirez les membres) avant de supprimer votre compte.', [
+                throw new ApiException(409, 'sole_responsible', 'Vous êtes le seul responsable d\'une clinique ou d\'une école qui a d\'autres membres : confiez ce rôle à un autre membre (ou retirez les membres) avant de supprimer votre compte.', [
                     'workspaces' => array_map(static fn (array $a): array => ['id' => $a['id'], 'type' => $a['type'], 'name' => $a['name']], $obstacles),
                 ]);
             }

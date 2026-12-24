@@ -4,7 +4,7 @@ import fr.vetbrain.vetnutri_mp.LocalModeEnLigne
 import fr.vetbrain.vetnutri_mp.Localization.translateEnum
 import fr.vetbrain.vetnutri_mp.ViewModel.SettingsViewModel
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
-import fr.vetbrain.vetnutri_mp.Utils.AppLog
+import fr.vetbrain.vetnutri_mp.Utils.signalerEchecEnregistrement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,17 +34,11 @@ internal fun PreferencesSection(
         modifier: Modifier = Modifier,
         onSpeciesClick: (fr.vetbrain.vetnutri_mp.Enumer.Espece) -> Unit = {}
 ) {
-        if (viewModel.preferencesAvailable) {
-                // Utiliser le vrai système de persistance
-                PreferencesContentWithPersistence(
-                        settingsViewModel = viewModel,
-                        modifier = modifier,
-                        onSpeciesClick = onSpeciesClick
-                )
-        } else {
-                // Fallback temporaire si PreferencesStorage n'est pas disponible
-                PreferencesContentSimplified(modifier = modifier)
-        }
+        PreferencesContentWithPersistence(
+                settingsViewModel = viewModel,
+                modifier = modifier,
+                onSpeciesClick = onSpeciesClick
+        )
 }
 
 /** Contenu des préférences avec persistance réelle */
@@ -109,6 +103,20 @@ private fun PreferencesContentWithPersistence(
                         var telephone by remember { mutableStateOf(currentPreferences!!.telephone) }
                         var email by remember { mutableStateOf(currentPreferences!!.email) }
                         var isSavingUser by remember { mutableStateOf(false) }
+                        val informationsSaisies =
+                                currentPreferences!!.copy(
+                                        nomUtilisateur = nomUtilisateur,
+                                        numeroOrdre = numeroOrdre,
+                                        adressePostale = adressePostale,
+                                        codePostal = codePostal,
+                                        ville = ville,
+                                        telephone = telephone,
+                                        email = email
+                                )
+                        // « Informations enregistrées » : seulement après l'enregistrement, et tant que rien ne change
+                        var informationsEnregistrees by remember {
+                                mutableStateOf<fr.vetbrain.vetnutri_mp.Data.PreferencesApplication?>(null)
+                        }
                         Text(
                                 text = translate("auto.view.settingsview.informations_utilisateur"),
                                 style = MaterialTheme.typography.h6,
@@ -178,39 +186,18 @@ private fun PreferencesContentWithPersistence(
                                                 Button(
                                                         onClick = {
                                                                 coroutineScope.launch {
-                                                                                try {
-                                                                                        isSavingUser =
-                                                                                                true
-                                                                                        val updated =
-                                                                                                currentPreferences!!
-                                                                                                        .copy(
-                                                                                                                nomUtilisateur =
-                                                                                                                        nomUtilisateur,
-                                                                                                                numeroOrdre =
-                                                                                                                        numeroOrdre,
-                                                                                                                adressePostale =
-                                                                                                                        adressePostale,
-                                                                                                                codePostal =
-                                                                                                                        codePostal,
-                                                                                                                ville = ville,
-                                                                                                                telephone =
-                                                                                                                        telephone,
-                                                                                                                email =
-                                                                                                                        email
-                                                                                                        )
-                                                                                        settingsViewModel
-                                                                                                .savePreferences(
-                                                                                                        updated
-                                                                                                )
-                                                                                        currentPreferences =
-                                                                                                updated
-                                                                                } catch (
-                                                                                        e:
-                                                                                                Exception) { e.rethrowIfCancellation(); AppLog.d("SettingsView", "Exception ignorée : ${e.message}") } finally {
-                                                                                        isSavingUser =
-                                                                                                false
-                                                                                }
+                                                                        try {
+                                                                                isSavingUser = true
+                                                                                settingsViewModel.savePreferences(informationsSaisies)
+                                                                                currentPreferences = informationsSaisies
+                                                                                informationsEnregistrees = informationsSaisies
+                                                                        } catch (e: Exception) {
+                                                                                e.rethrowIfCancellation()
+                                                                                signalerEchecEnregistrement(e)
+                                                                        } finally {
+                                                                                isSavingUser = false
                                                                         }
+                                                                }
                                                         },
                                                         enabled = !isSavingUser,
                                                         colors =
@@ -226,6 +213,14 @@ private fun PreferencesContentWithPersistence(
                                                                 modifier = Modifier.size(18.dp),
                                                                 color = VetNutriColors.Primary,
                                                                 strokeWidth = 2.dp
+                                                        )
+                                                }
+                                                if (!isSavingUser && informationsEnregistrees == informationsSaisies) {
+                                                        Spacer(modifier = Modifier.width(12.dp))
+                                                        Text(
+                                                                translate("preferences.informationsEnregistrees"),
+                                                                style = MaterialTheme.typography.body2,
+                                                                color = VetNutriColors.Primary
                                                         )
                                                 }
                                         }
@@ -337,7 +332,7 @@ private fun SpeciesPreferenceCardWithPersistence(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Text(
                                                         text =
-                                                                "Expression : ${currentExpressionType.displayName}",
+                                                                translate("equation.expression", currentExpressionType.translateEnum()),
                                                         style = MaterialTheme.typography.body2,
                                                         color = VetNutriColors.Primary
                                                 )
@@ -355,8 +350,8 @@ private fun SpeciesPreferenceCardWithPersistence(
                                 IconButtonWithTooltip(
                                         onClick = { expanded = !expanded },
                                         imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                        contentDescription = if (expanded) "Réduire" else "Développer",
-                                        tooltip = if (expanded) "Réduire" else "Développer"
+                                        contentDescription = if (expanded) translate("commun.reduire") else translate("commun.developper"),
+                                        tooltip = if (expanded) translate("commun.reduire") else translate("commun.developper")
                                 )
                         }
 
@@ -417,7 +412,7 @@ private fun SpeciesPreferenceCardWithPersistence(
                                                                                                         )
                                                                                                 } catch (
                                                                                                         e:
-                                                                                                                Exception) { e.rethrowIfCancellation(); AppLog.d("SettingsView", "Exception ignorée : ${e.message}") } finally {
+                                                                                                                Exception) { e.rethrowIfCancellation(); signalerEchecEnregistrement(e) } finally {
                                                                                                         isSaving =
                                                                                                                 false
                                                                                                 }
@@ -438,7 +433,7 @@ private fun SpeciesPreferenceCardWithPersistence(
                                                         Spacer(modifier = Modifier.width(8.dp))
                                                         Column(modifier = Modifier.weight(1f)) {
                                                                 Text(
-                                                                        text = type.displayName,
+                                                                        text = type.translateEnum(),
                                                                         style =
                                                                                 MaterialTheme
                                                                                         .typography
@@ -447,269 +442,6 @@ private fun SpeciesPreferenceCardWithPersistence(
                                                                                 if (isSaving)
                                                                                         Color.Gray
                                                                                 else Color.Black
-                                                                )
-                                                                Text(
-                                                                        text =
-                                                                                type.unitReqEnum
-                                                                                        .label,
-                                                                        style =
-                                                                                MaterialTheme
-                                                                                        .typography
-                                                                                        .body2,
-                                                                        color = Color.Gray
-                                                                )
-                                                        }
-                                                }
-                                        }
-                        }
-                }
-        }
-}
-
-/** Contenu simplifié des préférences qui fonctionne sans PreferencesStorage */
-@Composable
-private fun PreferencesContentSimplified(modifier: Modifier = Modifier) {
-        // État local pour simuler les préférences (sera remplacé par le vrai système)
-        val speciesExpressionTypes = remember {
-                mutableStateMapOf<
-                        fr.vetbrain.vetnutri_mp.Enumer.Espece,
-                        fr.vetbrain.vetnutri_mp.Enumer.TypeExpressionBesoin>()
-        }
-        var nomUtilisateur by remember { mutableStateOf("") }
-        var numeroOrdre by remember { mutableStateOf("") }
-        var adressePostale by remember { mutableStateOf("") }
-        var telephone by remember { mutableStateOf("") }
-        var email by remember { mutableStateOf("") }
-
-        Column(
-                modifier = modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-                Text(
-                        text = translate("auto.view.settingsview.informations_utilisateur"),
-                        style = MaterialTheme.typography.h6,
-                        color = VetNutriColors.Primary
-                )
-                Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        backgroundColor = Color.White,
-                        elevation = 2.dp
-                ) {
-                        Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                                OutlinedTextField(
-                                        value = nomUtilisateur,
-                                        onValueChange = { nomUtilisateur = it },
-                                        label = { Text(translate("auto.view.settingsview.nom_de_l_utilisateur")) },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
-                                )
-                                OutlinedTextField(
-                                        value = numeroOrdre,
-                                        onValueChange = { numeroOrdre = it },
-                                        label = { Text(translate("auto.view.settingsview.numero_d_ordre")) },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
-                                )
-                                OutlinedTextField(
-                                        value = adressePostale,
-                                        onValueChange = { adressePostale = it },
-                                        label = { Text(translate("auto.view.settingsview.adresse_postale")) },
-                                        singleLine = false,
-                                        modifier = Modifier.fillMaxWidth()
-                                )
-                                OutlinedTextField(
-                                        value = telephone,
-                                        onValueChange = { telephone = it },
-                                        label = { Text(translate("auto.view.settingsview.telephone")) },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
-                                )
-                                OutlinedTextField(
-                                        value = email,
-                                        onValueChange = { email = it },
-                                        label = { Text(translate("auto.view.settingsview.email")) },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
-                                )
-                                Text(
-                                        text =
-                                                translate("auto.view.settingsview.ces_informations_ne_sont_pas_encore_persistees_d"),
-                                        style = MaterialTheme.typography.caption,
-                                        color = Color.Gray
-                                )
-                        }
-                }
-                Text(
-                        text = translate("auto.view.settingsview.expression_des_besoins_par_espece"),
-                        style = MaterialTheme.typography.h6,
-                        color = VetNutriColors.Primary
-                )
-
-                Text(
-                        text =
-                                translate("auto.view.settingsview.definissez_pour_chaque_espece_comment_exprimer_l_3"),
-                        style = MaterialTheme.typography.body2,
-                        color = Color.Gray
-                )
-
-                // Afficher les préférences pour chaque espèce (sauf CH qui est "ALL")
-                fr.vetbrain.vetnutri_mp.Enumer.Espece.valuesExcept(
-                                fr.vetbrain.vetnutri_mp.Enumer.Espece.CH
-                        )
-                        .forEach { espece ->
-                                SpeciesPreferenceCardSimplified(
-                                        species = espece,
-                                        currentExpressionType = speciesExpressionTypes[espece]
-                                                        ?: fr.vetbrain.vetnutri_mp.Enumer
-                                                                .TypeExpressionBesoin.DEFAULT,
-                                        onExpressionTypeChanged = { newType ->
-                                                // Repli sans PreferencesStorage disponible : le choix
-                                                // ne vaut que pour la session (la persistance est
-                                                // assurée par PreferencesContentWithPersistence).
-                                                speciesExpressionTypes[espece] = newType
-                                        }
-                                )
-                        }
-
-                // Note d'information
-                Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        backgroundColor = VetNutriColors.Primary.copy(alpha = 0.1f),
-                        elevation = 1.dp
-                ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                                imageVector = Icons.Default.Info,
-                                                contentDescription = translate("settings.feedback.info"),
-                                                tint = VetNutriColors.Primary
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                                text = translate("auto.view.settingsview.persistance_des_donnees"),
-                                                style = MaterialTheme.typography.subtitle2,
-                                                fontWeight = FontWeight.Bold,
-                                                color = VetNutriColors.Primary
-                                        )
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                        text =
-                                                translate("auto.view.settingsview.les_preferences_sont_actuellement_stockees_tempo"),
-                                        style = MaterialTheme.typography.body2,
-                                        color = Color.Gray
-                                )
-                        }
-                }
-        }
-}
-
-/** Card de préférences simplifiée pour une espèce */
-@Composable
-private fun SpeciesPreferenceCardSimplified(
-        species: fr.vetbrain.vetnutri_mp.Enumer.Espece,
-        currentExpressionType: fr.vetbrain.vetnutri_mp.Enumer.TypeExpressionBesoin,
-        onExpressionTypeChanged: (fr.vetbrain.vetnutri_mp.Enumer.TypeExpressionBesoin) -> Unit
-) {
-        var expanded by remember { mutableStateOf(false) }
-
-        Card(
-                modifier =
-                        Modifier.fillMaxWidth().clickable {
-                                onExpressionTypeChanged(currentExpressionType)
-                        },
-                backgroundColor = Color.White,
-                elevation = 2.dp
-        ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                        // En-tête avec nom de l'espèce
-                        Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                        ) {
-                                Column {
-                                        Text(
-                                                text = species.translateEnum(),
-                                                style = MaterialTheme.typography.subtitle1,
-                                                fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                                text =
-                                                        "Expression : ${currentExpressionType.displayName}",
-                                                style = MaterialTheme.typography.body2,
-                                                color = VetNutriColors.Primary
-                                        )
-                                }
-
-                                IconButtonWithTooltip(
-                                        onClick = { expanded = !expanded },
-                                        imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                        contentDescription = if (expanded) "Réduire" else "Développer",
-                                        tooltip = if (expanded) "Réduire" else "Développer"
-                                )
-                        }
-
-                        // Contenu développable
-                        if (expanded) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Divider()
-                                Spacer(modifier = Modifier.height(12.dp))
-
-                                Text(
-                                        text = translate("auto.view.settingsview.type_d_expression_des_besoins"),
-                                        style = MaterialTheme.typography.subtitle2,
-                                        fontWeight = FontWeight.Medium
-                                )
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                // Options de type d'expression
-                                fr.vetbrain.vetnutri_mp.Enumer.TypeExpressionBesoin.values()
-                                        .forEach { type ->
-                                                Row(
-                                                        modifier =
-                                                                Modifier.fillMaxWidth()
-                                                                        .clickable {
-                                                                                onExpressionTypeChanged(
-                                                                                        type
-                                                                                )
-                                                                        }
-                                                                        .padding(vertical = 4.dp),
-                                                        verticalAlignment =
-                                                                Alignment.CenterVertically
-                                                ) {
-                                                        RadioButton(
-                                                                selected =
-                                                                        currentExpressionType ==
-                                                                                type,
-                                                                onClick = {
-                                                                        onExpressionTypeChanged(
-                                                                                type
-                                                                        )
-                                                                }
-                                                        )
-                                                        Spacer(modifier = Modifier.width(8.dp))
-                                                        Column {
-                                                                Text(
-                                                                        text = type.displayName,
-                                                                        style =
-                                                                                MaterialTheme
-                                                                                        .typography
-                                                                                        .body1
-                                                                )
-                                                                Text(
-                                                                        text =
-                                                                                type.unitReqEnum
-                                                                                        .label,
-                                                                        style =
-                                                                                MaterialTheme
-                                                                                        .typography
-                                                                                        .body2,
-                                                                        color = Color.Gray
                                                                 )
                                                         }
                                                 }

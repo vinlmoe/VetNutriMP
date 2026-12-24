@@ -9,7 +9,10 @@ import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import fr.vetbrain.vetnutri_mp.Utils.ImportUtils
 import fr.vetbrain.vetnutri_mp.Utils.UserErrors
+import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
 import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Localization.translateEnum
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Sync.SynchronisationService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -62,7 +65,7 @@ class ImportViewModel(
 
     fun importNutritionalRequirementsFromJson(jsonContent: String) {
         _isImportingNutritionalRequirements.value = true
-        _nutritionalRequirementImportResultMessage.value = "🔄 Importation en cours..."
+        _nutritionalRequirementImportResultMessage.value = translate("settings.importRunning")
 
         coroutineScope.launch {
             try {
@@ -80,96 +83,39 @@ class ImportViewModel(
                         )
 
                 if (references.isNotEmpty()) {
-                    // Générer un message détaillé de succès
-                    val message = StringBuilder()
-                    message.append(
-                            "✅ ${references.size} référence(s) nutritionnelle(s) importée(s) avec succès!\n\n"
-                    )
-
-                    // Détails des références importées
-                    message.append("📋 Références importées :\n")
-                    references.forEachIndexed { index, ref ->
-                        message.append(
-                                "  ${index + 1}. ${ref.nom} (${ref.espece} - ${ref.stadePhysio})"
-                        )
-                        if (ref.maladie) {
-                            message.append(" - 🏥 ${ref.nomMaladie}")
-                        }
-                        message.append("\n")
-
-                        // Compter et afficher les équations pour cette référence
-                        var equationsCount = 0
-                        if (ref.equationBEE != null) equationsCount++
-                        if (ref.equationBW != null) equationsCount++
-                        if (ref.equationDEcom != null) equationsCount++
-                        if (ref.equationDEraw != null) equationsCount++
-                        equationsCount += ref.equationsNut.size
-
-                        if (equationsCount > 0) {
-                            message.append("    🔧 ${equationsCount} équation(s) liée(s)\n")
-                        }
-
-                        // Compter les bibliographies pour cette référence
-                        val biblioCount = ref.getAllBiblioRefs().size
-                        if (biblioCount > 0) {
-                            message.append(
-                                    "    📚 ${biblioCount} référence(s) bibliographique(s) liée(s)\n"
-                            )
-                        }
-                    }
-
-                    // Message de sauvegarde réussie
-                    message.append("\n💾 Données sauvegardées en base de données :")
-                    message.append("\n  • Références : ${references.size} importées")
-
-                    // Compter le total d'équations et de bibliographies importées
-                    val totalEquations =
-                            references.sumOf { ref ->
-                                var count = 0
-                                if (ref.equationBEE != null) count++
-                                if (ref.equationBW != null) count++
-                                if (ref.equationDEcom != null) count++
-                                if (ref.equationDEraw != null) count++
-                                count += ref.equationsNut.size
-                                count
-                            }
-
-                    val totalBibliographies =
-                            references.sumOf { ref -> ref.getAllBiblioRefs().size }
-
-                    if (totalEquations > 0) {
-                        message.append("\n  • Équations : ${totalEquations} sauvegardées")
-                    }
-
-                    if (totalBibliographies > 0) {
-                        message.append("\n  • Bibliographies : ${totalBibliographies} sauvegardées")
-                    }
-
-                    // Afficher les problèmes de résolution s'il y en a
-                    val rapportProblemes = ImportUtils.genererRapportResolutionsProblematiques()
-                    if (rapportProblemes.contains("Aucune résolution problématique")) {
-                        message.append("\n\n🎯 Tous les nutriments ont été résolus correctement")
-                    } else {
-                        message.append(
-                                "\n\n⚠️ Voir les logs pour les détails des résolutions de nutriments"
-                        )
-                    }
-
-                    _nutritionalRequirementImportResultMessage.value = message.toString()
+                    val nonReconnus = ImportUtils.nutrimentsNonReconnus()
+                    _nutritionalRequirementImportResultMessage.value =
+                            buildList {
+                                add(translate("importReferentiels.succes", "${references.size}"))
+                                add("")
+                                references.forEachIndexed { index, ref ->
+                                    val stade = if (ref.maladie) ref.nomMaladie else ref.stadePhysio.translateEnum()
+                                    add(translate("importReferentiels.ligne", "${index + 1}", ref.nom, ref.espece.translateEnum(), stade))
+                                    add(translate("importReferentiels.detail", "${nombreEquations(ref)}", "${ref.getAllBiblioRefs().size}"))
+                                }
+                                add("")
+                                add(
+                                        if (nonReconnus.isEmpty()) translate("importReferentiels.nutrimentsOk")
+                                        else translate("importReferentiels.nutrimentsProblemes", nonReconnus.joinToString(", "))
+                                )
+                            }.joinToString("\n")
                 } else {
                     _nutritionalRequirementImportResultMessage.value =
-                            "❌ Aucune référence nutritionnelle trouvée dans le fichier"
+                            translate("importReferentiels.vide")
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 AppLog.e("ImportViewModel", e.message ?: "Erreur", e)
                 _nutritionalRequirementImportResultMessage.value =
-                        "❌ Erreur lors de l'importation: ${e.message ?: "Erreur inconnue"}\n\nVérifiez que le fichier est au format .vbnr.json valide."
+                        translate("importReferentiels.erreur", e.messageLisible())
             } finally {
                 _isImportingNutritionalRequirements.value = false
             }
         }
     }
+
+    private fun nombreEquations(ref: ReferenceEv): Int =
+            listOfNotNull(ref.equationBEE, ref.equationBW, ref.equationDEcom, ref.equationDEraw).size + ref.equationsNut.size
 
     /** Réinitialise les résultats d'importation */
     fun resetImportResult() {
@@ -210,7 +156,7 @@ class ImportViewModel(
         }
         coroutineScope.launch {
             if (catalogueGereParLeServeur()) {
-                UserErrors.report("Action impossible : ${translate("catalogue.verrouille")}.")
+                UserErrors.report(translate("erreur.actionImpossible", translate("catalogue.verrouille")))
                 return@launch
             }
             fr.vetbrain.vetnutri_mp.importAnimalsFromFile(animalListViewModel, clearFoodsBeforeImport = true)

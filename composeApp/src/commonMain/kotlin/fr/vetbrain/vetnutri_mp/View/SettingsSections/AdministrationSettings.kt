@@ -1,13 +1,14 @@
 package fr.vetbrain.vetnutri_mp.View.SettingsSections
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
-import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Upload
@@ -109,7 +110,7 @@ fun AdministrationSettings(
                                             }
                                         } catch (e: Exception) {
                                             e.rethrowIfCancellation()
-                                            autoImportResult = translate(LocalizationKeys.Administration.UNEXPECTED_ERROR, e.message ?: "")
+                                            autoImportResult = translate(LocalizationKeys.Administration.UNEXPECTED_ERROR, e.messageLisible())
                                         } finally {
                                             isAutoImporting = false
                                         }
@@ -221,7 +222,7 @@ fun AdministrationSettings(
                                     )
                                     IconButton(onClick = { autoImportResult = null }) {
                                         Icon(
-                                                Icons.Default.Delete,
+                                                Icons.Default.Close,
                                                 contentDescription = translate(LocalizationKeys.AnalNut.CLOSE),
                                                 tint = Color.Gray
                                         )
@@ -356,7 +357,7 @@ fun AdministrationSettings(
                             onFoodListRefresh()
                         } catch (e: Exception) {
                             e.rethrowIfCancellation()
-                            resultMessage = translate(LocalizationKeys.Administration.DELETE_ERROR, e.message ?: "null")
+                            resultMessage = translate(LocalizationKeys.Administration.DELETE_ERROR, e.messageLisible())
                         } finally {
                             isProcessing = false
                         }
@@ -380,7 +381,7 @@ fun AdministrationSettings(
                             onAnimalListRefresh()
                         } catch (e: Exception) {
                             e.rethrowIfCancellation()
-                            resultMessage = translate(LocalizationKeys.Administration.DELETE_ERROR, e.message ?: "null")
+                            resultMessage = translate(LocalizationKeys.Administration.DELETE_ERROR, e.messageLisible())
                         } finally {
                             isProcessing = false
                         }
@@ -398,19 +399,9 @@ fun AdministrationSettings(
                     isProcessing = true
                     coroutineScope.launch {
                         try {
-                            var refCount = 0
-                            var eqCount = 0
-                            var bibCount = 0
-
-                            try {
-                                refCount = viewModel.clearAllReferences()
-                            } catch (e: Exception) { e.rethrowIfCancellation(); AppLog.d("AdministrationSettings", "Exception ignorée : ${e.message}") }
-                            try {
-                                eqCount = viewModel.clearAllEquations()
-                            } catch (e: Exception) { e.rethrowIfCancellation(); AppLog.d("AdministrationSettings", "Exception ignorée : ${e.message}") }
-                            try {
-                                bibCount = viewModel.clearAllBiblioRefs()
-                            } catch (e: Exception) { e.rethrowIfCancellation(); AppLog.d("AdministrationSettings", "Exception ignorée : ${e.message}") }
+                            val refCount = viewModel.clearAllReferences()
+                            val eqCount = viewModel.clearAllEquations()
+                            val bibCount = viewModel.clearAllBiblioRefs()
 
                             resultMessage =
                                     translate(
@@ -421,7 +412,7 @@ fun AdministrationSettings(
                                     )
                         } catch (e: Exception) {
                             e.rethrowIfCancellation()
-                            resultMessage = translate(LocalizationKeys.Administration.DELETE_ERROR, e.message ?: "null")
+                            resultMessage = translate(LocalizationKeys.Administration.DELETE_ERROR, e.messageLisible())
                         } finally {
                             isProcessing = false
                         }
@@ -443,7 +434,7 @@ fun AdministrationSettings(
                             resultMessage = translate(LocalizationKeys.Administration.DELETE_EQUATIONS_SUCCESS, count.toString())
                         } catch (e: Exception) {
                             e.rethrowIfCancellation()
-                            resultMessage = translate(LocalizationKeys.Administration.DELETE_ERROR, e.message ?: "null")
+                            resultMessage = translate(LocalizationKeys.Administration.DELETE_ERROR, e.messageLisible())
                         } finally {
                             isProcessing = false
                         }
@@ -466,7 +457,7 @@ fun AdministrationSettings(
                                     translate(LocalizationKeys.Administration.DELETE_BIBLIO_SUCCESS, count.toString())
                         } catch (e: Exception) {
                             e.rethrowIfCancellation()
-                            resultMessage = translate(LocalizationKeys.Administration.DELETE_ERROR, e.message ?: "null")
+                            resultMessage = translate(LocalizationKeys.Administration.DELETE_ERROR, e.messageLisible())
                         } finally {
                             isProcessing = false
                         }

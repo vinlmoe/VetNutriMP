@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Export
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +25,7 @@ actual fun HtmlPreviewDialog(
     val context = LocalContext.current
     AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text("Prévisualisation") },
+            title = { Text(translate("documents.apercu")) },
             text = {
                 AndroidView(
                         modifier = Modifier.fillMaxWidth().height(400.dp),
@@ -37,7 +38,7 @@ actual fun HtmlPreviewDialog(
                         }
                 )
             },
-            confirmButton = { Button(onClick = onConfirmExport) { Text("Exporter en PDF") } },
-            dismissButton = { Button(onClick = onDismiss) { Text("Fermer") } }
+            confirmButton = { Button(onClick = onConfirmExport) { Text(translate("documents.exporterPdf")) } },
+            dismissButton = { Button(onClick = onDismiss) { Text(translate("documents.fermer")) } }
     )
 }

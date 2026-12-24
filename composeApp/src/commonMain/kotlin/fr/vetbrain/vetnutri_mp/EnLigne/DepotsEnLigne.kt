@@ -146,8 +146,6 @@ class ConsultationRepositoryEnLigne(
     override suspend fun deleteConsultation(consultation: ConsultationEv) =
             base.ecrire(versionsConsultation(consultation)) { interne.deleteConsultation(consultation) }
 
-    override suspend fun applyRecipeToRation(recipe: Ration, rationId: String) =
-            base.ecrire { interne.applyRecipeToRation(recipe, rationId) }
 
     override suspend fun saveKeyword(keyword: ConsultationKeyword) = base.ecrire { interne.saveKeyword(keyword) }
 

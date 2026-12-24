@@ -1,6 +1,8 @@
 package fr.vetbrain.vetnutri_mp.Data
 
-import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
+import fr.vetbrain.vetnutri_mp.Localization.deuxPoints
+import fr.vetbrain.vetnutri_mp.Localization.pourcent
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Enumer.AAEnum
 import fr.vetbrain.vetnutri_mp.Enumer.CustomNutrient
 import fr.vetbrain.vetnutri_mp.Enumer.MainNutrientEnum
@@ -180,6 +182,15 @@ private fun findRatioEquation(
     return null
 }
 
+/** « Poulet : 12.00 (40 %), Riz : NA » : apport et part de chaque ingrédient (null : teneur inconnue). */
+private fun decrireContributions(contributions: List<Pair<String, Double?>>, total: Double, valeurConnue: Boolean): String {
+    if (!valeurConnue || total <= 0) return translate("analnut.aucuneValeur")
+    return contributions.joinToString(", ") { (nom, apport) ->
+        "$nom${deuxPoints()} " +
+                (apport?.let { "${TextUtils.formatDecimal(it, 2)} (${pourcent(TextUtils.formatDecimal(it / total * 100, 1))})" } ?: "NA")
+    }
+}
+
 /**
  * Fonction qui analyse une ration et retourne une Map de tous les nutriments avec en clés le label
  * de chaque nutriment et en valeur ValeurNutritionnelle
@@ -216,12 +227,9 @@ suspend fun analyserValeursNutritionnellesRationAvecEquations(
 
     tousLesNutriments.forEach { nutriment ->
         var valeurTotale = 0.0
-        val contributrionsIngredients = mutableListOf<String>()
+        val contributions = mutableListOf<Pair<String, Double?>>()
         var tousLesIngredientsOntUneValeur = true
         var auMoinsUnIngredientAUneValeur = false
-
-        if (nutriment is AAEnum) {
-        }
 
         val isRatio = estNutrimentRatio(nutriment, referenceEv)
 
@@ -229,11 +237,10 @@ suspend fun analyserValeursNutritionnellesRationAvecEquations(
             // Pour les ratios, calculer le ratio global de la ration entière
             valeurTotale = calculerRatioGlobalRation(ration, nutriment, equationRepository, referenceEv)
             auMoinsUnIngredientAUneValeur = valeurTotale > 0.0
-            contributrionsIngredients.add("Ratio global:$valeurTotale")
         } else {
             // Pour les autres nutriments, calculer la somme pondérée des contributions
             ration.alimentMutableList.forEach { alimentRation ->
-                val nomIngredient = alimentRation.aliment?.nom ?: "Ingrédient inconnu"
+                val nomIngredient = alimentRation.aliment?.nom ?: translate("analnut.ingredientInconnu")
                 val quantiteIngredient = alimentRation.quantite
 
                 // Pour l'énergie, utiliser getEnergie() qui sélectionne correctement equationDEcom ou equationDEraw
@@ -271,39 +278,15 @@ suspend fun analyserValeursNutritionnellesRationAvecEquations(
                     }
                     valeurTotale += contributionIngredient
                     auMoinsUnIngredientAUneValeur = true
-                    contributrionsIngredients.add("$nomIngredient:$contributionIngredient")
+                    contributions += nomIngredient to contributionIngredient
                 } else {
                     tousLesIngredientsOntUneValeur = false
-                    contributrionsIngredients.add("$nomIngredient:NA")
+                    contributions += nomIngredient to null
                 }
             }
         }
 
-        val description =
-                if (auMoinsUnIngredientAUneValeur && valeurTotale > 0) {
-                    contributrionsIngredients
-                            .map { contrib ->
-                                val parts = contrib.split(":")
-                                val nom = parts[0]
-                                val valeur = parts[1]
-
-                                if (valeur == "NA") {
-                                    "$nom: NA"
-                                } else {
-                                    val valeurAbs = valeur.toDouble()
-                                    val pourcentage =
-                                            ((valeurAbs / valeurTotale) * 100).let {
-                                                TextUtils.formatDecimal(it, 1)
-                                            }
-                                    "$nom: ${TextUtils.formatDecimal(valeurAbs, 2)} (${pourcentage}%)"
-                                }
-                            }
-                            .joinToString(", ")
-                } else {
-                    "Aucune valeur disponible pour ce nutriment"
-                }
-
-        
+        val description = decrireContributions(contributions, valeurTotale, auMoinsUnIngredientAUneValeur)
 
         resultat[nutriment.label] =
                 ValeurNutritionnelle(
@@ -331,7 +314,7 @@ private fun calculerValeurNutrimentDansRation(
 ): ValeurNutritionnelle {
     // Pas de dérivation automatique: les analyses (CAP, KNA, ...) ne sont pas calculées ici.
     var valeurTotale = 0.0
-    val contributrionsIngredients = mutableListOf<String>()
+    val contributions = mutableListOf<Pair<String, Double?>>()
     var tousLesIngredientsOntUneValeur = true
     var auMoinsUnIngredientAUneValeur = false
 
@@ -342,11 +325,10 @@ private fun calculerValeurNutrimentDansRation(
         // On retourne 0.0 pour indiquer qu'il faut utiliser la version avec équations
         valeurTotale = 0.0
         auMoinsUnIngredientAUneValeur = false
-        contributrionsIngredients.add("Ratio:Non calculable sans équations")
     } else {
         // Pour les autres nutriments, calculer la somme pondérée
         ration.alimentMutableList.forEach { alimentRation ->
-            val nomIngredient = alimentRation.aliment?.nom ?: "Ingrédient inconnu"
+            val nomIngredient = alimentRation.aliment?.nom ?: translate("analnut.ingredientInconnu")
             val quantiteIngredient = alimentRation.quantite
 
             // Obtenir la valeur du nutriment pour cet ingrédient (pour 100g)
@@ -371,44 +353,17 @@ private fun calculerValeurNutrimentDansRation(
                 auMoinsUnIngredientAUneValeur = true
 
                 // On stocke temporairement la contribution pour calculer les pourcentages après
-                contributrionsIngredients.add("$nomIngredient:$contributionIngredient")
+                contributions += nomIngredient to contributionIngredient
             } else {
                 // L'ingrédient n'a pas de valeur pour ce nutriment
                 tousLesIngredientsOntUneValeur = false
-                if (nutriment is AAEnum) {
-                    val db = try { alimentRation.aliment?.dataB } catch (e: Exception) { e.rethrowIfCancellation(); null }
-                }
-                contributrionsIngredients.add("$nomIngredient:NA")
+                contributions += nomIngredient to null
             }
         }
     }
 
     // Calculer les pourcentages d'apport et construire la description
-    val description =
-            if (auMoinsUnIngredientAUneValeur && valeurTotale > 0) {
-                contributrionsIngredients
-                        .map { contrib ->
-                            val parts = contrib.split(":")
-                            val nom = parts[0]
-                            val valeur = parts[1]
-
-                            if (valeur == "NA") {
-                                "$nom: NA"
-                            } else {
-                                val valeurAbs = valeur.toDouble()
-                                val pourcentage =
-                                        ((valeurAbs / valeurTotale) * 100).let {
-                                            TextUtils.formatDecimal(it, 1)
-                                        }
-                                "$nom: ${TextUtils.formatDecimal(valeurAbs, 2)} (${pourcentage}%)"
-                            }
-                        }
-                        .joinToString(", ")
-            } else {
-                "Aucune valeur disponible pour ce nutriment"
-            }
-
-    
+    val description = decrireContributions(contributions, valeurTotale, auMoinsUnIngredientAUneValeur)
 
     return ValeurNutritionnelle(
             nutriment = nutriment,
@@ -513,7 +468,7 @@ suspend fun analyserValeursNutritionnellesRationSelective(
 
             // Version intégrant les équations complémentaires par ingrédient
             var valeurTotale = 0.0
-            val contributrionsIngredients = mutableListOf<String>()
+            val contributions = mutableListOf<Pair<String, Double?>>()
             var tousLesIngredientsOntUneValeur = true
             var auMoinsUnIngredientAUneValeur = false
 
@@ -522,12 +477,11 @@ suspend fun analyserValeursNutritionnellesRationSelective(
 
                 valeurTotale = calculerRatioGlobalRation(ration, nutriment, equationRepository, referenceEv)
                 auMoinsUnIngredientAUneValeur = valeurTotale > 0.0
-                contributrionsIngredients.add("Ratio global:$valeurTotale")
             } else {
                 // Pour les autres nutriments, calculer la somme pondérée des contributions
 
                 ration.alimentMutableList.forEach { alimentRation ->
-                val nomIngredient = alimentRation.aliment?.nom ?: "Ingrédient inconnu"
+                val nomIngredient = alimentRation.aliment?.nom ?: translate("analnut.ingredientInconnu")
                 val quantiteIngredient = alimentRation.quantite
 
                 // Pour l'énergie, utiliser getEnergie() qui sélectionne correctement equationDEcom ou equationDEraw
@@ -565,36 +519,15 @@ suspend fun analyserValeursNutritionnellesRationSelective(
                             }
                     valeurTotale += contributionIngredient
                     auMoinsUnIngredientAUneValeur = true
-                    contributrionsIngredients.add("$nomIngredient:$contributionIngredient")
+                    contributions += nomIngredient to contributionIngredient
                 } else {
                     tousLesIngredientsOntUneValeur = false
-                    contributrionsIngredients.add("$nomIngredient:NA")
+                    contributions += nomIngredient to null
                 }
             }
             }
 
-            val description =
-                    if (auMoinsUnIngredientAUneValeur && valeurTotale > 0) {
-                        contributrionsIngredients
-                                .map { contrib ->
-                                    val parts = contrib.split(":")
-                                    val nom = parts[0]
-                                    val valeur = parts[1]
-
-                                    if (valeur == "NA") {
-                                        "$nom: NA"
-                                    } else {
-                                        val pourcentage =
-                                                ((valeur.toDouble() / valeurTotale) * 100).let {
-                                                    TextUtils.formatDecimal(it, 1)
-                                                }
-                                        "$nom: $pourcentage%"
-                                    }
-                                }
-                                .joinToString(", ")
-                    } else {
-                        "Aucune valeur disponible pour ce nutriment"
-                    }
+            val description = decrireContributions(contributions, valeurTotale, auMoinsUnIngredientAUneValeur)
 
             resultat[nutriment.label] =
                     ValeurNutritionnelle(
@@ -612,69 +545,6 @@ suspend fun analyserValeursNutritionnellesRationSelective(
     }
 
     return resultat
-}
-
-/**
- * Fonction d'exemple montrant comment utiliser analyserValeursNutritionnellesRation
- *
- * @param ration La ration à analyser
- */
-fun exempleUtilisationAnalyseRation(ration: Ration) {
-
-    val valeursNutritionnelles = analyserValeursNutritionnellesRation(ration)
-
-    // Afficher les résultats pour quelques nutriments clés
-    val nutrimentsImportants =
-            listOf("PROTEINE", "LIPIDE", "GLUCIDE", "ENERGIE", "CAL", "PHOS", "FE", "VITA")
-
-    nutrimentsImportants.forEach { labelNutriment ->
-        val valeur = valeursNutritionnelles[labelNutriment]
-        if (valeur != null) {
-            
-            
-        }
-    }
-
-    // Statistiques générales
-    val nutrimentsComplets = valeursNutritionnelles.values.count { it.complete }
-    val nutrimentsAvecValeur = valeursNutritionnelles.values.count { it.valeur > 0 }
-    val totalNutriments = valeursNutritionnelles.size
-}
-
-/**
- * Exemple d'utilisation des nouvelles fonctions de filtrage par préférences
- *
- * @param ration La ration à analyser
- */
-suspend fun exempleUtilisationAnalyseRationSelective(ration: Ration) {
-
-    // Exemple de préférences utilisateur : seulement les nutriments principaux et quelques
-    // vitamines
-    val preferencesUtilisateur =
-            listOf(
-                    "PROTEINE",
-                    "LIPIDE",
-                    "GLUCIDE",
-                    "ENERGIE",
-                    "CAL",
-                    "PHOS",
-                    "VITA",
-                    "VITD",
-                    "VITE",
-                    "FE",
-                    "ZN",
-                    "CU"
-            )
-
-    // Analyser seulement les nutriments sélectionnés
-    val valeursNutritionnellesSelectives =
-            analyserValeursNutritionnellesRationSelective(ration, preferencesUtilisateur)
-
-    // Afficher les résultats
-    valeursNutritionnellesSelectives.forEach { (label, valeur) -> }
-
-    // Comparaison avec l'analyse complète
-    val valeursNutritionnellesCompletes = analyserValeursNutritionnellesRation(ration)
 }
 
 /**

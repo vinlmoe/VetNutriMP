@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Data
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Examens.CopieRemise
 import fr.vetbrain.vetnutri_mp.Examens.DetailNotePubliee
 import fr.vetbrain.vetnutri_mp.Examens.NoteAEnvoyer
@@ -66,9 +67,9 @@ fun preparerCopieARendre(
         numeroEtudiant: String?
 ): String {
     val envelope = jsonCopiesEnLigne.decodeFromString(ApiEnvelope.serializer(), exportJson)
-    val animal = envelope.animals.singleOrNull() ?: throw IllegalArgumentException("La copie doit contenir un seul animal.")
+    val animal = envelope.animals.singleOrNull() ?: throw IllegalArgumentException(translate("examens.copie.unSeulAnimal"))
     val consultation = animal.consultations.firstOrNull { it.uuid == consultationId }
-            ?: throw IllegalArgumentException("Consultation introuvable dans la fiche de l'animal.")
+            ?: throw IllegalArgumentException(translate("examens.copie.consultationIntrouvable"))
     val rendu = animal.copy(
             exam = true,
             examStudentNumber = examCode.trim(),
@@ -126,15 +127,15 @@ fun preparerCopieRemise(
         alimentsConnus: Set<String>,
         referencesConnues: Set<String>
 ): CopieRemisePreparee {
-    val texte = copie.copy ?: return CopieRemisePreparee(erreur = "copie absente")
+    val texte = copie.copy ?: return CopieRemisePreparee(erreur = translate("copie.absente"))
     val envelope = try {
         jsonCopiesEnLigne.decodeFromString(ApiEnvelope.serializer(), texte)
     } catch (e: kotlinx.serialization.SerializationException) {
-        return CopieRemisePreparee(erreur = e.message ?: "JSON invalide")
+        return CopieRemisePreparee(erreur = translate("copie.illisible"))
     } catch (e: IllegalArgumentException) {
-        return CopieRemisePreparee(erreur = e.message ?: "JSON invalide")
+        return CopieRemisePreparee(erreur = translate("copie.illisible"))
     }
-    val animal = envelope.animals.singleOrNull() ?: return CopieRemisePreparee(erreur = "la copie doit contenir un seul animal")
+    val animal = envelope.animals.singleOrNull() ?: return CopieRemisePreparee(erreur = translate("copie.unSeulAnimal"))
     val prefixe = prefixeCopieRemise(copie.id, copie.attempt)
     val ids = mutableMapOf<String, String>()
     fun id(original: String): String = ids.getOrPut(original) {

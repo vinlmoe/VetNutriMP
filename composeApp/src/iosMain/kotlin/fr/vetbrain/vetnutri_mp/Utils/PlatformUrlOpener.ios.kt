@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Utils
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import platform.Foundation.NSURL
 import platform.UIKit.UIApplication
 
@@ -11,12 +12,12 @@ actual object PlatformUrlOpener {
     actual fun openUrl(url: String) {
         try {
             val nsUrl = NSURL.URLWithString(url)
-                ?: throw UpdateException("URL invalide: $url")
+                ?: throw UpdateException(translate("lien.adresseRefusee", url))
             
             UIApplication.sharedApplication.openURL(nsUrl)
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            throw UpdateException("Impossible d'ouvrir l'URL: $url", e)
+            throw UpdateException(translate("lien.ouvertureImpossible", url), e)
         }
     }
 }

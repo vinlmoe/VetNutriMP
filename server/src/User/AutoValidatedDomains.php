@@ -135,7 +135,7 @@ final class AutoValidatedDomains
         } else {
             $type = $this->db->fetchValue('SELECT type FROM workspaces WHERE id = ?', [$espaceId]);
             if ($type !== WorkspaceType::CABINET && $type !== WorkspaceType::ECOLE) {
-                throw ApiException::validation('Organisation introuvable (cabinet ou école).', 'workspaceId');
+                throw ApiException::validation('Organisation introuvable (clinique ou école).', 'workspaceId');
             }
             if ($type === WorkspaceType::CABINET && $role === null) {
                 throw ApiException::validation('Choisissez le rôle des comptes qui entrent dans la clinique.', 'memberRole');

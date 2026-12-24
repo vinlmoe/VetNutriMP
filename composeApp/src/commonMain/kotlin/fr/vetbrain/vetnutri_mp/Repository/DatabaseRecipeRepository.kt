@@ -210,7 +210,7 @@ class DatabaseRecipeRepository(private val recipeDao: RecipeDao, private val foo
             val src: RecetteEntity = recipeDao.getRecipeById(recipeId) ?: return@withContext null
             val srcAliments: List<AlimentRecetteEntity> = recipeDao.getAlimentsForRecipe(recipeId)
             val newId: String = fr.vetbrain.vetnutri_mp.Utils.genUUID()
-            val copy: RecetteEntity = src.copy(uuid = newId, name = (src.name ?: "") + " bis")
+            val copy: RecetteEntity = src.copy(uuid = newId, name = (src.name ?: "") + fr.vetbrain.vetnutri_mp.Localization.translate("general.copySuffix"))
             recipeDao.insertRecipe(copy)
             srcAliments.forEach { a ->
                 recipeDao.insertAlimentRecette(

@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Utils
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
@@ -80,7 +81,7 @@ class UpdateChecker {
                 isUpdateAvailable = false,
                 currentVersion = currentVersion,
                 newVersion = null,
-                error = "Erreur lors de la vérification de mise à jour: ${e.message}"
+                error = translate("miseAJour.erreur", e.messageLisible())
             )
         }
     }
@@ -94,7 +95,7 @@ class UpdateChecker {
             xmlContent
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            throw UpdateException("Impossible de récupérer le fichier de mise à jour", e)
+            throw UpdateException(translate("miseAJour.fichierIllisible"), e)
         }
     }
     
@@ -138,7 +139,7 @@ class UpdateChecker {
             UpdateDescriptor(baseUrl = baseUrl, entry = entry)
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            throw UpdateException("Erreur lors du parsing XML", e)
+            throw UpdateException(translate("miseAJour.fichierIllisible"), e)
         }
     }
     

@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Components.AppAlertDialog
 import fr.vetbrain.vetnutri_mp.Components.AdaptiveTabRow
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -259,7 +260,7 @@ fun FoodEditView(
                         } catch (e: Exception) {
                                 e.rethrowIfCancellation()
                                 AppLog.e("FoodEditView", e.message ?: "Erreur", e)
-                                errorMessage = translate(LocalizationKeys.FoodEdit.ERROR_SAVE_FAILED, e.message ?: "")
+                                errorMessage = translate(LocalizationKeys.FoodEdit.ERROR_SAVE_FAILED, e.messageLisible())
                                 showErrorMessage = true
                         }
                 }
@@ -278,7 +279,7 @@ fun FoodEditView(
                 } catch (e: Exception) {
                         e.rethrowIfCancellation()
                         AppLog.e("FoodEditView", e.message ?: "Erreur", e)
-                        errorMessage = translate(LocalizationKeys.FoodEdit.ERROR_SAVE_FAILED, e.message ?: "")
+                        errorMessage = translate(LocalizationKeys.FoodEdit.ERROR_SAVE_FAILED, e.messageLisible())
                         showErrorMessage = true
                         null
                 }

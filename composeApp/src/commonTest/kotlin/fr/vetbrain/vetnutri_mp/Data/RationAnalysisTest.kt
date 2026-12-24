@@ -6,6 +6,7 @@ import fr.vetbrain.vetnutri_mp.Enumer.NutrientMacro
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientMin
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
+import fr.vetbrain.vetnutri_mp.Localization.deuxPoints
 import kotlinx.coroutines.test.runTest
 import kotlin.math.abs
 import kotlin.test.Test
@@ -179,7 +180,31 @@ class RationAnalysisTest {
 
         assertNear(20.0, protein.valeur)
         assertFalse(protein.complete)
-        assertTrue(protein.description.contains("Sans protéines: NA"))
+        assertTrue(protein.description.contains("Sans protéines${deuxPoints()} NA"))
+    }
+
+    /** Cent onze aliments livrés ont « : » dans leur nom : l'analyse échouait (« Charentais » lu comme un nombre). */
+    @Test
+    fun analyserValeursNutritionnellesRation_nomAvecDeuxPoints() = runTest {
+        val ration = Ration(
+            alimentMutableList = mutableListOf(
+                aliment("Melon cantaloup (par ex.: Charentais)", 100.0, nutrients = mapOf(NutrientMain.PROTEINE to 5.0)),
+                aliment("Riz", 100.0, nutrients = mapOf(NutrientMain.PROTEINE to 15.0))
+            )
+        )
+        val sansEquation = object : EquationSource {
+            override suspend fun getAllEquations() = emptyList<Equation>()
+            override suspend fun getEquationById(uuid: String): Equation? = null
+        }
+        listOf(
+            analyserValeursNutritionnellesRation(ration),
+            analyserValeursNutritionnellesRationAvecEquations(ration, sansEquation),
+            analyserValeursNutritionnellesRationSelective(ration, listOf(NutrientMain.PROTEINE.label), sansEquation)
+        ).forEach { analyse ->
+            val proteines = analyse.getValue(NutrientMain.PROTEINE.label)
+            assertNear(20.0, proteines.valeur)
+            assertTrue(proteines.description.startsWith("Melon cantaloup (par ex.: Charentais)${deuxPoints()} 5"), proteines.description)
+        }
     }
 
     @Test

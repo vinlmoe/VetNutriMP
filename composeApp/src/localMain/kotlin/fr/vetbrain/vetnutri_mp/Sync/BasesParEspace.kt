@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Sync
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -106,7 +107,7 @@ class BasesParEspace<B : Any>(
                 base(fichier)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                return@withContext e.message ?: "Base de l'espace impossible à ouvrir."
+                return@withContext e.message ?: translate("sync.erreur.baseEspace")
             }
             val store = magasin(cible)
             val etat = store.lireEtat()
@@ -119,7 +120,7 @@ class BasesParEspace<B : Any>(
                             initialUploadDone = false, lastRevision = 0)
                 }
                 // Base dissociée puis associée ailleurs : ne pas y mêler un autre espace
-                else -> return@withContext "La base locale de cet espace est associée à un autre espace : dissociez-la d'abord."
+                else -> return@withContext translate("sync.erreur.baseAutreEspace")
             }
             val bases = r.bases.filterNot { it.espaceId == espace.id } + Entree(espace.id, fichier, espace.name)
             ecrireRegistre(Registre(courante = espace.id, bases = bases))

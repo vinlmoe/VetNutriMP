@@ -1,6 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Compte
 
 import fr.vetbrain.vetnutri_mp.Examens.AppelApi
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import io.ktor.http.encodeURLParameter
@@ -42,7 +43,7 @@ class ClientAuteurs(private val api: AppelApi, private val espaceId: String) : S
             json.decodeFromString(Reponse.serializer(), texte).consultations.associateBy { it.consultationId }
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            throw SyncException("Réponse inattendue du serveur.", e)
+            throw SyncException(translate("sync.erreur.reponse"), e)
         }
     }
 }

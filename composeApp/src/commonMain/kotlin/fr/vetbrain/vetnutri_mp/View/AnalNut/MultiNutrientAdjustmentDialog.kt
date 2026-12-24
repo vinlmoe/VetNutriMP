@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View.AnalNut
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Data.calculerAjustement
 import fr.vetbrain.vetnutri_mp.Data.suggestDefaultTargetNutrient
 import fr.vetbrain.vetnutri_mp.Data.toRationAdjustmentResult
@@ -607,7 +608,7 @@ fun MultiNutrientAdjustmentView(
                                                                                 e.rethrowIfCancellation()
                                                                                 val result = RationAdjustmentResult(
                                                                                         success = false,
-                                                                                        message = translate(LocalizationKeys.AnalNut.ADJUST_FAIL) + ": ${e.message}"
+                                                                                        message = translate(LocalizationKeys.AnalNut.ADJUST_FAIL) + ": ${e.messageLisible()}"
                                                                                 )
                                                                                 preview = result
                                                                         } finally {

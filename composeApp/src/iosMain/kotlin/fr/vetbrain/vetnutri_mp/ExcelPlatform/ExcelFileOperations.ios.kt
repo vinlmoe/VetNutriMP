@@ -1,7 +1,9 @@
 package fr.vetbrain.vetnutri_mp.ExcelPlatform
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
+import fr.vetbrain.vetnutri_mp.Utils.UserErrors
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
-import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.CoreGraphics.CGRectMake
@@ -91,7 +93,7 @@ private fun readCsvContent(url: NSURL): String? {
         NSString.stringWithContentsOfURL(url, NSUTF8StringEncoding, null)
     } catch (e: Exception) {
         e.rethrowIfCancellation()
-        AppLog.e("ExcelFileOperations", e.message ?: "Erreur", e)
+        UserErrors.report(translate("fichier.illisible"), e)
         null
     } finally {
         if (didStartAccess) url.stopAccessingSecurityScopedResource()
@@ -135,7 +137,7 @@ actual suspend fun saveCsvFileForExport(csvContent: String, defaultFileName: Str
         true
     } catch (e: Exception) {
         e.rethrowIfCancellation()
-        AppLog.e("ExcelFileOperations", e.message ?: "Erreur", e)
+        UserErrors.report(translate("fichier.ecritureImpossible", defaultFileName, e.messageLisible()), e)
         false
     }
 }

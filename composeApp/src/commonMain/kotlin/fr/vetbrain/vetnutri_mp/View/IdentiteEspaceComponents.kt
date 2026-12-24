@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
 import fr.vetbrain.vetnutri_mp.Compte.CoordonneesEspace
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Theme.AppSizes
@@ -67,7 +68,16 @@ fun IdentiteEspaceEditeur(espaceId: String) {
                 Text(translate(if (identite.logo == null) "espace.identite.choisirLogo" else "espace.identite.changerLogo"))
             }
             if (identite.logo != null) {
-                TextButton(onClick = { viewModel.retirerLogo() }, enabled = !ecran.chargement) { Text(translate("espace.identite.retirerLogo")) }
+                var aRetirer by remember { mutableStateOf(false) }
+                TextButton(onClick = { aRetirer = true }, enabled = !ecran.chargement) { Text(translate("espace.identite.retirerLogo")) }
+                if (aRetirer) ConfirmDialog(
+                        title = translate("espace.identite.retirerLogo"),
+                        message = translate("espace.identite.retirerLogo.confirmer"),
+                        confirmText = translate("espace.identite.retirerLogo"),
+                        onConfirm = { aRetirer = false; viewModel.retirerLogo() },
+                        onDismiss = { aRetirer = false },
+                        isDestructive = true
+                )
             }
         }
         Text(translate("espace.identite.logoAide"), style = MaterialTheme.typography.caption, color = Color.Gray)

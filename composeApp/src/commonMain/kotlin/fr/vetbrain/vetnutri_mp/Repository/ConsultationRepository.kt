@@ -2,7 +2,6 @@ package fr.vetbrain.vetnutri_mp.Repository
 
 import fr.vetbrain.vetnutri_mp.Data.ConsultationEv
 import fr.vetbrain.vetnutri_mp.Data.ConsultationKeyword
-import fr.vetbrain.vetnutri_mp.Data.Ration
 import kotlinx.datetime.LocalDate
 
 /** Mots-clés et date de la dernière consultation d'un animal. */
@@ -14,7 +13,6 @@ interface ConsultationRepository {
     suspend fun getConsultationsForAnimal(animalId: String): List<ConsultationEv>
     suspend fun getConsultationById(id: String): ConsultationEv?
     suspend fun deleteConsultation(consultation: ConsultationEv)
-    suspend fun applyRecipeToRation(recipe: Ration, rationId: String)
     suspend fun getAllKeywords(): List<ConsultationKeyword>
 
     /**

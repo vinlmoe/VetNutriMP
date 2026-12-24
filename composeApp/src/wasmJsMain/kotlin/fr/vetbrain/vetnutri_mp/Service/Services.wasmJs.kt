@@ -1,8 +1,9 @@
 package fr.vetbrain.vetnutri_mp.Service
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.PlatformFile.PlatformFile
 
-private fun sansFichiers(): Nothing = throw UnsupportedOperationException("Pas de fichiers dans la version web.")
+private fun sansFichiers(): Nothing = throw UnsupportedOperationException(translate("web.indisponible"))
 
 /** Version web : aucun dossier de sauvegarde ni de données. */
 actual class FileService {
@@ -22,10 +23,10 @@ actual class FileService {
 /** Partage jsonbin : pas encore proposé dans la version web (les clés ne doivent pas être publiées). */
 actual class JsonShareService {
     actual suspend fun uploadJson(jsonContent: String, options: ShareOptions): Result<ShareLink> =
-            Result.failure(UnsupportedOperationException("Partage indisponible dans la version web."))
+            Result.failure(UnsupportedOperationException(translate("web.pasDePartage")))
 
     actual suspend fun downloadJson(binId: String, keyBase64: String?, ivBase64: String?): Result<String> =
-            Result.failure(UnsupportedOperationException("Partage indisponible dans la version web."))
+            Result.failure(UnsupportedOperationException(translate("web.pasDePartage")))
 
     actual fun extractBinIdFromUrl(url: String): String? = null
 

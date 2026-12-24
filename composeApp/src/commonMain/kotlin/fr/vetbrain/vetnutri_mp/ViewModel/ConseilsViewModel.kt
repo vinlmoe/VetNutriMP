@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,11 +45,11 @@ class ConseilsViewModel(
                 if (result.isSuccess) {
                     _conseils.value = result.getOrThrow()
                 } else {
-                    _error.value = "Erreur lors du chargement des conseils"
+                    _error.value = translate("conseil.erreurLecture")
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _error.value = "Erreur: ${e.message}"
+                _error.value = translate("commun.erreurDetail", e.messageLisible())
             } finally {
                 _isLoading.value = false
             }
@@ -65,11 +67,11 @@ class ConseilsViewModel(
                 if (result.isSuccess) {
                     loadConseils() // Recharger la liste
                 } else {
-                    _error.value = "Erreur lors de la suppression du conseil"
+                    _error.value = translate("conseil.erreurSuppression")
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _error.value = "Erreur: ${e.message}"
+                _error.value = translate("commun.erreurDetail", e.messageLisible())
             }
         }
     }
@@ -96,7 +98,7 @@ class ConseilsViewModel(
             try {
                 conseilRepository.getTemplatesConseils()
                         .onSuccess { _templates.value = it }
-                        .onFailure { _error.value = "Erreur: ${it.message}" }
+                        .onFailure { _error.value = translate("commun.erreurDetail", it.messageLisible()) }
             } finally {
                 _templatesLoading.value = false
             }
@@ -112,7 +114,7 @@ class ConseilsViewModel(
                         _conseils.value = _conseils.value + nouveau
                         onCreated(nouveau)
                     }
-                    .onFailure { _error.value = "Erreur: ${it.message}" }
+                    .onFailure { _error.value = translate("commun.erreurDetail", it.messageLisible()) }
         }
     }
 }

@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.ViewModel.LegacyMigrationViewModel
 
 actual fun detectLegacyV2DbFolder(): String? = null
@@ -13,5 +14,5 @@ actual suspend fun runLegacyV2Migration(
 ): LegacyMigrationViewModel.MigrationResult = LegacyMigrationViewModel.MigrationResult(
     imported = LegacyMigrationViewModel.MigrationCounts(),
     skipped = LegacyMigrationViewModel.MigrationCounts(),
-    errors = listOf("Non disponible sur cette plateforme")
+    errors = listOf(translate("legacy.indisponible"))
 )

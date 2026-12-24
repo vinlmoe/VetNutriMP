@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Service
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import io.ktor.client.*
 import io.ktor.client.call.*
@@ -155,14 +157,14 @@ internal class JsonShareServiceHelper(private val httpClient: HttpClient) {
                                     metadata?.get("id")?.jsonPrimitive?.content
                                 } catch (e2: Exception) {
                                     e2.rethrowIfCancellation()
-                                    throw Exception("Format de réponse inattendu: $responseText")
+                                    throw Exception(translate("sync.erreur.reponse"))
                                 }
                             }
                         }
                 }
                 
                 if (binId == null) {
-                    throw Exception("Impossible d'extraire l'ID du bin depuis la réponse")
+                    throw Exception(translate("sync.erreur.reponse"))
                 }
                 
                 val shareUrl = "https://jsonbin.io/$binId"
@@ -187,9 +189,9 @@ internal class JsonShareServiceHelper(private val httpClient: HttpClient) {
 
                 val warnings = buildList {
                     if (createUpdateApiKey == null) {
-                        add("Ce bin est public (aucune clé API configurée) — tout le monde peut y accéder par URL directe.")
+                        add(translate("partage.lienPublic"))
                         if (options.expiresInHours != null) {
-                            add("L'expiration n'a pas été appliquée faute de clé API — ce bin ne sera pas supprimé automatiquement.")
+                            add(translate("partage.sansExpiration"))
                         }
                     }
                 }
@@ -213,13 +215,13 @@ internal class JsonShareServiceHelper(private val httpClient: HttpClient) {
                     null
                 }
                 
-                val errorMessage = "Erreur lors de l'upload: ${response.status} - ${errorResponse?.message ?: response.status.description}"
+                val errorMessage = translate("partage.erreurEnvoiStatut", "${response.status}", "${errorResponse?.message ?: response.status.description}")
                 Result.failure(Exception(errorMessage))
             }
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             log("Upload exception: ${e.message}")
-            Result.failure(Exception("Erreur lors de l'upload vers jsonbin.io: ${e.message}", e))
+            Result.failure(Exception(translate("partage.erreurEnvoi", e.messageLisible()), e))
         }
     }
     
@@ -279,9 +281,9 @@ internal class JsonShareServiceHelper(private val httpClient: HttpClient) {
                         val ivBytes  = ivBase64.decodeBase64OrNull()
                         when {
                             keyBytes == null || keyBytes.size != 32 ->
-                                Result.failure(Exception("Clé de déchiffrement invalide (doit être 32 octets, reçu ${keyBytes?.size ?: "null"})"))
+                                Result.failure(Exception(translate("partage.cleInvalide", "${keyBytes?.size ?: "null"}")))
                             ivBytes == null || ivBytes.size != 16 ->
-                                Result.failure(Exception("IV de déchiffrement invalide (doit être 16 octets, reçu ${ivBytes?.size ?: "null"})"))
+                                Result.failure(Exception(translate("partage.ivInvalide", "${ivBytes?.size ?: "null"}")))
                             else -> try {
                                 val cipherTextBase64 = extractCipherText(content)
                                 log("Decrypting content (cipherBase64Size=${cipherTextBase64.length})")
@@ -291,14 +293,14 @@ internal class JsonShareServiceHelper(private val httpClient: HttpClient) {
                             } catch (e: Exception) {
                                 e.rethrowIfCancellation()
                                 log("Decrypt error: ${e.message}")
-                                Result.failure(Exception("Erreur lors du déchiffrement", e))
+                                Result.failure(Exception(translate("partage.erreurDechiffrement"), e))
                             }
                         }
                     } else {
                         Result.success(content)
                     }
                 } else {
-                    Result.failure(Exception("Le bin est vide ou inaccessible"))
+                    Result.failure(Exception(translate("partage.vide")))
                 }
             } else {
                 val responseText = response.body<String>()
@@ -312,13 +314,13 @@ internal class JsonShareServiceHelper(private val httpClient: HttpClient) {
                     null
                 }
                 
-                val errorMessage = "Erreur lors du téléchargement: ${response.status} - ${errorResponse?.message ?: response.status.description}"
+                val errorMessage = translate("partage.erreurLectureStatut", "${response.status}", "${errorResponse?.message ?: response.status.description}")
                 Result.failure(Exception(errorMessage))
             }
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             log("Download exception: ${e.message}")
-            Result.failure(Exception("Erreur lors du téléchargement depuis jsonbin.io: ${e.message}", e))
+            Result.failure(Exception(translate("partage.erreurLecture", e.messageLisible()), e))
         }
     }
     

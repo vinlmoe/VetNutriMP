@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
+import fr.vetbrain.vetnutri_mp.Utils.signalerEchecEnregistrement
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Utils.orUserError
 import fr.vetbrain.vetnutri_mp.Localization.translate
@@ -193,7 +195,7 @@ class ExamGradingViewModel(
             ))
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            _message.value = translate("notation.message.sauvegardeImpossible", e.message ?: "")
+            _message.value = translate("notation.message.sauvegardeImpossible", e.messageLisible())
             null
         } finally {
             _sauvegardeEnCours.value = false
@@ -231,7 +233,7 @@ class ExamGradingViewModel(
                 onCopiesImportees()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _message.value = translate("notation.message.restaurationImpossible", e.message ?: "")
+                _message.value = translate("notation.message.restaurationImpossible", e.messageLisible())
             } finally {
                 _sauvegardeEnCours.value = false
             }
@@ -271,10 +273,15 @@ class ExamGradingViewModel(
     fun saveRule() {
         val current = _rule.value ?: return
         viewModelScope.launch {
-            repository.saveRule(current)
-            saveRuleSnapshot(current)
-            loadRuleSnapshotHistory(current.examId, current.exerciseId)
-            _message.value = translate("notation.message.regleEnregistree")
+            try {
+                repository.saveRule(current)
+                saveRuleSnapshot(current)
+                loadRuleSnapshotHistory(current.examId, current.exerciseId)
+                _message.value = translate("notation.message.regleEnregistree")
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                signalerEchecEnregistrement(e)
+            }
         }
     }
 
@@ -427,7 +434,7 @@ class ExamGradingViewModel(
                 _message.value = translate("notation.message.notesEnregistrees", _grades.value.size.toString())
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _message.value = translate("notation.message.erreur", e.message ?: "")
+                _message.value = translate("notation.message.erreur", e.messageLisible())
             }
         }
     }
@@ -526,7 +533,7 @@ class ExamGradingViewModel(
                             error = e.message ?: translate("notation.log.erreurInconnue"),
                             importedAtEpochMs = now
                         )
-                        appendImportLog(translate("notation.log.erreurCopie", row.binId, e.message ?: ""))
+                        appendImportLog(translate("notation.log.erreurCopie", row.binId, e.messageLisible()))
                     }
                     _importProgress.value = ((index + 1).toDouble() / total.toDouble()).coerceIn(0.0, 1.0)
                 }
@@ -552,8 +559,8 @@ class ExamGradingViewModel(
                 onCompleted?.invoke()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _message.value = translate("notation.message.importImpossible", e.message ?: "")
-                appendImportLog(translate("notation.message.importImpossible", e.message ?: ""))
+                _message.value = translate("notation.message.importImpossible", e.messageLisible())
+                appendImportLog(translate("notation.message.importImpossible", e.messageLisible()))
             } finally {
                 _isImportingBins.value = false
             }
@@ -624,7 +631,7 @@ class ExamGradingViewModel(
                 onCompleted?.invoke()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _message.value = translate("notation.message.importImpossible", e.message ?: "")
+                _message.value = translate("notation.message.importImpossible", e.messageLisible())
             } finally {
                 _isImportingBins.value = false
             }
@@ -762,7 +769,7 @@ class ExamGradingViewModel(
                 onCompleted?.invoke()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _message.value = translate("notation.enLigne.erreur", e.message ?: "")
+                _message.value = translate("notation.enLigne.erreur", e.messageLisible())
             } finally {
                 _isImportingBins.value = false
             }
@@ -985,7 +992,7 @@ class ExamGradingViewModel(
                 _examenEnLigne.value = trouve.copy(examen = examen)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _message.value = translate("notation.enLigne.erreur", e.message ?: "")
+                _message.value = translate("notation.enLigne.erreur", e.messageLisible())
             } finally {
                 _rechercheEnLigne.value = false
             }
@@ -993,7 +1000,7 @@ class ExamGradingViewModel(
     }
 
     private fun ExamenEnLigneTrouve?.orUserErrorEnLigne(): ExamenEnLigneTrouve? =
-            orUserError("aucun examen en ligne ne correspond à cet examen")
+            orUserError(translate("erreur.raison.examenSansCorrespondance"))
 
     private fun defaultRule(examId: String, exerciseId: String): ExamGradingRuleSet {
         return ExamGradingRuleSet(

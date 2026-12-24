@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.Csv
 import fr.vetbrain.vetnutri_mp.Repository.PreferencesRepository
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -311,7 +312,7 @@ class MultiRationViewModel(
                         _erreur.value = e.message
                     } catch (e: Exception) {
                         e.rethrowIfCancellation()
-                        _erreur.value = translate("multiration.erreur.calcul", e.message ?: "")
+                        _erreur.value = translate("multiration.erreur.calcul", e.messageLisible())
                     } finally {
                         _progression.value = null
                     }
@@ -429,7 +430,7 @@ class MultiRationViewModel(
                 throw e
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _erreur.value = translate("multiration.erreur.corrections", e.message ?: "")
+                _erreur.value = translate("multiration.erreur.corrections", e.messageLisible())
             } finally {
                 _enregistrementCorrections.value = false
             }
@@ -447,7 +448,7 @@ class MultiRationViewModel(
                         configurationsEnregistrees()
                     } catch (e: Exception) {
                         e.rethrowIfCancellation()
-                        _erreur.value = translate("multiration.erreur.lecture", e.message ?: "")
+                        _erreur.value = translate("multiration.erreur.lecture", e.messageLisible())
                         emptyList()
                     }
         }
@@ -486,7 +487,7 @@ class MultiRationViewModel(
                 _explorations.value = configurationsEnregistrees()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _erreur.value = translate("multiration.erreur.enregistrement", e.message ?: "")
+                _erreur.value = translate("multiration.erreur.enregistrement", e.messageLisible())
             }
         }
     }
@@ -519,7 +520,7 @@ class MultiRationViewModel(
                 if (corrections.isNotEmpty() && manquants.isEmpty()) lancerCalcul()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _erreur.value = translate("multiration.erreur.chargement", e.message ?: "")
+                _erreur.value = translate("multiration.erreur.chargement", e.messageLisible())
             }
         }
     }
@@ -532,7 +533,7 @@ class MultiRationViewModel(
                 _explorations.value = configurationsEnregistrees()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _erreur.value = translate("multiration.erreur.suppression", e.message ?: "")
+                _erreur.value = translate("multiration.erreur.suppression", e.messageLisible())
             }
         }
     }

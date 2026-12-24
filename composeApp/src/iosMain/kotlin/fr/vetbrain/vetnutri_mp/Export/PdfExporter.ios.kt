@@ -1,5 +1,8 @@
 package fr.vetbrain.vetnutri_mp.Export
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
+import fr.vetbrain.vetnutri_mp.Utils.UserErrors
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -89,14 +92,14 @@ actual object PdfExporter {
                                         
                                 } catch (t: Throwable) {
                                         t.rethrowIfCancellation()
-                                        AppLog.e("PdfExporter", t.message ?: "Erreur", t)
+                                        UserErrors.report(translate("fichier.pdfImpossible", t.messageLisible()), t)
                                 }
                         }
                         
                         true
                 } catch (t: Throwable) {
                         t.rethrowIfCancellation()
-                        AppLog.e("PdfExporter", t.message ?: "Erreur", t)
+                        UserErrors.report(translate("fichier.pdfImpossible", t.messageLisible()), t)
                         false
                 }
         }

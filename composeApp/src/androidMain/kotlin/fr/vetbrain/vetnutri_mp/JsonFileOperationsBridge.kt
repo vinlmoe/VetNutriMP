@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import android.net.Uri
 import androidx.activity.ComponentActivity
@@ -58,8 +59,8 @@ internal object JsonFileOperationsBridge {
     }
 
     suspend fun pickImport(types: Array<String> = arrayOf("application/json", "text/plain", "application/octet-stream")): Uri? = withContext(Dispatchers.Main) {
-        check(pendingImport == null) { "Une sélection de fichier est déjà ouverte" }
-        val launcher = checkNotNull(importLauncher) { "Sélecteur de fichier indisponible" }
+        check(pendingImport == null) { translate("fichier.selectionOuverte") }
+        val launcher = checkNotNull(importLauncher) { translate("fichier.selecteurIndisponible") }
         val result = CompletableDeferred<Uri?>()
         pendingImport = result
         try {
@@ -75,8 +76,8 @@ internal object JsonFileOperationsBridge {
 
     /** Plusieurs fichiers ; liste vide si l'utilisateur annule. */
     suspend fun pickImportMultiple(): List<Uri> = withContext(Dispatchers.Main) {
-        check(pendingImportMultiple == null) { "Une sélection de fichier est déjà ouverte" }
-        val launcher = checkNotNull(importMultipleLauncher) { "Sélecteur de fichier indisponible" }
+        check(pendingImportMultiple == null) { translate("fichier.selectionOuverte") }
+        val launcher = checkNotNull(importMultipleLauncher) { translate("fichier.selecteurIndisponible") }
         val result = CompletableDeferred<List<Uri>>()
         pendingImportMultiple = result
         try {
@@ -90,8 +91,8 @@ internal object JsonFileOperationsBridge {
     }
 
     suspend fun pickExport(name: String): Uri? = withContext(Dispatchers.Main) {
-        check(pendingExport == null) { "Une sélection de destination est déjà ouverte" }
-        val launcher = checkNotNull(exportLauncher) { "Sélecteur de fichier indisponible" }
+        check(pendingExport == null) { translate("fichier.selectionOuverte") }
+        val launcher = checkNotNull(exportLauncher) { translate("fichier.selecteurIndisponible") }
         val result = CompletableDeferred<Uri?>()
         pendingExport = result
         try {
@@ -105,8 +106,8 @@ internal object JsonFileOperationsBridge {
     }
 
     suspend fun pickExportZip(name: String): Uri? = withContext(Dispatchers.Main) {
-        check(pendingExportZip == null) { "Une sélection de destination est déjà ouverte" }
-        val launcher = checkNotNull(exportZipLauncher) { "Sélecteur de fichier indisponible" }
+        check(pendingExportZip == null) { translate("fichier.selectionOuverte") }
+        val launcher = checkNotNull(exportZipLauncher) { translate("fichier.selecteurIndisponible") }
         val result = CompletableDeferred<Uri?>()
         pendingExportZip = result
         try {

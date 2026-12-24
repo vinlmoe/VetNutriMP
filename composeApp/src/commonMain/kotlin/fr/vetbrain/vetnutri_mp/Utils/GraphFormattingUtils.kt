@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Utils
 
+import fr.vetbrain.vetnutri_mp.Localization.pourcent
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.log10
@@ -105,7 +106,7 @@ object GraphFormattingUtils {
      */
     fun formatPercentage(value: Double): String {
         val formatted = formatSmartDecimal(value, 1)
-        return "$formatted%"
+        return pourcent(formatted)
     }
 
     /**
@@ -127,7 +128,7 @@ object GraphFormattingUtils {
      */
     fun formatEnergyDensity(value: Double): String {
         val formatted = formatSmartDecimal(value, 1)
-        return "${formatted} kcal/100g"
+        return "${formatted} kcal/100 g"
     }
 
     /**
@@ -138,7 +139,7 @@ object GraphFormattingUtils {
      */
     fun formatNutrientPer1000Kcal(value: Double): String {
         val formatted = formatSmartDecimal(value, 2)
-        return "${formatted} g/1000kcal"
+        return "${formatted} g/1000 kcal"
     }
 
     /**
@@ -150,29 +151,5 @@ object GraphFormattingUtils {
     fun formatWeight(value: Double): String {
         val formatted = formatSmartDecimal(value, 1)
         return "${formatted} kg"
-    }
-
-    /**
-     * Formate un âge en mois avec décimales intelligentes
-     * 
-     * @param ageInMonths L'âge en mois
-     * @return String formatée
-     */
-    fun formatAgeInMonths(ageInMonths: Double): String {
-        return when {
-            ageInMonths < 1.0 -> {
-                val days = (ageInMonths * 30.44).toInt()
-                "${days} jours"
-            }
-            ageInMonths < 12.0 -> {
-                val formatted = formatSmartDecimal(ageInMonths, 1)
-                "${formatted} mois"
-            }
-            else -> {
-                val years = ageInMonths / 12.0
-                val formatted = formatSmartDecimal(years, 1)
-                "${formatted} ans"
-            }
-        }
     }
 }

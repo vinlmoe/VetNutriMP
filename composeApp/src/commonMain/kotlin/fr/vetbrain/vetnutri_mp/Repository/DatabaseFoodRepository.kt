@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Repository
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
@@ -783,7 +784,6 @@ class DatabaseFoodRepository(
             var updateCount: Int = 0
             var errorCount: Int = 0
             val nonResolvedNutrients: MutableMap<String, Int> = mutableMapOf()
-            val importErrors: MutableList<String> = mutableListOf()
             try {
                 beginBatch()
                 val existingFoodUUIDs: Set<String> =
@@ -953,7 +953,7 @@ class DatabaseFoodRepository(
                 foods.forEach { food ->
                     try {
                         if (food.UUID.isNullOrBlank()) {
-                            importErrors.add("Erreur: UUID vide pour l'aliment ${food.nom}")
+                            AppLog.w("DatabaseFoodRepository", "Import : aliment sans identifiant ignoré (${food.nom})")
                             errorCount++
                             return@forEach
                         }
@@ -1025,9 +1025,7 @@ class DatabaseFoodRepository(
                     } catch (e: Exception) {
                         e.rethrowIfCancellation()
                         errorCount++
-                        importErrors.add(
-                                "Erreur générale lors du prétraitement de l'aliment ${food.nom} (${food.UUID}): ${e.message}"
-                        )
+                        AppLog.w("DatabaseFoodRepository", "Import : ${food.nom} (${food.UUID}) illisible", e)
                     }
                 }
                 if (updateCandidateIds.isNotEmpty()) {
@@ -1103,9 +1101,7 @@ class DatabaseFoodRepository(
                             } catch (e: Exception) {
                                 e.rethrowIfCancellation()
                                 errorCount++
-                                importErrors.add(
-                                        "Erreur lors de la préparation update ${food.nom} (${food.UUID}): ${e.message}"
-                                )
+                                AppLog.w("DatabaseFoodRepository", "Import : mise à jour de ${food.nom} (${food.UUID}) impossible", e)
                             }
                         }
                     }
@@ -1602,7 +1598,7 @@ class DatabaseFoodRepository(
                 // Vérifier que l'aliment existe
                 val existingFood = foodDao.getFoodById(food.uuid)
                 if (existingFood == null) {
-                    throw Exception("Aliment non trouvé dans la base de données: ${food.uuid}")
+                    throw Exception(translate("aliment.introuvable", food.nom ?: food.uuid))
                 }
 
                 // Au lieu de modifier toute l'entité, on garde la référence à la ration de

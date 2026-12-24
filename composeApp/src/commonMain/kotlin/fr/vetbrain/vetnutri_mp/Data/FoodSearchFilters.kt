@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Data
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Enumer.*
 
 /** Filtre par nutriment avec opérateur et valeur */
@@ -16,21 +17,25 @@ enum class NutrientOperator(val displayName: String) {
 }
 
 /** Critère de tri */
-enum class SortCriteria(val displayName: String) {
-        NAME("Nom"),
-        PROTEIN("Protéines"),
-        FAT("Lipides"),
-        CARBOHYDRATE("Glucides"),
-        FIBER("Cellulose"),
-        ENERGY("Énergie"),
-        CALCIUM("Calcium"),
-        PHOSPHORUS("Phosphore")
+enum class SortCriteria {
+        NAME,
+        PROTEIN,
+        FAT,
+        CARBOHYDRATE,
+        FIBER,
+        ENERGY,
+        CALCIUM,
+        PHOSPHORUS;
+
+        val displayName: String get() = translate("tri.critere.$name")
 }
 
 /** Ordre de tri */
-enum class SortOrder(val displayName: String) {
-        ASCENDING("Croissant"),
-        DESCENDING("Décroissant")
+enum class SortOrder {
+        ASCENDING,
+        DESCENDING;
+
+        val displayName: String get() = translate("tri.ordre.$name")
 }
 
 /** État partagé pour les filtres de recherche d'aliments */

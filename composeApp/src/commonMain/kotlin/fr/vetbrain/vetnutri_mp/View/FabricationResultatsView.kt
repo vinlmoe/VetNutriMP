@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fr.vetbrain.vetnutri_mp.Localization.pourcent
 import fr.vetbrain.vetnutri_mp.Components.AdaptiveTabRow
 import fr.vetbrain.vetnutri_mp.Components.ActionMenu
 import fr.vetbrain.vetnutri_mp.Components.FlowRow
@@ -226,8 +227,8 @@ private fun Verdict(viewModel: FabricationAlimentViewModel, r: ResultatFabricati
             )
         }
         Mesure(translate("fabrication.kpi.energie"), "${nombre(r.energie, 0)} kcal/100 g")
-        Mesure(translate("fabrication.kpi.humidite"), nombre(r.humidite, 1) + " %")
-        r.teneurs.firstOrNull { it.nutriment == NutrientMain.PROTEINE }?.let { Mesure(nomTraduitNutriment(NutrientMain.PROTEINE), nombre(it.valeur, 1) + " %") }
+        Mesure(translate("fabrication.kpi.humidite"), pourcent(nombre(r.humidite, 1)))
+        r.teneurs.firstOrNull { it.nutriment == NutrientMain.PROTEINE }?.let { Mesure(nomTraduitNutriment(NutrientMain.PROTEINE), pourcent(nombre(it.valeur, 1))) }
         r.coutKg?.let { Mesure(translate("fabrication.kpi.cout"), "${nombre(it, 2)} ${translate("fabrication.kpi.coutUnite")}") }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
@@ -289,7 +290,7 @@ private fun OngletFormule(r: ResultatFabrication) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(l.matiere.nom, fontSize = 14.sp, modifier = Modifier.weight(1f))
                     Text("${nombre(l.masse, 2)} kg", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text("${nombre(l.part, 2)} %", fontSize = 14.sp, textAlign = TextAlign.End, modifier = Modifier.width(76.dp))
+                    Text(pourcent(nombre(l.part, 2)), fontSize = 14.sp, textAlign = TextAlign.End, modifier = Modifier.width(76.dp))
                 }
                 BarreGrandeur((l.part / maximum).toFloat())
                 Text(
@@ -444,7 +445,7 @@ private fun LigneSeuil(e: SeuilEvalue, avecReference: Boolean) {
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(nombreSignificatif(e.valeur), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            if (e.pourcentage.isFinite()) Text("${nombre(e.pourcentage, 0)} %", fontSize = 11.sp, color = couleurDiscrete())
+            if (e.pourcentage.isFinite()) Text(pourcent(nombre(e.pourcentage, 0)), fontSize = 11.sp, color = couleurDiscrete())
         }
     }
 }

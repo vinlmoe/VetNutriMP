@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Sync
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import io.ktor.client.HttpClient
@@ -93,7 +94,7 @@ class SyncApiClient(
         // des essais de mot de passe venus d'ailleurs.
         val appareil = sessions.lireAppareil(baseUrl)
         val profil = appel(HttpMethod.Post, "/auth/login", corps.toString(), ProfilApi.serializer(), csrf = false, appareil = appareil)
-        val ouverte = session ?: throw SyncException("Le serveur n'a pas ouvert de session.")
+        val ouverte = session ?: throw SyncException(translate("sync.erreur.pasDeSession"))
         enregistrer(ouverte.copy(csrfToken = profil.csrfToken))
         return profil
     }
@@ -124,7 +125,7 @@ class SyncApiClient(
             if (session == null && !(e is ApiException && e.authentificationRequise)) session = avant
             throw e
         }
-        val ouverte = session ?: throw SyncException("Le serveur n'a pas ouvert de session.")
+        val ouverte = session ?: throw SyncException(translate("sync.erreur.pasDeSession"))
         enregistrer(ouverte.copy(csrfToken = profil.csrfToken))
         return profil
     }
@@ -314,7 +315,7 @@ class SyncApiClient(
             json.decodeFromString(lecteur, texte)
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            throw SyncException("Réponse inattendue du serveur.", e)
+            throw SyncException(translate("sync.erreur.reponse"), e)
         }
     }
 
@@ -325,7 +326,7 @@ class SyncApiClient(
         throw e
     } catch (e: Exception) {
         e.rethrowIfCancellation()
-        throw ReseauException("Serveur injoignable : vérifiez la connexion et l'adresse du serveur.", e)
+        throw ReseauException(translate("sync.erreur.injoignableAdresse"), e)
     }
 
     private fun erreur(reponse: HttpResponse, texte: String): ApiException {
@@ -336,16 +337,7 @@ class SyncApiClient(
             ErreurServeur()
         }
         val statut = reponse.status.value
-        val message = corps.message.ifBlank {
-            when (statut) {
-                401 -> "Session expirée : reconnectez-vous."
-                403 -> "Action non autorisée."
-                404 -> "Ressource introuvable."
-                429 -> "Trop de demandes : réessayez plus tard."
-                503 -> "Serveur occupé : réessayez dans quelques instants."
-                else -> "Erreur du serveur ($statut)."
-            }
-        }
+        val message = messageDuServeur(corps.error, corps.message, statut)
         return ApiException(statut, corps.error.ifBlank { "http_$statut" }, message, reponse.headers["Retry-After"]?.trim()?.toIntOrNull(), texte)
     }
 
@@ -394,26 +386,26 @@ class SyncApiClient(
         fun normaliserAdresseServeur(adresse: String): String {
             var texte = adresse.trim().trimEnd('/')
             if (texte.endsWith("/api/v1")) texte = texte.removeSuffix("/api/v1")
-            if (texte.isEmpty()) throw AdresseServeurException("Indiquez l'adresse du serveur.")
+            if (texte.isEmpty()) throw AdresseServeurException(translate("sync.erreur.adresseManquante"))
             val url = try {
                 URLBuilder(texte).build()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                throw AdresseServeurException("Adresse du serveur invalide.")
+                throw AdresseServeurException(translate("sync.erreur.adresseInvalide"))
             }
             val schema = url.protocol.name.lowercase()
             if (!texte.lowercase().startsWith("$schema://") || url.host.isBlank()) {
-                throw AdresseServeurException("Adresse du serveur invalide : elle doit commencer par https://")
+                throw AdresseServeurException(translate("sync.erreur.adresseHttps"))
             }
             when (schema) {
                 "https" -> Unit
                 "http" -> if (url.host !in HOTES_LOCAUX) {
-                    throw AdresseServeurException("Adresse refusée : le serveur doit être en https:// (http seulement pour 127.0.0.1 ou localhost).")
+                    throw AdresseServeurException(translate("sync.erreur.adresseHttpsSeulement"))
                 }
-                else -> throw AdresseServeurException("Adresse du serveur invalide : elle doit commencer par https://")
+                else -> throw AdresseServeurException(translate("sync.erreur.adresseHttps"))
             }
             if (url.parameters.names().isNotEmpty() || url.fragment.isNotEmpty() || url.user != null) {
-                throw AdresseServeurException("Adresse du serveur invalide.")
+                throw AdresseServeurException(translate("sync.erreur.adresseInvalide"))
             }
             return texte
         }

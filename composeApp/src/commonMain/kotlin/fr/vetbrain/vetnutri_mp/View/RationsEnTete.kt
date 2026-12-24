@@ -1,8 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
 import fr.vetbrain.vetnutri_mp.Utils.enTexte
-import fr.vetbrain.vetnutri_mp.Enumer.CustomNutrient
-import fr.vetbrain.vetnutri_mp.Enumer.NutrientResolver
 import androidx.compose.ui.focus.FocusManager
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Utils.UserErrors
@@ -554,18 +552,11 @@ internal fun ColumnScope.EnTeteRations(
                                                                         Modifier.fillMaxWidth(),
                                                                 nutrimentsSelectionnes =
                                                                         nutrimentsSelectionnesPreferences,
-                                                                onNutrimentClick = {
-                                                                        nom,
-                                                                        valeurNutritionnelle
-                                                                        ->
-                                                                        val displayName =
-                                                                                formatNutrientNameForDisplay(
-                                                                                        nom
-                                                                                )
+                                                                onNutrimentClick = { _, valeurNutritionnelle ->
                                                                         selectedNutrimentData =
                                                                         selectedRation
-                                                                                .orUserError("aucune ration n'est sélectionnée")
-                                                                                ?.let { ration -> Triple(displayName, valeurNutritionnelle, ration) }
+                                                                                .orUserError(translate("erreur.raison.aucuneRation"))
+                                                                                ?.let { ration -> valeurNutritionnelle to ration }
                                                                         showNutrimentDetailDialog =
                                                                                 true
                                                                 },
@@ -705,10 +696,4 @@ internal fun ColumnScope.EnTeteRations(
                 }
                 // ... le reste du contenu de la vue ...
         }
-}
-
-/** Libellé affiché d'un nutriment stocké (nom du nutriment personnalisé, sinon le code). */
-private fun formatNutrientNameForDisplay(nutrientCode: String): String {
-        val nutrient = NutrientResolver.resolveStoredLabel(nutrientCode)
-        return if (nutrient is CustomNutrient) nutrient.nameToString() else nutrientCode
 }

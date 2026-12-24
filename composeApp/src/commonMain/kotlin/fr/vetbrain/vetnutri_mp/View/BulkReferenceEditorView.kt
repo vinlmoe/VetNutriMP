@@ -1,5 +1,8 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Localization.translateEnum
+import fr.vetbrain.vetnutri_mp.Data.nomTraduitNutriment
+import fr.vetbrain.vetnutri_mp.Utils.NutrientUtils
 import fr.vetbrain.vetnutri_mp.Components.AdaptiveTabRow
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import androidx.compose.foundation.background
@@ -152,7 +155,7 @@ fun BulkReferenceEditorView(
                     Tab(
                             selected = idx == categoryIndex,
                             onClick = { viewModel.selectCategory(cat) },
-                            text = { Text(cat.label, maxLines = 1) }
+                            text = { Text(NutrientUtils.getCategoryDisplayName(cat), maxLines = 1) }
                     )
                 }
             }
@@ -169,7 +172,7 @@ fun BulkReferenceEditorView(
                     Tab(
                             selected = idx == levelIndex,
                             onClick = { viewModel.selectLevel(level) },
-                            text = { Text(level.name) }
+                            text = { Text(level.translateEnum()) }
                     )
                 }
             }
@@ -283,8 +286,8 @@ fun BulkReferenceEditorView(
                         contentAlignment = Alignment.Center
                 ) {
                     Text(
-                            if (nutrientFilter.isNotEmpty()) "Aucun nutriment correspondant à « $nutrientFilter »"
-                            else "Aucun nutriment pour cette catégorie",
+                            if (nutrientFilter.isNotEmpty()) translate("editeurReferentiels.aucunNutrimentFiltre", nutrientFilter)
+                            else translate("editeurReferentiels.aucunNutriment"),
                             color = Color.Gray,
                             style = MaterialTheme.typography.body2
                     )
@@ -298,7 +301,7 @@ fun BulkReferenceEditorView(
                         ) {
                             // Colonne fixe — nom du nutriment
                             Text(
-                                    text = nutrient.label,
+                                    text = nomTraduitNutriment(nutrient),
                                     fontSize = 12.sp,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -431,8 +434,7 @@ fun BulkReferenceEditorView(
                     title = { Text(translate("auto.view.bulkreferenceeditorview.incoherences_detectees")) },
                     text = {
                         Text(
-                                "${consistencyErrors.size} incohérence${if (consistencyErrors.size > 1) "s" else ""} ont été détectée${if (consistencyErrors.size > 1) "s" else ""}. " +
-                                        "Voulez-vous enregistrer quand même ?"
+                                translate("editeurReferentiels.incoherences", "${consistencyErrors.size}")
                         )
                     },
                     confirmButton = {

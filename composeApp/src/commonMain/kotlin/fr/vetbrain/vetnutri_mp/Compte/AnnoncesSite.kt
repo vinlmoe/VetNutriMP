@@ -1,6 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Compte
 
 import fr.vetbrain.vetnutri_mp.Examens.AppelApi
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Sync.ApiException
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -52,7 +53,7 @@ class ClientAnnonces(private val api: AppelApi) : ServiceAnnonces {
         throw e
     } catch (e: Exception) {
         e.rethrowIfCancellation()
-        throw SyncException("Réponse inattendue du serveur.", e)
+        throw SyncException(translate("sync.erreur.reponse"), e)
     }
 
     private companion object {

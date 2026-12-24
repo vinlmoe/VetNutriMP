@@ -1125,8 +1125,8 @@ private fun GraphiqueNutrimentsPersonnalise(
                     xAxisLabels = { GraphFormattingUtils.formatAxisTick(it, xRange) },
                     yAxisModel = KoalaPlotExtensions.createSmartYAxisModel(range = yRange),
                     yAxisLabels = { GraphFormattingUtils.formatAxisTick(it, yRange) },
-                    xAxisTitle = "${xOption?.displayName} (${if (useDryMatterPer100g) "/100g MS" else "/1000 kcal"})",
-                    yAxisTitle = "${yOption?.displayName} (${if (useDryMatterPer100g) "/100g MS" else "/1000 kcal"})",
+                    xAxisTitle = "${xOption?.displayName} (${translate(if (useDryMatterPer100g) "chart.togglePer100gDm" else "chart.togglePer1000Kcal")})",
+                    yAxisTitle = "${yOption?.displayName} (${translate(if (useDryMatterPer100g) "chart.togglePer100gDm" else "chart.togglePer1000Kcal")})",
                     modifier = Modifier
                             .fillMaxSize()
                             .clipToBounds()
@@ -1314,7 +1314,7 @@ private fun GraphiqueNutrimentsPersonnalise(
                 xAxisLabels = { id -> alimentsAnalyses.firstOrNull { it.aliment.uuid == id }?.graphLabel.orEmpty() },
                 yAxisModel = remember(yRange) { KoalaPlotExtensions.createSmartYAxisModel(range = yRange) },
                 yAxisLabels = { GraphFormattingUtils.formatAxisTick(it, yRange) },
-                yAxisTitle = "${xOption?.displayName} (${if (useDryMatterPer100g) "/100g MS" else "/1000 kcal"})",
+                yAxisTitle = "${xOption?.displayName} (${translate(if (useDryMatterPer100g) "chart.togglePer100gDm" else "chart.togglePer1000Kcal")})",
                 modifier = modifier
         ) {
             VerticalBarPlot(

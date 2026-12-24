@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import androidx.lifecycle.ViewModel
 import fr.vetbrain.vetnutri_mp.Compte.EtatConditions
 import fr.vetbrain.vetnutri_mp.Compte.EtatSecurite
@@ -102,7 +103,7 @@ class MonCompteViewModel(
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             AppLog.w("MonCompte", "Action refusée : ${e.message}")
-            _ecran.update { it.copy(erreur = translate("compte.erreur", e.message ?: "")) }
+            _ecran.update { it.copy(erreur = translate("compte.erreur", e.messageLisible())) }
         } finally {
             _ecran.update { it.copy(chargement = false) }
         }

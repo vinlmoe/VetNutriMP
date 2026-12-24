@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Data
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -137,7 +138,7 @@ class NotationExamenTest {
 
     @Test
     fun preparerCopieJson_signaleLesFichiersIllisibles() {
-        assertEquals("aucun animal", preparerCopieJson(FichierJson("vide.json", envelope()), "E", "X", true).erreur)
+        assertEquals(translate("copie.aucunAnimal"), preparerCopieJson(FichierJson("vide.json", envelope()), "E", "X", true).erreur)
         assertTrue(preparerCopieJson(FichierJson("faux.json", "pas du json"), "E", "X", true).erreur != null)
         assertTrue(preparerCopieJson(FichierJson("autre.json", "{\"a\": 1}"), "E", "X", true).erreur != null)
     }

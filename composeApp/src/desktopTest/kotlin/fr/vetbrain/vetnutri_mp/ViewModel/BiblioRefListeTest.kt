@@ -36,7 +36,7 @@ class BiblioRefListeTest {
         vm.deleteBiblioRef(ref("c", "Élan", 2006))
         attendre("Élan 2019", "Zeyner 2002")
         vm.saveBiblioRefDuplicated(ref("b", "Zeyner", 2002))
-        attendre("Élan 2019", "Zeyner 2002", "Zeyner (Copie) 2002")
+        attendre("Élan 2019", "Zeyner 2002", "Zeyner (copie) 2002")
         ecran.cancel()
     }
 }

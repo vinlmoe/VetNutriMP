@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -36,7 +37,7 @@ internal fun RationsExplorationView(
     val ration = scenario.ration
     var ajout by remember(selection) { mutableStateOf(false) }
     var ajustement by remember(selection) { mutableStateOf(false) }
-    var detail by remember(selection, ration) { mutableStateOf<Pair<String, ValeurNutritionnelle>?>(null) }
+    var detail by remember(selection, ration) { mutableStateOf<ValeurNutritionnelle?>(null) }
     var message by remember { mutableStateOf("") }
     var confirmerRetour by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -113,7 +114,7 @@ internal fun RationsExplorationView(
                     besoinEnergetiqueEntretien = scenario.besoinStandard, besoinEnergetiqueCible = scenario.besoinTotal,
                     equationRepository = viewModel.equationRepository,
                     typeExpressionBesoin = TypeExpressionBesoin.DEFAULT,
-                    onNutrimentClick = { nom, valeur -> detail = nom to valeur },
+                    onNutrimentClick = { _, valeur -> detail = valeur },
                     // La page défile déjà : la liste interne doit garder une hauteur finie.
                     // Le mode compact de la carte borne sa LazyColumn à 400 dp.
                     isLargeView = false, modifier = Modifier.fillMaxWidth()
@@ -140,9 +141,9 @@ internal fun RationsExplorationView(
                 }, onDismiss = { ajustement = false }
         )
     }
-    detail?.let { (nom, valeur) ->
+    detail?.let { valeur ->
         NutrientDetailDialog(
-                nom = nom, valeurNutritionnelle = valeur, ration = ration,
+                valeurNutritionnelle = valeur, ration = ration,
                 poidsMetabolique = scenario.poidsMetabolique, referenceUtilisee = scenario.reference,
                 besoinEnergetiqueEntretien = scenario.besoinStandard, besoinEnergetiqueCible = scenario.besoinTotal,
                 poidsAnimal = scenario.poids, espece = scenario.reference.espece,
@@ -179,7 +180,7 @@ internal fun RationsExplorationView(
                                                     throw e
                                                 } catch (e: Exception) {
                                                     e.rethrowIfCancellation()
-                                                    message = translate("explorationRations.ajoutImpossible", e.message ?: "")
+                                                    message = translate("explorationRations.ajoutImpossible", e.messageLisible())
                                                 } finally {
                                                     enCours = false
                                                 }

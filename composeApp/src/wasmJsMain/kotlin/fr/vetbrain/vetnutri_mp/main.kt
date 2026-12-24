@@ -66,7 +66,9 @@ fun main() {
     noterErreursDejaSignalees()
     MainScope().launch {
         val langue = langueDuNavigateur().substringBefore('-').lowercase().takeIf { it in LocalizationManager.LANGUES_PROPOSEES } ?: "fr"
-        for (nom in setOf("strings_fr.json", "strings_$langue.json")) {
+        // Une clé absente de la langue choisie s'affiche en anglais, puis en français
+        val langues = if (langue == "fr") setOf("fr") else setOf("fr", "en", langue)
+        for (nom in langues.map { "strings_$it.json" }) {
             try {
                 lireTexte(nom)?.let { RessourcesWeb.deposer(nom, it) }
             } catch (e: Exception) {

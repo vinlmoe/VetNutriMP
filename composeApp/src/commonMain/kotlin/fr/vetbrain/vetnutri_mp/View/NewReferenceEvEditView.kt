@@ -2,6 +2,7 @@ package fr.vetbrain.vetnutri_mp.View
 
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
 import fr.vetbrain.vetnutri_mp.Components.AdaptiveTabRow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
@@ -42,8 +43,6 @@ import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Localization.translateEnum
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.ViewModel.NewReferenceEvViewModel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import fr.vetbrain.vetnutri_mp.Utils.isIosPlatform
 
 /**
@@ -72,7 +71,7 @@ fun NewReferenceEvEditView(
         val operationSuccess by viewModel.operationSuccess.collectAsState()
 
         // Scope pour les coroutines
-        val coroutineScope = rememberCoroutineScope()
+        var confirmerAbandon by remember { mutableStateOf(false) }
 
         // Effet pour initialiser le ViewModel
         LaunchedEffect(referenceId) {
@@ -108,24 +107,30 @@ fun NewReferenceEvEditView(
         // Le ViewModel refuse aussi toute écriture tant que la fiche est en lecture seule
         LaunchedEffect(lectureSeule) { viewModel.setLectureSeule(lectureSeule) }
 
+        if (confirmerAbandon) {
+                ConfirmDialog(
+                        title = translate("consultation.edit.abandon"),
+                        message = translate("new_reference.abandonSansNom"),
+                        confirmText = translate("consultation.edit.abandon"),
+                        isDestructive = true,
+                        onConfirm = {
+                                confirmerAbandon = false
+                                onNavigateBack()
+                        },
+                        onDismiss = { confirmerAbandon = false }
+                )
+        }
+
         Scaffold(
                 topBar = {
                         TopBarSimple(
                                 title = if (isEditMode) translate(LocalizationKeys.NewReference.TITLE_EDIT) else translate(LocalizationKeys.NewReference.TITLE_NEW),
                                 onNavigateBack = {
-                                        // Sauvegarde automatique avant navigation
-                                        if (!lectureSeule && viewModel.hasUnsavedChanges()) {
-                                                viewModel.saveReferenceSilently()
-                                                // Attendre un court délai pour la sauvegarde puis
-                                                // naviguer
-                                                coroutineScope.launch {
-                                                        delay(500) // Délai un peu plus long pour la
-                                                        // sauvegarde
-                                                        onNavigateBack()
-                                                }
-                                        } else {
-                                                // Si pas de modifications, naviguer directement
-                                                onNavigateBack()
+                                        // Enregistrement automatique avant de quitter ; l'écran reste si rien n'est enregistré
+                                        when {
+                                                lectureSeule || !viewModel.hasUnsavedChanges() -> onNavigateBack()
+                                                currentReference.nom.isBlank() -> confirmerAbandon = true
+                                                else -> viewModel.saveReferenceSilently(onSaved = onNavigateBack)
                                         }
                                 }
                         )

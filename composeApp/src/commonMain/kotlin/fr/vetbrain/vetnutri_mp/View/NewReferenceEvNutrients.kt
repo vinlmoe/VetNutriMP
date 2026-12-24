@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Data.nomTraduitNutriment
+import fr.vetbrain.vetnutri_mp.Localization.translateEnum
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -323,7 +325,7 @@ fun <T : Nutrient> NutrientCard(
                                 verticalAlignment = Alignment.CenterVertically
                         ) {
                                 Text(
-                                        text = nutrient.label,
+                                        text = nomTraduitNutriment(nutrient),
                                         style = MaterialTheme.typography.subtitle2,
                                         fontWeight = FontWeight.Bold,
                                         color = VetNutriColors.Primary,
@@ -490,56 +492,6 @@ fun CompactNutrientValueRow(
                         }
                 }
         }
-}
-
-/** Ligne affichant une valeur nutritionnelle avec son unité et sa référence bibliographique */
-@Composable
-fun NutrientValueRow(
-        label: String,
-        value: Double,
-        unit: String,
-        unitEnum: String,
-        biblio: String,
-        color: Color,
-        shouldShowUnitReq: Boolean = true
-) {
-        Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-        ) {
-                // Étiquette du niveau
-                Text(
-                        text = label,
-                        style = MaterialTheme.typography.body2,
-                        fontWeight = FontWeight.Medium,
-                        color = color
-                )
-
-                // Valeur avec unité physique et optionnellement unité de besoin
-                val displayText =
-                        if (shouldShowUnitReq) "$value $unitEnum $unit" else "$value $unitEnum"
-                Text(
-                        text = displayText,
-                        style = MaterialTheme.typography.body2,
-                        fontWeight = FontWeight.Bold
-                )
-
-                // Référence bibliographique (truncate si trop longue)
-                val shortBiblio = if (biblio.length > 15) biblio.take(12) + "..." else biblio
-                Text(
-                        text = shortBiblio,
-                        style = MaterialTheme.typography.caption,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.width(80.dp)
-                )
-        }
-}
-
-/** Retourne le nom d'affichage d'un nutriment. */
-private fun getNutrientDisplayNameLocal(nutrient: Nutrient): String {
-        return nutrient.label
 }
 
 /**
@@ -772,7 +724,7 @@ fun NutrientEditDialog(
 
         AlertDialog(
                 onDismissRequest = onDismiss,
-                title = { Text(text = translate("reference.editionNutriment", getNutrientDisplayNameLocal(nutrient))) },
+                title = { Text(text = translate("reference.editionNutriment", nomTraduitNutriment(nutrient))) },
                 text = {
                         Column(
                                 modifier = Modifier.width(800.dp).height(400.dp),
@@ -781,7 +733,7 @@ fun NutrientEditDialog(
                                 // En-tête avec info sur les unités
                                 Text(
                                         text =
-                                                "Unités physiques disponibles : ${defaultUnitEnum.getIDFamily()}",
+                                                translate("new_reference.unitesDisponibles", "${defaultUnitEnum.getIDFamily()}"),
                                         style = MaterialTheme.typography.caption,
                                         color = MaterialTheme.colors.primary
                                 )
@@ -1053,7 +1005,7 @@ private fun NutrientLevelRow(
                                                 modifier = Modifier.fillMaxWidth()
                                         ) {
                                                 Text(
-                                                        selectedUnitReq.label,
+                                                        selectedUnitReq.translateEnum(),
                                                         style = MaterialTheme.typography.caption,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
@@ -1074,7 +1026,7 @@ private fun NutrientLevelRow(
                                                                         onUnitReqChange(unit)
                                                                         unitReqExpanded = false
                                                                 }
-                                                        ) { Text(unit.label) }
+                                                        ) { Text(unit.translateEnum()) }
                                                 }
                                         }
                                 }

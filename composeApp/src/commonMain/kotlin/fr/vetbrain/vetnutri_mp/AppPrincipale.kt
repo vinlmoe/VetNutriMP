@@ -178,11 +178,7 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
     val foodListViewModel = rememberViewModel { FoodListViewModel(foodRepository) }
     val biblioRefViewModel = rememberViewModel { BiblioRefViewModel(biblioRefRepository) }
     val referenceEvViewModel = rememberViewModel {
-        ReferenceEvViewModel(
-            repository = referenceRepository,
-            equationRepository = equationRepository,
-            platformDispatcher = platformDispatcher
-        )
+        ReferenceEvViewModel(referenceRepository)
     }
     val equationViewModel = rememberViewModel {
         EquationViewModel(
@@ -312,7 +308,6 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
         when (nav.screen) {
             Screen.List -> animalListViewModel.loadAnimals()
             Screen.FoodList -> foodListViewModel.loadFoods()
-            Screen.EquationList -> equationViewModel.loadEquations()
             else -> {}
         }
     }
@@ -328,7 +323,11 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
                 when (nav.screen) {
                     Screen.List -> animalListViewModel.loadAnimals()
                     Screen.FoodList -> foodListViewModel.loadFoods()
-                    Screen.EquationList -> equationViewModel.loadEquations()
+                    Screen.CalculationTabs -> {
+                        equationViewModel.loadEquations()
+                        biblioRefViewModel.refreshBiblioRefs()
+                        referenceEvViewModel.loadAllReferences()
+                    }
                     else -> {}
                 }
             }

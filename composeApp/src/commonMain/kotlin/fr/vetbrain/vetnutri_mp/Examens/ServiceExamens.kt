@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Examens
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Sync.EspaceApi
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -68,7 +69,7 @@ class ClientExamens(private val api: AppelApi) : ServiceExamens {
             json.decodeFromString(lecteur, texte)
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            throw SyncException("Réponse inattendue du serveur.", e)
+            throw SyncException(translate("sync.erreur.reponse"), e)
         }
     }
 

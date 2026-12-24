@@ -5,6 +5,7 @@ import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
 import fr.vetbrain.vetnutri_mp.Repository.ConsultationRepository
 import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
+import fr.vetbrain.vetnutri_mp.Utils.signalerEchecEnregistrement
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,7 +69,7 @@ internal class ReferencesConsultation(
                 _availableKeywords.value = consultationRepository.getAllKeywords()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                AppLog.e("ReferencesConsultation", e.message ?: "Erreur", e)
+                signalerEchecEnregistrement(e)
             }
         }
     }

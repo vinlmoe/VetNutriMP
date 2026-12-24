@@ -61,8 +61,8 @@ fun EquationListView(
                                 equation.name,
                                 equation.description,
                                 equation.equationScript,
-                                equation.kind.toString(),
-                                equation.specie.toString()
+                                equation.kind.toEquationType().translateEnum(),
+                                equation.specie?.translateEnum()
                         )
                     }
                 }
@@ -120,8 +120,8 @@ fun EquationListView(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                             text =
-                                    if (searchQuery.value.isBlank()) "Aucune équation disponible"
-                                    else "Aucune équation ne correspond à votre recherche",
+                                    if (searchQuery.value.isBlank()) translate("equation.liste.aucune")
+                                    else translate("equation.liste.aucunFiltre"),
                             style = MaterialTheme.typography.h6
                     )
                 }
@@ -155,7 +155,7 @@ fun EquationListView(
 
     // Afficher l'erreur s'il y en a une
     val message = operationMessage
-    if (message != null && message.isNotEmpty() && message.startsWith("Erreur")) {
+    if (!message.isNullOrEmpty()) {
         Snackbar(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                 action = {
@@ -174,7 +174,7 @@ fun EquationListView(
                 title = { Text(translate("settings.clearConfirmation.title")) },
                 text = {
                     Text(
-                            "Êtes-vous sûr de vouloir supprimer l'équation '${equationToDelete?.name ?: ""}'?"
+                            translate("equation.liste.confirmerSuppression", equationToDelete?.name.orEmpty())
                     )
                 },
                 confirmButton = {
@@ -280,7 +280,7 @@ private fun EquationCard(
 
                     // Script de l'équation
                     Text(
-                            text = "Script : ${equation.equationScript}",
+                            text = translate("equation.expression", equation.equationScript),
                             style = MaterialTheme.typography.caption,
                             fontWeight = FontWeight.Medium
                     )

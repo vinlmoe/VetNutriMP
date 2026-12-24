@@ -2,6 +2,7 @@ package fr.vetbrain.vetnutri_mp.Compte
 
 import fr.vetbrain.vetnutri_mp.Examens.AppelApi
 import fr.vetbrain.vetnutri_mp.Export.CliniqueInfo
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import io.ktor.http.encodeURLPathPart
@@ -81,7 +82,7 @@ class ClientIdentiteEspace(private val api: AppelApi) : ServiceIdentiteEspace {
     } catch (e: Exception) {
         e.rethrowIfCancellation()
         if (e is fr.vetbrain.vetnutri_mp.Sync.ApiException) throw e
-        throw SyncException("Réponse inattendue du serveur.", e)
+        throw SyncException(translate("sync.erreur.reponse"), e)
     }
 
     private fun lireEspace(o: JsonObject, logo: LogoEspace?): IdentiteEspace {

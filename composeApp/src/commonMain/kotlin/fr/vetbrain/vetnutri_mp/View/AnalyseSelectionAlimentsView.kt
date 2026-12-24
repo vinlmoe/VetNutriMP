@@ -23,6 +23,7 @@ import androidx.compose.material.Button
 import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Card
 import androidx.compose.material.Icon
+import fr.vetbrain.vetnutri_mp.Utils.Recherche
 import fr.vetbrain.vetnutri_mp.Components.IconButtonWithTooltip
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.OutlinedButton
@@ -168,26 +169,8 @@ fun AnalyseSelectionAlimentsView(
     val alimentsFiltres = remember(alimentsDisponibles, filters) {
         var result = alimentsDisponibles.filter { aliment ->
             // Filtre par recherche textuelle avec recherche multi-mots (AND)
-            val matchesSearch =
-                if (filters.searchQuery.isEmpty()) true
-                else {
-                    val searchWords =
-                        filters.searchQuery
-                            .trim()
-                            .split("\\s+".toRegex())
-                            .filter { it.isNotEmpty() }
-                            .map { it.lowercase() }
-
-                    if (searchWords.isEmpty()) true
-                    else {
-                        searchWords.all { word ->
-                            aliment.nom?.lowercase()?.contains(word) == true ||
-                            aliment.brand?.lowercase()?.contains(word) == true ||
-                            aliment.gamme?.lowercase()?.contains(word) == true ||
-                            aliment.ingredients?.lowercase()?.contains(word) == true
-                        }
-                    }
-                }
+            val matchesSearch = filters.searchQuery.isBlank() ||
+                Recherche.correspond(filters.searchQuery, aliment.nom, aliment.brand, aliment.gamme, aliment.ingredients)
 
             val matchesType =
                 when (val sel = filters.selectedFoodType) {
