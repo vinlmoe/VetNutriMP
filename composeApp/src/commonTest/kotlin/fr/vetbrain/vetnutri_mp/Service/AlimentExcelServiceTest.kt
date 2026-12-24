@@ -5,6 +5,7 @@ import fr.vetbrain.vetnutri_mp.Data.AlimentExcelRow
 import fr.vetbrain.vetnutri_mp.Data.BiblioRef
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -129,7 +130,7 @@ class AlimentExcelServiceTest {
         val result = service.importFromCsv(csv)
 
         assertEquals(listOf("food-1"), result.aliments.map { it.uuid })
-        assertEquals(listOf("Ligne 2 sans nom : ignorée", "Ligne 4 sans nom : ignorée"), result.errors)
+        assertEquals(listOf("2", "4").map { translate("csvAliments.ligneSansNom", it) }, result.errors)
     }
 
     @Test
@@ -389,10 +390,14 @@ class AlimentExcelServiceTest {
         val resultat = service.importFromCsv(csv)
 
         assertEquals(3, resultat.aliments.size)
-        assertEquals(2, resultat.errors.size, resultat.errors.toString())
-        assertTrue("PROTEINE (g)" in resultat.errors[0] && "2 valeurs" in resultat.errors[0])
-        assertTrue("lignes 2, 3" in resultat.errors[0] && "12 %" in resultat.errors[0])
-        assertTrue("LIPIDE" in resultat.errors[1] && "ligne 3" in resultat.errors[1])
+        // Colonne, nombre de valeurs, lignes et premier exemple
+        assertEquals(
+            listOf(
+                translate("csvAliments.valeursIgnorees", "PROTEINE (g)", "2", "2, 3", "12 %"),
+                translate("csvAliments.valeurIgnoree", "LIPIDE", "<0,1", "3")
+            ),
+            resultat.errors
+        )
         assertEquals(7.5, resultat.aliments[2].valMap[NutrientMain.LIPIDE]?.value)
     }
 }

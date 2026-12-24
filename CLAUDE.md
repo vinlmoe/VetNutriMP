@@ -351,6 +351,8 @@ des codes (fichiers, clés). Catégorie de nutriments : `NutrientUtils.getCatego
 Vocabulaire : « Enregistrer » (pas « Sauvegarder », gardé pour les sauvegardes de la base), « Modifier » (pas « Éditer »),
 NEC (pas « BCS »), « Clinique » (pas « Cabinet »), « Optimum minimum / maximum ». `TraductionsTest` refuse une clé sans texte, un texte anglais resté en
 français, un `\n` visible, une valeur insérée (`%1$s`) perdue dans une traduction.
+Un test de `commonTest` compare à `translate("cle", valeurs…)`, jamais à une phrase française : les traductions ne se chargent
+pas dans les tests unitaires Android (la clé brute y est rendue).
 **Refus du serveur** : le serveur n'écrit qu'en français ; `Sync/MessagesServeur` montre son texte en français et la clé
 `serveur.<code>` dans une autre langue. Un code d'`ApiException` ajouté au serveur s'ajoute à ces clés (`TraductionsTest`).
 **Enregistrer un fichier** : nom proposé par `nomFichierSur` (ni « / » ni accent) ; sur ordinateur, toujours par

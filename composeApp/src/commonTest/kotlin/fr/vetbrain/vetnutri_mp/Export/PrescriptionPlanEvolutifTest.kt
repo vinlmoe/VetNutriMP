@@ -60,7 +60,7 @@ class PrescriptionPlanEvolutifTest {
         // Les étapes ne sont pas répétées en blocs de ration ; la ration sans plan reste un bloc
         assertFalse(html.contains("EtapeDouze"))
         assertFalse(html.contains("EtapeTrois"))
-        assertTrue(html.contains("RationStandard"))
+        assertTrue(html.contains(translate("doc.rationNommee", standard.name)))
     }
 
     @Test
@@ -68,6 +68,6 @@ class PrescriptionPlanEvolutifTest {
         val html = html(listOf(standard, e12))
         assertFalse(html.contains(translate(Evolutive.PRESCRIPTION_TITLE)))
         assertFalse(html.contains("EtapeDouze"))
-        assertTrue(html.contains("RationStandard"))
+        assertTrue(html.contains(translate("doc.rationNommee", standard.name)))
     }
 }
