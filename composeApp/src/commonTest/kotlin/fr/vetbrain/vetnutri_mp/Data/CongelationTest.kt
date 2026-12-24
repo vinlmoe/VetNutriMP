@@ -26,6 +26,16 @@ class CongelationTest {
         assertEquals(4.8, heures(100.0, 100.0, 100.0, c = chaleursCongelation(maigre)!!), 0.4)
     }
 
+    /** Handbook of Food Engineering (2007), pages 453-454 : tranche de bœuf maigre de 2 cm, de 10 à −10 °C dans l'air à −20 °C, 22 W/m²·K. */
+    @Test
+    fun tempsDeCongelation_exempleDuManuel() {
+        val publiees = ChaleursCongelation(nonGele = 1055.9 * 3538.0, gele = 1000.3 * 2300.0, glace = 1000.3 * 0.61633 * 333500.0, conductivite = 1.45)
+        fun secondes(vararg mm: Double) = tempsCongelation(FormeEmballage.BARQUETTE, mm.toList(), publiees, 22.0, 10.0, -20.0, -10.0)!! * 60.0
+        assertEquals(7361.0, secondes(20.0, 10000.0, 10000.0), 15.0)
+        // Tranche de 6 × 10 cm : le manuel passe par un facteur de forme, l'application par un côté équivalent
+        assertEquals(5543.0, secondes(20.0, 60.0, 100.0), 0.05 * 5543.0)
+    }
+
     @Test
     fun produitSecOuMilieuTiede_neGelePas() {
         assertNull(chaleursCongelation(CompositionProduit.CROQUETTE))

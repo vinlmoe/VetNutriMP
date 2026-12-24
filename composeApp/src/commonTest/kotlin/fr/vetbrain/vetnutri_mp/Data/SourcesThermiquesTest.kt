@@ -157,9 +157,37 @@ class SourcesThermiquesTest {
             assertFalse('.' in ref.firstAuthor || ".." in ref.completeRef, ref.firstAuthor + " / " + ref.completeRef)
         }
         // Auteur et année introuvables : rien d'inventé
-        val sansAuteur = publications.first { it.id == "pois1981" }.versBiblioRef("u", "")
+        val sansAuteur = publications.first { it.id == "regimes" }.versBiblioRef("u", "")
         assertEquals("Auteur inconnu", sansAuteur.firstAuthor)
         assertEquals(BiblioRef.EMPTY.year, sansAuteur.year)
+        assertEquals("Rao M. A., Lee C. Y., Katz J., Cooley H. J. (1981)", publications.first { it.id == "pois1981" }.citationCourte)
+    }
+
+    /** Vitamines naturelles : D tirés des constantes de vitesse (par min) du tableau 2.3 de Villota et Hawkes (2007), pages 165 et 168-169. */
+    @Test
+    fun formesNaturelles_plusFragilesQueCellesDUnPremelange() {
+        /** D à 121,1 °C par la droite d'Arrhenius des vitesses mesurées. */
+        fun d(vararg vitesses: Pair<Double, Double>): Double {
+            val x = vitesses.map { 1.0 / (it.first + 273.15) }
+            val y = vitesses.map { ln(it.second) }
+            val pente = x.indices.sumOf { (x[it] - x.average()) * (y[it] - y.average()) } / x.sumOf { (it - x.average()) * (it - x.average()) }
+            return ln(10.0) / exp(y.average() + pente * (1.0 / 394.25 - x.average()))
+        }
+        assertEquals(770.0, d(133.0 to 0.0083, 118.0 to 0.0025, 105.0 to 0.0006), 10.0)
+        val pyridoxamine = d(133.0 to 0.0187, 118.0 to 0.0064, 105.0 to 0.0021)
+        val pyridoxal = d(133.0 to 0.0266, 118.0 to 0.0092, 105.0 to 0.0040)
+        assertEquals(290.0, pyridoxamine, 10.0)
+        assertEquals(190.0, pyridoxal, 10.0)
+        assertTrue(maxOf(pyridoxamine, pyridoxal) < defaut(NutrientVitam.VITB6).dReference!! / 5.0)
+        // 5-méthyltétrahydrofolate : solution à pH 7 et jus de tomate, avec ou sans oxygène
+        listOf(d(150.0 to 1.63, 140.0 to 1.12, 120.0 to 0.488, 110.0 to 0.242), d(150.0 to 3.18, 140.0 to 1.65, 120.0 to 0.638, 110.0 to 0.3),
+                d(130.0 to 1.065, 121.0 to 0.792, 110.0 to 0.508, 100.0 to 0.374), d(130.0 to 0.488, 121.0 to 0.353, 110.0 to 0.259, 100.0 to 0.16))
+                .forEach { assertTrue(it in 2.5..7.0, "$it") }
+        assertEquals(35.0, ln(10.0) / 0.0683, 2.0)
+        // Chaque vitamine de l'avis a sa source
+        listOf(NutrientVitam.VITE, NutrientVitam.VITB6, NutrientVitam.VITB9, NutrientVitam.VITB12).forEach { n ->
+            assertTrue(SourcesThermiques.appuis(n.label).any { it.publication.id == "villota2007" }, n.label)
+        }
     }
 
     @Test

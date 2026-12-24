@@ -33,6 +33,16 @@ class BilanChaleurTest {
         }
     }
 
+    /** Exemple résolu du Handbook of Food Engineering (2007), page 403, à 20 °C : écarts de 0 à 2 %. */
+    @Test
+    fun proprietes_exempleDuManuel() {
+        val p = proprietesThermiques(CompositionProduit(eau = 79.4, proteines = 2.0, lipides = 0.1, glucides = 17.6, fibres = 0.0, cendres = 0.9), 20.0)!!
+        assertEquals(1.0, p.conductivite / 0.54, 0.025)
+        assertEquals(1.0, p.masseVolumique / 1082.0, 0.01)
+        assertEquals(1.0, p.chaleurMassique / 3650.0, 0.01)
+        assertEquals(1.0, p.diffusivite / 0.137e-6, 0.03)
+    }
+
     @Test
     fun composition_duProduitFini() {
         val aliment = AlimentEv(nom = "produit")

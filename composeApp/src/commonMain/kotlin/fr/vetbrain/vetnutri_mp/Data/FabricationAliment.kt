@@ -580,14 +580,45 @@ class FabricantAliment(private val equationRepository: EquationSource) {
         }
         if (config.references.any { it.espece == Espece.CHAT } && config.procede.etapes.any { it.type == TypeEtape.STERILISATION })
             add(AvisFabrication("taurineChat", alerte = false))
-        // Publications contradictoires : aucune perte mesurée dans un essai, plus de la moitié perdue dans un autre
-        val stables = listOf(NutrientVitam.VITB9.label, NutrientVitam.VITB12.label)
+        val naturelles = vitaminesNaturelles(config, matieres, parts, profil)
+        if (naturelles.isNotEmpty()) add(AvisFabrication("vitaminesNaturelles", listOf(naturelles.joinToString { nomTraduitNutriment(it) })))
+        // Publications contradictoires : aucune perte mesurée dans un essai, plus de la moitié perdue dans un autre.
+        // Elles portent sur un prémélange : l'avis précédent suffit pour les formes naturelles
+        val stables = listOf(NutrientVitam.VITB9, NutrientVitam.VITB12).filter { it !in naturelles }.map { it.label }
         if (config.procede.etapes.any { it.type == TypeEtape.STERILISATION } &&
                 stables.any { label -> config.cinetiques.none { it.nutriment == label && it.active && (it.dReference != null || it.perteSaisie) } })
             add(AvisFabrication("vitaminesB9B12Conserve", alerte = false))
     }
 
+    /**
+     * Vitamines apportées surtout (plus de la moitié) par des ingrédients naturels qui passent par la chaleur, alors
+     * que la perte calculée est celle de la forme d'un prémélange. Une perte ou un D choisis par l'utilisateur
+     * valent pour sa recette : plus rien à signaler. Un prémélange se reconnaît à son type (complémentaire). Une étape
+     * qui refroidit un produit encore chaud (enrobage) ne compte pas.
+     */
+    private fun vitaminesNaturelles(
+            config: ConfigurationFabrication, matieres: List<MatierePremiere>, parts: DoubleArray, profil: ProfilThermique
+    ): List<NutrientVitam> = FORMES_NATURELLES_FRAGILES.filter { (vitamine, seuil) ->
+        val proposee = CinetiqueNutriment.PAR_DEFAUT.first { it.nutriment == vitamine.label }
+        if (config.cinetiques.any { it.nutriment == vitamine.label && it.active && (it.perteSaisie || it.dReference != proposee.dReference) }) return@filter false
+        val apports = matieres.indices.map { parts[it] * (matieres[it].aliment.getNutrient(vitamine) ?: 0.0) }
+        val chauffantes = config.procede.etapes.indices.filter { config.procede.etapes[it].consigne >= seuil && profil.temperatureMax(it) >= seuil }
+        val naturels = matieres.indices.filter { i ->
+            matieres[i].aliment.typeAliment != FoodKind.COMPLET && matieres[i].aliment.typeAliment != FoodKind.COMPLEMENTAIRE &&
+                    chauffantes.any { it >= matieres[i].etape }
+        }
+        naturels.sumOf { apports[it] } > apports.sum() / 2.0
+    }.keys.toList()
+
     companion object {
+        /**
+         * Vitamines dont la forme naturelle se perd plus vite que celle d'un prémélange, et température du cœur (°C)
+         * à partir de laquelle le signaler : repères arrondis, d'après les essais des sources `…Naturelle` de [SourcesThermiques].
+         */
+        private val FORMES_NATURELLES_FRAGILES = mapOf(
+                NutrientVitam.VITE to 100.0, NutrientVitam.VITB6 to 100.0, NutrientVitam.VITB9 to 70.0, NutrientVitam.VITB12 to 100.0
+        )
+
         /** Marge numérique des seuils dans le programme linéaire. */
         private const val SERRAGE = 2e-4
         private const val ITERATIONS_MAX = 40
