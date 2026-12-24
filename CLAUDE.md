@@ -30,9 +30,9 @@ Android à part). Room 3 (`androidx.room3`) et `androidx.sqlite` publient mainte
 ## Architecture — couches
 
 ```
-View/          ← Composables @Composable (110 fichiers)
+View/          ← Composables @Composable (135 fichiers)
   ↓
-ViewModel/     ← StateFlow, coroutineScope, logique présentation (42 fichiers)
+ViewModel/     ← StateFlow, coroutineScope, logique présentation (40 fichiers)
   ↓
 Repository/    ← Interfaces + implémentations Room Database* (24 fichiers)
   ↓
@@ -62,7 +62,7 @@ La navigation est manuelle (sans Voyager/Decompose). Les écrans sont décrits d
 
 | Fichier | Rôle |
 |---------|------|
-| `Screen.kt` | 30 destinations (sealed objects) |
+| `Screen.kt` | 22 destinations (sealed objects) |
 | `AppNavController.kt` | État mutable de navigation (`screen`, `selectedXxxId`, etc.) |
 | `AppNavHost.kt` | `when(nav.screen)` — dispatch vers les Composables d'écran |
 | `AppNavModels.kt` | `AppNavModels` (ViewModels) + `AppNavRepositories` (repos directs) |
@@ -337,6 +337,34 @@ dans la langue courante si `CatalogueRaces.trouver` la reconnaît (nom dans une 
 propre à une seule race), sinon telle quelle. Liste, fiche, troupeau, comptes rendus, valeur initiale des champs
 de modification (le texte enregistré ne change que si l'utilisateur modifie la race) ; la recherche de la liste
 compare aussi les trois noms. Les JSON partagés et les noms issus de `RaceCodeMapper` en profitent sans conversion.
+
+### Textes de l'interface
+Aucun texte affiché n'est écrit dans le code : `translate("cle")` (messages des ViewModels, documents imprimés et
+exceptions montrées compris), clé présente en français **et** en anglais. Une clé absente d'une langue s'affiche en
+anglais, puis en français (`LocalizationManager.secours`), jamais brute ; ne pas copier le français dans une autre langue.
+Une erreur montrée à l'utilisateur : `e.messageLisible()` (`Utils/UserErrors`), jamais `${e.message}` (« null »). Un choix de
+fichier annulé ne dit rien. Restent en français : colonnes des CSV (format du fichier) et journaux techniques.
+Pourcentage et deux-points selon la langue : `pourcent(…)`, `deuxPoints()` (`Localization/`) ; une espace entre un nombre et son unité.
+Nom affiché d'un nutriment : `nomTraduitNutriment(n)` (`Data/`) ; d'une autre énumération : `translateEnum()`. Jamais `.label` ni `.name`, qui sont
+des codes (fichiers, clés). Catégorie de nutriments : `NutrientUtils.getCategoryDisplayName`. Journal d'un import : `Utils/LignesJournal`
+(ligne d'un élément refusé marquée), montré par `Components/JournalImport`, pendant l'import puis sous son résultat.
+Vocabulaire : « Enregistrer » (pas « Sauvegarder », gardé pour les sauvegardes de la base), « Modifier » (pas « Éditer »),
+NEC (pas « BCS »), « Clinique » (pas « Cabinet »), « Optimum minimum / maximum ». `TraductionsTest` refuse une clé sans texte, un texte anglais resté en
+français, un `\n` visible, une valeur insérée (`%1$s`) perdue dans une traduction.
+**Refus du serveur** : le serveur n'écrit qu'en français ; `Sync/MessagesServeur` montre son texte en français et la clé
+`serveur.<code>` dans une autre langue. Un code d'`ApiException` ajouté au serveur s'ajoute à ces clés (`TraductionsTest`).
+**Enregistrer un fichier** : nom proposé par `nomFichierSur` (ni « / » ni accent) ; sur ordinateur, toujours par
+`FileUtils.enregistrer` (confirme un remplacement, dit un échec, qui n'est pas une annulation).
+**Variables d'une équation** : `Utils/VariablesEquation` est la seule liste de ce qu'une équation peut citer (exactement ce
+que `EquationEvaluator` renseigne) : éditeur, onglet Test et vérification s'en servent ; une variable ajoutée au calcul s'y
+ajoute. Test : `VariablesEquationTest` (équations livrées).
+**Réinitialisation d'une base illisible** : sur ordinateur, base mise de côté et application relancée ; sur téléphone et tablette,
+`demanderMiseDeCote` puis mise de côté à la prochaine ouverture (`appliquerMiseDeCoteDemandee`).
+**Toute commande répond** : l'écriture d'un geste de l'utilisateur qui échoue se dit (`signalerEchecEnregistrement(e)`, muet
+pour une session perdue ; `lancerEcriture { }` dans `AnimalDetailViewModel`), jamais un simple `AppLog`. Un éditeur ne se ferme
+que dans le `onSaved` de l'enregistrement, jamais après un délai. Suppression immédiate : `ConfirmDialog` ; copie :
+`rememberCopierTexte()` et `BoutonCopierLien`. `applyRecipeToRation` cumule les quantités et se défait
+(`AnnulationRation.recetteAjoutee`).
 
 ### Références bibliographiques cliquables
 `Utils/LiensReference` (pur) trouve le DOI et les adresses `http(s)` d'une référence (à défaut, de sa fiche BibTeX).

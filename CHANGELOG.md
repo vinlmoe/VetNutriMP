@@ -10,6 +10,43 @@ valeurs corrigées et points à décider : `docs/VERIFICATION_FONCTIONS_ET_BASE_
 
 ### Corrigé
 
+- **Relecture de tous les boutons et de tous les textes.** Boutons :
+  - Base illisible sur téléphone ou tablette : « Réinitialiser » répondait « non pris en charge » ; la base est maintenant mise de
+    côté à l'ouverture suivante, sans rien effacer.
+  - Import d'aliments sur ordinateur : la fenêtre proposait des fichiers Excel (.xlsx) que l'application ne lit pas ; seul le CSV
+    est proposé.
+  - Fermer la fenêtre de choix d'un fichier n'affiche plus une erreur.
+  - Éditeur d'équations : « Tester l'expression » refusait des variables valables (D, CW, BE…) et le menu en proposait sous un faux
+    nom (« L - Longueur » pour la taille de la portée) ; la virgule décimale est acceptée dans les valeurs d'essai.
+  - Import de référentiels : les nutriments non reconnus sont nommés à l'écran, au lieu de « Voir les logs ».
+  - Message d'une recette : sa couleur dépendait de mots français, donc fausse dans une autre langue.
+  - PDF d'une ordonnance ou d'un compte rendu sur ordinateur : le nom proposé contenait la date avec des « / », donc un dossier
+    inexistant ; rien n'était enregistré, sans message. Un fichier qui ne s'enregistre pas le dit maintenant sur toutes les
+    plateformes (au lieu de « annulé »), et remplacer un fichier existant se confirme.
+  - Liste des aliments : cliquer sur une ligne ouvre l'aliment (seul le crayon le faisait).
+  - Fichier d'un animal exporté : nom lisible (« 250268_Medor_export.json »), sans identifiant technique.
+  - Un enregistrement ou une suppression qui échoue le dit (fiche animal, aliment, référentiel, préférences, règle d'examen,
+    journal des poids) : une vingtaine de commandes échouaient en silence.
+  - Référence bibliographique et référentiel : l'écran ne se ferme qu'une fois l'enregistrement fait (il se fermait au bout d'une
+    demi-seconde, saisie perdue en cas d'échec) ; quitter un référentiel sans nom demande confirmation.
+  - Appliquer une recette ajoute ses quantités à la ration (elle remplaçait en silence celle d'un aliment déjà présent), nomme les
+    aliments absents de la base et se défait par « Annuler ».
+  - Confirmation avant de supprimer une recette, une pesée, un commentaire de cas, une annonce ou un logo, et de quitter une école.
+  - « Lien copié » et « Informations enregistrées » : ces boutons ne donnaient aucun signe.
+  - Ration contenant un aliment dont le nom porte « : » (111 aliments livrés, dont « Melon cantaloup (par ex.: Charentais…) ») :
+    PDF, plan évolutif, troupeau, exploration multiration et fabrication échouaient ; corrigé.
+  - Recherche dans le graphique des aliments et dans les listes de choix : « oeuf » trouve « Œuf », comme ailleurs.
+  - Import de données : les éléments refusés sont nommés sous le résultat, avec la raison ; le message renvoyait à un journal
+    technique déjà fermé.
+  - Préférences d'une espèce : chaque expression des besoins était écrite trois fois.
+  - Détail d'un nutriment, ajustement impossible, édition groupée des référentiels, éditeur de référentiel : noms des nutriments et
+    des seuils au lieu de codes (« Détails : CENDRE », « optimumMin(ARGININE) ») ; deux onglets portaient le même nom.
+- Textes : comptes rendus, ordonnances, messages d'erreur et exports, toujours en français jusqu'ici, suivent la langue choisie.
+  Une soixantaine de textes anglais étaient restés en français ; près de 300 textes chinois étaient faux ou en français (« NEC »
+  traduit par le nom d'une entreprise) ; un texte absent d'une langue s'affiche en anglais. Un même geste porte partout le même
+  nom : « Enregistrer », « Modifier » ; NEC partout au lieu de BCS. Plus de « null » ni de vocabulaire technique dans les messages.
+  Les refus du serveur, écrits en français, sont traduits par l'application (plus de 130 messages). Choix des espèces d'un aliment :
+  plus de code entre parenthèses. Unités écrites partout de la même façon (« 4.0 g/dosette », « 198 % »), axes des graphiques compris.
 - **Cas envoyés pour avis** : l'écran s'arrêtait dès qu'un cas de la liste n'avait aucune pastille (déjà lu, rien de nouveau). Sur le
   site, un cas déjà lu ne se rouvrait plus après un rechargement de la page (« la copie est introuvable »).
 - Version web : un animal supprimé puis réimporté depuis son fichier lors d'une visite suivante ne revenait pas, sans message.

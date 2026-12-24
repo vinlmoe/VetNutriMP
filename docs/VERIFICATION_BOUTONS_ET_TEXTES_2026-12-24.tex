@@ -1,0 +1,137 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{booktabs,longtable,array,xcolor,hyperref,enumitem}
+\usepackage[htt]{hyphenat}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\code}[1]{\texttt{#1}}
+\setlist{nosep,leftmargin=*}
+\emergencystretch=5em
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\title{VetNutriMP --- Vérification des boutons et des textes}
+\author{Version 3.4.2, données 3.3.21}
+\date{24 décembre 2026}
+
+\begin{document}
+\maketitle
+
+\section{Résumé}
+
+La plupart des boutons font ce qu'ils annoncent. Une vingtaine ne le faisaient pas, ou échouaient sans le dire ; ils sont
+corrigés. Les deux plus gênants :
+\begin{itemize}
+  \item \textbf{sur ordinateur, enregistrer une ordonnance ou un compte rendu en PDF échouait}, parce que le nom proposé
+        contenait la date avec des barres obliques, et l'application répondait \og annulé\fg{} ;
+  \item \textbf{une ration contenant un des 111 aliments dont le nom porte \og :\fg{}} ne pouvait être ni exportée en PDF, ni
+        analysée dans le plan évolutif, le troupeau, l'exploration multiration ou la fabrication.
+\end{itemize}
+
+Côté textes, l'application restait en grande partie en français pour un utilisateur anglophone : messages d'erreur,
+documents imprimés, exports et refus du serveur. Tout suit maintenant la langue choisie. Le français et l'anglais sont
+complets et ont les mêmes 5\,160 textes ; il manque encore 2\,019 textes en chinois, affichés en anglais.
+
+\section{Méthode}
+
+\begin{itemize}
+  \item \textbf{Code} : relevé de toutes les commandes (boutons, cases, lignes et zones cliquables) et de tous les textes
+        écrits ailleurs que dans les fichiers de traduction ; recherche des actions vides, des clés sans texte et des
+        écrans que rien n'ouvre.
+  \item \textbf{Textes} : lecture des textes français et anglais un par un, puis des textes chinois.
+  \item \textbf{Usage} : un programme a cliqué les commandes du site écran par écran, dans un vrai navigateur et sur un vrai
+        serveur, et a noté l'effet de chaque clic : 1\,931 clics sur 1\,156 commandes différentes, comptes administrateur, enseignant et étudiant, en grand
+        écran et en 400~$\times$~800. Chaque clic sans effet ou suivi d'une erreur a été repris à la main.
+  \item \textbf{Tests automatiques} : 1\,355 tests des applications (tous réussis, sauf les deux qui demandent les clés de partage, absentes de
+        l'environnement de vérification) et 500 tests du serveur (tous réussis).
+\end{itemize}
+
+\section{Boutons corrigés}
+
+\begin{longtable}{L{4.6cm}L{10.4cm}}
+\toprule Commande & Défaut, et ce qui se passe maintenant \\ \midrule \endhead
+PDF d'une ordonnance ou d'un compte rendu (ordinateur) & Nom proposé \og \ldots23/12/2026.pdf\fg{} : dossier inexistant, rien
+  n'était enregistré, message \og annulé\fg. Nom sans caractère interdit ; un échec d'écriture se dit. \\
+Enregistrer un fichier (toutes plateformes) & Un disque plein ou un dossier protégé passait pour une annulation : l'erreur est
+  montrée. Sur ordinateur, remplacer un fichier existant se confirme. \\
+Ligne de la liste des aliments & Cliquer sur un aliment ne faisait rien, seul le crayon l'ouvrait : la ligne ouvre la fiche. \\
+Réinitialiser une base illisible (téléphone, tablette) & Répondait \og non pris en charge\fg{} : la base est mise de côté à
+  l'ouverture suivante, sans être effacée. \\
+Import d'aliments (ordinateur) & Proposait des fichiers Excel que l'application ne lit pas : CSV seulement. \\
+Choisir un fichier, puis fermer la fenêtre & Affichait une erreur : ne dit plus rien. \\
+Tester l'expression (équations) & Refusait des variables valables (D, CW, BE\ldots) et en proposait sous un faux nom ; virgule
+  décimale refusée. La liste est maintenant celle du calcul. \\
+Import de référentiels & Renvoyait aux \og logs\fg{} : les nutriments non reconnus sont nommés à l'écran. \\
+Copier (site) & Si le navigateur refusait l'accès au presse-papiers, rien n'était copié alors que l'écran disait \og copiée\fg{} :
+  une seconde méthode prend le relais. \\
+Exporter un animal & Fichier nommé par un identifiant technique : numéro et nom de l'animal. \\
+Enregistrements et suppressions refusés (fiche animal, aliment, référentiel, préférences, règle d'examen\ldots) & Une
+  vingtaine de commandes échouaient en silence (disque plein, refus du serveur) : l'échec est dit, avec sa raison. \\
+Référence bibliographique, référentiel : enregistrer puis quitter & L'écran se fermait une demi-seconde après, même si rien
+  n'avait été enregistré : il ne se ferme qu'une fois l'enregistrement fait. Quitter un référentiel sans nom demande
+  confirmation, au lieu de perdre la saisie. \\
+Exporter ou analyser une ration dont un aliment porte \og :\fg{} dans son nom & 111 aliments livrés sont dans ce cas
+  (\og Melon cantaloup (par ex.: Charentais\ldots)\fg). Le PDF, le plan évolutif, le troupeau, l'exploration multiration et la
+  fabrication échouaient : le nom était lu comme un nombre. \\
+Rechercher (graphique des aliments, listes de choix) & \og oeuf\fg{} ne trouvait pas \og Œuf\fg{} : même recherche que dans le
+  reste de l'application. \\
+Appliquer une recette à une ration & Remplaçait la quantité d'un aliment déjà présent, sans le dire : les quantités
+  s'ajoutent, les aliments absents de la base sont nommés, et \og Annuler\fg{} remet la ration comme avant. \\
+Supprimer une recette, une pesée, un commentaire de cas, une annonce, un logo ; quitter une école & Effet immédiat au premier
+  clic : une confirmation est demandée. \\
+Copier un lien (cas, clé, boîte de dépôt) & Aucun signe : \og Lien copié\fg. \\
+Enregistrer les coordonnées du praticien & Aucun signe : \og Informations enregistrées\fg. \\
+Importer un fichier (données, animaux) & Le résultat renvoyait à un \og journal d'import\fg{} déjà fermé, écrit pour un
+  informaticien (\og Contenu: animals=\ldots\fg). Les éléments refusés sont nommés sous le résultat, avec la raison. \\
+Expression des besoins (préférences d'une espèce) & Chaque choix portait trois fois le même texte, en français dans toutes les
+  langues : une seule fois, traduit. \\
+Détail d'un nutriment & Titre fait du code interne (\og Détails : CENDRE\fg, \og Détails : CAP\fg) : nom du nutriment. \\
+Ajustement par contraintes impossible & Nommait des codes (\og optimumMin(ARGININE)\fg) : \og Arginine (optimum minimum)\fg. \\
+Édition groupée des référentiels & Deux onglets s'appelaient \og Acides aminés\fg{} (l'un contient les rapports) ; nutriments et
+  seuils montrés par leur code (\og AGSATURE\fg, \og OPTIMIN\fg). Noms habituels partout. \\
+Télécharger une mise à jour & Si le navigateur ne s'ouvre pas, l'adresse est montrée. \\
+Fermer (résultat d'une opération, administration) & Portait une corbeille : une croix. \\
+\bottomrule
+\end{longtable}
+
+\section{Textes corrigés}
+
+\begin{itemize}
+  \item \textbf{Français restant dans les autres langues} : plusieurs centaines de messages, de documents imprimés et
+        d'exports étaient écrits dans le code ; ils sont dans les fichiers de traduction. Une soixantaine de textes
+        \og anglais\fg{} étaient en français.
+  \item \textbf{Refus du serveur} : le serveur n'écrit qu'en français ; l'application en traduit plus de 130 pour les autres
+        langues.
+  \item \textbf{Chinois} : 273 textes faux ou en français (\og NEC\fg{} était traduit par le nom de l'entreprise).
+  \item \textbf{Un geste, un nom} : \og Enregistrer\fg, \og Modifier\fg, NEC, \og Clinique\fg{} partout, écran, courriels et
+        guide compris.
+  \item \textbf{Unités} : \og 4.0g/dosette\fg, \og 198\%\fg{} et \og kcal/100g\fg{} s'écrivent partout avec une espace.
+  \item \textbf{Noms des nutriments, des unités et des stades physiologiques} : codes internes ou noms français dans plusieurs
+        écrans (éditeur de référentiel, préférences, composition d'un aliment, troupeau) ; ils suivent la langue choisie.
+  \item \textbf{Vocabulaire technique} : plus de \og null\fg, d'identifiant interne ni de code entre parenthèses.
+  \item \textbf{Texte manquant dans une langue} : affiché en anglais, puis en français, jamais sous forme de clé.
+\end{itemize}
+
+Des tests empêchent le retour de ces défauts : une clé sans texte, un texte anglais resté en français, un nutriment
+montré par son code, une valeur perdue dans une traduction ou un nouveau refus du serveur sans traduction font échouer la construction (\code{TraductionsTest}).
+
+\section{Code retiré}
+
+Huit écrans que plus aucun bouton n'ouvrait, une vingtaine de fichiers et les textes qui ne servaient plus. Aucune fonction
+accessible n'a disparu.
+
+\section{Reste à faire}
+
+\begin{itemize}
+  \item \textbf{Chinois} : 2\,019 textes à traduire, si cette langue doit être complète.
+  \item Points ouverts de la vérification du 23 décembre, dont les 100~g de sel des deux recettes livrées
+        (\code{docs/VERIFICATION\_FONCTIONS\_ET\_BASE\_2026-12-23.tex}, \og À décider\fg).
+\end{itemize}
+
+\section{Limites}
+
+Les fenêtres propres à chaque système (choix d'un fichier, impression, partage, appareil photo) n'ont pas été cliquées sur
+un vrai téléphone ni sur un Mac ; leur code a été relu. La version iOS n'a pas été construite ici.
+
+\end{document}
