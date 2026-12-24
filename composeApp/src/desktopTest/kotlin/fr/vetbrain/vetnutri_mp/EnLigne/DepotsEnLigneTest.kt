@@ -525,6 +525,39 @@ class DepotsEnLigneTest {
         assertEquals(null, c.animaux.getAnimalById("cas-animal"))
         assertEquals(null, c.aliments.getFoodById("cas-aliment-1"))
         // Une nouvelle page ne retrouve rien : le retrait est bien parti au serveur
-        assertEquals(null, page().animaux.getAnimalById("cas-animal"))
+        val nouvellePage = page()
+        assertEquals(null, nouvellePage.animaux.getAnimalById("cas-animal"))
+
+        // Cas rouvert après un rechargement du site : la fiche retirée par la page précédente revient entière
+        nouvellePage.exportImport.groupe.grouper { nouvellePage.exportImport.importAll(export) }
+        val rouverte = assertNotNull(nouvellePage.animaux.getAnimalById("cas-animal"), "fiche rouverte sur une nouvelle page")
+        assertEquals(3, rouverte.consultations.size)
+        (1..3).forEach { n ->
+            val relue = assertNotNull(nouvellePage.consultations.getConsultationById("cas-consult-$n"), "consultation $n rouverte")
+            assertEquals(6, relue.rations.single().alimentMutableList.size)
+        }
+        assertEquals("Aliment du cas 6", nouvellePage.aliments.getFoodById("cas-aliment-6")?.nom)
+        assertNotNull(page().animaux.getAnimalById("cas-animal"), "fiche rouverte au serveur")
+    }
+
+    /** « Importer des animaux » rend un animal supprimé lors d'une visite précédente. */
+    @Test
+    fun animalSupprimePuisReimporteALaVisiteSuivante() = runBlocking<Unit> {
+        val premiere = page()
+        val animal = fr.vetbrain.vetnutri_mp.Data.AnimalEv(nom = "Rex")
+        premiere.animaux.saveAnimal(animal)
+        val export = premiere.exportImport.exportWithSelection(
+                fr.vetbrain.vetnutri_mp.Repository.ExportImportRepository.ExportSelectionOptions(animalIds = setOf(animal.uuid))
+        )
+        premiere.animaux.deleteAnimal(assertNotNull(premiere.animaux.getAnimalById(animal.uuid)))
+
+        val suivante = page()
+        assertEquals(null, suivante.animaux.getAnimalById(animal.uuid))
+        // Un simple enregistrement ne recrée pas une fiche supprimée ailleurs ; un import, si
+        suivante.animaux.saveAnimal(animal)
+        assertEquals(null, suivante.animaux.getAnimalById(animal.uuid))
+        suivante.exportImport.importerFichier(export, sansReecrire = true)
+        assertEquals("Rex", suivante.animaux.getAnimalById(animal.uuid)?.nom)
+        assertEquals("Rex", page().animaux.getAnimalById(animal.uuid)?.nom)
     }
 }

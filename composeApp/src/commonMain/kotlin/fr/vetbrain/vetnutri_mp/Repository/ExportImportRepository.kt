@@ -22,6 +22,7 @@ import fr.vetbrain.vetnutri_mp.Data.toApi
 import fr.vetbrain.vetnutri_mp.Data.sousNouveauxIdentifiants
 import fr.vetbrain.vetnutri_mp.Data.toApiRef
 import fr.vetbrain.vetnutri_mp.Data.toDomain
+import fr.vetbrain.vetnutri_mp.EnLigne.ImportEnCours
 import fr.vetbrain.vetnutri_mp.EnLigne.SuiviImport
 import fr.vetbrain.vetnutri_mp.Enumer.Espece
 import fr.vetbrain.vetnutri_mp.Enumer.StadePhysio
@@ -554,7 +555,9 @@ class ExportImportRepository(
         suspend fun importAll(
                 envelope: ApiEnvelope,
                 listener: ImportProgressListener? = null
-        ): ImportCounts {
+        ): ImportCounts = withContext(ImportEnCours) { importerContenu(envelope, listener) }
+
+        private suspend fun importerContenu(envelope: ApiEnvelope, listener: ImportProgressListener?): ImportCounts {
 
                 listener?.onLog?.invoke(
                         "Contenu: animals=${envelope.animals.size}, foods=${envelope.foods.size}, rations=${envelope.rations.size}, recipes=${envelope.recipes.size}, equations=${envelope.equations.size}, biblioRefs=${envelope.biblioRefs.size}, references=${envelope.references.size}, conseils=${envelope.conseils.size}, consultationKeywords=${envelope.consultationKeywords.size}"
