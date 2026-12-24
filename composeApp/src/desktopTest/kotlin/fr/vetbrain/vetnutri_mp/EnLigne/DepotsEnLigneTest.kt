@@ -381,6 +381,66 @@ class DepotsEnLigneTest {
         assertEquals(listOf("k/d v1", "k/d v2"), noms(catalogue.contenu()))
     }
 
+    /** Fichier exporté d'un autre compte du site : ses identifiants y sont pris, l'import les renouvelle. */
+    @Test
+    fun ficheDUnAutreCompteImporteeSousDeNouveauxIdentifiants() = runBlocking<Unit> {
+        val animal = "11111111-aaaa-4aaa-8aaa-000000000001"
+        val consultation = "22222222-aaaa-4aaa-8aaa-000000000002"
+        val ration = "33333333-aaaa-4aaa-8aaa-000000000003"
+        val aliment = "44444444-aaaa-4aaa-8aaa-000000000004"
+        val pesee = "55555555-aaaa-4aaa-8aaa-000000000005"
+        serveur.identifiantsPris += listOf(animal, consultation, ration, aliment, pesee)
+        val c = page()
+        c.aliments.insertFood(fr.vetbrain.vetnutri_mp.Data.AlimentEv(uuid = "66666666-aaaa-4aaa-8aaa-000000000006", nom = "À moi"))
+        val export = kotlinx.serialization.json.Json { encodeDefaults = true; explicitNulls = false }.encodeToString(
+                fr.vetbrain.vetnutri_mp.Data.ApiEnvelope.serializer(),
+                fr.vetbrain.vetnutri_mp.Data.ApiEnvelope(
+                        version = "3", generatedAtEpochMs = 0,
+                        animals = listOf(fr.vetbrain.vetnutri_mp.Data.AnimalApi(
+                                uuid = animal, name = "Rex", isDead = false, sexId = 1, specieId = "CHIEN",
+                                ownerName = "", breed = "", summary = "",
+                                weights = listOf(fr.vetbrain.vetnutri_mp.Data.WeightEntryApi(pesee, LocalDate(2026, 12, 1), 12.5)),
+                                consultations = listOf(fr.vetbrain.vetnutri_mp.Data.ConsultationApi(
+                                        uuid = consultation, date = LocalDate(2026, 12, 1), prescriptionSelectedRationIds = listOf(ration),
+                                        rations = listOf(fr.vetbrain.vetnutri_mp.Data.RationApi(
+                                                uuid = ration, consultationId = consultation, name = "Ration", coef = 1.0, isCurrent = true,
+                                                number = 1, specie = "CHIEN", isRecipe = false, description = "",
+                                                items = listOf(
+                                                        fr.vetbrain.vetnutri_mp.Data.RationItemApi("77777777-aaaa-4aaa-8aaa-000000000007", aliment, 50.0, 1.0),
+                                                        fr.vetbrain.vetnutri_mp.Data.RationItemApi("88888888-aaaa-4aaa-8aaa-000000000008", "66666666-aaaa-4aaa-8aaa-000000000006", 20.0, 1.0)
+                                                )
+                                        ))
+                                ))
+                        )),
+                        foods = listOf(
+                                fr.vetbrain.vetnutri_mp.Data.FoodApi(uuid = aliment, name = "Aliment du confrère"),
+                                fr.vetbrain.vetnutri_mp.Data.FoodApi(uuid = "66666666-aaaa-4aaa-8aaa-000000000006", name = "Autre nom")
+                        )
+                ))
+        // Deux imports du même fichier : une seule fiche, aucun message d'échec
+        fr.vetbrain.vetnutri_mp.Utils.UserErrors.dismiss()
+        repeat(2) {
+            val nombres = c.exportImport.importerFichier(export, sansReecrire = true)
+            assertEquals(0, nombres.errorCount)
+            assertEquals(1, nombres.animals)
+        }
+        assertEquals(null, fr.vetbrain.vetnutri_mp.Utils.UserErrors.current.value)
+        val prefixe = "import-${serveur.espace}-"
+        val fiche = page().animaux.getAllAnimals().single().let { assertNotNull(page().animaux.getAnimalById(it.uuid)) }
+        assertEquals(prefixe + animal, fiche.uuid)
+        assertEquals(12.5, fiche.weightHistory.single().value)
+        val importee = assertNotNull(page().consultations.getConsultationById(prefixe + consultation))
+        assertEquals(listOf(prefixe + ration), importee.prescriptionSelectedRationIds.toList())
+        assertEquals(setOf(prefixe + aliment, "66666666-aaaa-4aaa-8aaa-000000000006"),
+                importee.rations.single().alimentMutableList.mapNotNull { it.aliment?.uuid }.toSet())
+        assertEquals("À moi", page().aliments.getFoodById("66666666-aaaa-4aaa-8aaa-000000000006")?.nom, "aliment déjà connu : cité, pas réécrit")
+
+        // « Importer des animaux » reconnaît cet export, comme l'ancien fichier d'animaux
+        assertTrue(fr.vetbrain.vetnutri_mp.Data.estExportDeLApplication(export))
+        assertEquals(false, fr.vetbrain.vetnutri_mp.Data.estExportDeLApplication("""[{"nom":"Rex"}]"""))
+        assertEquals(false, fr.vetbrain.vetnutri_mp.Data.estExportDeLApplication("pas du JSON"))
+    }
+
     @Test
     fun actualiserLEspaceRelitLaBasePartageePubliee() = runBlocking {
         cataloguePartage(2)
@@ -465,6 +525,39 @@ class DepotsEnLigneTest {
         assertEquals(null, c.animaux.getAnimalById("cas-animal"))
         assertEquals(null, c.aliments.getFoodById("cas-aliment-1"))
         // Une nouvelle page ne retrouve rien : le retrait est bien parti au serveur
-        assertEquals(null, page().animaux.getAnimalById("cas-animal"))
+        val nouvellePage = page()
+        assertEquals(null, nouvellePage.animaux.getAnimalById("cas-animal"))
+
+        // Cas rouvert après un rechargement du site : la fiche retirée par la page précédente revient entière
+        nouvellePage.exportImport.groupe.grouper { nouvellePage.exportImport.importAll(export) }
+        val rouverte = assertNotNull(nouvellePage.animaux.getAnimalById("cas-animal"), "fiche rouverte sur une nouvelle page")
+        assertEquals(3, rouverte.consultations.size)
+        (1..3).forEach { n ->
+            val relue = assertNotNull(nouvellePage.consultations.getConsultationById("cas-consult-$n"), "consultation $n rouverte")
+            assertEquals(6, relue.rations.single().alimentMutableList.size)
+        }
+        assertEquals("Aliment du cas 6", nouvellePage.aliments.getFoodById("cas-aliment-6")?.nom)
+        assertNotNull(page().animaux.getAnimalById("cas-animal"), "fiche rouverte au serveur")
+    }
+
+    /** « Importer des animaux » rend un animal supprimé lors d'une visite précédente. */
+    @Test
+    fun animalSupprimePuisReimporteALaVisiteSuivante() = runBlocking<Unit> {
+        val premiere = page()
+        val animal = fr.vetbrain.vetnutri_mp.Data.AnimalEv(nom = "Rex")
+        premiere.animaux.saveAnimal(animal)
+        val export = premiere.exportImport.exportWithSelection(
+                fr.vetbrain.vetnutri_mp.Repository.ExportImportRepository.ExportSelectionOptions(animalIds = setOf(animal.uuid))
+        )
+        premiere.animaux.deleteAnimal(assertNotNull(premiere.animaux.getAnimalById(animal.uuid)))
+
+        val suivante = page()
+        assertEquals(null, suivante.animaux.getAnimalById(animal.uuid))
+        // Un simple enregistrement ne recrée pas une fiche supprimée ailleurs ; un import, si
+        suivante.animaux.saveAnimal(animal)
+        assertEquals(null, suivante.animaux.getAnimalById(animal.uuid))
+        suivante.exportImport.importerFichier(export, sansReecrire = true)
+        assertEquals("Rex", suivante.animaux.getAnimalById(animal.uuid)?.nom)
+        assertEquals("Rex", page().animaux.getAnimalById(animal.uuid)?.nom)
     }
 }

@@ -46,6 +46,32 @@ class EcritureEnLigne(
     val ecarts = LinkedHashMap<String, LinkedHashMap<String, Any?>>()
 
     fun ecart(table: String): LinkedHashMap<String, Any?> = ecarts.getOrPut(table) { LinkedHashMap() }
+
+    /** Lignes écrites par un import ([ImportEnCours]) : recréées même si elles avaient été supprimées. */
+    internal val importees = HashMap<String, MutableSet<String>>()
+}
+
+/**
+ * Import en cours (élément du contexte de coroutine) : importer un fichier, un cas ou une copie est
+ * un geste voulu, qui recrée aussi les lignes supprimées avant l'ouverture de la page (fiche de
+ * lecture d'un cas rouvert, animal supprimé puis réimporté). Sans lui, une ligne supprimée ailleurs
+ * n'est jamais recréée par une fiche ouverte avant.
+ */
+object ImportEnCours : AbstractCoroutineContextElement(ImportEnCours.Cle) {
+    object Cle : CoroutineContext.Key<ImportEnCours>
+}
+
+/**
+ * Import de fichier en cours (élément du contexte de coroutine) : un identifiant déjà pris par un
+ * autre espace est noté ici au lieu d'être montré, l'import recommence sous de nouveaux
+ * identifiants (`ExportImportRepository.importerFichier`).
+ */
+class SuiviImport : AbstractCoroutineContextElement(Cle) {
+    companion object Cle : CoroutineContext.Key<SuiviImport>
+
+    /** Espace où un identifiant du fichier a été refusé ; null : aucun refus de ce genre. */
+    var espaceDuRefus: String? = null
+        internal set
 }
 
 /**
@@ -64,7 +90,7 @@ class EcritureEnLigne(
  *   avancer ; après un conflit, elle passe à la version du serveur (la saisie suivante est faite
  *   en connaissance de cause) ;
  * - une ligne jamais lue par ce poste (ajoutée ailleurs depuis) n'est pas supprimée, une ligne vue
- *   supprimée ailleurs n'est pas recréée (une ligne supprimée par ce poste peut l'être).
+ *   supprimée ailleurs n'est pas recréée (une ligne supprimée par ce poste, ou importée, peut l'être).
  * L'envoi est tout ou rien (`atomic`) : un conflit ou un refus n'enregistre rien.
  * Une ligne de la base partagée ou d'un groupe qui changerait fait refuser toute l'écriture
  * (« Dupliquer dans ma base »). Une fiche personnelle citée que le serveur refuse de modifier en
@@ -313,6 +339,7 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
             throw IllegalStateException("UNIQUE constraint failed: ${codec.table} $cle")
         }
         ecriture.ecart(codec.table)[cle] = entite
+        if (coroutineContext[ImportEnCours.Cle] != null) ecriture.importees.getOrPut(codec.table) { mutableSetOf() } += cle
     }
 
     /** Met à jour [entite] si elle existe (`@Update`). */
@@ -409,7 +436,8 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
                 }
                 if (connue == null) {
                     val restauree = magasin.estSupprimee(definition.nom, cle)
-                    if (restauree && supprimeesIci[definition.nom]?.contains(cle) != true) continue
+                    if (restauree && supprimeesIci[definition.nom]?.contains(cle) != true &&
+                            ecriture.importees[definition.nom]?.contains(cle) != true) continue
                     if (ecriture.filtre(definition.nom, NatureModification.CREATION)) {
                         val base = if (restauree) magasin.versionSupprimee(definition.nom, cle) else null
                         creationsEtModifs += Envoi(ModificationEnLigne(definition.nom, ligne, base), NatureModification.CREATION)
@@ -439,7 +467,8 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
             } catch (e: RefusEnLigneException) {
                 val refusee = e.modification
                 if (e.code != "versioned_row_in_use" || refusee == null) {
-                    signaler(e)
+                    val suivi = if (e.code == "id_unavailable") coroutineContext[SuiviImport] else null
+                    if (suivi != null) suivi.espaceDuRefus = magasin.espace else signaler(e)
                     throw e
                 }
                 // Envoi tout ou rien : rien n'est écrit. La fiche citée devient une nouvelle

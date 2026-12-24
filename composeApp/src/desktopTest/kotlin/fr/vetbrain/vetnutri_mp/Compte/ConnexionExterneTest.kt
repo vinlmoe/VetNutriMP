@@ -114,7 +114,7 @@ class ConnexionExterneTest {
         val base = BaseDeTest()
         val dossier = Files.createTempDirectory("vetnutri-externe").toString()
         val manager = SyncManager(base.store, MemoireSessionStore(), serveur::client, scope, antiRebondMs = 60_000, dossierTemporaire = dossier)
-        fermetures += { manager.arreter(); base.close(); File(dossier).deleteRecursively() }
+        fermetures += { manager.arreter(); base.fermerApres(scope); File(dossier).deleteRecursively() }
         assertNull(manager.definirServeur("http://127.0.0.1:8080"))
         val vm = SyncViewModel(manager, Dispatchers.Unconfined)
         fermetures += { vm.annulerConnexionExterne() }

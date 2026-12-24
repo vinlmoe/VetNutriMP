@@ -131,6 +131,11 @@ return [
         // Heures entre deux rattrapages des lignes supprimées par la tâche
         // planifiée (balayage de toutes les tables). 0 : à chaque passage.
         'scrub_interval_hours' => 24,
+
+        // Migrations par HTTP (hébergement sans SSH), désactivées si null.
+        // Mettre l'empreinte SHA-256 d'un jeton aléatoire le temps de
+        // l'opération : php -r 'echo hash("sha256", "JETON"), "\n";'
+        'migrate_token_sha256' => null,
     ],
 
     'http' => [
@@ -192,12 +197,5 @@ return [
         'releases' => 'https://github.com/vinlmoe/VetNutriMP/releases',
         'app_store' => 'https://apps.apple.com/app/id6751589592',
         'google_play' => 'https://play.google.com/store/apps/details?id=fr.vetbrain.vetnutri_mp',
-    ],
-
-    'maintenance' => [
-        // Migrations par HTTP (hébergement sans SSH), désactivées si null.
-        // Mettre l'empreinte SHA-256 d'un jeton aléatoire le temps de
-        // l'opération : php -r 'echo hash("sha256", "JETON"), "\n";'
-        'migrate_token_sha256' => null,
     ],
 ];

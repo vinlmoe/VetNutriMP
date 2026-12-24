@@ -28,9 +28,6 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.await
 import kotlinx.coroutines.launch
 
-/** Langues dont le site sert les textes (`strings_<langue>.json`, à côté de `index.html`). */
-private val LANGUES = setOf("fr", "en", "zh", "de", "es", "it", "ja", "ro", "uk")
-
 private fun lireTexteJs(adresse: String): Promise<JsString?> = js(
         """fetch(adresse, { credentials: 'same-origin' }).then(r => r.ok ? r.text() : null).catch(() => null)"""
 )
@@ -68,7 +65,7 @@ fun main() {
     garderLaFrappeRapide()
     noterErreursDejaSignalees()
     MainScope().launch {
-        val langue = langueDuNavigateur().substringBefore('-').lowercase().takeIf { it in LANGUES } ?: "fr"
+        val langue = langueDuNavigateur().substringBefore('-').lowercase().takeIf { it in LocalizationManager.LANGUES_PROPOSEES } ?: "fr"
         for (nom in setOf("strings_fr.json", "strings_$langue.json")) {
             try {
                 lireTexte(nom)?.let { RessourcesWeb.deposer(nom, it) }

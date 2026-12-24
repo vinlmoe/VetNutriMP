@@ -83,6 +83,7 @@ fun CoefficientGroupView(
                 ) {
                         if (isEditingGroupName) {
                                 OutlinedTextField(
+                                        singleLine = true,
                                         value = editingGroupName,
                                         onValueChange = { editingGroupName = it },
                                         label = { Text(translate(LocalizationKeys.NewReference.GROUP_NAME_LABEL)) },
@@ -253,6 +254,7 @@ fun AddCoefficientDialog(onDismiss: () -> Unit, onConfirm: (String, Double) -> U
                 text = {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
+                                        singleLine = true,
                                         value = description,
                                         onValueChange = {
                                                 description = it
@@ -264,6 +266,7 @@ fun AddCoefficientDialog(onDismiss: () -> Unit, onConfirm: (String, Double) -> U
                                 )
 
                                 OutlinedTextField(
+                                        singleLine = true,
                                         value = coefText,
                                         onValueChange = {
                                                 coefText = it
@@ -372,6 +375,7 @@ fun EditCoefficientDialog(
                         text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedTextField(
+                                                singleLine = true,
                                                 value = description,
                                                 onValueChange = {
                                                         description = it
@@ -383,6 +387,7 @@ fun EditCoefficientDialog(
                                         )
 
                                         OutlinedTextField(
+                                                singleLine = true,
                                                 value = coefText,
                                                 onValueChange = {
                                                         coefText = it

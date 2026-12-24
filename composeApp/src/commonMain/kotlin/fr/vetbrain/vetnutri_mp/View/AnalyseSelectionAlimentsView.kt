@@ -695,7 +695,8 @@ private fun AlimentItem(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${aliment.brand ?: translate("aliment.sansMarque")} - ${aliment.gamme ?: translate("aliment.sansGamme")}",
+                    text = listOfNotNull(aliment.brand, aliment.gamme).filter { it.isNotBlank() }.joinToString(" - ")
+                            .ifEmpty { translate("aliment.sansMarque") },
                     style = MaterialTheme.typography.caption.copy(fontSize = 11.sp),
                     color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
                     maxLines = 1,

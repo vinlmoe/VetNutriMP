@@ -2,6 +2,7 @@ package fr.vetbrain.vetnutri_mp.Components
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
@@ -10,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys
@@ -123,27 +125,24 @@ fun <T> MultiSelectionCard(
                         ) {
                             elementsTriés.forEach { element ->
                                 key(getIdentifiant(element)) {
+                                    // Toute la ligne coche, pas seulement la case
                                     Row(
                                             modifier =
                                                     Modifier.fillMaxWidth()
-                                                            .padding(vertical = 4.dp),
+                                                            .toggleable(
+                                                                    value = elementsSelectionnes.contains(element),
+                                                                    role = Role.Checkbox,
+                                                                    onValueChange = { coche ->
+                                                                        onSelectionChange(
+                                                                                if (coche) elementsSelectionnes + element
+                                                                                else elementsSelectionnes - element
+                                                                        )
+                                                                    }
+                                                            )
+                                                            .padding(vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Checkbox(
-                                                checked = elementsSelectionnes.contains(element),
-                                                onCheckedChange = { checked ->
-                                                    val nouvelleListe =
-                                                            elementsSelectionnes.toMutableList()
-                                                    if (checked) {
-                                                        if (!nouvelleListe.contains(element)) {
-                                                            nouvelleListe.add(element)
-                                                        }
-                                                    } else {
-                                                        nouvelleListe.remove(element)
-                                                    }
-                                                    onSelectionChange(nouvelleListe)
-                                                }
-                                        )
+                                        Checkbox(checked = elementsSelectionnes.contains(element), onCheckedChange = null)
                                         Column(modifier = Modifier.padding(start = 8.dp)) {
                                             Text(text = getLabel(element))
                                             Text(

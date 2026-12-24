@@ -86,6 +86,7 @@ fun ConseilsPersonnalisesView(
         ) {
             // Barre de recherche
             OutlinedTextField(
+                    singleLine = true,
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     label = { Text(translate("auto.view.conseilspersonnalisesview.rechercher_un_conseil")) },

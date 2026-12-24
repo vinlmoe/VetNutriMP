@@ -235,19 +235,15 @@ fun BasicAppTextField(
         selectAllOnFocus: Boolean = false
 ) {
         var textFieldValue by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
-        var lastDispatchedText by remember { mutableStateOf<String?>(null) }
+        val echos = remember { EchosDeSaisie() }
         var isFocused by remember { mutableStateOf(false) }
         var hasSelectedOnFocus by remember { mutableStateOf(false) }
         
-        // Synchroniser textFieldValue uniquement pour les changements externes.
-        // Évite de réinjecter immédiatement la valeur que ce champ vient d'émettre.
+        // Synchroniser textFieldValue uniquement pour les changements externes : les textes émis par
+        // ce champ reviennent parfois après la lettre suivante et ne doivent pas l'effacer.
         LaunchedEffect(value) {
-                if (textFieldValue.text != value) {
-                        if (lastDispatchedText == value) {
-                                lastDispatchedText = null
-                        } else {
-                                textFieldValue = TextFieldValue(value, TextRange(value.length))
-                        }
+                if (echos.remplace(value, textFieldValue.text)) {
+                        textFieldValue = TextFieldValue(value, TextRange(value.length))
                 }
         }
         
@@ -278,10 +274,7 @@ fun BasicAppTextField(
                                                 newValue.text.matches(validationRegex)
                                 ) {
                                         textFieldValue = newValue
-                                        if (newValue.text != value) {
-                                                lastDispatchedText = newValue.text
-                                                onValueChange(newValue.text)
-                                        }
+                                        if (echos.emettre(newValue.text, value)) onValueChange(newValue.text)
                                 }
                         },
                         textStyle =

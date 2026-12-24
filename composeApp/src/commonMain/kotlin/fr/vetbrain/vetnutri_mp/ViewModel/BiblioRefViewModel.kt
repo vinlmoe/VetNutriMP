@@ -7,30 +7,39 @@ import androidx.compose.runtime.mutableStateOf
 import fr.vetbrain.vetnutri_mp.Data.BiblioRef
 import fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository
 import fr.vetbrain.vetnutri_mp.Service.CrossRefService
-import fr.vetbrain.vetnutri_mp.Utils.PlatformDispatcher
+import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
+import fr.vetbrain.vetnutri_mp.Utils.Recherche
 import fr.vetbrain.vetnutri_mp.Utils.genUUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** ViewModel pour la gestion des références bibliographiques */
 class BiblioRefViewModel(private val repository: BiblioRefRepository) : ViewModel() {
     // Utilisation du dispatcher de la plateforme
-    private val dispatcher = PlatformDispatcher().provideMainDispatcher()
+    private val dispatcher = AppDispatchers.Main
     private val job = SupervisorJob()
     private val viewModelScope = CoroutineScope(dispatcher + job)
 
-    // État de toutes les références bibliographiques
+    /** Relectures demandées (enregistrement, duplication, suppression, retour sur l'écran). */
+    private val relectures = MutableStateFlow(0)
+
+    /** Toutes les références, relues à chaque demande, par premier auteur puis par année. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     val allBiblioRefs: StateFlow<List<BiblioRef>> =
-            repository
-                    .getAllBiblioRefs()
-                    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), emptyList())
+            relectures
+                    .flatMapLatest { repository.getAllBiblioRefs() }
+                    .map { refs -> refs.sortedWith(compareBy({ Recherche.normaliser(it.firstAuthor) }, { it.year })) }
+                    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     // État pour l'édition d'une référence bibliographique
     private val _currentBiblioRef = MutableStateFlow(BiblioRef())
@@ -63,14 +72,7 @@ class BiblioRefViewModel(private val repository: BiblioRefRepository) : ViewMode
 
     /** Force le rechargement des références depuis le repository */
     fun refreshBiblioRefs() {
-        viewModelScope.launch {
-            try {
-                // Utilisation d'une collecte avec timeout pour éviter de bloquer indéfiniment
-                kotlinx.coroutines.withTimeoutOrNull(2000) {
-                    repository.getAllBiblioRefs().collect { refs -> }
-                }
-            } catch (e: Exception) { e.rethrowIfCancellation(); AppLog.d("BiblioRefViewModel", "Exception ignorée : ${e.message}") }
-        }
+        relectures.update { it + 1 }
     }
 
     /** Charge une référence bibliographique par son ID */
@@ -279,6 +281,7 @@ class BiblioRefViewModel(private val repository: BiblioRefRepository) : ViewMode
         viewModelScope.launch {
             try {
                 repository.deleteBiblioRef(biblioRef)
+                refreshBiblioRefs()
                 _operationMessage.value = "Référence supprimée avec succès"
 
                 // Réinitialiser le formulaire si la référence supprimée était en cours d'édition

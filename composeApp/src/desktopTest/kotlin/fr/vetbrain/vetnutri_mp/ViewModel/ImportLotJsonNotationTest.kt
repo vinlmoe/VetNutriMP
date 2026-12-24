@@ -31,7 +31,8 @@ class ImportLotJsonNotationTest {
 
     @AfterTest
     fun fermer() {
-        db.close()
+        // Base en mémoire laissée ouverte : les ViewModels et les dépôts lisent encore en arrière-plan,
+        // et fermer la base pendant une lecture fait planter SQLite (SIGSEGV) avec toute la JVM.
         System.setProperty("user.home", homeAvant)
         home.deleteRecursively()
     }

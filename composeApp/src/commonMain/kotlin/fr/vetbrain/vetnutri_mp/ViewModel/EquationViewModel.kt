@@ -256,7 +256,6 @@ class EquationViewModel(
     fun loadBiblioRefs() {
         coroutineScope.launch {
             try {
-                // Le flux émet le cache du repository puis la liste relue en base
                 biblioRepository.getAllBiblioRefs().collect { refs -> _biblioRefs.value = refs }
             } catch (e: Exception) { e.rethrowIfCancellation(); AppLog.d("EquationViewModel", "Exception ignorée : ${e.message}") }
         }

@@ -189,6 +189,7 @@ fun ReferenceEvInfoTab(viewModel: NewReferenceEvViewModel, currentReference: Ref
         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
                 // Champ pour le nom
                 OutlinedTextField(
+                        singleLine = true,
                         value = currentReference.nom,
                         onValueChange = { viewModel.updateReferenceProperty("nom", it) },
                         label = { Text(translate(LocalizationKeys.NewReference.FIELD_NAME)) },
@@ -302,6 +303,7 @@ fun ReferenceEvInfoTab(viewModel: NewReferenceEvViewModel, currentReference: Ref
                 // Champ pour le nom de la maladie (visible uniquement si maladie est coché)
                 if (currentReference.maladie) {
                         OutlinedTextField(
+                                singleLine = true,
                                 value = currentReference.nomMaladie,
                                 onValueChange = {
                                         viewModel.updateReferenceProperty("nomMaladie", it)
@@ -313,6 +315,7 @@ fun ReferenceEvInfoTab(viewModel: NewReferenceEvViewModel, currentReference: Ref
 
                 // Champ pour le nom de l'énergie
                 OutlinedTextField(
+                        singleLine = true,
                         value = currentReference.nomEnergie,
                         onValueChange = { viewModel.updateReferenceProperty("nomEnergie", it) },
                         label = { Text(translate(LocalizationKeys.NewReference.FIELD_ENERGY_NAME)) },

@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.LocalModeEnLigne
 import fr.vetbrain.vetnutri_mp.Localization.translateEnum
 import fr.vetbrain.vetnutri_mp.ViewModel.SettingsViewModel
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -289,7 +290,7 @@ private fun PreferencesContentWithPersistence(
                                         Spacer(modifier = Modifier.height(8.dp))
                                         Text(
                                                 text =
-                                                        translate("auto.view.settingsview.vos_preferences_sont_automatiquement_sauvegardee"),
+                                                        translate(if (LocalModeEnLigne.current) "preferences.enLigne" else "auto.view.settingsview.vos_preferences_sont_automatiquement_sauvegardee"),
                                                 style = MaterialTheme.typography.body2,
                                                 color = Color.Gray
                                         )

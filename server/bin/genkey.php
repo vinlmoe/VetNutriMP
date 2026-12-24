@@ -22,7 +22,7 @@ require dirname(__DIR__) . '/bootstrap.php';
 use VetNutri\Crypto\MasterKey;
 
 $chemin = $argv[1] ?? null;
-if ($chemin === null || $chemin === '') {
+if ($chemin === null || $chemin === '' || str_starts_with($chemin, '-')) {
     fwrite(STDERR, "Usage : php bin/genkey.php /chemin/hors/www/master-1.key\n");
     exit(2);
 }

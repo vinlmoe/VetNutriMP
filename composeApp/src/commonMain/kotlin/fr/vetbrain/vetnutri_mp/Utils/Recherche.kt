@@ -46,6 +46,21 @@ object Recherche {
     fun correspond(mots: List<String>, texteIndexe: String): Boolean =
             mots.all { texteIndexe.contains(it) }
 
+    /**
+     * Rang d'un résultat pour une liste : 0 si le premier champ de [texteIndexe] (le nom) commence par
+     * le premier mot cherché, 1 si un de ses mots commence ainsi, 2 sinon. « oeuf » présente « Œuf
+     * entier » avant « Jaune d'œuf », et « Bœuf » en dernier.
+     */
+    fun rang(mots: List<String>, texteIndexe: String): Int {
+        val premier = mots.firstOrNull() ?: return 0
+        val nom = texteIndexe.substringBefore(SEPARATEUR_CHAMPS)
+        return when {
+            nom.startsWith(premier) -> 0
+            nom.contains(" $premier") || nom.contains("($premier") || nom.contains("/$premier") -> 1
+            else -> 2
+        }
+    }
+
     /** Vrai si chaque mot de la requête figure dans au moins un des champs ; vrai si la requête est vide. */
     fun correspond(requete: String, vararg champs: String?): Boolean {
         val mots = mots(requete)

@@ -2,22 +2,17 @@ package fr.vetbrain.vetnutri_mp.Components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.input.TextFieldValue
 import fr.vetbrain.vetnutri_mp.Data.Labelable
-import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.General
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Localization.translateEnum
 import fr.vetbrain.vetnutri_mp.Theme.AppSizes
@@ -50,38 +45,18 @@ fun ComboBox(
         itemLabelProvider: (Labelable) -> String = { it.translateEnum() }
 ) {
         var expanded by remember { mutableStateOf(false) }
-        var selectedObject by remember { mutableStateOf(init) }
         var selectedText by remember {
-                mutableStateOf(
-                        TextFieldValue(
-                                init?.let { itemLabelProvider(it) } ?: General.VALIDATE.translate()
-                        )
-                )
+                mutableStateOf(init?.let { itemLabelProvider(it) }.orEmpty())
         }
 
-        Column(modifier = modifier) {
-                // Même largeur et même bordure que les autres champs du formulaire
-                Box(
-                        contentAlignment = Alignment.CenterStart,
-                        modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }
-                ) {
-                        OutlinedTextField(
-                                value = selectedText,
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text(label.translate()) },
-                                placeholder = { Text(label.translate()) },
-                                trailingIcon = {
-                                        Icon(
-                                                Icons.Filled.ArrowDropDown,
-                                                contentDescription = label.translate(),
-                                                modifier =
-                                                        Modifier.clickable { expanded = !expanded }
-                                        )
-                                },
-                                modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }
-                        )
-                }
+        Box(modifier = modifier) {
+                ChampListe(
+                        valeur = selectedText,
+                        libelle = label.translate(),
+                        action = label.translate(),
+                        onOuvrir = { expanded = true },
+                        modifier = Modifier.fillMaxWidth()
+                )
 
                 DropdownMenu(
                         expanded = expanded,
@@ -95,11 +70,9 @@ fun ComboBox(
                                 DropdownMenuItem(
                                         content = { Text(itemLabelProvider(item)) },
                                         onClick = {
-                                                selectedText =
-                                                        TextFieldValue(itemLabelProvider(item))
+                                                selectedText = itemLabelProvider(item)
                                                 expanded = false
                                                 onItemSelected(item.label ?: "null")
-                                                selectedObject = item
                                         }
                                 )
                         }

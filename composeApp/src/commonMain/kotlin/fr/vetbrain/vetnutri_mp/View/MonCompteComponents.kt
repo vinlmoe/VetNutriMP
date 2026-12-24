@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -30,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -438,9 +440,12 @@ private fun DialogueProfil(
                     )
                     Text(translate("profil.type"), style = MaterialTheme.typography.caption)
                     fr.vetbrain.vetnutri_mp.Compte.TypeCompte.TOUS.forEach { valeur ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().selectable(type == valeur, role = Role.RadioButton) { type = valeur }.padding(vertical = AppSizes.paddingSmall)
+                        ) {
                             androidx.compose.material.RadioButton(
-                                    selected = type == valeur, onClick = { type = valeur },
+                                    selected = type == valeur, onClick = null,
                                     colors = androidx.compose.material.RadioButtonDefaults.colors(selectedColor = VetNutriColors.Primary)
                             )
                             Text(translate("web.inscription.profession.$valeur"), style = MaterialTheme.typography.body2)
@@ -487,9 +492,12 @@ private fun DialogueDemandeOrganisation(ecran: fr.vetbrain.vetnutri_mp.ViewModel
                 ) {
                     Text(translate("organisation.formulaire.aide"), style = MaterialTheme.typography.body2)
                     fr.vetbrain.vetnutri_mp.Compte.TypeOrganisation.TOUS.forEach { valeur ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().selectable(type == valeur, role = Role.RadioButton) { type = valeur }.padding(vertical = AppSizes.paddingSmall)
+                        ) {
                             androidx.compose.material.RadioButton(
-                                    selected = type == valeur, onClick = { type = valeur },
+                                    selected = type == valeur, onClick = null,
                                     colors = androidx.compose.material.RadioButtonDefaults.colors(selectedColor = VetNutriColors.Primary)
                             )
                             Text(translate("organisation.type.$valeur"), style = MaterialTheme.typography.body2)

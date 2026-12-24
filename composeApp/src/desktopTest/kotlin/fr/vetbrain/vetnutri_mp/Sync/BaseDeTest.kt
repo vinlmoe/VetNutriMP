@@ -10,7 +10,12 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import fr.vetbrain.vetnutri_mp.DataBase.AppDatabase
 import fr.vetbrain.vetnutri_mp.DataBase.RoomSyncLocalStore
 import fr.vetbrain.vetnutri_mp.DataBase.SuiviSynchronisation
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /**
  * Base Room en mémoire avec le suivi de synchronisation, et accès SQL bruts pour les tests
@@ -26,6 +31,16 @@ class BaseDeTest : AutoCloseable {
     val store = RoomSyncLocalStore(db)
 
     override fun close() = db.close()
+
+    /**
+     * Annule [scope], attend que ses tâches soient finies, puis ferme la base. Fermer pendant qu'un
+     * passage de synchronisation prépare encore une requête fait planter SQLite (SIGSEGV), et avec
+     * lui toute la JVM des tests.
+     */
+    fun fermerApres(scope: CoroutineScope) {
+        runBlocking { withTimeout(10_000) { scope.coroutineContext.job.cancelAndJoin() } }
+        close()
+    }
 
     private suspend fun colonnes(table: String): List<Triple<String, String, Boolean>> = db.useReaderConnection { c ->
         c.usePrepared("PRAGMA table_info(`$table`)") { s ->

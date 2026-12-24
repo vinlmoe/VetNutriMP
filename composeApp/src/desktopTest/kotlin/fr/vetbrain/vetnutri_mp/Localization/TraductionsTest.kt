@@ -30,6 +30,26 @@ class TraductionsTest {
         assertEquals("cle.inexistante", LocalizationManager.translate("cle.inexistante"))
     }
 
+    /** Version web : la langue du navigateur vaut choix, tant que rien d'autre n'est enregistré. */
+    @Test
+    fun langueDuDemarrageGardeeSansChoixEnregistre() = kotlinx.coroutines.runBlocking {
+        val maison = System.getProperty("user.home")
+        val dossier = java.nio.file.Files.createTempDirectory("vetnutri-langue").toFile()
+        System.setProperty("user.home", dossier.path)
+        try {
+            LocalizationManager.initialize("en")
+            LocalizationManager.loadLocale()
+            assertEquals("Whole herd", LocalizationManager.translate("troupeau.troupeauEntier"))
+            // Langue aux textes incomplets, jamais proposée à l'écran : le français
+            LocalizationManager.initialize("de")
+            LocalizationManager.loadLocale()
+            assertEquals("fr", LocalizationManager.currentLocale)
+        } finally {
+            System.setProperty("user.home", maison)
+            dossier.deleteRecursively()
+        }
+    }
+
     @Test
     fun clesUtiliseesDansLeCode_existentEnFrancaisEtEnAnglais() {
         val fr = cles("fr")

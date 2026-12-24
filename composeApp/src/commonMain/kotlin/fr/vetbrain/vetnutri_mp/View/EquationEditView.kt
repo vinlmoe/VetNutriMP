@@ -2,6 +2,7 @@ package fr.vetbrain.vetnutri_mp.View
 
 import fr.vetbrain.vetnutri_mp.Components.AdaptiveTabRow
 import fr.vetbrain.vetnutri_mp.Components.BoutonOuvrirReference
+import fr.vetbrain.vetnutri_mp.Components.ChampListe
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -201,6 +202,7 @@ private fun EquationEditTab(
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         // Nom de l'équation
         OutlinedTextField(
+                singleLine = true,
                 value = currentEquation.name,
                 onValueChange = { viewModel.updateName(it) },
                 label = { Text(translate("auto.view.equationeditview.nom_de_l_equation")) },
@@ -509,21 +511,12 @@ private fun EquationEditTab(
         var expandedBiblioRefs by remember { mutableStateOf(false) }
 
         Box {
-            OutlinedTextField(
-                    value = currentEquation.bib.completeRef,
-                    onValueChange = { /* Lecture seule, modification via le sélecteur uniquement */
-                    },
-                    label = { Text(translate("graph.refBiblio")) },
-                    modifier = Modifier.fillMaxWidth(),
-                    readOnly = true,
-                    trailingIcon = {
-                        IconButton(onClick = { expandedBiblioRefs = true }) {
-                            Icon(
-                                    imageVector = Icons.Default.AddCircle,
-                                    contentDescription = translate("consultation.edit.ref.select_tooltip")
-                            )
-                        }
-                    }
+            ChampListe(
+                    valeur = currentEquation.bib.completeRef,
+                    libelle = translate("graph.refBiblio"),
+                    action = translate("consultation.edit.ref.select_tooltip"),
+                    onOuvrir = { expandedBiblioRefs = true },
+                    modifier = Modifier.fillMaxWidth()
             )
 
             DropdownMenu(

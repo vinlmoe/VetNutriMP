@@ -88,7 +88,7 @@ actual fun importApiFromFile(viewModel: SettingsViewModel) {
                     conseilRepository = viewModel.conseilRepository
             )
             viewModel.appendApiImportLog("Lecture du fichier terminée")
-            val nombres = depot.importAll(
+            val nombres = depot.importerFichier(
                     apiJson = contenu,
                     listener = ExportImportRepository.ImportProgressListener(
                             onProgress = { viewModel.updateApiImportProgress(it) },

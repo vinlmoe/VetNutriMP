@@ -16,6 +16,10 @@ import kotlinx.coroutines.launch
 
 object LocalizationManager {
     private const val KEY_LOCALE = "selected_locale"
+
+    /** Langues proposées à l'écran ; les autres fichiers de textes, incomplets, ne se choisissent pas seuls. */
+    val LANGUES_PROPOSEES = setOf("fr", "en", "zh")
+
     private val scope = CoroutineScope(AppDispatchers.Main + SupervisorJob())
     private var strings by mutableStateOf<LocalizedStrings?>(null)
     // Langue de référence : une clé absente d'une autre langue s'affiche en français, pas brute
@@ -31,12 +35,13 @@ object LocalizationManager {
     }
 
     /**
-     * Charge la langue sauvegardée au démarrage
+     * Charge la langue choisie par l'utilisateur ; sans choix enregistré, garde celle du démarrage
+     * (langue du navigateur ou du système).
      */
     suspend fun loadLocale() {
         try {
             val storage = createPreferencesStorage()
-            val savedLocale = storage.getString(KEY_LOCALE, "fr")
+            val savedLocale = storage.getString(KEY_LOCALE, currentLocaleState.takeIf { it in LANGUES_PROPOSEES } ?: "fr")
             initialize(savedLocale)
         } catch (ignored: Exception) {
             ignored.rethrowIfCancellation()

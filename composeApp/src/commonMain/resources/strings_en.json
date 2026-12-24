@@ -1510,6 +1510,7 @@
         "auto.view.settingsview.definissez_pour_chaque_espece_comment_exprimer_l": "Set for each species how nutritional requirements are expressed (saved automatically)",
         "auto.view.settingsview.persistance_active": "Persistance active",
         "auto.view.settingsview.vos_preferences_sont_automatiquement_sauvegardee": "Your preferences are saved automatically and will be restored at the next start.",
+        "preferences.enLigne": "On the website, your preferences apply until the end of the session: nothing is kept on this computer. The installed applications keep them.",
         "auto.view.settingsview.type_d_expression_des_besoins": "Requirement expression type:",
         "auto.view.settingsview.ces_informations_ne_sont_pas_encore_persistees_d": "This information is not saved yet in this mode.",
         "auto.view.settingsview.definissez_pour_chaque_espece_comment_exprimer_l_3": "Set for each species how nutritional requirements are expressed",

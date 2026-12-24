@@ -214,33 +214,11 @@ class NutrientRefViewModel(
                 // Charger les vraies données depuis le repository
                 biblioRefRepository.getAllBiblioRefs().collect { biblioRefs ->
                     _availableBiblioRefs.value = biblioRefs
-                    biblioRefs.forEach { biblio -> }
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 _error.value =
                         "Erreur lors du chargement des références bibliographiques: ${e.message}"
-
-                // En cas d'erreur, utiliser des données de test comme fallback
-                val fallbackBiblioRefs =
-                        listOf(
-                                BiblioRef(
-                                        uuid = "biblio1",
-                                        firstAuthor = "Dupont",
-                                        year = 2020,
-                                        completeRef =
-                                                "Dupont et al., Etude sur les nutriments, 2020",
-                                        comments = "Étude importante"
-                                ),
-                                BiblioRef(
-                                        uuid = "biblio2",
-                                        firstAuthor = "Martin",
-                                        year = 2021,
-                                        completeRef = "Martin J., Nutrition canine, 2021",
-                                        comments = "À vérifier"
-                                )
-                        )
-                _availableBiblioRefs.value = fallbackBiblioRefs
             }
         }
     }

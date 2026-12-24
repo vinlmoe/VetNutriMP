@@ -129,9 +129,16 @@ fun FoodSearchComponent(
                 }
         }
         
+        // Texte de recherche normalisé, calculé une fois par liste plutôt qu'à chaque frappe
+        val textesRecherche = remember(foods) {
+                foods.associate { it.uuid to Recherche.indexer(it.nom.orEmpty(), it.brand, it.gamme, it.ingredients) }
+        }
+        // Ordre par défaut : le nom (la base rend les aliments dans l'ordre de leur enregistrement)
+        val alimentsParNom = remember(foods) { foods.sortedBy { textesRecherche[it.uuid] } }
+
         // Créer une version enrichie des aliments avec les nutriments chargés
-        val enrichedFoods = remember(foods, loadedNutrients) {
-                foods.map { aliment ->
+        val enrichedFoods = remember(alimentsParNom, loadedNutrients) {
+                alimentsParNom.map { aliment ->
                         val nutrients = loadedNutrients[aliment.uuid]
                         if (nutrients != null && nutrients.isNotEmpty()) {
                                 // Créer une copie de l'aliment avec les nutriments chargés
@@ -147,11 +154,6 @@ fun FoodSearchComponent(
                                 aliment
                         }
                 }
-        }
-
-        // Texte de recherche normalisé, calculé une fois par liste plutôt qu'à chaque frappe
-        val textesRecherche = remember(foods) {
-                foods.associate { it.uuid to Recherche.indexer(it.nom, it.brand, it.gamme, it.ingredients) }
         }
 
         // Filtrer les aliments selon les critères
@@ -356,6 +358,9 @@ fun FoodSearchComponent(
                                         }
                                 }
                                 sortedList
+                        } else if (motsRecherche.isNotEmpty()) {
+                                // Noms qui commencent par le mot cherché d'abord, ordre alphabétique ensuite
+                                result.sortedBy { Recherche.rang(motsRecherche, textesRecherche[it.uuid].orEmpty()) }
                         } else {
                                 result
                         }

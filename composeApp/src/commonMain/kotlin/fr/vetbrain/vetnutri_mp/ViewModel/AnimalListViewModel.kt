@@ -11,7 +11,9 @@ import fr.vetbrain.vetnutri_mp.Data.ConsultationKeyword
 import fr.vetbrain.vetnutri_mp.Data.ApiEnvelope
 import fr.vetbrain.vetnutri_mp.Data.ExamSession
 import fr.vetbrain.vetnutri_mp.Enumer.Espece
+import fr.vetbrain.vetnutri_mp.Data.estExportDeLApplication
 import fr.vetbrain.vetnutri_mp.Repository.AnimalRepository
+import fr.vetbrain.vetnutri_mp.Repository.ExportImportRepository
 import fr.vetbrain.vetnutri_mp.Repository.FoodImportResult
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import fr.vetbrain.vetnutri_mp.Utils.createPreferencesStorage
@@ -541,16 +543,7 @@ class AnimalListViewModel(
             }
 
             // Créer l'ExportImportRepository avec tous les repositories nécessaires
-            val exportImportRepo = fr.vetbrain.vetnutri_mp.Repository.ExportImportRepository(
-                animalRepository = animalRepository,
-                foodRepository = foodRepository,
-                equationRepository = equationRepository,
-                referenceRepository = referenceEvRepository,
-                biblioRepository = biblioRefRepository,
-                consultationRepository = consultationRepository,
-                recipeRepository = recipeRepository,
-                conseilRepository = conseilRepository
-            )
+            val exportImportRepo = exportImport()
 
             appendApiImportLog(translate(LocalizationKeys.AnimalList.IMPORT_LOG_PARSING))
             updateApiImportProgress(0.4)
@@ -639,6 +632,17 @@ class AnimalListViewModel(
         fr.vetbrain.vetnutri_mp.importAnimalsFromFile(this, clearFoodsBeforeImport = false)
     }
 
+    private fun exportImport() = ExportImportRepository(
+            animalRepository = animalRepository,
+            foodRepository = foodRepository,
+            equationRepository = equationRepository,
+            referenceRepository = referenceEvRepository,
+            biblioRepository = biblioRefRepository,
+            consultationRepository = consultationRepository,
+            recipeRepository = recipeRepository,
+            conseilRepository = conseilRepository
+    )
+
     /**
      * Importe des animaux à partir d'une chaîne JSON
      *
@@ -648,6 +652,18 @@ class AnimalListViewModel(
         _isImportingAnimals.value = true
         viewModelScope.launch {
             try {
+                if (estExportDeLApplication(jsonContent)) {
+                    // Export de l'application (fichier souvent reçu d'un confrère) : ses aliments et
+                    // référentiels déjà connus sont cités, jamais réécrits.
+                    val nombres = exportImport().importerFichier(jsonContent, sansReecrire = true)
+                    loadAnimals()
+                    _importResult.value = when {
+                        nombres.errorCount > 0 -> ImportResult.Error(translate(LocalizationKeys.AnimalList.IMPORT_ANIMALS_FAILED))
+                        nombres.animals == 0 -> ImportResult.Error(translate(LocalizationKeys.AnimalList.IMPORT_NO_ANIMAL_FOUND))
+                        else -> ImportResult.Success(nombres.animals)
+                    }
+                    return@launch
+                }
                 val importResult =
                         fr.vetbrain.vetnutri_mp.Utils.ImportUtils.importAnimalsFromJson(jsonContent)
 

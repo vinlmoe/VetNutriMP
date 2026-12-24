@@ -341,14 +341,14 @@ object HtmlDocumentBuilder {
 
     private fun buildAnimalBlock(animal: AnimalEv?): String {
         if (animal == null) return ""
-        val espece = animal.getEspece().label
+        val espece = animal.getEspece().translateEnum()
         return """
             <div class='section'>
                 <h2>Animal</h2>
-                <div><b>ID:</b> ${escapeXml(animal.id)}</div>
-                <div><b>Nom:</b> ${escapeXml(animal.nom)}</div>
-                <div><b>Espèce:</b> ${escapeXml(espece)}</div>
-                <div class='small muted'><b>UUID:</b> ${escapeXml(animal.uuid)}</div>
+                <div><b>ID :</b> ${escapeXml(animal.id)}</div>
+                <div><b>Nom :</b> ${escapeXml(animal.nom)}</div>
+                <div><b>Espèce :</b> ${escapeXml(espece)}</div>
+                <div class='small muted'><b>UUID :</b> ${escapeXml(animal.uuid)}</div>
             </div>
         """.trimIndent()
     }

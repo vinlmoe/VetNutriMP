@@ -95,6 +95,7 @@ fun RationEditDialog(ration: Ration?, onDismiss: () -> Unit, onSave: (Ration) ->
                         ) {
                                 // Nom de la ration
                                 OutlinedTextField(
+                                        singleLine = true,
                                         value = editedRation.name,
                                         onValueChange = {
                                                 editedRation = editedRation.copy(name = it)
@@ -159,6 +160,7 @@ fun RationEditDialog(ration: Ration?, onDismiss: () -> Unit, onSave: (Ration) ->
 
                                 // Coefficient de la ration
                                 OutlinedTextField(
+                                        singleLine = true,
                                         value = coefficientText,
                                         onValueChange = { coefficientText = it },
                                         isError = !coefficientValid,
@@ -385,6 +387,7 @@ private fun CoefficientEditableRow(
                 if (isEditing) {
                         // Mode édition : afficher le TextField
                         OutlinedTextField(
+                                singleLine = true,
                                 value = editableValue,
                                 onValueChange = { newValue ->
                                         editableValue = newValue

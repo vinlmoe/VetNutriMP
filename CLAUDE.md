@@ -135,7 +135,9 @@ appel (le parseur garde son état de lecture ; partagé entre threads, il donnai
 Tout filtre de liste par texte passe par `Utils/Recherche` (`Recherche.correspond(requete, champs…)`) :
 insensible à la casse, aux accents et aux ligatures (« oeuf » trouve « Œuf »), chaque mot de la requête
 doit figurer dans au moins un champ. Pour une longue liste, pré-calculer `Recherche.indexer(...)` par
-élément et comparer avec `Recherche.mots(requete)`.
+élément et comparer avec `Recherche.mots(requete)`. Ordre des résultats : `Recherche.rang` (nom qui commence par le mot,
+puis mot à l'intérieur du nom, puis le reste). Champ `BasicAppTextField` : `Components/EchosDeSaisie` reconnaît les textes que
+le champ a émis et qui lui reviennent en retard ; ne pas y réécrire le texte affiché à chaque changement de `value`.
 
 ### AppContainer (DI manuel)
 `AppContainer` est un data class avec 16 dépendances construit dans `rememberAppContainer(appDatabase)` (`AppContainerRoom.kt`) et, pour la version web, dans `ConteneurWeb.application`. Il n'est pas lazy. Pour ajouter une dépendance, l'ajouter dans `AppContainer.kt` **et** dans ces deux constructeurs (un nouveau dépôt de données : dans `DepotsDonnees` et, s'il écrit, enveloppé dans `EnLigne/DepotsEnLigne.kt`).
@@ -341,6 +343,15 @@ compare aussi les trois noms. Les JSON partagés et les noms issus de `RaceCodeM
 Afficher une référence complète par `Components/TexteReference` ; là où elle est coupée ou dans un champ :
 `IconeOuvrirReference`, `BoutonOuvrirReference`, `TexteOuvrantReference`. Ouvrir une page : `rememberOuvrirAdresse()`.
 Dans une liste de choix, le clic choisit la référence. Tests : `LiensReferenceTest`, `TexteReferenceTest`.
+
+### Import d'un fichier de l'application
+Un fichier choisi par l'utilisateur s'importe par `ExportImportRepository.importerFichier` (`sansReecrire = true` pour celui
+d'un tiers : « Importer des animaux »). En ligne, un identifiant appartient à l'espace qui l'a créé : le refus
+`id_unavailable`, noté par `EnLigne/SuiviImport` au lieu d'être montré, fait reprendre l'import sous le préfixe
+`import-<espace>-` (`Data/NouveauxIdentifiants.kt`). Test :
+`DepotsEnLigneTest.ficheDUnAutreCompteImporteeSousDeNouveauxIdentifiants`.
+Langue au démarrage : celle enregistrée, sinon celle du navigateur ou du système si elle est dans
+`LocalizationManager.LANGUES_PROPOSEES`, sinon le français.
 
 ### Export des lignes du catalogue (serveur)
 `./gradlew :composeApp:exportCatalogRows` : outil JVM desktop `Outils/ExportLignesCatalogue.kt` qui importe
@@ -947,7 +958,8 @@ compilé en wasmJs : `compileTestKotlinWasmJs`).
   consultations (avec rations) **nouvelles** de l'agrégat ; les consultations connues s'enregistrent par
   `ConsultationRepositoryEnLigne`. Une ligne jamais lue par la page (ajoutée ailleurs) n'est pas supprimée,
   une ligne vue supprimée ailleurs n'est pas recréée ; une ligne supprimée par la page (cascade comprise) peut l'être,
-  sur la version de la suppression (`supprimeesIci`, `MagasinEnLigne.versionSupprimee` : fiche de lecture d'un cas rouverte). Colonnes inchangées : valeur exacte du serveur (une liste vide
+  sur la version de la suppression (`supprimeesIci`, `MagasinEnLigne.versionSupprimee` : fiche de lecture d'un cas rouverte) ;
+  un import (`ExportImportRepository.importAll`, contexte `ImportEnCours`) recrée aussi une ligne supprimée lors d'une visite précédente. Colonnes inchangées : valeur exacte du serveur (une liste vide
   `null`, `""` ou `"[]"` d'une colonne `…Json` n'est pas une modification).
 - Les listes relisent sur `MagasinEnLigne.version` (« Actualiser », autre enregistrement), ainsi que la
   liste réactive des aliments (`FoodRepository.forceRefresh`, ajout d'aliments à une ration).
@@ -1046,8 +1058,11 @@ si elles divergent : après modification d'une source, lancer `./gradlew :compos
 et commiter les copies.
 Teneurs livrées, pour 100 g dans l'unité de l'enum du nutriment : acides aminés en g pour 100 g de protéines, `VITA` en UI de
 rétinol seul (µg / 0,3 ; carotène dans `BETACAR`), `ENA` sans les fibres (`CELLULOSE` = fibres totales pour FCEN et Ciqual),
-`VITB9` = folates totaux, `O6` = `AG182` + `AG204`. Un aliment changé prend une nouvelle `lastUpdateDate` et le fichier une nouvelle `version`,
-sinon les bases installées ne le reprennent pas. `ValeursAlimentsInitiauxTest` refuse une colonne qui en recopie une autre.
+`VITB9` = folates totaux, `O6` = `AG182` + `AG204`. Un aliment changé prend une `lastUpdateDate` postérieure à la précédente et le fichier une nouvelle `version`,
+sinon les bases installées ne le reprennent pas. `ValeursAlimentsInitiauxTest` refuse une colonne qui en recopie une autre,
+une vitamine hors de l'ordre de grandeur de son unité, des acides aminés pour 100 g d'aliment, une partie plus lourde que le tout.
+Une valeur inconnue s'omet : jamais 0. Corrections de la 3.3.21, valeurs suspectes et points à décider (vitamine E en mg dans les
+aliments **et** les référentiels, à changer ensemble ; sel des recettes) : `docs/VERIFICATION_FONCTIONS_ET_BASE_2026-12-23.tex`.
 
 ### Archive iOS (Xcode Cloud)
 `iosApp/ci_scripts/ci_post_clone.sh` installe Java (même version que `.github/actions/setup-build`), que la phase Gradle du

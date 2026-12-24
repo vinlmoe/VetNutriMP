@@ -8,10 +8,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -20,13 +20,14 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import fr.vetbrain.vetnutri_mp.Components.IconButtonWithTooltip
 import fr.vetbrain.vetnutri_mp.Components.IconeOuvrirReference
 import fr.vetbrain.vetnutri_mp.Components.DropdownField
 import fr.vetbrain.vetnutri_mp.Components.MultiSelectionCard
 import fr.vetbrain.vetnutri_mp.Components.NutrientSection
+import fr.vetbrain.vetnutri_mp.Components.ChampListe
 import fr.vetbrain.vetnutri_mp.Components.TopBar
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Data.LignesFiche
@@ -298,7 +299,7 @@ fun FoodEditView(
                 topBar = {
                         TopBar(
                                 title =
-                                        if (aliment.uuid.isBlank()) translate(LocalizationKeys.FoodEdit.TITLE_ADD)
+                                        if (aliment.nom.isNullOrBlank()) translate(LocalizationKeys.FoodEdit.TITLE_ADD)
                                         else translate(LocalizationKeys.FoodEdit.TITLE_EDIT),
                                 onBackClick = onNavigateBack,
                                 onSettingsClick = onNavigateToSettings
@@ -640,6 +641,7 @@ private fun GeneralInfoTab(
                                 )
 
                                 OutlinedTextField(
+                                        singleLine = true,
                                         value = nomState.value,
                                         onValueChange = { nomState.value = it },
                                         label = { Text(translate(LocalizationKeys.FoodEdit.FIELD_NAME)) },
@@ -652,6 +654,7 @@ private fun GeneralInfoTab(
                                 )
 
                                 OutlinedTextField(
+                                        singleLine = true,
                                         value = brandState.value,
                                         onValueChange = { brandState.value = it },
                                         label = { Text(translate(LocalizationKeys.FoodEdit.FIELD_BRAND)) },
@@ -664,6 +667,7 @@ private fun GeneralInfoTab(
                                 )
 
                                 OutlinedTextField(
+                                        singleLine = true,
                                         value = gammeState.value,
                                         onValueChange = { gammeState.value = it },
                                         label = { Text(translate(LocalizationKeys.FoodEdit.FIELD_GAMME)) },
@@ -715,6 +719,7 @@ private fun GeneralInfoTab(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                         OutlinedTextField(
+                                                singleLine = true,
                                                 value = priceState.value,
                                                 onValueChange = { priceState.value = it },
                                                 label = { Text(translate(LocalizationKeys.FoodEdit.FIELD_PRICE)) },
@@ -728,6 +733,7 @@ private fun GeneralInfoTab(
                                         )
 
                                         OutlinedTextField(
+                                                singleLine = true,
                                                 value = categPriceState.value,
                                                 onValueChange = { categPriceState.value = it },
                                                 label = { Text(translate(LocalizationKeys.FoodEdit.FIELD_PRICE_CATEGORY)) },
@@ -746,6 +752,7 @@ private fun GeneralInfoTab(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                         OutlinedTextField(
+                                                singleLine = true,
                                                 value = quantIntState.value,
                                                 onValueChange = { quantIntState.value = it },
                                                 label = { Text(translate(LocalizationKeys.FoodEdit.FIELD_QUANTITY)) },
@@ -767,12 +774,14 @@ private fun GeneralInfoTab(
                                 }
 
                                 Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier.fillMaxWidth().toggleable(consistentState.value, role = Role.Checkbox) { consistentState.value = it }
+                                                .padding(vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                 ) {
                                         Checkbox(
                                                 checked = consistentState.value,
-                                                onCheckedChange = { consistentState.value = it },
+                                                onCheckedChange = null,
                                                 colors =
                                                         CheckboxDefaults.colors(
                                                                 checkedColor =
@@ -784,14 +793,14 @@ private fun GeneralInfoTab(
                                 }
 
                                 Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier.fillMaxWidth().toggleable(deprecatedState.value, role = Role.Checkbox) { deprecatedState.value = it }
+                                                .padding(vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                 ) {
                                         Checkbox(
                                                 checked = deprecatedState.value,
-                                                onCheckedChange = {
-                                                        deprecatedState.value = it
-                                                },
+                                                onCheckedChange = null,
                                                 colors =
                                                         CheckboxDefaults.colors(
                                                                 checkedColor =
@@ -1006,6 +1015,7 @@ private fun NutritionInfoTab(
                         ) {
                                 Text(translate("food_edit.custom_nutrients.title"), style = MaterialTheme.typography.h6)
                                 OutlinedTextField(
+                                        singleLine = true,
                                         value = customNutrientNameState.value,
                                         onValueChange = {
                                                 customNutrientNameState.value = it
@@ -1014,37 +1024,26 @@ private fun NutritionInfoTab(
                                         label = { Text(translate("food_edit.custom_nutrients.name_label")) },
                                         modifier = Modifier.fillMaxWidth()
                                 )
-                                OutlinedTextField(
-                                        value = customNutrientUnitState.value,
-                                        onValueChange = {},
-                                        readOnly = true,
-                                        label = { Text(translate("food_edit.custom_nutrients.unit_label")) },
-                                        trailingIcon = {
-                                                IconButton(
-                                                        onClick = {
-                                                                customUnitDropdownExpanded =
-                                                                        !customUnitDropdownExpanded
-                                                        }
-                                                ) {
-                                                        Icon(
-                                                                Icons.Default.ArrowDropDown,
-                                                                contentDescription = null
-                                                        )
+                                Box {
+                                        ChampListe(
+                                                valeur = customNutrientUnitState.value,
+                                                libelle = translate("food_edit.custom_nutrients.unit_label"),
+                                                action = translate("food_edit.custom_nutrients.unit_label"),
+                                                onOuvrir = { customUnitDropdownExpanded = true },
+                                                modifier = Modifier.fillMaxWidth()
+                                        )
+                                        DropdownMenu(
+                                                expanded = customUnitDropdownExpanded,
+                                                onDismissRequest = { customUnitDropdownExpanded = false }
+                                        ) {
+                                                allowedCustomUnits.forEach { unit ->
+                                                        DropdownMenuItem(
+                                                                onClick = {
+                                                                        customNutrientUnitState.value = unit
+                                                                        customUnitDropdownExpanded = false
+                                                                }
+                                                        ) { Text(unit) }
                                                 }
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                )
-                                DropdownMenu(
-                                        expanded = customUnitDropdownExpanded,
-                                        onDismissRequest = { customUnitDropdownExpanded = false }
-                                ) {
-                                        allowedCustomUnits.forEach { unit ->
-                                                DropdownMenuItem(
-                                                        onClick = {
-                                                                customNutrientUnitState.value = unit
-                                                                customUnitDropdownExpanded = false
-                                                        }
-                                                ) { Text(unit) }
                                         }
                                 }
                                 Button(
@@ -1066,42 +1065,32 @@ private fun NutritionInfoTab(
                                         )
                                 }
                                 if (customNutrients.isNotEmpty()) {
-                                        OutlinedTextField(
-                                                value = customNutrientSelectedLabelState.value,
-                                                onValueChange = {},
-                                                readOnly = true,
-                                                label = { Text(translate("food_edit.custom_nutrients.select_existing")) },
-                                                trailingIcon = {
-                                                        IconButton(
-                                                                onClick = {
-                                                                        customDropdownExpanded = !customDropdownExpanded
+                                        Box {
+                                                ChampListe(
+                                                        valeur = customNutrientSelectedLabelState.value,
+                                                        libelle = translate("food_edit.custom_nutrients.select_existing"),
+                                                        action = translate("food_edit.custom_nutrients.select_existing"),
+                                                        onOuvrir = { customDropdownExpanded = true },
+                                                        modifier = Modifier.fillMaxWidth()
+                                                )
+                                                DropdownMenu(
+                                                        expanded = customDropdownExpanded,
+                                                        onDismissRequest = { customDropdownExpanded = false }
+                                                ) {
+                                                        customNutrients.forEach { nutrient ->
+                                                                DropdownMenuItem(
+                                                                        onClick = {
+                                                                                customNutrientSelectedLabelState.value =
+                                                                                        nutrient.nameToString()
+                                                                                customNutrientNameState.value =
+                                                                                        nutrient.nameToString()
+                                                                                customNutrientUnitState.value =
+                                                                                        nutrient.unite
+                                                                                customDropdownExpanded = false
+                                                                        }
+                                                                ) {
+                                                                        Text("${nutrient.nameToString()} (${nutrient.unite})")
                                                                 }
-                                                        ) {
-                                                                Icon(
-                                                                        Icons.Default.ArrowDropDown,
-                                                                        contentDescription = null
-                                                                )
-                                                        }
-                                                },
-                                                modifier = Modifier.fillMaxWidth()
-                                        )
-                                        DropdownMenu(
-                                                expanded = customDropdownExpanded,
-                                                onDismissRequest = { customDropdownExpanded = false }
-                                        ) {
-                                                customNutrients.forEach { nutrient ->
-                                                        DropdownMenuItem(
-                                                                onClick = {
-                                                                        customNutrientSelectedLabelState.value =
-                                                                                nutrient.nameToString()
-                                                                        customNutrientNameState.value =
-                                                                                nutrient.nameToString()
-                                                                        customNutrientUnitState.value =
-                                                                                nutrient.unite
-                                                                        customDropdownExpanded = false
-                                                                }
-                                                        ) {
-                                                                Text("${nutrient.nameToString()} (${nutrient.unite})")
                                                         }
                                                 }
                                         }
@@ -1222,23 +1211,11 @@ fun FoodTypeDropdown(
         var expanded by remember { mutableStateOf(false) }
 
         Box(modifier = modifier) {
-                OutlinedTextField(
-                        value = selectedFoodType?.translateEnum() ?: translate(LocalizationKeys.FoodEdit.HINT_SELECT_TYPE),
-                        onValueChange = {},
-                        readOnly = true,
-                        trailingIcon = {
-                                IconButtonWithTooltip(
-                                        onClick = { expanded = !expanded },
-                                        imageVector = Icons.Default.ArrowDropDown,
-                                        contentDescription = null,
-                                         tooltip = translate(LocalizationKeys.FoodEdit.HINT_SELECT_TYPE)
-                                )
-                        },
-                        colors =
-                                TextFieldDefaults.outlinedTextFieldColors(
-                                        focusedBorderColor = VetNutriColors.Primary,
-                                        unfocusedBorderColor = Color.Gray
-                                ),
+                ChampListe(
+                        valeur = selectedFoodType?.translateEnum().orEmpty(),
+                        libelle = translate(LocalizationKeys.FoodEdit.HINT_SELECT_TYPE),
+                        action = translate(LocalizationKeys.FoodEdit.HINT_SELECT_TYPE),
+                        onOuvrir = { expanded = true },
                         modifier = Modifier.fillMaxWidth()
                 )
 
@@ -1274,23 +1251,11 @@ fun FoodGroupDropdown(
         var expanded by remember { mutableStateOf(false) }
 
         Box(modifier = modifier) {
-                OutlinedTextField(
-                        value = selectedFoodGroup?.translateEnum() ?: translate(LocalizationKeys.FoodEdit.HINT_SELECT_GROUP),
-                        onValueChange = {},
-                        readOnly = true,
-                        trailingIcon = {
-                                IconButtonWithTooltip(
-                                        onClick = { expanded = !expanded },
-                                        imageVector = Icons.Default.ArrowDropDown,
-                                        contentDescription = null,
-                                         tooltip = translate(LocalizationKeys.FoodEdit.HINT_SELECT_GROUP)
-                                )
-                        },
-                        colors =
-                                TextFieldDefaults.outlinedTextFieldColors(
-                                        focusedBorderColor = VetNutriColors.Primary,
-                                        unfocusedBorderColor = Color.Gray
-                                ),
+                ChampListe(
+                        valeur = selectedFoodGroup?.translateEnum().orEmpty(),
+                        libelle = translate(LocalizationKeys.FoodEdit.HINT_SELECT_GROUP),
+                        action = translate(LocalizationKeys.FoodEdit.HINT_SELECT_GROUP),
+                        onOuvrir = { expanded = true },
                         modifier = Modifier.fillMaxWidth()
                 )
 
@@ -1326,24 +1291,11 @@ private fun ContDropdown(
         var expanded by remember { mutableStateOf(false) }
 
         Box(modifier = modifier) {
-                OutlinedTextField(
-                        value = selectedCont?.translateEnum() ?: translate(LocalizationKeys.FoodEdit.HINT_SELECT_CONT),
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text(translate(LocalizationKeys.FoodEdit.FIELD_CONT)) },
-                        trailingIcon = {
-                                IconButtonWithTooltip(
-                                        onClick = { expanded = !expanded },
-                                        imageVector = Icons.Default.ArrowDropDown,
-                                        contentDescription = null,
-                                         tooltip = translate(LocalizationKeys.FoodEdit.HINT_SELECT_CONT)
-                                )
-                        },
-                        colors =
-                                TextFieldDefaults.outlinedTextFieldColors(
-                                        focusedBorderColor = VetNutriColors.Primary,
-                                        unfocusedBorderColor = Color.Gray
-                                ),
+                ChampListe(
+                        valeur = selectedCont?.translateEnum().orEmpty(),
+                        libelle = translate(LocalizationKeys.FoodEdit.FIELD_CONT),
+                        action = translate(LocalizationKeys.FoodEdit.HINT_SELECT_CONT),
+                        onOuvrir = { expanded = true },
                         modifier = Modifier.fillMaxWidth()
                 )
 

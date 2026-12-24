@@ -27,6 +27,9 @@ class DatabaseBiblioRefRepository(private val biblioRefDao: BiblioRefDao) : Bibl
     private val _biblioRefs = MutableStateFlow<List<BiblioRef>>(emptyList())
     private val writeMutex = Mutex()
 
+    // Une lecture à la fois : une lecture plus ancienne ne remplace pas une plus récente
+    private val lecture = Mutex()
+
     // Portée de vie de l'application : le repository est un singleton d'AppContainer.
     private val scope = CoroutineScope(SupervisorJob() + AppDispatchers.IO)
 
@@ -37,7 +40,7 @@ class DatabaseBiblioRefRepository(private val biblioRefDao: BiblioRefDao) : Bibl
         scope.launch { refreshFromDatabase() }
     }
 
-    private suspend fun refreshFromDatabase() {
+    private suspend fun refreshFromDatabase(): Unit = lecture.withLock {
         try {
             // Récupérer toutes les références de la base de données
             val allRefs = biblioRefDao.getAllBiblioRefs()
@@ -65,26 +68,11 @@ class DatabaseBiblioRefRepository(private val biblioRefDao: BiblioRefDao) : Bibl
      * Récupère toutes les références bibliographiques.
      * @return Un flux contenant la liste des références.
      */
-    override fun getAllBiblioRefs(): Flow<List<BiblioRef>> {
-
-        return flow {
-            // Émettre d'abord les données en cache
-            emit(_biblioRefs.value)
-
-            try {
-                // Charger les données de la base de données
-                val dbRefs =
-                        withContext(AppDispatchers.IO) {
-                            val entities = biblioRefDao.getAllBiblioRefs()
-                            entities.map { it.toDomain() }
-                        }
-
-
-                // Mettre à jour le cache et émettre les nouvelles données
-                _biblioRefs.value = dbRefs
-                emit(dbRefs)
-            } catch (e: Exception) { e.rethrowIfCancellation(); AppLog.d("BiblioRefRepository", "Exception ignorée : ${e.message}") }
-        }
+    // Le cache ne sert qu'en secours : le donner d'abord ferait d'un `first()` une bibliographie vide
+    // (export, import) tant que la première lecture n'est pas finie.
+    override fun getAllBiblioRefs(): Flow<List<BiblioRef>> = flow {
+        withContext(AppDispatchers.IO) { refreshFromDatabase() }
+        emit(_biblioRefs.value)
     }
 
     override suspend fun insertBiblioRef(biblioRef: BiblioRef) {
