@@ -40,7 +40,7 @@ contiennent 100~g de sel}.
 
 \begin{longtable}{L{6cm}L{9cm}}
 \toprule Ensemble & Résultat \\ \midrule \endhead
-Applications (desktop, moteur commun) & 1\,335 tests ; deux échecs attendus sur le poste de contrôle, où les
+Applications (desktop, moteur commun) & 1\,337 tests ; deux échecs attendus sur le poste de contrôle, où les
   clés du partage jsonbin manquent \\
 Android & 962 tests, mêmes deux échecs \\
 Serveur PHP & 500 tests, 8\,388 vérifications \\
@@ -72,7 +72,10 @@ Version web dans un navigateur, avec un vrai serveur et trois comptes (administr
 
 \begin{enumerate}
   \item \textbf{Cas envoyés pour avis} : l'écran s'arrêtait, sur le site comme dans les applications, dès
-    qu'un cas de la liste n'avait aucune pastille à montrer (cas déjà lu, sans rien de nouveau).
+    qu'un cas de la liste n'avait aucune pastille à montrer (cas déjà lu, sans rien de nouveau). Sur le site, un cas
+    déjà lu ne se rouvrait plus après un rechargement de la page.
+  \item \textbf{Animal supprimé puis réimporté} lors d'une visite suivante du site : l'import ne rendait rien, sans
+    message. Il rend maintenant la fiche entière.
   \item \textbf{Import sur le site d'un fichier venu d'un autre compte} : refusé par le serveur, chaque
         identifiant appartenant à l'espace qui l'a créé. Il est repris sous de nouveaux identifiants ; le même
         fichier réimporté met la même fiche à jour.
@@ -87,7 +90,9 @@ Version web dans un navigateur, avec un vrai serveur et trois comptes (administr
         application installée suit de même la langue du système à sa première ouverture (français, anglais, chinois).
   \item Listes de choix (espèce, sexe, type et groupe d'un aliment, référence d'une équation) : seule la flèche
     les ouvrait. Nouvel aliment : l'écran s'intitulait \og Modifier l'aliment\fg{}.
-  \item Boutons ronds : le texte est maintenant cliquable.
+  \item Champs d'une seule valeur (nutriments d'un aliment, noms, coefficients, recherches) : la touche Tab ajoutait un
+    espace dans le texte ; elle passe au champ suivant.
+  \item Boutons ronds et cases à cocher : le texte est maintenant cliquable.
   \item Alertes de l'analyse : \og inférieur au minimum\fg{} et \og inférieur à l'optimum minimum\fg{} se
         distinguent (de même pour les maximums).
   \item Comptes rendus : l'espèce s'écrit dans la langue choisie, et la ponctuation est corrigée.
@@ -134,6 +139,7 @@ Valine et tyrosine à 0 alors que la source ne les donne pas & 1\,795 & FCEN \\
 Acide oléique mille fois trop haut & 1 & FCEN, fromage fondu à tartiner \\
 Cendres calculées par différence au lieu de la mesure (écart de plus de 1~g pour 220) & 718 & Ciqual \\
 Nom de groupe mal orthographié & 534 & FCEN, \og Agneau\fg{}, \og prêts-à-manger\fg{} \\
+Accents abîmés dans le nom ou les ingrédients & 50 & aliments industriels \\
 \bottomrule
 \end{longtable}
 

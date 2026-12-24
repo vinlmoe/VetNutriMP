@@ -958,7 +958,8 @@ compilé en wasmJs : `compileTestKotlinWasmJs`).
   consultations (avec rations) **nouvelles** de l'agrégat ; les consultations connues s'enregistrent par
   `ConsultationRepositoryEnLigne`. Une ligne jamais lue par la page (ajoutée ailleurs) n'est pas supprimée,
   une ligne vue supprimée ailleurs n'est pas recréée ; une ligne supprimée par la page (cascade comprise) peut l'être,
-  sur la version de la suppression (`supprimeesIci`, `MagasinEnLigne.versionSupprimee` : fiche de lecture d'un cas rouverte). Colonnes inchangées : valeur exacte du serveur (une liste vide
+  sur la version de la suppression (`supprimeesIci`, `MagasinEnLigne.versionSupprimee` : fiche de lecture d'un cas rouverte) ;
+  un import (`ExportImportRepository.importAll`, contexte `ImportEnCours`) recrée aussi une ligne supprimée lors d'une visite précédente. Colonnes inchangées : valeur exacte du serveur (une liste vide
   `null`, `""` ou `"[]"` d'une colonne `…Json` n'est pas une modification).
 - Les listes relisent sur `MagasinEnLigne.version` (« Actualiser », autre enregistrement), ainsi que la
   liste réactive des aliments (`FoodRepository.forceRefresh`, ajout d'aliments à une ration).

@@ -567,6 +567,7 @@ fun RationsView(
                         text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedTextField(
+                                                singleLine = true,
                                                 value = newRecipeName,
                                                 onValueChange = { newRecipeName = it },
                                                 label = { Text(translate(RationKeys.RECIPE_NAME)) },

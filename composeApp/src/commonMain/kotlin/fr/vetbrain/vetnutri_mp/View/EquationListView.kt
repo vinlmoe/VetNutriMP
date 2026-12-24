@@ -87,6 +87,7 @@ fun EquationListView(
         Column(modifier = Modifier.fillMaxSize().padding(paddingValues).padding(16.dp)) {
             // Barre de recherche
             OutlinedTextField(
+                    singleLine = true,
                     value = searchQuery.value,
                     onValueChange = { searchQuery.value = it },
                     label = { Text(translate("auto.view.equationlistview.rechercher_une_equation")) },

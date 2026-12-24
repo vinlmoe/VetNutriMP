@@ -202,6 +202,7 @@ private fun EquationEditTab(
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         // Nom de l'équation
         OutlinedTextField(
+                singleLine = true,
                 value = currentEquation.name,
                 onValueChange = { viewModel.updateName(it) },
                 label = { Text(translate("auto.view.equationeditview.nom_de_l_equation")) },

@@ -85,6 +85,7 @@ fun <T> AutocompleteTextField(
 
         Column(modifier = modifier) {
                 OutlinedTextField(
+                        singleLine = true,
                         value = value,
                         onValueChange = { newValue ->
                                 onValueChange(newValue)

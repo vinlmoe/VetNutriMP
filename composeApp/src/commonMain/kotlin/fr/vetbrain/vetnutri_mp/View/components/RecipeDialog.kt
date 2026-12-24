@@ -193,6 +193,7 @@ fun RecipeDialog(
                 title = { Text(translate("recipe.createNew")) },
                 text = {
                     OutlinedTextField(
+                            singleLine = true,
                             value = newName,
                             onValueChange = { newName = it },
                             label = { Text(translate(LocalizationKeys.Recipe.NAME_LABEL)) }

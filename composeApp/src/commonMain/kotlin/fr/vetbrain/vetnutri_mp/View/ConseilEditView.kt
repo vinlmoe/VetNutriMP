@@ -129,6 +129,7 @@ fun ConseilEditView(
 
                         // Titre
                         OutlinedTextField(
+                                singleLine = true,
                                 value = conseilTitle,
                                 onValueChange = { conseilTitle = it },
                                 label = { Text(translate("conseil.edit.conseilTitleLabel")) },

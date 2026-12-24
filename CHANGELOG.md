@@ -10,11 +10,14 @@ valeurs corrigées et points à décider : `docs/VERIFICATION_FONCTIONS_ET_BASE_
 
 ### Corrigé
 
-- **Cas envoyés pour avis** : l'écran s'arrêtait dès qu'un cas de la liste n'avait aucune pastille (déjà lu, rien de nouveau).
+- **Cas envoyés pour avis** : l'écran s'arrêtait dès qu'un cas de la liste n'avait aucune pastille (déjà lu, rien de nouveau). Sur le
+  site, un cas déjà lu ne se rouvrait plus après un rechargement de la page (« la copie est introuvable »).
+- Version web : un animal supprimé puis réimporté depuis son fichier lors d'une visite suivante ne revenait pas, sans message.
 - Base d'aliments : près de 300 aliments industriels avaient des valeurs dans une autre unité que celle du champ. Biotine
   (155 : Hill's, Pro Plan, La Normandise), vitamine B12 (43), acides aminés donnés pour 100 g d'aliment au lieu de 100 g de
   protéines (120, surtout Royal Canin), carnitine (26), choline, folates, taurine. Cinq aliments ont perdu une valeur impossible
-  (potassium supérieur aux cendres, oméga supérieurs aux lipides, amidon supérieur à la matière sèche).
+  (potassium supérieur aux cendres, oméga supérieurs aux lipides, amidon supérieur à la matière sèche). Accents abîmés de
+  50 noms et listes d'ingrédients.
 - Ciqual : cendres mesurées de la table 2020 pour 718 aliments, au lieu d'un calcul par différence. FCEN : valine et tyrosine
   inconnues ne sont plus comptées nulles (1 795 aliments), acide oléique d'un fromage fondu, noms de deux groupes.
 - Référentiels : deux publications inventées, livrées par erreur, retirées ; sept seuils de cellulose les citaient.
@@ -27,6 +30,8 @@ valeurs corrigées et points à décider : `docs/VERIFICATION_FONCTIONS_ET_BASE_
 - Langue du navigateur gardée après la connexion ; première ouverture d'une application installée dans la langue du système
   (français, anglais ou chinois).
 - Listes de choix (espèce, sexe, type et groupe d'un aliment, référence d'une équation) ouvertes par tout le champ, libellés des boutons ronds cliquables.
+- Champs d'une seule valeur (nutriments d'un aliment, noms, coefficients, recherches) : Tab passe au champ suivant au lieu d'ajouter
+  un espace dans le texte. Listes à cocher : le nom coche aussi la case.
 - Création d'un aliment : le titre de l'écran dit « Ajouter un aliment ».
 - Alertes de l'analyse : « minimum » et « optimum minimum » se distinguent. Comptes rendus : espèce dans la langue choisie.
   Nombre de rations actuelles et proposées, catégorie des conseils de l'ordonnance.

@@ -443,6 +443,7 @@ fun MultiNutrientAdjustmentView(
                         ) {
                                 Column(modifier = Modifier.padding(AppSizes.paddingMedium)) {
                                         OutlinedTextField(
+                                                singleLine = true,
                                                 value = pourcentageEnergieCompletsText,
                                                 onValueChange = { pourcentageEnergieCompletsText = it },
                                                 label = { Text(translate(LocalizationKeys.AnalNut.ENERGY_SHARE_COMPLETE_FOOD_LABEL)) },

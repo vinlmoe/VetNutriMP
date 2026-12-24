@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
@@ -19,6 +20,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.vetbrain.vetnutri_mp.Components.IconeOuvrirReference
@@ -639,6 +641,7 @@ private fun GeneralInfoTab(
                                 )
 
                                 OutlinedTextField(
+                                        singleLine = true,
                                         value = nomState.value,
                                         onValueChange = { nomState.value = it },
                                         label = { Text(translate(LocalizationKeys.FoodEdit.FIELD_NAME)) },
@@ -651,6 +654,7 @@ private fun GeneralInfoTab(
                                 )
 
                                 OutlinedTextField(
+                                        singleLine = true,
                                         value = brandState.value,
                                         onValueChange = { brandState.value = it },
                                         label = { Text(translate(LocalizationKeys.FoodEdit.FIELD_BRAND)) },
@@ -663,6 +667,7 @@ private fun GeneralInfoTab(
                                 )
 
                                 OutlinedTextField(
+                                        singleLine = true,
                                         value = gammeState.value,
                                         onValueChange = { gammeState.value = it },
                                         label = { Text(translate(LocalizationKeys.FoodEdit.FIELD_GAMME)) },
@@ -714,6 +719,7 @@ private fun GeneralInfoTab(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                         OutlinedTextField(
+                                                singleLine = true,
                                                 value = priceState.value,
                                                 onValueChange = { priceState.value = it },
                                                 label = { Text(translate(LocalizationKeys.FoodEdit.FIELD_PRICE)) },
@@ -727,6 +733,7 @@ private fun GeneralInfoTab(
                                         )
 
                                         OutlinedTextField(
+                                                singleLine = true,
                                                 value = categPriceState.value,
                                                 onValueChange = { categPriceState.value = it },
                                                 label = { Text(translate(LocalizationKeys.FoodEdit.FIELD_PRICE_CATEGORY)) },
@@ -745,6 +752,7 @@ private fun GeneralInfoTab(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                         OutlinedTextField(
+                                                singleLine = true,
                                                 value = quantIntState.value,
                                                 onValueChange = { quantIntState.value = it },
                                                 label = { Text(translate(LocalizationKeys.FoodEdit.FIELD_QUANTITY)) },
@@ -766,12 +774,14 @@ private fun GeneralInfoTab(
                                 }
 
                                 Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier.fillMaxWidth().toggleable(consistentState.value, role = Role.Checkbox) { consistentState.value = it }
+                                                .padding(vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                 ) {
                                         Checkbox(
                                                 checked = consistentState.value,
-                                                onCheckedChange = { consistentState.value = it },
+                                                onCheckedChange = null,
                                                 colors =
                                                         CheckboxDefaults.colors(
                                                                 checkedColor =
@@ -783,14 +793,14 @@ private fun GeneralInfoTab(
                                 }
 
                                 Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier.fillMaxWidth().toggleable(deprecatedState.value, role = Role.Checkbox) { deprecatedState.value = it }
+                                                .padding(vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                 ) {
                                         Checkbox(
                                                 checked = deprecatedState.value,
-                                                onCheckedChange = {
-                                                        deprecatedState.value = it
-                                                },
+                                                onCheckedChange = null,
                                                 colors =
                                                         CheckboxDefaults.colors(
                                                                 checkedColor =
@@ -1005,6 +1015,7 @@ private fun NutritionInfoTab(
                         ) {
                                 Text(translate("food_edit.custom_nutrients.title"), style = MaterialTheme.typography.h6)
                                 OutlinedTextField(
+                                        singleLine = true,
                                         value = customNutrientNameState.value,
                                         onValueChange = {
                                                 customNutrientNameState.value = it

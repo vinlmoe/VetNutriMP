@@ -81,6 +81,7 @@ fun BiblioRefListView(
         ) {
             // Barre de recherche
             OutlinedTextField(
+                    singleLine = true,
                     value = searchQuery.value,
                     onValueChange = { searchQuery.value = it },
                     label = { Text(translate("biblioRef.list.searchLabel")) },

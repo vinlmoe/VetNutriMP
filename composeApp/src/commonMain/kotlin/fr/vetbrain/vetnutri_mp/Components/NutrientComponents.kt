@@ -227,6 +227,7 @@ private fun NutrientRow(
                 Text(text = nomAffiche, modifier = Modifier.weight(1f))
 
                 OutlinedTextField(
+                        singleLine = true,
                         value = valeur,
                         onValueChange = onValueChange,
                         modifier = Modifier.width(120.dp),
