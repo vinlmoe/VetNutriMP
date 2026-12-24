@@ -13,7 +13,7 @@
 
 \title{VetNutriMP --- Fabrication d'un aliment complet}
 \author{Fabrication d'un aliment, application Compose (\code{composeApp/})}
-\date{23 décembre 2026}
+\date{24 décembre 2026}
 
 \begin{document}
 \maketitle
@@ -195,7 +195,7 @@ s'évapore et prend sa chaleur au produit. Pour une humidité qui passe de $h_1$
   T_2 = \min\left(100,\; T_1 - \frac{h_1 - h_2}{100 - h_2}\,\frac{L_v}{c_p}\right), \qquad L_v = 2257~\text{kJ/kg}.
 \]
 De 25 à 20~\%, le produit passe de 130 à 72~\textdegree C environ : c'est la température d'entrée au séchoir. Elle valait
-130~\textdegree C avant cette version, et le séchage détruisait 21~\% de la vitamine~A au lieu de 8~\%. L'évaporation
+130~\textdegree C dans les premières versions, et le séchage détruisait deux à trois fois plus de vitamine~A. L'évaporation
 s'arrête à 40~\textdegree C : un mélange riche en viande fraîche, à 44~\% d'eau, ne descend qu'à 36~\% environ. Un avis le
 dit, et le séchoir retire le reste.
 
@@ -274,7 +274,7 @@ non~$z$, la conversion est $z = \ln(10)\,R\,T^2 / E_a$.
 Nutriment & $D$ (min) & $T_\mathrm{ref}$ (\textdegree C) & $z$ (\textdegree C) & Extrusion & Pressage & Fiabilité \\
 \midrule
 Thiamine (B1)            & 165  & 121,1 & 26   & 30 & 20 & mesurée \\
-Vitamine A, rétinol      & 40   & 122   & 23   & 40 & 8  & mesurée \\
+Vitamine A, rétinol      & 70   & 121   & 23   & 40 & 8  & mesurée \\
 Vitamine C               & 246  & 121,1 & 17,3 & 50 & 0  & mesurée \\
 Riboflavine (B2)         & 540  & 120   & 34   & 10 & 0  & mesurée \\
 Acide pantothénique (B5) & 2340 & 121,1 & 24,5 & 10 & 0  & mesurée \\
@@ -288,6 +288,12 @@ Lysine (inactive)        & 800  & 121,1 & 21   & 0  & 0  & sans source \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+Le $D$ de la vitamine~A vient de six laits, natifs ou enrichis, avec ou sans fer, gardés 15~min à 121~\textdegree C (Sachdeva
+et al., 2021) : 206 des 325~UI/L restent dans le lait natif, 2261 des 2838 dans le lait enrichi. Les six $D$ vont de 42 à
+152~min ; 70~min est leur moyenne géométrique. Une purée de foie de bœuf donne 40~min à 122~\textdegree C, valeur retenue
+avant cette version. L'essai sur le lait surestime plutôt la perte due au seul palier : porter le lait à 100~\textdegree C, sans
+l'y garder, détruit déjà 20 à 47~\% de la vitamine.
 
 Un tiret : aucune perte à la chaleur seule n'est comptée. Pour l'acide folique et la vitamine~B12, deux essais de la même
 équipe se contredisent en conserve : aucune perte dosée dans six emballages (2023), plus de 90~\% et de 50~\% d'après un
@@ -342,6 +348,7 @@ D3         & 0,014 & 0,41 & Mooney ; à 50~\textdegree C, sans la dernière vale
 E          & 0,0008 & 0,015 & 50~\textdegree C : Mooney ; 20~\textdegree C : aucune perte mesurable, vitesse vingt fois plus faible supposée \\
 B9         & 0,007 & 0,14 & Idem, sans une valeur double de la première \\
 B1         & 0,004 & 0,46 & 20~\textdegree C : DiSabatino et al. (2021), 95~\% à 12~mois ; 50~\textdegree C : Mooney \\
+B1, aliment humide & 0,033 & 0,80 & 20~\textdegree C : Dainton et al. (2022), boîtes pour chat, 82~\% à 6~mois ; 50~\textdegree C : énergie d'activation en solution \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -349,7 +356,21 @@ B1         & 0,004 & 0,46 & 20~\textdegree C : DiSabatino et al. (2021), 95~\% �
 Le rapport de vingt est celui trouvé pour les vitamines A et~D (17 et 29). Sous 20~\textdegree C, la vitesse ne diminue plus :
 le seul essai au froid ($-20$~\textdegree C, thiamine) n'y a trouvé aucun gain. Les autres vitamines sont supposées stables, faute
 de mesure ; un avis les nomme. Le mémoire se contredit sur les conditions exactes de stockage (50~\textdegree C et 75~\%
-d'humidité relative, ou 55~\textdegree C). Pour un aliment humide, ces vitesses ne sont qu'une indication, et un avis le dit.
+d'humidité relative, ou 55~\textdegree C).
+
+\subsection{Thiamine d'un aliment humide}
+
+Au-dessus de 20~\% d'humidité, la thiamine suit sa propre vitesse. Dainton et al. (2022) ont gardé huit recettes en boîte
+pour chat six mois dans un entrepôt, sans réglage de la température. La recette dont la thiamine vient du seul prémélange en perd
+17,8~\%, soit $k = 0{,}033$ par mois ; celles qui contiennent de la levure la gardent mieux. La vitesse à 50~\textdegree C suit une
+énergie d'activation de 20~kcal/mol, prise entre les 18 et 21 mesurées en solution à pH~6 (Voelker et al., 2021). Elle est
+24~fois plus forte qu'à 20~\textdegree C.
+
+Il reste ainsi 82~\% de la thiamine à 6~mois, 67~\% à 12~mois et 45~\% à 24~mois à 20~\textdegree C, contre 98, 95 et 91~\% avec la
+vitesse des croquettes. C'est un choix prudent, sur une preuve mince : au-delà de six mois, la courbe est une
+extrapolation, et une revue (Kritikos et al., 2017) cite un essai de 18~mois sans aucune perte en boîte, dont l'original
+n'est plus accessible. Les autres vitamines d'un aliment humide gardent la vitesse des croquettes, à titre d'indication ; un
+avis le dit.
 
 \subsection{Activité de l'eau}
 
@@ -435,7 +456,7 @@ elle ne s'appuie plus que sur la référence que l'utilisateur cite dans la bibl
 publications utilisées se copient dans cette bibliographie, se citent dans la fiche de l'aliment créé et figurent dans
 la fiche exportée (CSV).
 
-Neuf publications ont été lues en texte intégral (I). Les autres valeurs viennent du résumé (R), d'un extrait ou d'un
+Douze publications ont été lues en texte intégral (I). Les autres valeurs viennent du résumé (R), d'un extrait ou d'un
 tableau (E), ou d'un autre texte qui les cite (C) ; dans ce dernier cas l'original reste à vérifier. Une donnée
 bibliographique introuvable est laissée vide.
 
@@ -452,8 +473,9 @@ Thiamine : comparaison & Pour vérification : 26 à 36 \% de la thiamine perdue 
 Thiamine : comparaison & Pour vérification : 66 \% de la thiamine perdue en moyenne (46 à 83 \% selon la recette) dans des boîtes de 156 g stérilisées bien plus longtemps, 63 min à 123 \textdegree C. La recette compte donc autant que la chaleur. & I & Dainton A. N., Miller M. F., White B., Lambrakis L., Aldrich C. G. (2022). \emph{Composition and thermal processing evaluation of yeast ingredients as thiamin sources compared to a standard vitamin premix for canned cat food}. PLoS ONE, 17(8), e0271600. \href{https://doi.org/10.1371/journal.pone.0271600}{doi:10.1371/journal.pone.0271600} \\[2pt]
 Thiamine : extrusion & Revue sur l'aliment sec extrudé : environ 70 \% de la thiamine conservée au mieux en moyenne, avec de grands écarts entre études. Un essai plus récent (Yang, 2020) n'en perd que 5 à 22 \%. & E & Morin P., Gorman A., Lambrakis L. (2021). \emph{A literature review on vitamin retention during the extrusion of dry pet food}. Animal Feed Science and Technology. \href{https://doi.org/10.1016/j.anifeedsci.2021.114975}{doi:10.1016/j.anifeedsci.2021.114975} \\[2pt]
 Thiamine : pressage & Aliment granulé à 65 ou 85 \textdegree C : 20 \% de la thiamine non enrobée perdue en moyenne. & I & Yang P., Wang H., Zhu M., Ma Y. (2020). \emph{Evaluation of extrusion temperatures, pelleting parameters, and vitamin forms on vitamin stability in feed}. Animals, 10(5), 894. \href{https://doi.org/10.3390/ani10050894}{doi:10.3390/ani10050894} \\[2pt]
-Vitamine A : $D$ & Purée de foie de bœuf, 103 à 127 \textdegree C : constante de vitesse de 17,9 à 162,3~$\times 10^{-5}$ par seconde, premier ordre. & R & Wilkinson S. A., Earle M. D., Cleland A. C. (1981). \emph{Kinetics of vitamin A degradation in beef liver puree on heat processing}. Journal of Food Science, 46(1), 32. \href{https://doi.org/10.1111/j.1365-2621.1981.tb14523.x}{doi:10.1111/j.1365-2621.1981.tb14523.x} \\[2pt]
-Vitamine A : $D$, $z$ & Tableau de synthèse, purée de foie de bœuf : D 2 400 s (40 min) à 122 \textdegree C et z 23 \textdegree C. Le calcul en tire 60 à 90 \% de perte en boîte : aucune mesure en conserve n'a été trouvée pour le vérifier. & E & Awuah G. B., Ramaswamy H. S., Economides A. (2007). \emph{Thermal processing and quality: principles and overview}. Chemical Engineering and Processing, 46(6), 584-602. \href{https://doi.org/10.1016/j.cep.2006.08.004}{doi:10.1016/j.cep.2006.08.004} \\[2pt]
+Vitamine A : $D$ & Six laits gardés 15 min à 121 \textdegree C : 20 à 56 \% de la vitamine A perdus, 40 \% en moyenne, soit D de 42 à 152 min ; plus avec du fer ajouté. Valeur retenue : 70 min. Une bonne part est déjà perdue à l'ébullition. & I & Sachdeva B., Kaushik R., Arora S., Khan A. (2021). \emph{Effect of processing conditions on the stability of native vitamin A and fortified retinol acetate in milk}. International Journal for Vitamin and Nutrition Research, 91(1-2), 133-142. \href{https://doi.org/10.1024/0300-9831/a000617}{doi:10.1024/0300-9831/a000617} \\[2pt]
+Vitamine A : comparaison & Purée de foie de bœuf, 103 à 127 \textdegree C : constante de vitesse de 17,9 à 162,3~$\times 10^{-5}$ par seconde, premier ordre. & R & Wilkinson S. A., Earle M. D., Cleland A. C. (1981). \emph{Kinetics of vitamin A degradation in beef liver puree on heat processing}. Journal of Food Science, 46(1), 32. \href{https://doi.org/10.1111/j.1365-2621.1981.tb14523.x}{doi:10.1111/j.1365-2621.1981.tb14523.x} \\[2pt]
+Vitamine A : $z$ & Tableau de synthèse, purée de foie de bœuf : z 23 \textdegree C, valeur retenue. D y est de 2 400 s (40 min) à 122 \textdegree C : la vitamine A s'y détruit plus vite que dans le lait. & E & Awuah G. B., Ramaswamy H. S., Economides A. (2007). \emph{Thermal processing and quality: principles and overview}. Chemical Engineering and Processing, 46(6), 584-602. \href{https://doi.org/10.1016/j.cep.2006.08.004}{doi:10.1016/j.cep.2006.08.004} \\[2pt]
 Vitamine A : extrusion & Aliments secs extrudés pour chien : 20 à 65 \% de la vitamine A perdue selon la température. Valeur retenue : 40 \%. & E & Tran Q. D., Hendriks, van der Poel (2008). \emph{Effects of extrusion processing on nutrients in dry pet food}. Journal of the Science of Food and Agriculture, 88(9), 1487-1493. \href{https://doi.org/10.1002/jsfa.3247}{doi:10.1002/jsfa.3247} \\[2pt]
 Vitamine A : extrusion & Usine d'aliment pour chien : 26 \% de la vitamine A perdue après le préconditionnement, 34 \% en tout après extrusion et séchage. & I & Galli G. M., Andretta I., Martinez N., Wernick B., Shastak Y., Gordillo A., Gobi J. (2024). \emph{Stability of vitamin A at critical points in pet-feed manufacturing and during premix storage}. Frontiers in Veterinary Science, 11, 1309754. \href{https://doi.org/10.3389/fvets.2024.1309754}{doi:10.3389/fvets.2024.1309754} \\[2pt]
 Vitamine A : pressage & Aliment granulé à 65 ou 85 \textdegree C : 8 \% de la vitamine A non enrobée perdue en moyenne. Le même essai en perd 54 à 69 \% à l'extrusion, bien plus qu'en usine. & I & Yang P., Wang H., Zhu M., Ma Y. (2020). \emph{Evaluation of extrusion temperatures, pelleting parameters, and vitamin forms on vitamin stability in feed}. Animals, 10(5), 894. \href{https://doi.org/10.3390/ani10050894}{doi:10.3390/ani10050894} \\[2pt]
@@ -488,6 +510,9 @@ $P_{70}$ repère & Équivalent de 2 min à 70 \textdegree C, z 7,5 \textdegree C
 Congélation & Équation vérifiée par son auteur sur 283 temps mesurés : écart moyen de $-0{,}1$ \%, écart type de 7,1 \%. & I & Pham Q. T. (1986). \emph{Simplified equation for predicting the freezing time of foodstuffs}. Journal of Food Technology, 21(2), 209-219. \href{https://doi.org/10.1111/j.1365-2621.1986.tb00442.x}{doi:10.1111/j.1365-2621.1986.tb00442.x} \\[2pt]
 Conservation & Croquettes enrichies, 24 mois à 20 \textdegree C et 24 semaines à 50 \textdegree C (section~\ref{sec:conservation}). & I & Mooney A. (2016), ci-dessus \\[2pt]
 Conservation : thiamine & Douze croquettes pour chat : environ 95 \% retrouvés après 12 mois, à 24 \textdegree C comme à $-20$ \textdegree C. & I & DiSabatino B., Parr J. M., Kritikos G., Monteith G., Verbrugghe A. (2021). \emph{In extruded feline diets, thiamine degraded at a similar rate when stored at $-20$\textdegree C, compared to room temperature}. The Canadian Veterinary Journal, 62(4), 374-378. \href{https://pmc.ncbi.nlm.nih.gov/articles/PMC7953928/}{lien} \\[2pt]
+Conservation : thiamine, aliment humide & Boîtes pour chat gardées 6 mois en entrepôt, sans réglage de la température : 17,8 \% de la thiamine perdus quand elle vient du seul prémélange. & I & Dainton A. N., White B., Lambrakis L., Aldrich C. G. (2022). \emph{Impacts of vitamin premix and/or yeast ingredient inclusion in a canned cat food on thiamin retention during 6 months of storage}. Frontiers in Veterinary Science, 9, 1090695. \href{https://doi.org/10.3389/fvets.2022.1090695}{doi:10.3389/fvets.2022.1090695} \\[2pt]
+Conservation : thiamine, aliment humide & En solution à pH 6, de 25 à 80 \textdegree C : énergie d'activation de 18 à 21 kcal/mol. & I & Voelker A. L., Taylor L. S., Mauer L. J. (2021). \emph{Effect of pH and concentration on the chemical stability and reaction kinetics of thiamine mononitrate and thiamine chloride hydrochloride in solution}. BMC Chemistry, 15, 47. \href{https://doi.org/10.1186/s13065-021-00773-y}{doi:10.1186/s13065-021-00773-y} \\[2pt]
+Conservation : comparaison & Revue qui cite un essai de 18 mois sans perte de thiamine en boîte, pour chien et chat ; original et température inconnus. & C & Kritikos G., Parr J. M., Verbrugghe A. (2017). \emph{The role of thiamine and effects of deficiency in dogs and cats}. Veterinary Sciences, 4(4), 59. \href{https://doi.org/10.3390/vetsci4040059}{doi:10.3390/vetsci4040059} \\[2pt]
 Activité de l'eau & Isothermes de sorption de six croquettes, à 30 \textdegree C. & I & da Silva M. U., Bernardino A. C. R., Henríquez L. B. F., Janeiro V., Vasconcellos R. S. (2025). \emph{Sorption isotherm curves in dry extruded pet foods: evaluation and comparison with the drying curve}. Journal of Animal Physiology and Animal Nutrition. \href{https://doi.org/10.1111/jpn.70040}{doi:10.1111/jpn.70040} \\[2pt]
 Bactéries : $D$, $z$ & Viandes crues, 1348 valeurs publiées pour trois bactéries. & E & Horn, Olsen, Hasell, Cook (2016). \emph{Standardising D and Z values for cooking raw meat}. MPI Technical Paper 2016/05, Nouvelle-Zélande. \href{https://www.mpi.govt.nz/dmsdocument/44044/direct}{lien} \\[2pt]
 \emph{Campylobacter} & Foie de poulet : 2,22 min à 55 \textdegree C et 0,19 min à 60 \textdegree C. Auteurs non relevés. & E & Poultry Science (2024), intitulé descriptif. \href{https://wpcdn.web.wsu.edu/wp-labs/uploads/sites/1254/2024/06/1-s2.0-S0032579124005406-main.pdf}{lien} \\[2pt]
@@ -585,9 +610,9 @@ la boîte de 156~g.
 \subsection{Extrusion et pressage}
 
 Les pertes forfaitaires sont tirées des essais eux-mêmes (Yang et al., 2020) : les retrouver ne prouve rien. Pour la
-vitamine~A, le procédé type des croquettes perd 48~\%, entre une usine d'aliment pour chien (34~\%, Galli et al., 2024) et
+vitamine~A, le procédé type des croquettes perd 45~\%, entre une usine d'aliment pour chien (34~\%, Galli et al., 2024) et
 un essai de laboratoire (54 à 69~\%). Dans cette usine, l'extrusion et un séchage entre 90 et 100~\textdegree C ajoutent
-8~points à la perte ; le séchage calculé retire 8~\% de ce qui reste.
+8~points à la perte ; le séchage calculé retire 5~\% de ce qui reste.
 
 Mooney (2016) donne un essai indépendant : croquettes extrudées à 90~\textdegree C au plus, puis séchées 20~min à
 104~\textdegree C ou 12~min à 127~\textdegree C, sans effet net du séchoir ni de la vitesse de vis.
@@ -602,13 +627,13 @@ Vitamine & Mesuré & Calculé \\
 D3  & 68 à 89 & 70 \\
 B9  & 78 à 96 & 80 \\
 E   & 70 à 87 & 88 \\
-A   & 71 à 72 & 52 \\
+A   & 71 à 72 & 55 \\
 B1  & 89 à 94 & 67 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Pour les vitamines A et~B1, le calcul perd 20 à 25~points de trop. Le forfait d'extrusion vient d'essais entre 100 et
+Pour les vitamines A et~B1, le calcul perd 15 à 25~points de trop. Le forfait d'extrusion vient d'essais entre 100 et
 180~\textdegree C : pour une extrusion douce, il est trop fort. Une teneur dosée se saisit à l'étape \lib{Procédé}. Le mémoire
 donne deux façons de compter la perte de vitamine~A (53~\% ou 72~\% de reste) ; la seconde, tirée des teneurs dosées, est
 retenue ici.
@@ -616,8 +641,10 @@ retenue ici.
 \subsection{Ce qui n'a pas été vérifié}
 
 \begin{itemize}
-  \item Vitamine~A en conserve : le calcul donne 60 à 90~\% de perte, d'après une purée de foie. Aucun dosage d'un aliment
-        stérilisé n'a été trouvé pour le confirmer.
+  \item Vitamine~A en conserve : le calcul donne 46 à 60~\% de perte dans les six emballages de Dainton et al. (2023), et 80~\%
+        pour le procédé type stérilisé (62 à 76~\% et 92~\% avec la constante de la purée de foie). Aucun dosage d'un aliment
+        pour animaux stérilisé n'a été trouvé pour le confirmer. La perte est peut-être encore surestimée : dans le lait enrichi sans fer,
+        le palier de 15~min à 121~\textdegree C n'ajoute presque rien à ce que l'ébullition a déjà détruit.
   \item Vitamine~C en conserve, vitamine~E à la chaleur, vitamine~D à la stérilisation : aucune comparaison possible.
   \item Composition, énergie et digestibilité du produit fini : le calcul repose sur les équations des référentiels.
 \end{itemize}
@@ -658,6 +685,8 @@ met la fiche à jour au lieu d'en créer une seconde. La fiche de fabrication (C
         ni du débit.
   \item Au stockage, seules cinq vitamines ont une vitesse mesurée, sur des croquettes d'un seul mémoire. L'oxygène, l'emballage
         et l'humidité de l'air n'y sont pas comptés.
+  \item La thiamine d'un aliment humide n'a qu'un essai de six mois en boîte. Comme pour les croquettes, aucun gain n'est compté au
+        froid : pour un aliment humide réfrigéré ou congelé, la perte est sans doute surestimée.
   \item Les réductions de bactéries ne tiennent compte ni de la matière grasse, ni du sel, ni du pH.
   \item Les effets de la cuisson sur la digestibilité (réaction de Maillard, gélatinisation) ne sont pas modélisés.
   \item Une teneur non renseignée compte pour zéro. Le résultat donne la part du mélange concernée.

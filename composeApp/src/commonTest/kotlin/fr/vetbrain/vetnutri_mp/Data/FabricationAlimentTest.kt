@@ -254,4 +254,27 @@ class FabricationAlimentTest {
         assertEquals("conservationInvalide", assertFailsWith<FabricationException> { fabriquer(configuration().copy(conservation = ConservationProduit(-1.0))) }.cle)
         assertEquals("contaminationInvalide", assertFailsWith<FabricationException> { fabriquer(configuration().copy(contaminationDepart = Double.NaN)) }.cle)
     }
+
+    /** La thiamine d'un aliment humide suit la vitesse mesurée en boîte, celle d'une croquette la vitesse des croquettes. */
+    @Test
+    fun conservation_thiaminePlusFragileDansUnAlimentHumide() = runTest {
+        val garde = ConservationProduit(12.0, 20.0)
+        fun thiamine(r: ResultatFabrication) = r.teneurs.first { it.nutriment == NutrientVitam.VITB1 }.retentionConservation
+        val sec = VitesseConservation.pour(NutrientVitam.VITB1.label)!!.retention(garde)
+        val enBoite = VitesseConservation.pour(NutrientVitam.VITB1.label, humide = true)!!.retention(garde)
+        assertTrue(enBoite < 0.7 && sec > 0.95, "$enBoite / $sec")
+        val croquettes = fabriquer(configuration().copy(conservation = garde))
+        assertEquals(sec, thiamine(croquettes), 1e-9)
+        assertTrue(croquettes.avis.none { it.cle == "conservationHumide" })
+        val boite = fabriquer(configuration(matieres().map { it.copy(etape = 0) }, procede = ProcedeType.HUMIDE).copy(conservation = garde))
+        assertTrue(boite.humidite > ActiviteEau.HUMIDITE_MAX, "${boite.humidite}")
+        assertEquals(enBoite, thiamine(boite), 1e-9)
+        assertTrue(boite.avis.any { it.cle == "conservationHumide" } && boite.avis.none { it.cle == "convergence" })
+        // Une recette fixe suit la même règle ; sans eau ajoutée, les mêmes matières donnent un produit sec
+        val recette = matieres().map { m -> m.copy(etape = 0, ciblePct = boite.recette.first { it.matiere.aliment === m.aliment }.part) }
+        val figee = fabriquer(configuration(recette, ModeFormule.RECETTE_FIXE, procede = ProcedeType.HUMIDE).copy(conservation = garde))
+        assertEquals(enBoite, thiamine(figee), 1e-9)
+        val seche = ProcedeFabrication(20.0, listOf(EtapeFabrication(type = TypeEtape.MELANGE, consigne = 20.0, duree = 5.0)))
+        assertEquals(sec, thiamine(fabriquer(configuration(recette, ModeFormule.RECETTE_FIXE).copy(procede = seche, conservation = garde))), 1e-9)
+    }
 }

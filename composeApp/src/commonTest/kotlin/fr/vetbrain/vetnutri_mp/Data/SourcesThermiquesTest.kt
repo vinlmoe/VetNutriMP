@@ -1,6 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Data
 
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
+import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.test.Test
@@ -34,7 +35,13 @@ class SourcesThermiquesTest {
         // Constantes de vitesse publiées → D
         assertEquals(defaut(NutrientVitam.VITB2).dReference!!, ln(10.0) / 4.26e-3, 5.0)
         assertEquals(defaut(NutrientVitam.VITB2).z, 50.0 / log10(2.12e-2 / 7.05e-4), 1.0)
-        assertEquals(defaut(NutrientVitam.VITA).dReference!!, 2400.0 / 60.0, 0.1)
+        // Vitamine A : six laits gardés 15 min à 121 °C, UI/L avant et après (Sachdeva et al., 2021, tableau 2)
+        val laits = listOf(325.0 to 206.0, 332.0 to 162.0, 336.0 to 147.0, 2838.0 to 2261.0, 2809.0 to 1906.0, 2809.0 to 1581.0).map { (avant, apres) -> 15.0 / log10(avant / apres) }
+        listOf(NutrientVitam.VITA, NutrientVitam.RETINOL).forEach { n ->
+            assertEquals(121.0, defaut(n).temperatureReference, n.label)
+            assertEquals(exp(laits.sumOf { ln(it) } / laits.size), defaut(n).dReference!!, 1.0, n.label)
+        }
+        assertTrue(laits.min() in 41.0..43.0 && laits.max() in 150.0..154.0, "$laits")
         assertTrue(defaut(NutrientVitam.VITB5).dReference!! in 38.0 * 60..40.0 * 60)
         // Thiamine : entre les deux séries de l'aliment pour chat (45 → 90 min)
         val seriesChat = listOf(5.11 to 2.96, 5.11 to 2.53).map { (debut, fin) -> 45.0 / log10(debut / fin) }
@@ -138,7 +145,7 @@ class SourcesThermiquesTest {
     @Test
     fun referenceCopiee_presenteeCommeUnImportParDoi() {
         val publications = SourcesThermiques.parPublication(SourcesThermiques.traces(CinetiqueNutriment.PAR_DEFAUT)).keys
-        val wilkinson = publications.first { it.id == "wilkinson1981" }.versBiblioRef("u", "")
+        val wilkinson = SourcesThermiques.APPUIS.first { it.publication.id == "wilkinson1981" }.publication.versBiblioRef("u", "")
         assertEquals("Wilkinson", wilkinson.firstAuthor)
         assertEquals(
                 "Wilkinson S. A., Earle M. D., Cleland A. C. (1981). Kinetics of vitamin A degradation in beef liver puree on heat processing. " +
@@ -165,7 +172,7 @@ class SourcesThermiquesTest {
         assertTrue("congelation" in cles(ProcedeFabrication(4.0, listOf(EtapeFabrication(type = TypeEtape.CONGELATION, consigne = -30.0, duree = 100.0)))))
         assertEquals(croquettes.size, croquettes.distinct().size)
         // Chaque vitesse de perte au stockage a sa publication
-        VitesseConservation.PAR_DEFAUT.forEach { v -> assertTrue(SourcesThermiques.CONSERVATION.any { v.nutriment in it.nutriments }, v.nutriment) }
+        (VitesseConservation.PAR_DEFAUT + VitesseConservation.HUMIDE).forEach { v -> assertTrue(SourcesThermiques.CONSERVATION.any { v.nutriment in it.nutriments }, v.nutriment) }
         val publications = SourcesThermiques.reperes(procedeType(ProcedeType.CROQUETTES), ConservationProduit(12.0)).map { it.publication }.distinct()
         assertEquals(publications.size, publications.map { it.id }.distinct().size)
         publications.forEach { assertTrue(it.adresse.startsWith("https://") && it.titre.isNotBlank(), it.id) }

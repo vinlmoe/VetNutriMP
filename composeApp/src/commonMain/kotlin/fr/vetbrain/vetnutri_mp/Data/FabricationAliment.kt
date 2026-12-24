@@ -242,8 +242,11 @@ class FabricantAliment(private val equationRepository: EquationSource) {
             if (energies[r].none { it > 0.0 }) throw FabricationException("energieAbsente", listOf(ref.nom))
         }
 
+        // Un aliment humide a ses propres vitesses de perte au stockage ; l'humidité dépend de la formule
+        var humide = false
+
         /** Pertes pendant le stockage, les mêmes pour toutes les matières : elles touchent le produit fini. */
-        fun stockage(nutriment: Nutrient): Double = VitesseConservation.pour(nutriment.label)?.retention(config.conservation) ?: 1.0
+        fun stockage(nutriment: Nutrient): Double = VitesseConservation.pour(nutriment.label, humide)?.retention(config.conservation) ?: 1.0
 
         fun conservees(r: Int, nutriment: Nutrient, stocke: Boolean = false): DoubleArray {
             val t = teneurs[r].getValue(nutriment.label).connues
@@ -261,6 +264,7 @@ class FabricantAliment(private val equationRepository: EquationSource) {
                         EntreeMatiere(matieres[i].aliment.uuid, matieres[i].nom, masse, masse * (humidites[i] ?: 0.0) / 100.0)
                     }
                 })
+        fun produitHumide(parts: DoubleArray): Boolean = ActiviteEau.estHumide(bilan(parts, 100.0).last().humidite)
 
         /** Produit fini pour 100 g, avec les équations du référentiel [r]. */
         fun produit(parts: DoubleArray, r: Int, stocke: Boolean = false): AlimentEv {
@@ -326,6 +330,7 @@ class FabricantAliment(private val equationRepository: EquationSource) {
         if (config.mode == ModeFormule.RECETTE_FIXE) {
             val total = matieres.sumOf { it.ciblePct ?: 0.0 }
             parts = DoubleArray(n) { (matieres[it].ciblePct ?: 0.0) / total }
+            humide = produitHumide(parts)
         } else {
             // L'énergie du produit fini dépend de la formule : point fixe sur le rapport entre
             // l'énergie de l'équation et la somme des matières (et, au moindre coût, sur le coût
@@ -334,6 +339,7 @@ class FabricantAliment(private val equationRepository: EquationSource) {
             val prixMax = matieres.maxOf { it.prixKg ?: 0.0 }.takeIf { it > 0.0 } ?: 1.0
             var coutEnergie = 0.0
             var iterations = 0
+            humide = produitHumide(DoubleArray(n) { 1.0 / n })
             while (true) {
                 iterations++
                 val couts = if (config.mode == ModeFormule.MOINDRE_COUT)
@@ -350,7 +356,10 @@ class FabricantAliment(private val equationRepository: EquationSource) {
                         parts.indices.sumOf { parts[it] * energies[0][it] * nouveaux[0] }.coerceAtLeast(1e-9)
                 val ecart = facteurs.indices.maxOf { abs(nouveaux[it] / facteurs[it] - 1.0) }
                 val ecartCout = if (couts == null) 0.0 else abs(nouveauCout - coutEnergie) / maxOf(nouveauCout, 1e-12)
-                val stable = ecart < SERRAGE / 4 && ecartCout < 1e-6
+                // Une formule qui passe d'un côté à l'autre de la limite est comptée humide : c'est la perte la plus forte
+                val devientHumide = produitHumide(parts) || (humide && iterations >= 8)
+                val stable = ecart < SERRAGE / 4 && ecartCout < 1e-6 && devientHumide == humide
+                humide = devientHumide
                 if (stable || iterations >= ITERATIONS_MAX) {
                     if (!stable) avis += AvisFabrication("convergence")
                     break
@@ -443,7 +452,7 @@ class FabricantAliment(private val equationRepository: EquationSource) {
                 profil, AnalyseBacteries.humidites(etapes, bilanLot),
                 matieres.indices.filter { parts[it] > 0.0 }.map { matieres[it].nom to matieres[it].etape }, config.contaminationDepart
         )
-        avis += avisConservation(config.conservation, activite, teneursProduit)
+        avis += avisConservation(config.conservation, activite, humide, teneursProduit)
         val prixComplet = recette.all { it.part <= 0.0 || it.cout != null }
         return ResultatFabrication(
                 configuration = config.copy(matieres = matieres),
@@ -526,12 +535,12 @@ class FabricantAliment(private val equationRepository: EquationSource) {
         }
     }
 
-    private fun avisConservation(c: ConservationProduit, activite: ActiviteEau?, teneurs: List<TeneurProduit>): List<AvisFabrication> = buildList {
+    private fun avisConservation(c: ConservationProduit, activite: ActiviteEau?, humide: Boolean, teneurs: List<TeneurProduit>): List<AvisFabrication> = buildList {
         if (activite != null && activite.moyenne > ActiviteEau.SEUIL_SUR)
             add(AvisFabrication("activiteEau", listOf((round(activite.moyenne * 100.0) / 100.0).toString(), formaterQuantite(ActiviteEau.humiditePour(ActiviteEau.SEUIL_SUR)))))
         if (!c.agit) return@buildList
-        // Les vitesses viennent de croquettes : un aliment humide a une autre chimie
-        if (activite == null) add(AvisFabrication("conservationHumide"))
+        // Sauf pour la thiamine, les vitesses viennent de croquettes : un aliment humide a une autre chimie
+        if (humide) add(AvisFabrication("conservationHumide"))
         val sansMesure = teneurs.filter { it.nutriment is NutrientVitam && it.sansPerte > 0.0 && VitesseConservation.pour(it.nutriment.label) == null }
         if (sansMesure.isNotEmpty()) add(AvisFabrication("conservationSansMesure", listOf(sansMesure.joinToString { nomTraduitNutriment(it.nutriment) }), alerte = false))
     }

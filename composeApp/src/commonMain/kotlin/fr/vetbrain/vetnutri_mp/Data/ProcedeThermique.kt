@@ -615,8 +615,9 @@ data class CinetiqueNutriment(
          */
         val PAR_DEFAUT: List<CinetiqueNutriment> = listOf(
                 CinetiqueNutriment(NutrientVitam.VITB1.label, 165.0, 121.1, 26.0, 30.0, FiabiliteCinetique.MESUREE, pertePressage = 20.0),
-                CinetiqueNutriment(NutrientVitam.VITA.label, 40.0, 122.0, 23.0, 40.0, FiabiliteCinetique.MESUREE, pertePressage = 8.0),
-                CinetiqueNutriment(NutrientVitam.RETINOL.label, 40.0, 122.0, 23.0, 40.0, FiabiliteCinetique.MESUREE, pertePressage = 8.0),
+                // Six laits stérilisés (D de 42 à 152 min) : plus lent que dans une purée de foie de bœuf (40 min)
+                CinetiqueNutriment(NutrientVitam.VITA.label, 70.0, 121.0, 23.0, 40.0, FiabiliteCinetique.MESUREE, pertePressage = 8.0),
+                CinetiqueNutriment(NutrientVitam.RETINOL.label, 70.0, 121.0, 23.0, 40.0, FiabiliteCinetique.MESUREE, pertePressage = 8.0),
                 CinetiqueNutriment(NutrientVitam.VITC.label, 246.0, 121.1, 17.3, 50.0, FiabiliteCinetique.MESUREE),
                 CinetiqueNutriment(NutrientVitam.VITB2.label, 540.0, 120.0, 34.0, 10.0, FiabiliteCinetique.MESUREE),
                 CinetiqueNutriment(NutrientVitam.VITB5.label, 2340.0, 121.1, 24.5, 10.0, FiabiliteCinetique.MESUREE),

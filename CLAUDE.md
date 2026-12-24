@@ -197,7 +197,9 @@ stérilisation, `ProfilThermique.FROID_*`.
 **Congélation** : `Data/Congelation.kt` (Pham 1986 ; `tempsCongelation`, `CourbeCongelation`), pour une étape `gele`
 (type CONGELATION, milieu à −10 °C ou moins) ; `EtapeFabrication.tempsCongelation` null = estimé de l'inertie.
 **Conservation** : `Data/Conservation.kt` (`ConservationProduit`, `VitesseConservation.PAR_DEFAUT` non modifiable à l'écran,
-`ActiviteEau` GAB) ; minimums jugés à la fin du stockage, maximums sur le produit frais ; 0 mois = sortie d'usine.
+`ActiviteEau` GAB) ; minimums jugés à la fin du stockage, maximums sur le produit frais ; 0 mois = sortie d'usine. Plus de
+20 % d'eau (`ActiviteEau.estHumide`) : `VitesseConservation.HUMIDE` d'abord (thiamine, mesurée en boîte), puis les
+vitesses des croquettes ; toujours passer par `VitesseConservation.pour(nutriment, humide)`.
 **Bactéries** : `Data/ReductionBacteries.kt` (`GermeCible`, `AnalyseBacteries.analyser` : au cœur, rien sous 55 °C ni sous 20 %
 d'eau ; `atteint` null = on ne sait pas ; objectifs du règlement (UE) n° 142/2011, lu par extraits). `BandeauPedagogique` et le
 texte `fabrication.bacteries.pedagogique` accompagnent tout affichage ou export de sécurité sanitaire. Publications de ces
