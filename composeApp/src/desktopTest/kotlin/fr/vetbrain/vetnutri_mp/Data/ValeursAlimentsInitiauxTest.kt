@@ -197,9 +197,13 @@ class ValeursAlimentsInitiauxTest {
         assertEquals(emptySet(), citees - publications.toSet() - "")
     }
 
+    /** Accents perdus ou mal décodés (« bÃªta-glucanes », « sp\uF8FFcifi\uF8FFs »), dans tout le fichier. */
     @Test
     fun lesTextesSontLisibles() {
-        val abimes = fiches.filter { '\uFFFD' in it.nom }.map { it.nom }
-        assertTrue(abimes.isEmpty(), "Noms abîmés : $abimes")
+        val motif = Regex("[\\uE000-\\uF8FF\\uFFFD\\u0080-\\u009F]|Ã|Â|â€|Å“")
+        val abimes = motif.findAll(donnees.toString()).map { m ->
+            donnees.toString().let { it.substring(maxOf(0, m.range.first - 30), minOf(it.length, m.range.last + 20)) }
+        }.take(20).toList()
+        assertTrue(abimes.isEmpty(), "Textes abîmés : $abimes")
     }
 }
