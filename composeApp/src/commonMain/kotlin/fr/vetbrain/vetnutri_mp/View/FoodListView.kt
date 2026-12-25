@@ -12,9 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import fr.vetbrain.vetnutri_mp.Components.Badge
 import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
-import fr.vetbrain.vetnutri_mp.Components.GenericDropdown
 import fr.vetbrain.vetnutri_mp.Components.TopBar
 import fr.vetbrain.vetnutri_mp.Components.TopBarSimple
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
@@ -113,6 +111,7 @@ fun FoodListView(
                         availableActions =
                                 if (lectureSeule) listOf(ACTION_VOIR_ALIMENT)
                                 else listOf(LocalizationKeys.General.EDIT, LocalizationKeys.General.DELETE),
+                        onFoodOpened = { aliment -> onEditFood(aliment.uuid) },
                         onFoodAction = { aliment, actionKey ->
                                 when (actionKey) {
                                         LocalizationKeys.General.EDIT, ACTION_VOIR_ALIMENT -> onEditFood(aliment.uuid)

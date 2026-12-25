@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
 import fr.vetbrain.vetnutri_mp.Examens.groupesAEnvoyer
 import fr.vetbrain.vetnutri_mp.Examens.GroupeEtudiants
 import androidx.compose.ui.semantics.Role
@@ -141,6 +142,15 @@ private fun OngletEtudiant(viewModel: ExamensEnLigneViewModel, ecran: EcranExame
         if (ecran.ecoles.isEmpty()) Text(translate("examens.aucuneEcole"), fontSize = 13.sp, color = AmbreExamen)
         ecran.ecoles.forEach { ecole ->
             var numero by remember(ecole.workspaceId, ecole.studentNumber) { mutableStateOf(ecole.studentNumber.orEmpty()) }
+            var aQuitter by remember(ecole.workspaceId) { mutableStateOf(false) }
+            if (aQuitter) ConfirmDialog(
+                    title = translate("examens.quitterEcole"),
+                    message = translate("examens.quitterEcole.confirmer", ecole.name),
+                    confirmText = translate("examens.quitterEcole"),
+                    onConfirm = { aQuitter = false; viewModel.quitterEcole(ecole.workspaceId) },
+                    onDismiss = { aQuitter = false },
+                    isDestructive = true
+            )
             Column(Modifier.fillMaxWidth()) {
                 Text(ecole.name, fontWeight = FontWeight.Medium)
                 ecole.closingAt?.let { Text(translate("examens.ecoleFerme", dateHeureIsoLisible(it)), fontSize = 12.sp, color = RougeExamen) }
@@ -148,7 +158,7 @@ private fun OngletEtudiant(viewModel: ExamensEnLigneViewModel, ecran: EcranExame
                     OutlinedTextField(value = numero, onValueChange = { numero = it }, singleLine = true,
                             label = { Text(translate("examens.numeroEtudiant")) }, modifier = Modifier.width(220.dp))
                     TextButton(onClick = { viewModel.definirNumero(ecole.workspaceId, numero) }) { Text(translate("examens.enregistrer")) }
-                    TextButton(onClick = { viewModel.quitterEcole(ecole.workspaceId) }) { Text(translate("examens.quitterEcole"), color = RougeExamen) }
+                    TextButton(onClick = { aQuitter = true }) { Text(translate("examens.quitterEcole"), color = RougeExamen) }
                 }
             }
         }

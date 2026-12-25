@@ -2,6 +2,10 @@ package fr.vetbrain.vetnutri_mp.View.Components
 
 import fr.vetbrain.vetnutri_mp.ViewModel.RecipeLibrary
 import fr.vetbrain.vetnutri_mp.Components.AppAlertDialog
+import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
+import fr.vetbrain.vetnutri_mp.Enumer.Espece
+import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
+import fr.vetbrain.vetnutri_mp.Utils.signalerEchecEnregistrement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,19 +18,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Data.Ration
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys
 import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Localization.translateEnum
+import fr.vetbrain.vetnutri_mp.Utils.UserErrors
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import kotlinx.coroutines.launch
 
 @Composable
@@ -40,13 +44,30 @@ fun RecipeDialog(
     var isLoading by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
+    var aSupprimer by remember { mutableStateOf<Ration?>(null) }
 
     suspend fun loadRecipesWithFoodDetails(): List<Ration> = library.loadRecipes()
+
+    /** Modifie la bibliothèque puis relit la liste ; un échec est dit à l'utilisateur. */
+    fun modifierLaListe(action: suspend () -> Unit) {
+        scope.launch {
+            try {
+                action()
+                recipes = loadRecipesWithFoodDetails()
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                signalerEchecEnregistrement(e)
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         isLoading = true
         try {
             recipes = loadRecipesWithFoodDetails()
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            UserErrors.report(translate("recipe.error.load", e.messageLisible()), e)
         } finally {
             isLoading = false
         }
@@ -82,6 +103,13 @@ fun RecipeDialog(
                             )
                         }
 
+                        if (recipes.isEmpty()) {
+                            Text(
+                                    text = translate("auto.view.settingssections.recipeeditview.aucune_recette_trouvee"),
+                                    style = MaterialTheme.typography.body2
+                            )
+                        }
+
                         LazyColumn(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                             items(recipes) { r ->
                                 Card(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
@@ -89,62 +117,35 @@ fun RecipeDialog(
                                             modifier = Modifier.fillMaxWidth().padding(8.dp),
                                             verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
+                                        Text(text = r.name)
+                                        r.espece?.takeIf { it.isNotBlank() }?.let { espece ->
+                                            Text(
+                                                    text = Espece.getFromString(espece)?.translateEnum() ?: espece,
+                                                    style = MaterialTheme.typography.caption
+                                            )
+                                        }
                                         Row(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                horizontalArrangement = Arrangement.End,
+                                                verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(text = r.name)
-                                                val esp = r.espece ?: ""
-                                                if (esp.isNotBlank())
-                                                        Text(
-                                                                text = esp,
-                                                                style =
-                                                                        MaterialTheme.typography
-                                                                                .caption
-                                                        )
+                                            TextButton(onClick = { onApply(r) }) {
+                                                Text(translate("recipe.action.apply"))
                                             }
-
-                                            // Bouton Appliquer avec icône
-                                            Icon(
-                                                    imageVector = Icons.Default.Check,
-                                                    contentDescription = translate(LocalizationKeys.Recipe.CONTENT_APPLY),
-                                                    tint = VetNutriColors.Primary,
-                                                    modifier =
-                                                            Modifier.size(24.dp).clickable {
-                                                                onApply(r)
-                                                            }
-                                            )
-
-                                            // Bouton Cloner avec icône
-                                            Icon(
-                                                    imageVector = Icons.Default.ContentCopy,
-                                                    contentDescription = translate(LocalizationKeys.Recipe.CONTENT_CLONE),
-                                                    tint = VetNutriColors.Secondary,
-                                                    modifier =
-                                                            Modifier.size(24.dp).clickable {
-                                                                scope.launch {
-                                                                    library.cloneRecipe(r.uuid)
-                                                                    recipes =
-                                                                            loadRecipesWithFoodDetails()
-                                                                }
-                                                            }
-                                            )
-
-                                            // Bouton Supprimer avec icône
-                                            Icon(
-                                                    imageVector = Icons.Default.Delete,
-                                                    contentDescription = translate(LocalizationKeys.Recipe.CONTENT_DELETE),
-                                                    tint = VetNutriColors.Error,
-                                                    modifier =
-                                                            Modifier.size(24.dp).clickable {
-                                                                scope.launch {
-                                                                    library.deleteRecipe(r.uuid)
-                                                                    recipes =
-                                                                            loadRecipesWithFoodDetails()
-                                                                }
-                                                            }
-                                            )
+                                            IconButton(onClick = { modifierLaListe { library.cloneRecipe(r.uuid) } }) {
+                                                Icon(
+                                                        imageVector = Icons.Default.ContentCopy,
+                                                        contentDescription = translate(LocalizationKeys.Recipe.CONTENT_CLONE),
+                                                        tint = VetNutriColors.Primary
+                                                )
+                                            }
+                                            IconButton(onClick = { aSupprimer = r }) {
+                                                Icon(
+                                                        imageVector = Icons.Default.Delete,
+                                                        contentDescription = translate(LocalizationKeys.Recipe.CONTENT_DELETE),
+                                                        tint = VetNutriColors.Error
+                                                )
+                                            }
                                         }
                                         if (r.alimentMutableList.isNotEmpty()) {
                                             Divider()
@@ -153,8 +154,7 @@ fun RecipeDialog(
                                             ) {
                                                 r.alimentMutableList.forEach { a ->
                                                     val nom =
-                                                            a.aliment?.nom
-                                                                    ?: a.refAlimUnif ?: a.uuidUnif
+                                                            a.aliment?.nom ?: translate("alimentItem.noNameLabel")
                                                     val q = a.quantite
                                                     val qStr =
                                                             (kotlin.math.round(q * 10.0) / 10.0)
@@ -162,7 +162,7 @@ fun RecipeDialog(
                                                     Text(
                                                             translate(
                                                                     "recipe.foodLine",
-                                                                    nom.toString(),
+                                                                    nom,
                                                                     qStr
                                                             ),
                                                             style = MaterialTheme.typography.caption
@@ -178,14 +178,23 @@ fun RecipeDialog(
                 }
             },
             confirmButton = {
-                Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = translate(LocalizationKeys.AnalNut.CLOSE),
-                        tint = VetNutriColors.Primary,
-                        modifier = Modifier.size(24.dp).clickable { onClose() }
-                )
+                TextButton(onClick = onClose) { Text(translate(LocalizationKeys.AnalNut.CLOSE)) }
             }
     )
+
+    aSupprimer?.let { recette ->
+        ConfirmDialog(
+                title = translate(LocalizationKeys.Recipe.CONTENT_DELETE),
+                message = translate("auto.view.settingssections.recipeeditview.etes_vous_sur_de_vouloir_supprimer_la_recette_arg", recette.name),
+                confirmText = translate(LocalizationKeys.General.DELETE),
+                isDestructive = true,
+                onConfirm = {
+                    aSupprimer = null
+                    modifierLaListe { library.deleteRecipe(recette.uuid) }
+                },
+                onDismiss = { aSupprimer = null }
+        )
+    }
 
     if (showCreateDialog) {
         AlertDialog(
@@ -200,32 +209,20 @@ fun RecipeDialog(
                     )
                 },
                 confirmButton = {
-                    Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = translate(LocalizationKeys.Recipe.CONTENT_CREATE),
-                            tint = if (newName.isNotBlank()) VetNutriColors.Primary else Color.Gray,
-                            modifier =
-                                    Modifier.size(24.dp)
-                                            .clickable(
-                                                    enabled = newName.isNotBlank(),
-                                                    onClick = {
-                                                        scope.launch {
-                                                            library.createRecipe(newName)
-                                                            recipes = loadRecipesWithFoodDetails()
-                                                            newName = ""
-                                                            showCreateDialog = false
-                                                        }
-                                                    }
-                                            )
-                    )
+                    Button(
+                            enabled = newName.isNotBlank(),
+                            onClick = {
+                                val nom = newName
+                                newName = ""
+                                showCreateDialog = false
+                                modifierLaListe { library.createRecipe(nom) }
+                            }
+                    ) { Text(translate(LocalizationKeys.General.CREATE)) }
                 },
                 dismissButton = {
-                    Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = translate(LocalizationKeys.General.CANCEL),
-                            tint = Color.Gray,
-                            modifier = Modifier.size(24.dp).clickable { showCreateDialog = false }
-                    )
+                    OutlinedButton(onClick = { showCreateDialog = false }) {
+                        Text(translate(LocalizationKeys.General.CANCEL))
+                    }
                 }
         )
     }

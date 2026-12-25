@@ -3,7 +3,7 @@ package fr.vetbrain.vetnutri_mp.View
 import fr.vetbrain.vetnutri_mp.LocalModeEnLigne
 import fr.vetbrain.vetnutri_mp.ViewModel.SettingsViewModel
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
-import fr.vetbrain.vetnutri_mp.Utils.AppLog
+import fr.vetbrain.vetnutri_mp.Utils.signalerEchecEnregistrement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -82,7 +82,7 @@ fun SpeciesPreferencesView(
                                         Column(modifier = Modifier.padding(16.dp)) {
                                                 Text(
                                                         text =
-                                                                "${"preferences.speciesTitle".translate()} ${species.translateEnum()}",
+                                                                "${"preferences.species_title".translate()} ${species.translateEnum()}",
                                                         style = MaterialTheme.typography.h5,
                                                         fontWeight = FontWeight.Bold,
                                                         color = VetNutriColors.Primary
@@ -182,7 +182,7 @@ fun SpeciesPreferencesView(
                                                                                                                                         }
                                                                                                                         } catch (
                                                                                                                                 e:
-                                                                                                                                        Exception) { e.rethrowIfCancellation(); AppLog.d("SpeciesPreferencesView", "Exception ignorée : ${e.message}") } finally {
+                                                                                                                                        Exception) { e.rethrowIfCancellation(); signalerEchecEnregistrement(e) } finally {
                                                                                                                                 isSaving =
                                                                                                                                         false
                                                                                                                         }
@@ -237,27 +237,6 @@ fun SpeciesPreferencesView(
                                                                                         else
                                                                                                 Color.Black
                                                                         )
-                                                                        Text(
-                                                                                text =
-                                                                                        type.unitReqEnum
-                                                                                                .translateEnum(),
-                                                                                style =
-                                                                                        MaterialTheme
-                                                                                                .typography
-                                                                                                .body2,
-                                                                                color = Color.Gray
-                                                                        )
-                                                                        Text(
-                                                                                text =
-                                                                                        LocalizationKeys.Preferences.UNIT_LABEL.translate(type.unitReqEnum.translateEnum()),
-                                                                                style =
-                                                                                        MaterialTheme
-                                                                                                .typography
-                                                                                                .caption,
-                                                                                color =
-                                                                                        VetNutriColors
-                                                                                                .Primary
-                                                                        )
                                                                 }
                                                                 if (isSaving &&
                                                                                 currentExpressionType ==
@@ -298,7 +277,7 @@ fun SpeciesPreferencesView(
                                                                                 updatedPrefs
                                                                         )
                                                                 currentPreferences = updatedPrefs
-                                                        } catch (e: Exception) { e.rethrowIfCancellation(); AppLog.d("SpeciesPreferencesView", "Exception ignorée : ${e.message}") } finally {
+                                                        } catch (e: Exception) { e.rethrowIfCancellation(); signalerEchecEnregistrement(e) } finally {
                                                                 isSaving = false
                                                         }
                                                 }

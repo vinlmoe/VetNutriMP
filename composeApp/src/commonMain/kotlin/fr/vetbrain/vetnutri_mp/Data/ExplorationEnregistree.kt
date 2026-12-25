@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Data
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Enumer.Espece
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientResolver
 import fr.vetbrain.vetnutri_mp.Enumer.Reflevel
@@ -140,12 +141,12 @@ fun ConfigurationExplorationJson.versParametres(
     )
     val espece = Espece.entries.firstOrNull { it.name == json.espece } ?: Espece.CHIEN
     val references = json.referenceIds.filter { it in referencesConnues }
-    if (references.size < json.referenceIds.size) manquants += "${json.referenceIds.size - references.size} référentiel(s)"
+    if (references.size < json.referenceIds.size) manquants += translate("multiration.manque.referentiels", "${json.referenceIds.size - references.size}")
     val listes =
             roles.associateWith { role ->
                 val ids = json.listes[role.name].orEmpty()
                 val trouves = ids.mapNotNull { aliments[it] }
-                if (trouves.size < ids.size) manquants += "${ids.size - trouves.size} aliment(s) ${role.libelle}"
+                if (trouves.size < ids.size) manquants += translate("multiration.manque.aliments", "${ids.size - trouves.size}", role.libelle)
                 trouves
             }
     val cibles =
@@ -208,9 +209,9 @@ suspend fun appliquerCorrectionsExploration(
         val correction = parCle[cleScenarioExploration(scenario)] ?: return@map scenario
         val ration = scenario.ration.copy(alimentMutableList = correction.aliments.map { ligne ->
             val aliment = aliments[ligne.alimentId]
-                    ?: throw ExplorationException("Aliment corrigé introuvable : ${ligne.alimentId}")
+                    ?: throw ExplorationException(translate("multiration.exception.correctionIntrouvable", ligne.alimentId))
             if (!ligne.quantite.isFinite() || ligne.quantite < 0.0)
-                throw ExplorationException("Quantité corrigée invalide pour ${aliment.nom}")
+                throw ExplorationException(translate("multiration.exception.correctionInvalide", aliment.nom.orEmpty()))
             AlimentRation(aliment = aliment, quantite = ligne.quantite,
                     refRation = scenario.ration.uuid, refAlimUnif = aliment.uuid)
         }.toMutableList())

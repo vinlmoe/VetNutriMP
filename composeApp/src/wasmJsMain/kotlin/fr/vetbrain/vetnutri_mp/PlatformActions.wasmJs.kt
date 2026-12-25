@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Data.ApiEnvelope
 import fr.vetbrain.vetnutri_mp.Data.FichierJson
 import fr.vetbrain.vetnutri_mp.Export.DocumentType
@@ -52,7 +54,7 @@ actual fun importFoodsFromFile(viewModel: SettingsViewModel) {
         runCatching { ImportUtils.importFoodsFromJson(contenu) }
                 .onSuccess { aliments -> if (aliments.isNotEmpty()) viewModel.importFoodsFromList(aliments) }
                 .onFailure { e ->
-                    viewModel.setImportResult(SettingsViewModel.ImportResult.Error("Erreur lors de la lecture du fichier: ${e.message}"))
+                    viewModel.setImportResult(SettingsViewModel.ImportResult.Error(translate("import.erreurLectureFichier", e.messageLisible())))
                 }
     }
 }
@@ -60,10 +62,7 @@ actual fun importFoodsFromFile(viewModel: SettingsViewModel) {
 actual fun importNutritionalRequirementsFromFile(viewModel: ImportViewModel) {
     tachesFichiers.launch {
         val contenu = choisirFichiers(".json,application/json", plusieurs = false)?.firstOrNull()?.contenu
-        if (contenu == null) {
-            viewModel.setNutritionalRequirementImportError("Importation annulée par l'utilisateur")
-            return@launch
-        }
+        if (contenu == null) return@launch // choix annulé : rien à signaler
         viewModel.importNutritionalRequirementsFromJson(contenu)
     }
 }
@@ -71,10 +70,7 @@ actual fun importNutritionalRequirementsFromFile(viewModel: ImportViewModel) {
 actual fun importApiFromFile(viewModel: SettingsViewModel) {
     tachesFichiers.launch {
         val contenu = unFichierJson()
-        if (contenu == null) {
-            viewModel.setImportResult(SettingsViewModel.ImportResult.Error("❌ Import API annulé"))
-            return@launch
-        }
+        if (contenu == null) return@launch // choix annulé : rien à signaler
         viewModel.startApiImport()
         try {
             val depot = ExportImportRepository(
@@ -87,7 +83,7 @@ actual fun importApiFromFile(viewModel: SettingsViewModel) {
                     recipeRepository = viewModel.recipeRepository,
                     conseilRepository = viewModel.conseilRepository
             )
-            viewModel.appendApiImportLog("Lecture du fichier terminée")
+            viewModel.appendApiImportLog(translate("import.lectureTerminee"))
             val nombres = depot.importerFichier(
                     apiJson = contenu,
                     listener = ExportImportRepository.ImportProgressListener(
@@ -110,8 +106,8 @@ actual fun importApiFromFile(viewModel: SettingsViewModel) {
             )
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            viewModel.appendApiImportLog("Erreur: ${e.message}")
-            viewModel.setImportResult(SettingsViewModel.ImportResult.Error("Erreur import API: ${e.message}"))
+            viewModel.appendApiImportLog(translate("commun.erreurDetail", e.messageLisible()))
+            viewModel.setImportResult(SettingsViewModel.ImportResult.Error(e.messageLisible()))
         } finally {
             viewModel.finishApiImport()
         }
@@ -131,7 +127,7 @@ actual suspend fun openImageFileBase64(): String? = fr.vetbrain.vetnutri_mp.Util
 
 /** Lot de copies (notation d'examen) : plusieurs fichiers JSON choisis d'un coup. */
 actual suspend fun openJsonFilesContent(): List<FichierJson>? = choisirFichiers(".json,application/json", plusieurs = true)
-actual fun performDatabaseFactoryReset(): String? = "Pas de base locale dans la version web."
+actual fun performDatabaseFactoryReset(): String? = translate("web.pasDeBase")
 /** PDF : document imprimé par le navigateur (« Enregistrer au format PDF »). */
 actual suspend fun exportPdfDocument(documentType: DocumentType, data: ExportData, defaultFileName: String): Boolean {
     imprimerHtml(HtmlDocumentBuilder.buildHtml(documentType, data))
@@ -149,5 +145,5 @@ actual suspend fun runLegacyV2Migration(
 ): LegacyMigrationViewModel.MigrationResult = LegacyMigrationViewModel.MigrationResult(
         imported = LegacyMigrationViewModel.MigrationCounts(),
         skipped = LegacyMigrationViewModel.MigrationCounts(),
-        errors = listOf("Migration de l'ancienne version indisponible dans la version web.")
+        errors = listOf(translate("web.pasDeMigration"))
 )

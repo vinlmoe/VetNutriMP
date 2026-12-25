@@ -8,6 +8,7 @@ import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Repository.*
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import fr.vetbrain.vetnutri_mp.Utils.PreferencesStorage
+import fr.vetbrain.vetnutri_mp.Utils.UserErrors
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.lang.reflect.Proxy
@@ -30,8 +31,12 @@ private class FakeConsultationDao : ConsultationDao {
     private suspend fun attendre() { if (latence) delay((0L..15L).random()) }
 
     override suspend fun insert(consultation: ConsultationEntity) { consultations[consultation.uuid] = consultation }
-    override suspend fun update(consultation: ConsultationEntity) { attendre(); synchronized(this) { consultations[consultation.uuid] = consultation; saves++ } }
+    /** Écritures refusées (disque plein…). */
+    @Volatile var enPanne = false
+
+    override suspend fun update(consultation: ConsultationEntity) { check(!enPanne) { "disque plein" }; attendre(); synchronized(this) { consultations[consultation.uuid] = consultation; saves++ } }
     override suspend fun delete(consultation: ConsultationEntity) {
+        check(!enPanne) { "disque plein" }
         consultations.remove(consultation.uuid); deleteRationsForConsultation(consultation.uuid)
         deleteSupplementalVariablesForConsultation(consultation.uuid)
     }
@@ -148,6 +153,7 @@ class PlanEvolutifInteractionTest {
         ioParallele = parallele
         AppDispatchers.setDispatchers(io = if (parallele) Dispatchers.IO else thread, default = thread, main = thread)
         val foods = proxy(FoodRepository::class.java, mapOf(
+            "getFoodById" to { a -> listOf(croq, huile).firstOrNull { it.uuid == a!![0] } },
             "getFoodsByUuids" to { a -> (a!![0] as List<*>).mapNotNull { id -> listOf(croq, huile).firstOrNull { it.uuid == id } }.associateBy { it.uuid } }))
         repo = DatabaseConsultationRepository(dao, foods)
         val animals = InMemoryAnimalRepository()
@@ -215,6 +221,43 @@ class PlanEvolutifInteractionTest {
         assertEquals(5.0, ration("autre").alimentMutableList.single().quantite)
         assertEquals("autre", vm.selectedRation.value?.uuid, "la ration affichée ne change pas")
         assertEquals(350.0, repo.getConsultationById("c")?.rations?.first { it.uuid == "actuelle" }?.alimentMutableList?.single()?.quantite)
+    }
+
+    /** « Appliquer la recette » ajoute : il remplaçait sans le dire la quantité d'un aliment déjà présent. */
+    @Test
+    fun recetteAppliquee_cumuleLAlimentDejaPresentEtDitLesAbsents() = run {
+        UserErrors.dismiss()
+        val c = consultationEnBase()
+        vm.selectRation(c.rations.single()); idle()
+        val recette = Ration(uuid = "r", idConsult = "", name = "Recette", alimentMutableList = mutableListOf(
+            AlimentRation(uuid = "r1", refAlimUnif = "croq", quantite = 30.0),
+            AlimentRation(uuid = "r2", refAlimUnif = "huile", quantite = 5.0),
+            AlimentRation(uuid = "r3", refAlimUnif = "disparu", quantite = 1.0)))
+        vm.applyRecipeToRation(recette); idle()
+        attendreQue { ration("actuelle").alimentMutableList.size == 2 }
+        val quantites = { liste: List<AlimentRation>? -> liste.orEmpty().associate { it.refAlimUnif to it.quantite } }
+        assertEquals(mapOf<String?, Double>("croq" to 130.0, "huile" to 5.0), quantites(ration("actuelle").alimentMutableList))
+        assertEquals(quantites(ration("actuelle").alimentMutableList),
+            quantites(repo.getConsultationById("c")?.rations?.single()?.alimentMutableList))
+        assertEquals(translate("recipe.alimentsAbsents", "1"), UserErrors.current.value)
+        // Le geste s'annule : la ration retrouve ses 100 g de croquettes
+        vm.annulerModification(assertNotNull(vm.annulationRation.value)); idle()
+        assertEquals(mapOf<String?, Double>("croq" to 100.0), quantites(ration("actuelle").alimentMutableList))
+        UserErrors.dismiss()
+    }
+
+    @Test
+    fun ecritureEnEchec_estDiteALUtilisateur() = run {
+        UserErrors.dismiss()
+        val c = consultationEnBase()
+        dao.enPanne = true
+        vm.deleteConsultation(c); idle()
+        assertEquals(translate("enLigne.enregistrementImpossible", "disque plein"), UserErrors.current.value)
+        UserErrors.dismiss()
+        vm.updateConsultation(c.copy(weight = 6.0)); idle()
+        assertEquals(translate("enLigne.enregistrementImpossible", "disque plein"), UserErrors.current.value)
+        dao.enPanne = false
+        UserErrors.dismiss()
     }
 
     @Test

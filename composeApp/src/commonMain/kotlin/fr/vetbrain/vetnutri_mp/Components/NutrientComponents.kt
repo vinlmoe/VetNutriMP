@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Components
 
+import fr.vetbrain.vetnutri_mp.Data.nomTraduitNutriment
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -13,15 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import fr.vetbrain.vetnutri_mp.Enumer.AAEnum
-import fr.vetbrain.vetnutri_mp.Enumer.CustomNutrient
 import fr.vetbrain.vetnutri_mp.Enumer.Nutrient
-import fr.vetbrain.vetnutri_mp.Enumer.NutrientLipid
-import fr.vetbrain.vetnutri_mp.Enumer.NutrientMacro
-import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
-import fr.vetbrain.vetnutri_mp.Enumer.NutrientMin
-import fr.vetbrain.vetnutri_mp.Enumer.NutrientOther
-import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
 import fr.vetbrain.vetnutri_mp.Theme.AppSizes
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys
@@ -208,17 +201,7 @@ private fun NutrientRow(
 ) {
         // Obtenir le nom à afficher selon le type de nutriment
         val nomAffiche =
-                when (nutriment) {
-                        is NutrientLipid -> (nutriment as NutrientLipid).nameToString()
-                        is NutrientMacro -> (nutriment as NutrientMacro).nameToString()
-                        is NutrientMain -> (nutriment as NutrientMain).nameToString()
-                        is NutrientMin -> (nutriment as NutrientMin).nameToString()
-                        is NutrientOther -> (nutriment as NutrientOther).nameToString()
-                        is NutrientVitam -> (nutriment as NutrientVitam).displayName
-                        is AAEnum -> (nutriment as AAEnum).nom
-                        is CustomNutrient -> nutriment.nameToString()
-                        else -> nutriment.toString()
-                }
+                nomTraduitNutriment(nutriment)
 
         Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -393,37 +376,7 @@ fun AnalyseNutritionnelleCard(
                                                         // Obtenir le nom à afficher selon le type
                                                         // de nutriment
                                                         val nomAffiche =
-                                                                when (nutriment) {
-                                                                        is NutrientLipid ->
-                                                                                (nutriment as
-                                                                                                NutrientLipid)
-                                                                                        .nameToString()
-                                                                        is NutrientMacro ->
-                                                                                (nutriment as
-                                                                                                NutrientMacro)
-                                                                                        .nameToString()
-                                                                        is NutrientMain ->
-                                                                                (nutriment as
-                                                                                                NutrientMain)
-                                                                                        .nameToString()
-                                                                        is NutrientMin ->
-                                                                                (nutriment as
-                                                                                                NutrientMin)
-                                                                                        .nameToString()
-                                                                        is NutrientOther ->
-                                                                                (nutriment as
-                                                                                                NutrientOther)
-                                                                                        .nameToString()
-                                                                        is NutrientVitam ->
-                                                                                (nutriment as
-                                                                                                NutrientVitam)
-                                                                                        .displayName
-                                                                        is AAEnum ->
-                                                                                (nutriment as
-                                                                                                AAEnum)
-                                                                                        .nom
-                                                                        else -> nutriment.toString()
-                                                                }
+                                                                nomTraduitNutriment(nutriment)
 
                                                         Text(
                                                                 text = nomAffiche,
@@ -450,178 +403,6 @@ fun AnalyseNutritionnelleCard(
                                                                                 .body2,
                                                                 modifier = Modifier.weight(1f)
                                                         )
-                                                }
-                                        }
-                                }
-                        }
-                }
-        }
-}
-
-/**
- * Version plus compacte de l'analyse nutritionnelle pour les espaces plus restreints
- *
- * @param nutriments Liste des nutriments à afficher
- * @param valeursTotales Map des valeurs totales pour chaque nutriment
- * @param diviseur Valeur utilisée comme diviseur (poids de l'animal ou de la ration)
- * @param typeDiviseur Type de diviseur utilisé ("poids animal" ou "poids ration")
- * @param couleurFond Couleur de fond de la carte
- * @param onModeDivisionChange Callback appelé lors du changement de mode de division
- * @param modifier Modificateur optionnel pour personnaliser l'apparence
- */
-@Composable
-fun AnalyseNutritionnelleCompacte(
-        nutriments: List<Nutrient>,
-        valeursTotales: Map<Nutrient, Double>,
-        diviseur: Double,
-        typeDiviseur: String,
-        couleurFond: Color = MaterialTheme.colors.surface,
-        onModeDivisionChange: () -> Unit,
-        modifier: Modifier = Modifier
-) {
-        Card(modifier = modifier.fillMaxWidth(), elevation = 4.dp, backgroundColor = couleurFond) {
-                Column(
-                        modifier = Modifier.padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                        // En-tête avec titre et bouton pour changer le mode de division
-                        Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                        ) {
-                                Text(
-                                        text = translate(LocalizationKeys.AnalNut.NUTR_ANALYSIS_TITLE),
-                                        style = MaterialTheme.typography.subtitle1,
-                                        color = VetNutriColors.Primary
-                                )
-
-                                TextButton(
-                                        onClick = onModeDivisionChange,
-                                        contentPadding =
-                                                PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                        Text(
-                                                text = translate("nutrientComponents.byDivisorType", typeDiviseur),
-                                                style = MaterialTheme.typography.caption,
-                                                color = VetNutriColors.Primary
-                                        )
-                                }
-                        }
-
-                        Divider()
-
-                        // Corps de la carte
-                        Box(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentAlignment = Alignment.Center
-                        ) {
-                                if (nutriments.isEmpty() || diviseur <= 0) {
-                                        Text(
-                                                text =
-                                                        if (diviseur <= 0) "Diviseur nul"
-                                                        else "Aucun nutriment",
-                                                style = MaterialTheme.typography.caption,
-                                                color = Color.Gray,
-                                                modifier = Modifier.padding(vertical = 24.dp)
-                                        )
-                                } else {
-                                        Column(
-                                                modifier =
-                                                        Modifier.fillMaxWidth()
-                                                                .height(150.dp)
-                                                                .verticalScroll(
-                                                                        rememberScrollState()
-                                                                ),
-                                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                                // Afficher manuellement chaque élément
-                                                nutriments.forEach { nutriment ->
-                                                        val valeurBrute =
-                                                                valeursTotales[nutriment] ?: 0.0
-                                                        val valeurRapportee =
-                                                                if (diviseur > 0)
-                                                                        valeurBrute / diviseur
-                                                                else 0.0
-
-                                                        // Obtenir le nom à afficher selon le type
-                                                        // de nutriment
-                                                        val nomAffiche =
-                                                                when (nutriment) {
-                                                                        is NutrientLipid ->
-                                                                                (nutriment as
-                                                                                                NutrientLipid)
-                                                                                        .nameToString()
-                                                                        is NutrientMacro ->
-                                                                                (nutriment as
-                                                                                                NutrientMacro)
-                                                                                        .nameToString()
-                                                                        is NutrientMain ->
-                                                                                (nutriment as
-                                                                                                NutrientMain)
-                                                                                        .nameToString()
-                                                                        is NutrientMin ->
-                                                                                (nutriment as
-                                                                                                NutrientMin)
-                                                                                        .nameToString()
-                                                                        is NutrientOther ->
-                                                                                (nutriment as
-                                                                                                NutrientOther)
-                                                                                        .nameToString()
-                                                                        is NutrientVitam ->
-                                                                                (nutriment as
-                                                                                                NutrientVitam)
-                                                                                        .displayName
-                                                                        is AAEnum ->
-                                                                                (nutriment as
-                                                                                                AAEnum)
-                                                                                        .nom
-                                                                        else -> nutriment.toString()
-                                                                }
-
-                                                        Row(
-                                                                modifier = Modifier.fillMaxWidth(),
-                                                                horizontalArrangement =
-                                                                        Arrangement.SpaceBetween
-                                                        ) {
-                                                                Text(
-                                                                        text = nomAffiche,
-                                                                        style =
-                                                                                MaterialTheme
-                                                                                        .typography
-                                                                                        .caption,
-                                                                        modifier =
-                                                                                Modifier.weight(
-                                                                                        1.5f
-                                                                                )
-                                                                )
-                                                                Text(
-                                                                        text =
-                                                                                valeurRapportee
-                                                                                        .toString()
-                                                                                        .take(4),
-                                                                        style =
-                                                                                MaterialTheme
-                                                                                        .typography
-                                                                                        .caption,
-                                                                        modifier =
-                                                                                Modifier.weight(
-                                                                                        0.8f
-                                                                                )
-                                                                )
-                                                                Text(
-                                                                        text =
-                                                                                "${nutriment.unite}/${typeDiviseur.substringAfter("poids ")}",
-                                                                        style =
-                                                                                MaterialTheme
-                                                                                        .typography
-                                                                                        .caption,
-                                                                        modifier =
-                                                                                Modifier.weight(
-                                                                                        0.7f
-                                                                                )
-                                                                )
-                                                        }
                                                 }
                                         }
                                 }

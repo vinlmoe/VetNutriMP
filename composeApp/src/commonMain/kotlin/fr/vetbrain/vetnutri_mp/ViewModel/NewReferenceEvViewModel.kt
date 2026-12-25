@@ -1,5 +1,8 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
+import fr.vetbrain.vetnutri_mp.Utils.signalerEchecEnregistrement
+import fr.vetbrain.vetnutri_mp.Utils.UserErrors
 import androidx.lifecycle.ViewModel
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
@@ -422,29 +425,35 @@ class NewReferenceEvViewModel(
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _errorMessage.value = translate(LocalizationKeys.Reference.VM_SAVE_ERROR_FORMAT, e.message ?: "")
+                _errorMessage.value = translate(LocalizationKeys.Reference.VM_SAVE_ERROR_FORMAT, e.messageLisible())
                 _operationSuccess.value = false
             }
         }
     }
 
-    /** Sauvegarde silencieuse sans déclencher la navigation automatique */
-    fun saveReferenceSilently() {
-        if (!ecritureAutorisee()) return
-        val reference = _currentReference.value
-        if (reference.nom.isBlank()) {
-            return // Ne pas sauvegarder si pas de nom
-        }
+    private var enregistrementEnCours = false
 
+    /**
+     * Enregistre en quittant l'éditeur, sans toucher à `operationSuccess`. [onSaved] seulement si c'est fait :
+     * après un échec, dit à l'utilisateur, la saisie reste à l'écran. Un référentiel sans nom ne s'enregistre pas.
+     */
+    fun saveReferenceSilently(onSaved: () -> Unit = {}) {
+        if (!ecritureAutorisee() || enregistrementEnCours) return
+        val reference = _currentReference.value
+        if (reference.nom.isBlank()) return
+
+        enregistrementEnCours = true
         coroutineScope.launch {
             try {
-                if (_isEditMode.value) {
-                    repository.update(reference)
-                } else {
-                    repository.create(reference)
-                }
-                // Pas de mise à jour de _operationSuccess pour éviter la navigation automatique
-            } catch (e: Exception) { e.rethrowIfCancellation(); AppLog.d("NewReferenceEvViewModel", "Exception ignorée : ${e.message}") }
+                val enregistre = if (_isEditMode.value) repository.update(reference) else repository.create(reference)
+                if (enregistre) onSaved()
+                else UserErrors.report(translate(LocalizationKeys.Reference.VM_SAVE_ERROR))
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                signalerEchecEnregistrement(e)
+            } finally {
+                enregistrementEnCours = false
+            }
         }
     }
 
@@ -481,7 +490,7 @@ class NewReferenceEvViewModel(
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _errorMessage.value = translate(LocalizationKeys.Reference.VM_GENERIC_ERROR_FORMAT, e.message ?: "")
+                _errorMessage.value = translate(LocalizationKeys.Reference.VM_GENERIC_ERROR_FORMAT, e.messageLisible())
                 _operationSuccess.value = false
             } finally {
                 _isLoading.value = false
@@ -513,7 +522,7 @@ class NewReferenceEvViewModel(
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _errorMessage.value = translate(LocalizationKeys.Reference.VM_GENERIC_ERROR_FORMAT, e.message ?: "")
+                _errorMessage.value = translate(LocalizationKeys.Reference.VM_GENERIC_ERROR_FORMAT, e.messageLisible())
                 _operationSuccess.value = false
             } finally {
                 _isLoading.value = false
@@ -545,7 +554,7 @@ class NewReferenceEvViewModel(
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _errorMessage.value = translate(LocalizationKeys.Reference.VM_GENERIC_ERROR_FORMAT, e.message ?: "")
+                _errorMessage.value = translate(LocalizationKeys.Reference.VM_GENERIC_ERROR_FORMAT, e.messageLisible())
                 _operationSuccess.value = false
             } finally {
                 _isLoading.value = false
@@ -577,7 +586,7 @@ class NewReferenceEvViewModel(
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _errorMessage.value = translate(LocalizationKeys.Reference.VM_GENERIC_ERROR_FORMAT, e.message ?: "")
+                _errorMessage.value = translate(LocalizationKeys.Reference.VM_GENERIC_ERROR_FORMAT, e.messageLisible())
                 _operationSuccess.value = false
             } finally {
                 _isLoading.value = false
@@ -603,7 +612,7 @@ class NewReferenceEvViewModel(
                 // Pas de mise à jour de _operationSuccess pour éviter la navigation
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _errorMessage.value = translate(LocalizationKeys.Reference.VM_GENERIC_ERROR_FORMAT, e.message ?: "")
+                _errorMessage.value = translate(LocalizationKeys.Reference.VM_GENERIC_ERROR_FORMAT, e.messageLisible())
             }
         }
     }
@@ -625,7 +634,7 @@ class NewReferenceEvViewModel(
                 // Pas de mise à jour de _operationSuccess pour éviter la navigation
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _errorMessage.value = translate(LocalizationKeys.Reference.VM_GENERIC_ERROR_FORMAT, e.message ?: "")
+                _errorMessage.value = translate(LocalizationKeys.Reference.VM_GENERIC_ERROR_FORMAT, e.messageLisible())
             }
         }
     }
@@ -646,7 +655,7 @@ class NewReferenceEvViewModel(
                 // Pas de mise à jour de _operationSuccess pour éviter la navigation
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _errorMessage.value = translate(LocalizationKeys.Reference.VM_GENERIC_ERROR_FORMAT, e.message ?: "")
+                _errorMessage.value = translate(LocalizationKeys.Reference.VM_GENERIC_ERROR_FORMAT, e.messageLisible())
             }
         }
     }
@@ -667,7 +676,7 @@ class NewReferenceEvViewModel(
                 // Pas de mise à jour de _operationSuccess pour éviter la navigation
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _errorMessage.value = translate(LocalizationKeys.Reference.VM_GENERIC_ERROR_FORMAT, e.message ?: "")
+                _errorMessage.value = translate(LocalizationKeys.Reference.VM_GENERIC_ERROR_FORMAT, e.messageLisible())
             }
         }
     }
@@ -718,7 +727,7 @@ class NewReferenceEvViewModel(
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _errorMessage.value = translate(LocalizationKeys.Reference.VM_GENERIC_ERROR_FORMAT, e.message ?: "")
+                _errorMessage.value = translate(LocalizationKeys.Reference.VM_GENERIC_ERROR_FORMAT, e.messageLisible())
             }
         }
     }

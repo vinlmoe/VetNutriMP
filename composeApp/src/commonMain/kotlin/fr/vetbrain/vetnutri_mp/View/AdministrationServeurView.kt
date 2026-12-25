@@ -207,6 +207,17 @@ internal fun OngletServeur(viewModel: AdministrationSiteViewModel, ecran: EcranA
 @Composable
 private fun CarteAnnonces(annonces: List<AnnonceSite>, viewModel: AdministrationSiteViewModel, libre: Boolean) {
     var nature by remember { mutableStateOf(NatureAnnonce.INFO) }
+    var aRetirer by remember { mutableStateOf<AnnonceSite?>(null) }
+    aRetirer?.let { annonce ->
+        ConfirmDialog(
+                title = translate("admin.annonce.retirer.titre"),
+                message = translate("admin.annonce.retirer.confirmer"),
+                confirmText = translate("admin.annonce.retirer"),
+                onConfirm = { aRetirer = null; viewModel.retirerAnnonce(annonce) },
+                onDismiss = { aRetirer = null },
+                isDestructive = true
+        )
+    }
     // Une annonce publiée vide le formulaire ; une annonce refusée y laisse la saisie
     val nouvelle = annonces.map { it.id }
     var fr by remember(nouvelle) { mutableStateOf("") }
@@ -233,7 +244,7 @@ private fun CarteAnnonces(annonces: List<AnnonceSite>, viewModel: Administration
                             style = MaterialTheme.typography.caption, color = discretAdmin()
                     )
                 }
-                TextButton(onClick = { viewModel.retirerAnnonce(annonce) }, enabled = libre) { Text(translate("admin.annonce.retirer"), color = VetNutriColors.Error) }
+                TextButton(onClick = { aRetirer = annonce }, enabled = libre) { Text(translate("admin.annonce.retirer"), color = VetNutriColors.Error) }
             }
             Divider()
         }

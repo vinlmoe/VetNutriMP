@@ -260,7 +260,7 @@ fun calculerConformite(
                         return ConformiteResult(
                             status = if (isCarence) ConformiteStatus.CARENCE_MALADIE else ConformiteStatus.EXCES_MALADIE,
                             isCritical = true,
-                            description = if (isCarence) "Carence (réf. maladie)" else "Excès (réf. maladie)"
+                            description = if (isCarence) translate("conformite.carenceMaladie") else translate("conformite.excesMaladie")
                         )
                     }
                 }
@@ -287,7 +287,7 @@ fun calculerConformite(
                         return ConformiteResult(
                             status = ConformiteStatus.CARENCE,
                             isCritical = level == Reflevel.MIN,
-                            description = "Carence : apport inférieur ${if (level == Reflevel.MIN) "au minimum" else "à l'optimum minimum"}"
+                            description = translate(if (level == Reflevel.MIN) "conformite.carence.minimum" else "conformite.carence.optimum")
                         )
                     }
                 }
@@ -310,7 +310,7 @@ fun calculerConformite(
                         return ConformiteResult(
                             status = ConformiteStatus.EXCES,
                             isCritical = level == Reflevel.MAX,
-                            description = "Excès : apport supérieur ${if (level == Reflevel.MAX) "au maximum" else "à l'optimum maximum"}"
+                            description = translate(if (level == Reflevel.MAX) "conformite.exces.maximum" else "conformite.exces.optimum")
                         )
                     }
                 }
@@ -449,13 +449,13 @@ fun calculerAffichageNutriment(
                 } else {
                     Pair(
                         GraphFormattingUtils.formatSmartDecimal(valeurAbsolue),
-                        "$uniteOriginale (par kg si poids disponible)"
+                        translate("affichageUnite.parKg", uniteOriginale)
                     )
                 }
             }
                 ?: Pair(
                     GraphFormattingUtils.formatSmartDecimal(valeurAbsolue),
-                    "$uniteOriginale (par kg si poids disponible)"
+                    translate("affichageUnite.parKg", uniteOriginale)
                 )
         }
         TypeExpressionBesoin.PAR_KG_METABOLIQUE -> {
@@ -472,13 +472,13 @@ fun calculerAffichageNutriment(
                 } else {
                     Pair(
                         GraphFormattingUtils.formatSmartDecimal(valeurAbsolue),
-                        "$uniteOriginale (par kg^$puissance si poids métabolique disponible)"
+                        translate("affichageUnite.parKgMetabolique", uniteOriginale, "$puissance")
                     )
                 }
             }
                 ?: Pair(
                     GraphFormattingUtils.formatSmartDecimal(valeurAbsolue),
-                    "$uniteOriginale (par kg^$puissance si poids métabolique disponible)"
+                    translate("affichageUnite.parKgMetabolique", uniteOriginale, "$puissance")
                 )
         }
         TypeExpressionBesoin.PAR_KCAL -> {
@@ -489,13 +489,13 @@ fun calculerAffichageNutriment(
                 } else {
                     Pair(
                         GraphFormattingUtils.formatSmartDecimal(valeurAbsolue),
-                        "$uniteOriginale (par 1000 kcal si BEE disponible)"
+                        translate("affichageUnite.par1000kcal", uniteOriginale)
                     )
                 }
             }
                 ?: Pair(
                     GraphFormattingUtils.formatSmartDecimal(valeurAbsolue),
-                    "$uniteOriginale (par 1000 kcal si BEE disponible)"
+                    translate("affichageUnite.par1000kcal", uniteOriginale)
                 )
         }
         TypeExpressionBesoin.PAR_KJ -> {
@@ -507,13 +507,13 @@ fun calculerAffichageNutriment(
                 } else {
                     Pair(
                         GraphFormattingUtils.formatSmartDecimal(valeurAbsolue),
-                        "$uniteOriginale (par 1000 kJ si BEE disponible)"
+                        translate("affichageUnite.par1000kJ", uniteOriginale)
                     )
                 }
             }
                 ?: Pair(
                     GraphFormattingUtils.formatSmartDecimal(valeurAbsolue),
-                    "$uniteOriginale (par 1000 kJ si BEE disponible)"
+                    translate("affichageUnite.par1000kJ", uniteOriginale)
                 )
         }
     }

@@ -1,7 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Export
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
-import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder
 import com.openhtmltopdf.svgsupport.BatikSVGDrawer
 import fr.vetbrain.vetnutri_mp.Utils.FileUtils
@@ -54,7 +54,9 @@ actual object PdfExporter {
                 result
             } catch (t: Throwable) {
                 t.rethrowIfCancellation()
-                AppLog.e("PdfExporter", t.message ?: "Erreur", t)
+                fr.vetbrain.vetnutri_mp.Utils.UserErrors.report(
+                    fr.vetbrain.vetnutri_mp.Localization.translate("fichier.pdfImpossible", t.messageLisible()), t
+                )
                 false
             }
         }

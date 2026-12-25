@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Data
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Enumer.ContEnum
 import fr.vetbrain.vetnutri_mp.Enumer.Nutrient
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientLipid
@@ -27,21 +28,22 @@ private val PAUSE_AFFICHAGE = 40.milliseconds
  * Besoin total = BEE standard × K ; les seuils exprimés par 1000 kcal restent basés sur le BEE
  * standard, comme dans l'analyse d'une consultation.
  */
-data class RoleExploration(val name: String, val libelle: String, val nutrimentParDefaut: Nutrient) {
+data class RoleExploration(val name: String, val nutrimentParDefaut: Nutrient) {
+    val libelle: String get() = translate("multiration.role." + if (supplementaire) "SUPPLEMENT" else name)
     val estEnergie: Boolean get() = this == ENERGIE
     val supplementaire: Boolean get() = name.startsWith("SUPPLEMENT_")
     val doseParDefaut: Double get() = if (this == SODIUM || supplementaire) 0.1 else 5.0
 
     companion object {
-        val PROTEINES = RoleExploration("PROTEINES", "Protéines", NutrientMain.PROTEINE)
-        val FIBRES = RoleExploration("FIBRES", "Fibres", NutrientMain.CELLULOSE)
-        val CALCIUM = RoleExploration("CALCIUM", "Calcium", NutrientMacro.CAL)
-        val OMEGA6 = RoleExploration("OMEGA6", "Oméga-6", NutrientLipid.O6)
-        val SODIUM = RoleExploration("SODIUM", "Sel / sodium", NutrientMacro.NA)
-        val ENERGIE = RoleExploration("ENERGIE", "Énergie restante", NutrientMain.ENERGIE)
+        val PROTEINES = RoleExploration("PROTEINES", NutrientMain.PROTEINE)
+        val FIBRES = RoleExploration("FIBRES", NutrientMain.CELLULOSE)
+        val CALCIUM = RoleExploration("CALCIUM", NutrientMacro.CAL)
+        val OMEGA6 = RoleExploration("OMEGA6", NutrientLipid.O6)
+        val SODIUM = RoleExploration("SODIUM", NutrientMacro.NA)
+        val ENERGIE = RoleExploration("ENERGIE", NutrientMain.ENERGIE)
         val entries = listOf(PROTEINES, FIBRES, CALCIUM, OMEGA6, SODIUM, ENERGIE)
         fun supplement(name: String = "SUPPLEMENT_" + genUUID()) =
-                RoleExploration(name, "Ingrédient supplémentaire", NutrientLipid.EPADHA)
+                RoleExploration(name, NutrientLipid.EPADHA)
         fun ordonner(listes: Map<RoleExploration, List<AlimentEv>>): List<RoleExploration> =
                 entries.filterNot { it.estEnergie } + listes.keys.filter { it.supplementaire } + ENERGIE
 
@@ -97,13 +99,13 @@ data class ConfigurationExploration(
         get() = nombreCombinaisons * poids.size * coefficientsK.size * references.size
 }
 
-enum class StatutScenario(val libelle: String, val rang: Int) {
-    CONFORME("Conforme", 0),
-    CONFORME_SOUS_RESERVE("Conforme sous réserve (données manquantes)", 1),
-    SEUILS_NON_RESPECTES("Seuils non respectés", 2),
-    ENERGIE_DEPASSEE("Énergie dépassée", 3),
-    CIBLE_ABSENTE("Cible absente du référentiel", 4),
-    NON_CALCULABLE("Non calculable", 5)
+enum class StatutScenario(val rang: Int) {
+    CONFORME(0),
+    CONFORME_SOUS_RESERVE(1),
+    SEUILS_NON_RESPECTES(2),
+    ENERGIE_DEPASSEE(3),
+    CIBLE_ABSENTE(4),
+    NON_CALCULABLE(5)
 }
 
 data class ScenarioExploration(
@@ -137,12 +139,12 @@ data class ScenarioExploration(
                 }
 }
 
-enum class ZoneEquilibre(val libelle: String) {
-    EQUILIBRABLE("Équilibrable"),
-    SOUS_RESERVE("Sous réserve : seuls des nutriments non renseignés échouent"),
-    SEUILS_NON_RESPECTES("Non équilibrable : seuils renseignés non respectés"),
-    ENERGIE_DEPASSEE("Non équilibrable : énergie déjà dépassée"),
-    NON_EVALUABLE("Non évaluable (cible ou composition absente)")
+enum class ZoneEquilibre {
+    EQUILIBRABLE,
+    SOUS_RESERVE,
+    SEUILS_NON_RESPECTES,
+    ENERGIE_DEPASSEE,
+    NON_EVALUABLE
 }
 
 /** Une case de la carte : référentiel × poids × K, toutes combinaisons confondues. */
@@ -233,8 +235,8 @@ fun formaterQuantite(quantite: Double): String {
 /** Séquence inclusive de bornes (le maximum est toujours inclus). */
 fun intervalleExploration(debut: Double, fin: Double, pas: Double): List<Double> {
     if (!debut.isFinite() || !fin.isFinite() || !pas.isFinite() || debut <= 0.0 || fin < debut || pas <= 0.0)
-        throw ExplorationException("Intervalle invalide : bornes positives, maximum ≥ minimum, pas positif")
-    if ((fin - debut) / pas > 10_000) throw ExplorationException("Intervalle trop fin")
+        throw ExplorationException(translate("multiration.exception.intervalle"))
+    if ((fin - debut) / pas > 10_000) throw ExplorationException(translate("multiration.exception.intervalleFin"))
     val valeurs = mutableListOf<Double>()
     var i = 0
     while (true) {
@@ -275,16 +277,16 @@ class ExplorateurMultiration(private val equationRepository: EquationSource) {
             config: ConfigurationExploration,
             progression: (Int, Int) -> Unit = { _, _ -> }
     ): ResultatExploration {
-        if (config.references.isEmpty()) throw ExplorationException("Choisir au moins un référentiel")
+        if (config.references.isEmpty()) throw ExplorationException(translate("multiration.exception.aucunReferentiel"))
         if (config.poids.isEmpty() || config.coefficientsK.isEmpty())
-            throw ExplorationException("Grille de poids ou de K vide")
+            throw ExplorationException(translate("multiration.exception.grilleVide"))
         val vides = config.roles.filter { config.listes[it].isNullOrEmpty() }
         if (vides.isNotEmpty())
-            throw ExplorationException("Listes vides : ${vides.joinToString { it.libelle }}")
+            throw ExplorationException(translate("multiration.exception.listesVides", vides.joinToString { it.libelle }))
         val total = config.nombreScenarios
         if (total > config.maxScenarios)
             throw ExplorationException(
-                    "$total scénarios dépassent la limite de ${config.maxScenarios} : réduire les listes ou la grille"
+                    translate("multiration.exception.tropDeScenarios", total.toString(), config.maxScenarios.toString())
             )
 
         val roles = config.roles
@@ -378,7 +380,7 @@ class ExplorateurMultiration(private val equationRepository: EquationSource) {
                         statut, message = message
                 )
         if (besoinStandard == null || besoinStandard <= 0.0)
-                return resultat(StatutScenario.NON_CALCULABLE, "Équation BEE absente ou invalide dans le référentiel")
+                return resultat(StatutScenario.NON_CALCULABLE, translate("multiration.raison.sansBee"))
         val besoinTotal = besoinStandard * k
 
         // Ajustements successifs : chaque rôle couvre le manque de son nutriment cible
@@ -392,7 +394,7 @@ class ExplorateurMultiration(private val equationRepository: EquationSource) {
                         if (!reference.contientNutriment(cible.nutriment, cible.niveau))
                                 return resultat(
                                         StatutScenario.CIBLE_ABSENTE,
-                                        "Pas de seuil ${cible.niveau.name} pour ${nomTraduitNutriment(cible.nutriment)} dans ${reference.nom}"
+                                        translate("multiration.raison.sansSeuil", cible.niveau.name, nomTraduitNutriment(cible.nutriment), reference.nom)
                                 )
                         val besoin =
                                 calculerBesoinAbsolu(
@@ -404,7 +406,7 @@ class ExplorateurMultiration(private val equationRepository: EquationSource) {
                                 )
                                         ?: return resultat(
                                                 StatutScenario.CIBLE_ABSENTE,
-                                                "Seuil de ${nomTraduitNutriment(cible.nutriment)} non convertible (ratio ou poids métabolique absent)"
+                                                translate("multiration.raison.nonConvertible", nomTraduitNutriment(cible.nutriment))
                                         )
                         cible.nutriment to besoin * cible.facteur
                     }
@@ -416,7 +418,7 @@ class ExplorateurMultiration(private val equationRepository: EquationSource) {
                 if (densite <= 0.0)
                         return resultat(
                                 StatutScenario.NON_CALCULABLE,
-                                "${aliment.nom ?: aliment.uuid} ne contient pas de ${nomTraduitNutriment(nutriment)}"
+                                translate("multiration.raison.sansNutriment", aliment.nom ?: aliment.uuid, nomTraduitNutriment(nutriment))
                         )
                 quantites[i] = manque * 100.0 / densite
                 if (config.arrondir)
@@ -519,8 +521,8 @@ class ExplorateurMultiration(private val equationRepository: EquationSource) {
                 }
         val message =
                 if (statut == StatutScenario.ENERGIE_DEPASSEE) {
-                    if ((ligneEnergie?.quantite ?: 0.0) > 0.0) "Énergie au-dessus du besoin au-delà de la tolérance d'arrondi."
-                    else "Les ingrédients des autres ajustements dépassent déjà le besoin énergétique."
+                    if ((ligneEnergie?.quantite ?: 0.0) > 0.0) translate("multiration.message.energieDepassee")
+                    else translate("multiration.message.ingredientsDepassent")
                 } else ""
         return ScenarioExploration(
                 scenario.id, scenario.combinaison, reference, poids, k, besoinStandard, besoinTotal, poidsMetabolique,

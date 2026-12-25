@@ -1,5 +1,8 @@
 package fr.vetbrain.vetnutri_mp.Export
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
+import fr.vetbrain.vetnutri_mp.Utils.UserErrors
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import org.jetbrains.skia.Color
@@ -8,7 +11,6 @@ import org.jetbrains.skia.Image
 import org.jetbrains.skia.Surface
 import fr.vetbrain.vetnutri_mp.jsonPresenter
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
-import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -64,7 +66,7 @@ actual suspend fun exporterZip(contenu: ByteArray, nomFichier: String): Boolean 
         throw e
     } catch (e: Exception) {
         e.rethrowIfCancellation()
-        AppLog.e("exporterZip", e.message ?: "Erreur", e)
+        UserErrors.report(translate("fichier.ecritureImpossible", nomFichier, e.messageLisible()), e)
         false
     }
 }

@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Service
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Data.ApiEnvelope
 import fr.vetbrain.vetnutri_mp.PlatformFile.PlatformFile
@@ -169,7 +171,7 @@ class BackupService(
             // Exporter toutes les données
             val envelope = exportImportRepository.exportAllEnvelope()
             if (skipIfNoAnimals && envelope.animals.isEmpty() && findLatestBackupWithAnimals() != null) {
-                return Result.failure(IllegalStateException("Base sans animaux : sauvegarde automatique ignorée"))
+                return Result.failure(IllegalStateException(translate("sauvegarde.baseVide")))
             }
 
             // Créer le nom de fichier avec timestamp
@@ -183,7 +185,7 @@ class BackupService(
             val temporary = PlatformFile.create("${file.absolutePath}.tmp")
             try {
                 exportImportRepository.writeEnvelopeToFile(envelope, temporary).getOrThrow()
-                check(temporary.isFile() && temporary.length > 0) { "Sauvegarde vide ou absente" }
+                check(temporary.isFile() && temporary.length > 0) { translate("sauvegarde.fichierVide") }
                 fileService.moveFile(temporary, file).getOrThrow()
             } finally {
                 if (temporary.exists()) fileService.deleteFile(temporary)
@@ -366,7 +368,7 @@ class BackupService(
             val currentPath = buildBackupFilePath(metadata.fileName)
             val file = PlatformFile.create(currentPath)
             if (!fileService.fileExists(file)) {
-                error("Fichier de sauvegarde introuvable: ${file.absolutePath}")
+                error(translate("sauvegarde.fichierIntrouvable", file.absolutePath))
             }
 
             // Parse before changing data or creating a recovery backup.
@@ -374,14 +376,14 @@ class BackupService(
             val recovery = createBackupLocked(rotate = false).getOrThrow()
             try {
                 val importCounts = exportImportRepository.importAll(envelope)
-                check(importCounts.errorCount == 0) { "${importCounts.errorCount} erreur(s) d'import" }
+                check(importCounts.errorCount == 0) { translate("sauvegarde.erreursImport", "${importCounts.errorCount}") }
                 Result.success(importCounts)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 Result.failure(IllegalStateException(
-                    "Restauration incomplète : ${e.message}. Sauvegarde préalable conservée : ${recovery.fileName}", e
+                    translate("sauvegarde.restaurationIncomplete", e.messageLisible(), recovery.fileName), e
                 ))
             }
         } catch (e: Exception) {

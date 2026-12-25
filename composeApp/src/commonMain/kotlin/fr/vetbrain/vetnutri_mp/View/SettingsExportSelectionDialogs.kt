@@ -96,7 +96,7 @@ internal fun SelectionAnimauxExport(
                                                 ) {
                                                         Text(
                                                                 selectionLoadError
-                                                                        ?: "Erreur inconnue",
+                                                                        ?: translate("general.unknownError"),
                                                                 color =
                                                                         MaterialTheme
                                                                                 .colors
@@ -192,7 +192,7 @@ internal fun SelectionAnimauxExport(
                                                                                 title =
                                                                                         it.nom
                                                                                                 .ifBlank {
-                                                                                                        "Sans nom"
+                                                                                                        translate("commun.sansNom")
                                                                                                 },
                                                                                 subtitle =
                                                                                         it.ownerName
@@ -215,9 +215,9 @@ internal fun SelectionAnimauxExport(
                                                                         false
                                                         },
                                                         confirmLabel =
-                                                                "Valider la sélection",
+                                                                translate("selection.valider"),
                                                         emptyLabel =
-                                                                "Aucun animal disponible.",
+                                                                translate("selection.aucunAnimal"),
                                                         filtersContent = {
                                                                 DropdownField(
                                                                         label =
@@ -348,7 +348,7 @@ internal fun SelectionAlimentsExport(
                                                 ) {
                                                         Text(
                                                                 selectionLoadError
-                                                                        ?: "Erreur inconnue",
+                                                                        ?: translate("general.unknownError"),
                                                                 color =
                                                                         MaterialTheme
                                                                                 .colors
@@ -422,7 +422,7 @@ internal fun SelectionAlimentsExport(
                                                                         false
                                                         },
                                                         primaryActionLabel =
-                                                                "Valider la sélection",
+                                                                translate("selection.valider"),
                                                         alimentsInitialementSelectionnes =
                                                                 availableFoods.filter {
                                                                         selectedFoodIds.contains(
@@ -549,7 +549,7 @@ internal fun SelectionEquationsExport(
                                                 ) {
                                                         Text(
                                                                 selectionLoadError
-                                                                        ?: "Erreur inconnue",
+                                                                        ?: translate("general.unknownError"),
                                                                 color =
                                                                         MaterialTheme
                                                                                 .colors
@@ -670,7 +670,7 @@ internal fun SelectionEquationsExport(
                                                                                 title =
                                                                                         it.name.ifBlank {
                                                                                                 it.description.ifBlank {
-                                                                                                        "Equation"
+                                                                                                        translate("commun.sansNom")
                                                                                                 }
                                                                                         },
                                                                                 subtitle =
@@ -691,9 +691,9 @@ internal fun SelectionEquationsExport(
                                                                         false
                                                         },
                                                         confirmLabel =
-                                                                "Valider la sélection",
+                                                                translate("selection.valider"),
                                                         emptyLabel =
-                                                                "Aucune équation disponible.",
+                                                                translate("selection.aucuneEquation"),
                                                         filtersContent = {
                                                                 Column(
                                                                         verticalArrangement =
@@ -859,7 +859,7 @@ internal fun SelectionReferencesExport(
                                                 ) {
                                                         Text(
                                                                 selectionLoadError
-                                                                        ?: "Erreur inconnue",
+                                                                        ?: translate("general.unknownError"),
                                                                 color =
                                                                         MaterialTheme
                                                                                 .colors
@@ -974,9 +974,9 @@ internal fun SelectionReferencesExport(
                                                                         false
                                                         },
                                                         confirmLabel =
-                                                                "Valider la sélection",
+                                                                translate("selection.valider"),
                                                         emptyLabel =
-                                                                "Aucune référence disponible.",
+                                                                translate("selection.aucuneReference"),
                                                         filtersContent = {
                                                                 DropdownField(
                                                                         label =
@@ -1107,7 +1107,7 @@ internal fun SelectionConseilsExport(
                                                 ) {
                                                         Text(
                                                                 selectionLoadError
-                                                                        ?: "Erreur inconnue",
+                                                                        ?: translate("general.unknownError"),
                                                                 color =
                                                                         MaterialTheme
                                                                                 .colors
@@ -1217,7 +1217,7 @@ internal fun SelectionConseilsExport(
                                                                                         it.id,
                                                                                 title =
                                                                                         it.title.ifBlank {
-                                                                                                "Conseil"
+                                                                                                translate("commun.sansNom")
                                                                                         },
                                                                                 subtitle =
                                                                                         tags
@@ -1237,9 +1237,9 @@ internal fun SelectionConseilsExport(
                                                                         false
                                                         },
                                                         confirmLabel =
-                                                                "Valider la sélection",
+                                                                translate("selection.valider"),
                                                         emptyLabel =
-                                                                "Aucun conseil disponible.",
+                                                                translate("selection.aucunConseil"),
                                                         filtersContent = {
                                                                 DropdownField(
                                                                         label =
@@ -1369,7 +1369,7 @@ internal fun SelectionRecettesExport(
                                                 ) {
                                                         Text(
                                                                 selectionLoadError
-                                                                        ?: "Erreur inconnue",
+                                                                        ?: translate("general.unknownError"),
                                                                 color =
                                                                         MaterialTheme
                                                                                 .colors
@@ -1436,9 +1436,9 @@ internal fun SelectionRecettesExport(
                                                                                 title =
                                                                                         it.name
                                                                                                 ?.ifBlank {
-                                                                                                        "Recette"
+                                                                                                        translate("commun.sansNom")
                                                                                                 }
-                                                                                                ?: "Recette",
+                                                                                                ?: translate("commun.sansNom"),
                                                                                 subtitle =
                                                                                         it.description
                                                                                                 ?: ""
@@ -1458,9 +1458,9 @@ internal fun SelectionRecettesExport(
                                                                         false
                                                         },
                                                         confirmLabel =
-                                                                "Valider la sélection",
+                                                                translate("selection.valider"),
                                                         emptyLabel =
-                                                                "Aucune recette disponible."
+                                                                translate("selection.aucuneRecette")
                                                 )
                                         }
                                 }

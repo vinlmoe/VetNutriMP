@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import android.net.Uri
 import fr.vetbrain.vetnutri_mp.Localization.AndroidContext
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
@@ -15,6 +16,6 @@ actual fun importApiFromFile(viewModel: SettingsViewModel) = importApiJsonFile(v
 
 suspend fun readFileContent(uri: Uri): String = withContext(AppDispatchers.IO) {
     val stream = AndroidContext.appContext.contentResolver.openInputStream(uri)
-        ?: error("Impossible de lire le fichier sélectionné")
+        ?: error(translate("fichier.illisible"))
     stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
 }

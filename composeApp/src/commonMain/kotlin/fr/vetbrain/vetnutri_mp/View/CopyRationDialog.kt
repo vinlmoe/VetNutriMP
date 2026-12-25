@@ -38,13 +38,13 @@ internal fun CopyRationDialog(
                                                 sources.forEach { source ->
                                                         item(key = source.uuid) {
                                                                 Text(
-                                                                        listOfNotNull(source.date?.enTexte() ?: "Date non renseignée", source.objectConsult.takeIf { it.isNotBlank() }).joinToString(" — "),
+                                                                        listOfNotNull(source.date?.enTexte() ?: translate("copieRation.dateAbsente"), source.objectConsult.takeIf { it.isNotBlank() }).joinToString(" — "),
                                                                         style = MaterialTheme.typography.subtitle2,
                                                                         modifier = Modifier.padding(vertical = 8.dp)
                                                                 )
                                                         }
                                                         items(source.rations.sortedForDisplay(), key = { "${source.uuid}/${it.uuid}" }) { candidate ->
-                                                                val label = candidate.name.ifBlank { "Ration ${candidate.number}" }
+                                                                val label = candidate.name.ifBlank { translate("copieRation.rationNumero", "${candidate.number}") }
                                                                 OutlinedButton(
                                                                         onClick = { selected = source.uuid to candidate.uuid },
                                                                         modifier = Modifier.fillMaxWidth()

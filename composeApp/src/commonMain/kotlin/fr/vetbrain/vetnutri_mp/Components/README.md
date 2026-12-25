@@ -13,7 +13,6 @@ Les composants suivent plusieurs principes de conception :
 
 ## Organisation des fichiers
 
-- **BadgeComponents.kt** : Composants liés aux badges et étiquettes
 - **Cards.kt** : Cartes génériques et composants de sélection
 - **FormFields.kt** : Champs de formulaire et listes déroulantes
 - **NutrientComponents.kt** : Composants liés à l'affichage des nutriments
@@ -23,24 +22,8 @@ Les composants suivent plusieurs principes de conception :
 - **AppDatePicker.kt** : Sélecteur de date personnalisé
 - **AppTextField.kt** : Champ de texte personnalisé avec validation
 - **ConfirmDialog.kt** : Boîte de dialogue de confirmation
-- **CodeView.kt** : Composant pour afficher du code avec coloration syntaxique
 
 ## Composants principaux
-
-### BadgeComponents.kt
-
-```kotlin
-@Composable
-fun Badge(
-    text: String,
-    subText: String? = null,
-    id: Any? = null,
-    backgroundColor: Color,
-    modifier: Modifier = Modifier
-) {
-    // Implémentation...
-}
-```
 
 ### FormFields.kt
 
@@ -176,7 +159,6 @@ fun VetNutriTopBar(
 Pour utiliser les composants dans une vue, il suffit de les importer depuis le package Components :
 
 ```kotlin
-import fr.vetbrain.vetnutri_mp.Components.Badge
 import fr.vetbrain.vetnutri_mp.Components.GenericDropdown
 import fr.vetbrain.vetnutri_mp.Components.Section
 
@@ -186,20 +168,6 @@ fun AlimentDetailView(aliment: AlimentEv) {
         Section(title = "Informations générales") {
             Text("Nom: ${aliment.nom}")
             Text("Marque: ${aliment.brand}")
-            
-            Row(
-                modifier = Modifier.padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Badge(
-                    text = aliment.typeAliment.name,
-                    backgroundColor = MaterialTheme.colors.primary
-                )
-                Badge(
-                    text = aliment.groupe.name,
-                    backgroundColor = MaterialTheme.colors.secondary
-                )
-            }
         }
     }
 }

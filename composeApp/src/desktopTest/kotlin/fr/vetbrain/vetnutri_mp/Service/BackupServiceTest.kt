@@ -158,7 +158,7 @@ class BackupServiceTest {
         val service = BackupService(ExportImportRepository(failing), FileService())
         val result = service.restoreBackup(backup)
         assertTrue(result.isFailure)
-        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("Sauvegarde préalable"))
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("La sauvegarde faite avant reste disponible"))
         assertEquals(2, service.getAvailableBackups().size)
         service.cleanup()
         sourceService.cleanup()

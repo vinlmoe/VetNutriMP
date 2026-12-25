@@ -31,8 +31,32 @@ internal fun adresseOuvrable(url: String): Boolean {
 
 private fun ouvrirOngletJs(url: String): Unit = js("{ window.open(url, '_blank', 'noopener,noreferrer'); }")
 
-internal fun copierDansPressePapiers(texte: String): Unit =
-        js("{ if (navigator.clipboard) { navigator.clipboard.writeText(texte); } }")
+/**
+ * Copie [texte]. Le navigateur peut refuser l'accès direct au presse-papiers (page sans HTTPS, autorisation refusée,
+ * clic trop ancien) : on passe alors par un champ caché sélectionné, comme le ferait Ctrl+C.
+ */
+internal fun copierDansPressePapiers(texte: String): Unit = js(
+        """{
+        const parSelection = () => {
+            const actif = document.activeElement;
+            const champ = document.createElement('textarea');
+            champ.value = texte;
+            champ.setAttribute('readonly', '');
+            champ.style.position = 'fixed';
+            champ.style.opacity = '0';
+            document.body.appendChild(champ);
+            champ.select();
+            try { document.execCommand('copy'); } catch (e) { console.warn('Copie impossible', e); }
+            champ.remove();
+            if (actif && actif.focus) { actif.focus(); }
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(texte).catch(parSelection);
+        } else {
+            parSelection();
+        }
+        }"""
+)
 
 /** Fait télécharger [contenu] au navigateur sous le nom [nomFichier] (export choisi par l'utilisateur). */
 internal fun telechargerTexte(contenu: String, nomFichier: String, typeMime: String): Unit = js(

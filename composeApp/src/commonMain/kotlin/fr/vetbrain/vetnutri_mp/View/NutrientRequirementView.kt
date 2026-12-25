@@ -73,8 +73,8 @@ fun NutrientRequirementView(
                         Recherche.correspond(
                                 searchQuery.value,
                                 reference.nom,
-                                reference.espece.toString(),
-                                reference.stadePhysio.toString(),
+                                reference.espece.translateEnum(),
+                                reference.stadePhysio.translateEnum(),
                                 reference.nomMaladie.takeIf { reference.maladie }
                         )
                     }
@@ -87,7 +87,7 @@ fun NutrientRequirementView(
                     ExtendedFloatingActionButton(
                             text = {
                                 Text(
-                                        "Éditer les ${selectedIds.size} sélectionnée${if (selectedIds.size > 1) "s" else ""}"
+                                        translate("referentiels.editerSelection", "${selectedIds.size}")
                                 )
                             },
                             onClick = { onBulkEdit(selectedIds.toList()) },
@@ -154,7 +154,7 @@ fun NutrientRequirementView(
                                                 else Color.Gray
                                 )
                 ) {
-                    Text(if (isSelectionMode) "Annuler" else "Sélectionner")
+                    Text(if (isSelectionMode) translate("general.cancel") else translate("commun.selectionner"))
                 }
             }
 
@@ -209,7 +209,7 @@ fun NutrientRequirementView(
                                 onClick = { showStadeDropdown = true },
                                 modifier = Modifier.widthIn(min = 100.dp)
                         ) {
-                            Text(filterStade?.label ?: "Stade", maxLines = 1)
+                            Text(filterStade?.translateEnum() ?: translate("reference.filtreStade"), maxLines = 1)
                         }
                         DropdownMenu(
                                 expanded = showStadeDropdown,
@@ -232,7 +232,7 @@ fun NutrientRequirementView(
                                             showStadeDropdown = false
                                         }
                                 ) {
-                                    Text(stade.label)
+                                    Text(stade.translateEnum())
                                 }
                             }
                         }
@@ -258,8 +258,8 @@ fun NutrientRequirementView(
                     Text(
                             text =
                                     if (searchQuery.value.isNotEmpty())
-                                            "Aucune référence trouvée pour \"${searchQuery.value}\""
-                                    else "Aucune référence disponible",
+                                            translate("referentiels.aucunFiltre", searchQuery.value)
+                                    else translate("referentiels.aucun"),
                             style = MaterialTheme.typography.h6
                     )
                 }
@@ -267,8 +267,8 @@ fun NutrientRequirementView(
                 Text(
                         text =
                                 if (isSelectionMode && selectedIds.isNotEmpty())
-                                        "Références disponibles (${filteredReferences.size}) — ${selectedIds.size} sélectionnée${if (selectedIds.size > 1) "s" else ""}"
-                                else "Références disponibles (${filteredReferences.size})",
+                                        translate("referentiels.disponiblesSelection", "${filteredReferences.size}", "${selectedIds.size}")
+                                else translate("referentiels.disponibles", "${filteredReferences.size}"),
                         style = MaterialTheme.typography.h6
                 )
 
@@ -309,7 +309,7 @@ fun NutrientRequirementView(
                     title = { Text(translate("new_reference.confirm_delete_title")) },
                     text = {
                         Text(
-                                "Êtes-vous sûr de vouloir supprimer la référence \"${reference.nom}\" ?"
+                                translate("referentiels.confirmerSuppression", reference.nom)
                         )
                     },
                     confirmButton = {
@@ -418,7 +418,7 @@ private fun ReferenceNutrientCard(
                         )
 
                         Text(
-                                text = translate("reference.stade", reference.stadePhysio.toString()),
+                                text = translate("reference.stade", reference.stadePhysio.translateEnum()),
                                 style = MaterialTheme.typography.body2,
                                 color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f)
                         )

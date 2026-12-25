@@ -22,8 +22,8 @@ object LocalizationManager {
 
     private val scope = CoroutineScope(AppDispatchers.Main + SupervisorJob())
     private var strings by mutableStateOf<LocalizedStrings?>(null)
-    // Langue de référence : une clé absente d'une autre langue s'affiche en français, pas brute
-    private var stringsFrancais: LocalizedStrings? = null
+    // Une clé absente de la langue choisie s'affiche en anglais, puis en français : jamais brute
+    private val langueDeSecours = mutableMapOf<String, LocalizedStrings>()
     private var currentLocaleState by mutableStateOf("fr")
     val currentLocale: String
         get() = currentLocaleState
@@ -82,18 +82,22 @@ object LocalizationManager {
         }
     }
 
+    /** Texte de la clé dans la langue choisie, sinon en anglais (sauf en français), sinon en français. */
     fun translate(key: String): String {
-        return strings?.translations?.get(key) ?: francais()?.translations?.get(key) ?: key
+        strings?.translations?.get(key)?.let { return it }
+        if (currentLocaleState != "fr") secours("en")?.translations?.get(key)?.let { return it }
+        return secours("fr")?.translations?.get(key) ?: key
     }
 
-    private fun francais(): LocalizedStrings? {
-        if (currentLocaleState == "fr") return strings
-        return stringsFrancais ?: try {
-            json.decodeFromString<LocalizedStrings>(resourceReader.readResource("strings_fr.json"))
-                    .also { stringsFrancais = it }
+    private fun secours(langue: String): LocalizedStrings? {
+        // Langue courante déjà lue : la clé n'y est pas
+        if (langue == currentLocaleState && strings != null) return null
+        return langueDeSecours[langue] ?: try {
+            json.decodeFromString<LocalizedStrings>(resourceReader.readResource("strings_$langue.json"))
+                    .also { langueDeSecours[langue] = it }
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            AppLog.d("LocalizationManager", "Textes français illisibles : ${e.message}")
+            AppLog.d("LocalizationManager", "Textes illisibles ($langue) : ${e.message}")
             null
         }
     }

@@ -1,5 +1,9 @@
 package fr.vetbrain.vetnutri_mp.Repository
 
+import fr.vetbrain.vetnutri_mp.Localization.deuxPoints
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.LignesJournal
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
@@ -53,6 +57,20 @@ class ExportImportRepository(
         val groupe: GroupeEcritures = GroupeEcritures.Direct
 ) {
         class ImportProgressListener(val onProgress: (Double) -> Unit, val onLog: (String) -> Unit)
+
+        // Journal montré pendant l'import, et repris dans le résultat pour les lignes en erreur
+        private fun ImportProgressListener?.etape(type: String, nombre: Int) {
+                this?.onLog?.invoke("${translate("import.journal.$type")} ($nombre)…")
+        }
+
+        private fun ImportProgressListener?.bilan(type: String, faits: Int, nombre: Int) {
+                this?.onLog?.invoke("${translate("import.journal.$type")}${deuxPoints()} $faits / $nombre")
+        }
+
+        private fun ImportProgressListener?.erreur(type: String, nom: String?, e: Throwable) {
+                val element = listOfNotNull(translate("import.journal.$type"), nom?.takeIf { it.isNotBlank() }).joinToString(", ")
+                this?.onLog?.invoke(LignesJournal.erreur("$element${deuxPoints()} ${e.messageLisible()}"))
+        }
 
         private val jsonPretty: Json = Json {
                 prettyPrint = isDebugBuild()
@@ -523,7 +541,7 @@ class ExportImportRepository(
                 val suivi = SuiviImport()
                 val nombres = withContext(suivi) { importer(envelope) }
                 val espace = suivi.espaceDuRefus ?: return@withContext nombres
-                listener?.onLog?.invoke("Fichier d'un autre compte ou d'un autre espace : import sous de nouveaux identifiants…")
+                listener?.onLog?.invoke(translate("import.journal.autreCompte"))
                 importer(envelope.sousNouveauxIdentifiants("import-$espace-", fichesConnues(envelope)))
         }
 
@@ -547,7 +565,7 @@ class ExportImportRepository(
                 listener: ImportProgressListener? = null
         ): ImportCounts = withContext(AppDispatchers.IO) {
                 listener?.onProgress?.invoke(0.02)
-                listener?.onLog?.invoke("Lecture/Parsing du JSON…")
+                listener?.onLog?.invoke(translate("import.journal.lecture"))
                 val envelope = jsonPretty.decodeFromString<ApiEnvelope>(apiJson)
                 return@withContext importAll(envelope, listener)
         }
@@ -559,9 +577,6 @@ class ExportImportRepository(
 
         private suspend fun importerContenu(envelope: ApiEnvelope, listener: ImportProgressListener?): ImportCounts {
 
-                listener?.onLog?.invoke(
-                        "Contenu: animals=${envelope.animals.size}, foods=${envelope.foods.size}, rations=${envelope.rations.size}, recipes=${envelope.recipes.size}, equations=${envelope.equations.size}, biblioRefs=${envelope.biblioRefs.size}, references=${envelope.references.size}, conseils=${envelope.conseils.size}, consultationKeywords=${envelope.consultationKeywords.size}"
-                )
                 var errorCount = 0
                 var animalsImported: Int = 0
                 var foodsImported: Int = 0
@@ -593,9 +608,7 @@ class ExportImportRepository(
 
                 // 1) Références biblio (aucune dépendance)
                 if (envelope.biblioRefs.isNotEmpty() && biblioRepository != null) {
-                        listener?.onLog?.invoke(
-                                "Import des bibliographies (${envelope.biblioRefs.size})…"
-                        )
+                        listener.etape("biblio", envelope.biblioRefs.size)
                         for (b in envelope.biblioRefs) {
                                 try {
                                         biblioRepository.insertBiblioRef(
@@ -615,22 +628,18 @@ class ExportImportRepository(
                                         e.rethrowIfCancellation()
                                         if (e is kotlinx.coroutines.CancellationException) throw e
                                         errorCount++
-                                        listener?.onLog?.invoke(
-                                                "Erreur biblioRef ${b.uuid}: ${e.message}"
-                                        )
+                                        listener.erreur("biblio", b.firstAuthor, e)
                                         advance()
                                 }
                         }
-                        listener?.onLog?.invoke("Bibliographies importées=$biblioImported")
+                        listener.bilan("biblio", biblioImported, envelope.biblioRefs.size)
                 }
 
                 // 2) Mots-clés de consultation (aucune dépendance)
                 if (envelope.consultationKeywords.isNotEmpty() &&
                                 consultationRepository != null
                 ) {
-                        listener?.onLog?.invoke(
-                                "Import des mots-clés (${envelope.consultationKeywords.size})…"
-                        )
+                        listener.etape("motsCles", envelope.consultationKeywords.size)
                         for (kw in envelope.consultationKeywords) {
                                 try {
                                         consultationRepository.saveKeyword(
@@ -642,32 +651,28 @@ class ExportImportRepository(
                                         e.rethrowIfCancellation()
                                         if (e is kotlinx.coroutines.CancellationException) throw e
                                         errorCount++
-                                        listener?.onLog?.invoke(
-                                                "Erreur mot-clé ${kw.uuid}: ${e.message}"
-                                        )
+                                        listener.erreur("motsCles", kw.label, e)
                                         advance()
                                 }
                         }
-                        listener?.onLog?.invoke("Mots-clés importés=$keywordsImported")
+                        listener.bilan("motsCles", keywordsImported, envelope.consultationKeywords.size)
                 }
 
                 // 3) Équations (aucune dépendance)
                 if (envelope.equations.isNotEmpty() && equationRepository != null) {
-                        listener?.onLog?.invoke(
-                                "Import des équations (${envelope.equations.size})…"
-                        )
+                        listener.etape("equations", envelope.equations.size)
                         for (eqApi in envelope.equations) {
                                 val eq = eqApi.toDomain()
                                 equationRepository.saveEquation(eq)
                                 equationsImported++
                                 advance()
                         }
-                        listener?.onLog?.invoke("Équations importées=$equationsImported")
+                        listener.bilan("equations", equationsImported, envelope.equations.size)
                 }
 
                 // 4) Aliments (aucune dépendance)
                 if (envelope.foods.isNotEmpty() && foodRepository != null) {
-                        listener?.onLog?.invoke("Import des aliments (${envelope.foods.size})…")
+                        listener.etape("aliments", envelope.foods.size)
                         // Certaines anciennes sauvegardes contiennent exceptionnellement un
                         // aliment sans UUID. On lui attribue un identifiant stable dérivé de sa
                         // position et de son nom : l'aliment est conservé et une restauration ne
@@ -704,16 +709,11 @@ class ExportImportRepository(
                                         foodsImported += res.importedCount + res.updatedCount
                                         errorCount += res.errorCount
                                         advance(envelope.foods.size)
-                                        listener?.onLog?.invoke(
-                                                "Aliments importés=${res.importedCount}, mis à jour=${res.updatedCount}, erreurs=${res.errorCount}"
-                                        )
                                 } catch (e: Exception) {
                                         e.rethrowIfCancellation()
                                         if (e is kotlinx.coroutines.CancellationException) throw e
                                         errorCount++
-                                        listener?.onLog?.invoke(
-                                                "Erreur import bulk aliments: ${e.message}"
-                                        )
+                                        listener.erreur("aliments", null, e)
                                 }
                         } else {
                                 // Fallback: insertion/MAJ unitaire si repo non-DB
@@ -727,21 +727,17 @@ class ExportImportRepository(
                                                 e.rethrowIfCancellation()
                                                 if (e is kotlinx.coroutines.CancellationException) throw e
                                                 errorCount++
-                                                listener?.onLog?.invoke(
-                                                        "Erreur aliment ${api.uuid}: ${e.message}"
-                                                )
+                                                listener.erreur("aliments", api.name, e)
                                                 advance()
                                         }
                                 }
                         }
-                        listener?.onLog?.invoke("Aliments importés=$foodsImported")
+                        listener.bilan("aliments", foodsImported, envelope.foods.size)
                 }
 
                 // 5) Références nutritionnelles (avec liens vers équations et biblio)
                 if (envelope.references.isNotEmpty() && referenceRepository != null) {
-                        listener?.onLog?.invoke(
-                                "Import des références nutritionnelles (${envelope.references.size})…"
-                        )
+                        listener.etape("referentiels", envelope.references.size)
                         // Construire un cache d'équations
                         val eqCache: MutableMap<String, Equation> = mutableMapOf()
                         if (equationRepository != null) {
@@ -799,9 +795,6 @@ class ExportImportRepository(
                                         
                                         // 🔧 AJOUT : Importer les nutriments
                                         if (refApi.nutrients.isNotEmpty()) {
-                                                listener?.onLog?.invoke(
-                                                        "Import des nutriments pour ${refApi.nom} (${refApi.nutrients.size} nutriments)"
-                                                )
                                             for (nutrientApi in refApi.nutrients) {
                                                 try {
                                                                 // 🔍 LOG DIAGNOSTIC : Tracer
@@ -893,18 +886,14 @@ class ExportImportRepository(
                                                         )
                                                     } else {
                                                         
-                                                                        listener?.onLog?.invoke(
-                                                                                "⚠️ Nutriment non résolu: ${nutrientApi.nutrientLabel}"
-                                                                        )
+                                                                        listener?.onLog?.invoke(LignesJournal.erreur(translate("import.journal.nutrimentInconnu", nutrientApi.nutrientLabel, refApi.nom)))
                                                     }
                                                 } catch (e: Exception) {
                                                         e.rethrowIfCancellation()
                                                         if (e is kotlinx.coroutines.CancellationException) throw e
                                                         errorCount++
                                                     
-                                                                listener?.onLog?.invoke(
-                                                                        "Erreur nutriment ${nutrientApi.nutrientLabel}: ${e.message}"
-                                                                )
+                                                                listener.erreur("referentiels", "${refApi.nom}, ${nutrientApi.nutrientLabel}", e)
                                                         }
                                                 }
                                         }
@@ -920,9 +909,6 @@ class ExportImportRepository(
                                                 ref.modk4.clear()
                                                 ref.modk5.clear()
 
-                                                listener?.onLog?.invoke(
-                                                        "Import des coefficients pour ${refApi.nom} (${refApi.coefficients.size} coefficients)"
-                                                )
                                             for (coefApi in refApi.coefficients) {
                                                 try {
                                                                 val coef =
@@ -959,9 +945,7 @@ class ExportImportRepository(
                                                         e.rethrowIfCancellation()
                                                         if (e is kotlinx.coroutines.CancellationException) throw e
                                                         errorCount++
-                                                                listener?.onLog?.invoke(
-                                                                        "Erreur coefficient ${coefApi.uuid}: ${e.message}"
-                                                                )
+                                                                listener.erreur("referentiels", refApi.nom, e)
                                                         }
                                             }
                                         }
@@ -973,20 +957,16 @@ class ExportImportRepository(
                                         e.rethrowIfCancellation()
                                         if (e is kotlinx.coroutines.CancellationException) throw e
                                         errorCount++
-                                        listener?.onLog?.invoke(
-                                                "Erreur referenceEv ${refApi.uuid}: ${e.message}"
-                                        )
+                                        listener.erreur("referentiels", refApi.nom, e)
                                         advance()
                                 }
                         }
-                        listener?.onLog?.invoke(
-                                "Références nutritionnelles importées=$referencesImported"
-                        )
+                        listener.bilan("referentiels", referencesImported, envelope.references.size)
                 }
 
                 // 6) Animaux + consultations/rations (dépendent des aliments et références)
                 if (envelope.animals.isNotEmpty()) {
-                        listener?.onLog?.invoke("Import des animaux (${envelope.animals.size})…")
+                        listener.etape("animaux", envelope.animals.size)
                         // `DatabaseAnimalRepository.saveAnimal` réalise un INSERT. Une
                         // restauration se fait souvent au-dessus d'une base contenant déjà les
                         // mêmes UUID : il faut alors utiliser UPDATE, sans quoi Room refuse tous
@@ -997,12 +977,9 @@ class ExportImportRepository(
                                 e.rethrowIfCancellation()
                                 if (e is kotlinx.coroutines.CancellationException) throw e
                                 errorCount++
-                                listener?.onLog?.invoke(
-                                        "Erreur lecture des animaux existants: ${e.message}"
-                                )
+                                listener.erreur("animaux", null, e)
                                 mutableSetOf()
                         }
-                        var updatedAnimals = 0
                         // rations
                         var existingFoodIdsForRations: MutableSet<String> = mutableSetOf()
                         if (foodRepository != null) {
@@ -1024,7 +1001,6 @@ class ExportImportRepository(
                                         }
                                         if (animal.uuid in existingAnimalIds) {
                                                 animalRepository.updateAnimal(animal)
-                                                updatedAnimals++
                                         } else {
                                                 animalRepository.saveAnimal(animal)
                                                 existingAnimalIds.add(animal.uuid)
@@ -1089,9 +1065,6 @@ class ExportImportRepository(
                                                         consultationRepository.saveConsultation(
                                                                 consult
                                                         )
-                                                        listener?.onLog?.invoke(
-                                                                "Consultation ${consult.uuid}: rations=${consult.rations.size}"
-                                                        )
                                                 }
                                         }
                                         // Compter les rations importées
@@ -1103,20 +1076,16 @@ class ExportImportRepository(
                                         e.rethrowIfCancellation()
                                         if (e is kotlinx.coroutines.CancellationException) throw e
                                         errorCount++
-                                        listener?.onLog(
-                                                "Erreur animal ${animalApi.uuid}: ${e.message}"
-                                        )
+                                        listener.erreur("animaux", animalApi.name, e)
                                         advance()
                                 }
                         }
-                        listener?.onLog?.invoke(
-                                "Animaux importés=$animalsImported, mis à jour=$updatedAnimals, rations liées=$rationsImported"
-                        )
+                        listener.bilan("animaux", animalsImported, envelope.animals.size)
                 }
 
                 // 7) Recettes (dépendent des aliments)
                 if (envelope.recipes.isNotEmpty() && recipeRepository != null) {
-                        listener?.onLog?.invoke("Import des recettes (${envelope.recipes.size})…")
+                        listener.etape("recettes", envelope.recipes.size)
 
                         // Construire un cache des aliments existants pour vérifier les références
                         val existingFoodIds: MutableSet<String> =
@@ -1175,18 +1144,16 @@ class ExportImportRepository(
                                         e.rethrowIfCancellation()
                                         if (e is kotlinx.coroutines.CancellationException) throw e
                                         errorCount++
-                                        listener?.onLog?.invoke(
-                                                "Erreur recette ${recipeApi.uuid}: ${e.message}"
-                                        )
+                                        listener.erreur("recettes", recipeApi.name, e)
                                         advance()
                                 }
                         }
-                        listener?.onLog?.invoke("Recettes importées=$recipesImported")
+                        listener.bilan("recettes", recipesImported, envelope.recipes.size)
                 }
 
                 // 7) Conseils (aucune dépendance)
                 if (envelope.conseils.isNotEmpty() && conseilRepository != null) {
-                        listener?.onLog?.invoke("Import des conseils (${envelope.conseils.size})…")
+                        listener.etape("conseils", envelope.conseils.size)
                         for (conseilApi in envelope.conseils) {
                                 try {
                                         val conseil = conseilApi.toDomain()
@@ -1198,13 +1165,11 @@ class ExportImportRepository(
                                         e.rethrowIfCancellation()
                                         if (e is kotlinx.coroutines.CancellationException) throw e
                                         errorCount++
-                                        listener?.onLog?.invoke(
-                                                "Erreur conseil ${conseilApi.id}: ${e.message}"
-                                        )
+                                        listener.erreur("conseils", conseilApi.title, e)
                                         advance()
                                 }
                         }
-                        listener?.onLog?.invoke("Conseils importés=$conseilsImported")
+                        listener.bilan("conseils", conseilsImported, envelope.conseils.size)
                 }
 
                 // Une ancienne sauvegarde peut ramener des mots-clés livrés en double
@@ -1248,7 +1213,7 @@ class ExportImportRepository(
                 val errorCount: Int = 0
         ) {
                 fun requireComplete(): ImportCounts {
-                        check(errorCount == 0) { "Import partiel : $errorCount erreur(s). Certaines données ont pu être importées." }
+                        check(errorCount == 0) { translate("import.partielCopie", "$errorCount") }
                         return this
                 }
         }

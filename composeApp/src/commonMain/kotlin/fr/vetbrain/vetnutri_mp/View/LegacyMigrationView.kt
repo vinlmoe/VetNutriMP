@@ -204,14 +204,14 @@ private fun PreviewPanel(
         Text(translate("auto.view.legacymigrationview.donnees_a_importer"), style = MaterialTheme.typography.h6)
         Card(modifier = Modifier.fillMaxWidth(), elevation = 2.dp) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                PreviewRow("Animaux", counts.animals)
+                PreviewRow(translate("legacy.animaux"), counts.animals)
                 PreviewRow("Consultations", counts.consultations)
                 PreviewRow("Rations", counts.rations)
-                PreviewRow("Pesées", counts.weights)
+                PreviewRow(translate("legacy.pesees"), counts.weights)
                 PreviewRow("Aliments", counts.foods)
-                PreviewRow("Références bibliographiques", counts.biblioRefs)
-                PreviewRow("Équations", counts.equations)
-                PreviewRow("Références nutritionnelles", counts.references)
+                PreviewRow(translate("legacy.biblio"), counts.biblioRefs)
+                PreviewRow(translate("legacy.equations"), counts.equations)
+                PreviewRow(translate("legacy.referentiels"), counts.references)
             }
         }
         Card(
@@ -293,26 +293,26 @@ private fun ResultPanel(
         Card(modifier = Modifier.fillMaxWidth(), elevation = 2.dp) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(translate("auto.view.legacymigrationview.importes"), fontWeight = FontWeight.Bold)
-                PreviewRow("Animaux", result.imported.animals)
+                PreviewRow(translate("legacy.animaux"), result.imported.animals)
                 PreviewRow("Consultations", result.imported.consultations)
                 PreviewRow("Rations", result.imported.rations)
-                PreviewRow("Pesées", result.imported.weights)
+                PreviewRow(translate("legacy.pesees"), result.imported.weights)
                 PreviewRow("Aliments", result.imported.foods)
-                PreviewRow("Références bibliographiques", result.imported.biblioRefs)
-                PreviewRow("Équations", result.imported.equations)
-                PreviewRow("Références nutritionnelles", result.imported.references)
+                PreviewRow(translate("legacy.biblio"), result.imported.biblioRefs)
+                PreviewRow(translate("legacy.equations"), result.imported.equations)
+                PreviewRow(translate("legacy.referentiels"), result.imported.references)
                 val totalSkipped = result.skipped.animals + result.skipped.consultations +
                     result.skipped.foods + result.skipped.biblioRefs +
                     result.skipped.equations + result.skipped.references
                 if (totalSkipped > 0) {
                     Divider(Modifier.padding(vertical = 4.dp))
                     Text(translate("auto.view.legacymigrationview.ignores_deja_presents"), fontWeight = FontWeight.Bold)
-                    if (result.skipped.animals > 0) PreviewRow("Animaux", result.skipped.animals)
+                    if (result.skipped.animals > 0) PreviewRow(translate("legacy.animaux"), result.skipped.animals)
                     if (result.skipped.consultations > 0) PreviewRow("Consultations", result.skipped.consultations)
                     if (result.skipped.foods > 0) PreviewRow("Aliments", result.skipped.foods)
-                    if (result.skipped.biblioRefs > 0) PreviewRow("Références bibliographiques", result.skipped.biblioRefs)
-                    if (result.skipped.equations > 0) PreviewRow("Équations", result.skipped.equations)
-                    if (result.skipped.references > 0) PreviewRow("Références nutritionnelles", result.skipped.references)
+                    if (result.skipped.biblioRefs > 0) PreviewRow(translate("legacy.biblio"), result.skipped.biblioRefs)
+                    if (result.skipped.equations > 0) PreviewRow(translate("legacy.equations"), result.skipped.equations)
+                    if (result.skipped.references > 0) PreviewRow(translate("legacy.referentiels"), result.skipped.references)
                 }
                 if (result.errors.isNotEmpty()) {
                     Divider(Modifier.padding(vertical = 4.dp))

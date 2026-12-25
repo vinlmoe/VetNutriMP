@@ -431,13 +431,11 @@ internal fun ColumnScope.GrilleRations(
                                                         modifier = Modifier.fillMaxWidth(),
                                                         nutrimentsSelectionnes =
                                                                 nutrimentsSelectionnesPreferences,
-                                                        onNutrimentClick = {
-                                                                nom,
-                                                                valeurNutritionnelle ->
+                                                        onNutrimentClick = { _, valeurNutritionnelle ->
                                                                 selectedNutrimentData =
                                                                         selectedRation
-                                                                                .orUserError("aucune ration n'est sélectionnée")
-                                                                                ?.let { ration -> Triple(nom, valeurNutritionnelle, ration) }
+                                                                                .orUserError(translate("erreur.raison.aucuneRation"))
+                                                                                ?.let { ration -> valeurNutritionnelle to ration }
                                                                 showNutrimentDetailDialog =
                                                                         true
                                                         },
@@ -527,7 +525,7 @@ internal class RationsDialogState {
     val rationToEdit = mutableStateOf<Ration?>(null)
     val rationForAddAliment = mutableStateOf<Ration?>(null)
     val showNutrimentDetailDialog = mutableStateOf(false)
-    val selectedNutrimentData = mutableStateOf<Triple<String, ValeurNutritionnelle, Ration>?>(null)
+    val selectedNutrimentData = mutableStateOf<Pair<ValeurNutritionnelle, Ration>?>(null)
     val showRationNutrientInspector = mutableStateOf(false)
     val showMultiNutrientAdjustmentDialog = mutableStateOf(false)
     val showRecipeDialog = mutableStateOf(false)

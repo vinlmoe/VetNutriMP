@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fr.vetbrain.vetnutri_mp.Localization.pourcent
 import fr.vetbrain.vetnutri_mp.Components.FlowRow
 import fr.vetbrain.vetnutri_mp.Components.PuceFiltre
 import fr.vetbrain.vetnutri_mp.Data.BiblioRef
@@ -211,7 +212,7 @@ private fun LigneTeneur(r: ResultatFabrication, t: TeneurProduit, perteSaisie: B
                     t.pertesParEtape.forEachIndexed { i, perte ->
                         if (perte >= 0.05) Row {
                             Text("${i + 1}. ${nomEtape(r.configuration.procede.etapes[i])}", fontSize = 12.sp, modifier = Modifier.weight(1f))
-                            Text("−${nombre(perte, 1)} %", fontSize = 12.sp)
+                            Text("−" + pourcent(nombre(perte, 1)), fontSize = 12.sp)
                         }
                     }
                 }

@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fr.vetbrain.vetnutri_mp.Localization.pourcent
 import fr.vetbrain.vetnutri_mp.Data.ActiviteEau
 import fr.vetbrain.vetnutri_mp.Data.ParametresFabrication
 import fr.vetbrain.vetnutri_mp.Data.ResultatFabrication
@@ -54,7 +55,7 @@ internal fun CarteConservation(r: ResultatFabrication) {
             Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                 Row {
                     Text(nomNutriment(t.nutriment.label), fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    Text("${nombre(t.retentionConservation * 100.0, 0)} %", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(pourcent(nombre(t.retentionConservation * 100.0, 0)), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
                 BarreGrandeur(t.retentionConservation.toFloat())
                 val unite = t.nutriment.ue.displayName

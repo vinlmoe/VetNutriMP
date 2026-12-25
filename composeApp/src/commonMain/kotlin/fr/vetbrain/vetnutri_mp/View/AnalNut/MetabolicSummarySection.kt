@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import fr.vetbrain.vetnutri_mp.Localization.pourcent
 import fr.vetbrain.vetnutri_mp.Components.BasicAppTextField
 import fr.vetbrain.vetnutri_mp.Data.ConsultationEv
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys
@@ -649,7 +650,7 @@ fun SectionBilanEnergetique(
                                 color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f)
                         )
                         Text(
-                                text = "${TextUtils.formatDecimal(pourcentageCouverture, 0)}%",
+                                text = pourcent(TextUtils.formatDecimal(pourcentageCouverture, 0)),
                                 style = MaterialTheme.typography.body2,
                                 fontWeight = FontWeight.Medium,
                                 color =
@@ -722,7 +723,7 @@ fun SectionBilanEnergetique(
                                 color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f)
                         )
                         Text(
-                                text = "${TextUtils.formatDecimal(pourcentageCouverture, 0)}%",
+                                text = pourcent(TextUtils.formatDecimal(pourcentageCouverture, 0)),
                                 style = MaterialTheme.typography.body2,
                                 fontWeight = FontWeight.Medium,
                                 color =

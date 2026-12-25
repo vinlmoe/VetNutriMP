@@ -10,6 +10,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import fr.vetbrain.vetnutri_mp.Localization.pourcent
 import fr.vetbrain.vetnutri_mp.View.SettingsComponents.SettingsSection
 import fr.vetbrain.vetnutri_mp.View.SettingsComponents.InfoSection
 import fr.vetbrain.vetnutri_mp.Theme.AppSizes
@@ -62,7 +63,7 @@ fun InterfaceSettings(viewModel: SettingsViewModel, modifier: Modifier = Modifie
                         // Affichage de l'échelle actuelle
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = "${(uiScale * 100).roundToInt()}%",
+                                text = pourcent((uiScale * 100).roundToInt()),
                                 style = MaterialTheme.typography.h5,
                                 color = VetNutriColors.Primary
                             )

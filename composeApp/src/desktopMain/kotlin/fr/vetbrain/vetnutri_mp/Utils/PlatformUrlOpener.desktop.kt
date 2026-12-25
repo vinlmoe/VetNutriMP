@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Utils
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import java.awt.Desktop
 import java.net.URI
 
@@ -8,7 +9,7 @@ actual object PlatformUrlOpener {
         try {
             val schema = URI(url.trim()).scheme?.lowercase()
             if (schema != "https" && schema != "http" && schema != "mailto") {
-                throw UpdateException("Adresse refusée : $url")
+                throw UpdateException(translate("lien.adresseRefusee", url))
             }
             val desktop = Desktop.getDesktop()
             if (desktop.isSupported(Desktop.Action.BROWSE)) {
@@ -27,7 +28,7 @@ actual object PlatformUrlOpener {
             }
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            throw UpdateException("Impossible d'ouvrir l'URL: $url", e)
+            throw UpdateException(translate("lien.ouvertureImpossible", url), e)
         }
     }
 }

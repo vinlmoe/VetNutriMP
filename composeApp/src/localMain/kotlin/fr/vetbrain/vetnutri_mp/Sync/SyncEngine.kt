@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Sync
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Utils.TimeStamp
 import fr.vetbrain.vetnutri_mp.Utils.genUUID
@@ -55,8 +56,8 @@ class SyncEngine(
     /** Passage complet. L'envoi initial doit avoir été fait ([envoiInitial]). */
     suspend fun synchroniser(): BilanSync {
         val etat = store.lireEtat()
-        val espace = etat.workspaceId ?: throw SyncException("Aucun espace choisi.")
-        if (!etat.initialUploadDone) throw SyncException("Envoyez d'abord les données de cet appareil.")
+        val espace = etat.workspaceId ?: throw SyncException(translate("sync.erreur.aucunEspace"))
+        if (!etat.initialUploadDone) throw SyncException(translate("sync.erreur.envoiDAbord"))
         val nettoyees = store.nettoyerAttenteOrpheline()
         if (nettoyees > 0) AppLog.i(TAG, "$nettoyees modification(s) sans ligne ou sans parent retirée(s) de la file.")
         AppLog.i(TAG, "Passage : révision ${etat.lastRevision}, catalogue v${etat.catalogVersion}, à envoyer ${resumeAttente()}.")
@@ -106,7 +107,7 @@ class SyncEngine(
      */
     suspend fun envoiInitial(): BilanSync {
         val etat = store.lireEtat()
-        val espace = etat.workspaceId ?: throw SyncException("Aucun espace choisi.")
+        val espace = etat.workspaceId ?: throw SyncException(translate("sync.erreur.aucunEspace"))
         // Nouvelle association à un espace déjà quitté : ses lignes redeviennent les siennes.
         store.reprendreAncienEspace(espace)
         progression(EtapeSync.CATALOGUE)
@@ -205,7 +206,7 @@ class SyncEngine(
         val ligne = store.lireLigne(m.table, m.cle)
         store.appliquer {
             noterConflit(m.table, m.cle, TypeConflit.LECTURE_SEULE, "server", ligne, m.suppression,
-                    "Fiche en lecture seule : modification locale non envoyée.")
+                    translate("sync.motif.lectureSeule"))
             retirerAttente(m.table, m.cle)
         }
     }
@@ -366,7 +367,7 @@ class SyncEngine(
             for ((p, message) in liste) {
                 val m = p.modification
                 noterConflit(m.table, m.cle, TypeConflit.LECTURE_SEULE, "server", lire(m.table, m.cle), m.suppression,
-                        "Rôle sans droit d'écriture dans cet espace : $message")
+                        translate("sync.motif.role", message))
                 retirerAttente(m.table, m.cle)
             }
             // Parents d'abord pour les remises en état, enfants d'abord pour les retraits.
@@ -820,7 +821,7 @@ class SyncEngine(
         }
         if (enAttente != null && c.deleted && e.lire(c.table, cle) != null) {
             // Supprimée sur le serveur, modifiée ici (même refusée) : la modification l'emporte.
-            garderContreSuppression(e, c, cle, meta, "Supprimée sur le serveur pendant une modification locale.")
+            garderContreSuppression(e, c, cle, meta, translate("sync.motif.supprimeePendant"))
             return false
         }
         if (enAttente != null && enAttente.blockedCode != null) {
@@ -842,7 +843,7 @@ class SyncEngine(
                     // Serveur revenu à une version antérieure : la version de l'appareil, plus
                     // récente, est gardée et renvoyée (base : la version restaurée).
                     e.noterConflit(c.table, cle, TypeConflit.MODIFICATION, "local", if (c.deleted) null else c.row, c.deleted,
-                            "Serveur restauré d'une sauvegarde : la version plus récente de l'appareil est renvoyée.")
+                            translate("sync.motif.restaureLocal"))
                     e.ecrireMeta(meta)
                     e.marquerAttente(c.table, cle, OperationSync.UPSERT, TimeStamp())
                     aRenvoyer = true
@@ -850,14 +851,14 @@ class SyncEngine(
                 }
                 if (locale != null && (c.deleted || !ComparaisonLignes.egales(c.table, locale, c.row))) {
                     e.noterConflit(c.table, cle, TypeConflit.MODIFICATION, "server", locale, false,
-                            "Serveur restauré d'une sauvegarde : version du serveur gardée.")
+                            translate("sync.motif.restaureServeur"))
                 }
             }
         } else {
             // Modification locale pas encore envoyée : elle n'est pas écrasée ; elle repartira avec
             // la version du serveur comme base (la plus récente l'emportera à l'envoi).
             e.noterConflit(c.table, cle, TypeConflit.MODIFICATION,
-                    "local", c.row, c.deleted, "Reçue pendant une modification locale en attente.")
+                    "local", c.row, c.deleted, translate("sync.motif.recuePendant"))
             e.ecrireMeta(meta)
             return false
         }
@@ -870,8 +871,8 @@ class SyncEngine(
                     CleSync.valeurs(cle).singleOrNull()?.let { e.estCitee(c.table, it.toString()) } == true
             if (modifies.isNotEmpty() || citee) {
                 garderContreSuppression(e, c, cle, meta,
-                        if (citee) "Supprimée sur le serveur mais citée par une ligne de cet appareil : remise sur le serveur."
-                        else "Supprimée sur le serveur alors que des lignes rattachées ont été modifiées ici : remise sur le serveur.",
+                        if (citee) translate("sync.motif.citee")
+                        else translate("sync.motif.lignesRattachees"),
                         descendants)
                 return false
             }
@@ -993,7 +994,7 @@ internal object DoublonsSync {
             val meta = e.meta(table, autre)
             if (attente != null) {
                 e.noterConflit(table, autre, TypeConflit.DOUBLON, "server", e.lire(table, autre), attente.suppression,
-                        "Même valeur unique qu'une ligne reçue du serveur : la version du serveur est gardée.")
+                        translate("sync.motif.doublon"))
             }
             e.supprimer(table, autre)
             e.retirerAttente(table, autre)

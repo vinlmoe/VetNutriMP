@@ -1,7 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View.SettingsSections
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -145,6 +144,7 @@ fun RecipeEditView(
                 message?.let { msg ->
                     MessageCard(
                         message = msg,
+                        isError = viewModel.messageErreur,
                         onDismiss = { viewModel.clearMessage() }
                     )
                 }
@@ -227,18 +227,14 @@ private fun RecipeEditForm(
 
             Spacer(modifier = Modifier.width(AppSizes.paddingMedium))
 
-            // Bouton d'ajout d'aliment (petit + comme dans AlimentsRationSection)
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = translate(LocalizationKeys.Recipe.ADD_ALIMENT_ACTION),
-                tint = VetNutriColors.Primary,
-                modifier = Modifier
-                    .size(AppSizes.iconSizeXSmall)
-                    .clickable(
-                        onClick = onAddAliment,
-                        enabled = !viewModel.isLoading.value
-                    )
-            )
+            // Bouton d'ajout d'aliment
+            IconButton(onClick = onAddAliment, enabled = !viewModel.isLoading.value) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = translate(LocalizationKeys.Recipe.ADD_ALIMENT_ACTION),
+                    tint = VetNutriColors.Primary
+                )
+            }
         }
         
         Divider()
@@ -499,7 +495,7 @@ private fun RecipeListItem(
                 val alimentsText = recipe.alimentMutableList
                     .take(3)
                     .joinToString(", ") { 
-                        "${it.aliment?.nom ?: "Inconnu"} (${fr.vetbrain.vetnutri_mp.Utils.TextUtils.formatQuantite(it.quantite.toDouble())} g)"
+                        "${it.aliment?.nom ?: translate("analnut.ingredientInconnu")} (${fr.vetbrain.vetnutri_mp.Utils.TextUtils.formatQuantite(it.quantite.toDouble())} g)"
                     }
                 Text(
                     text = alimentsText,
@@ -525,19 +521,13 @@ private fun RecipeListItem(
 @Composable
 private fun MessageCard(
     message: String,
+    isError: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isError = message.startsWith("Erreur")
-    val isSuccess = message.startsWith("Recette") && (message.contains("succès") || message.contains("créée") || message.contains("modifiée"))
-    
     Card(
         modifier = modifier.fillMaxWidth(),
-        backgroundColor = when {
-            isError -> MaterialTheme.colors.error.copy(alpha = 0.1f)
-            isSuccess -> VetNutriColors.Primary.copy(alpha = 0.1f)
-            else -> VetNutriColors.Secondary.copy(alpha = 0.1f)
-        },
+        backgroundColor = if (isError) MaterialTheme.colors.error.copy(alpha = 0.1f) else VetNutriColors.Primary.copy(alpha = 0.1f),
         elevation = AppSizes.elevationSmall
     ) {
         Row(
@@ -548,11 +538,7 @@ private fun MessageCard(
             Text(
                 text = message,
                 style = MaterialTheme.typography.body2,
-                color = when {
-                    isError -> MaterialTheme.colors.error
-                    isSuccess -> VetNutriColors.Primary
-                    else -> VetNutriColors.Secondary
-                },
+                color = if (isError) MaterialTheme.colors.error else VetNutriColors.Primary,
                 modifier = Modifier.weight(1f)
             )
             

@@ -5,6 +5,7 @@ import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
 import fr.vetbrain.vetnutri_mp.Enumer.Reflevel
 import fr.vetbrain.vetnutri_mp.Enumer.UnitReqEnum
 import fr.vetbrain.vetnutri_mp.Enumer.VariableKind
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Repository.InMemoryEquationRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -115,7 +116,7 @@ class TroupeauTest {
         val analyse = analyser(c)
         assertNull(analyse.besoinGroupe)
         assertNull(analyse.facteurAjustementEnergie)
-        assertTrue(analyse.problemes.any { it.contains("Actifs") })
+        assertTrue(translate("troupeau.pb.referentielAChoisir", actifs.nom) in analyse.problemes)
         assertTrue(analyse.types.all { it.rationParAnimal == null })
         assertNull(facteursRepartitionTroupeau(types, c, mapOf(reference.uuid to reference)))
     }
@@ -244,7 +245,7 @@ class TroupeauTest {
         // Aucun animal
         val aucun = c.avecParametresType(c.parametresType(adultes).copy(nombre = 0))
         assertNull(facteursRepartitionTroupeau(types, aucun, mapOf(reference.uuid to reference)))
-        assertTrue(analyser(aucun).problemes.any { it.contains("Aucun animal") })
+        assertTrue(translate("troupeau.pb.aucunAnimal") in analyser(aucun).problemes)
     }
 
     @Test
@@ -258,12 +259,12 @@ class TroupeauTest {
     @Test
     fun analyse_sansRationOuRationVide() = runTest {
         val sansRation = analyser(consultation(), null)
-        assertTrue(sansRation.problemes.any { it.contains("Sélectionner une ration") })
+        assertTrue(translate("troupeau.pb.aucuneRation") in sansRation.problemes)
         assertTrue(sansRation.types.all { it.rationParAnimal == null })
         val vide = analyser(consultation(quantite = 0.0))
         assertEquals(0.0, vide.energieGroupe!!, 1e-12)
         assertNull(vide.facteurAjustementEnergie)
-        assertEquals("Ration vide.", vide.type("A")!!.message)
+        assertEquals(translate("troupeau.pb.rationVide"), vide.type("A")!!.message)
     }
 
     @Test
@@ -271,7 +272,7 @@ class TroupeauTest {
         val analyse = AnalyseurTroupeau(InMemoryEquationRepository()).analyser(emptyList(), consultation(), ration(100.0), emptyMap())
         assertEquals(0, analyse.effectif)
         assertNull(analyse.besoinGroupe)
-        assertTrue(analyse.problemes.any { it.contains("au moins un groupe") })
+        assertTrue(translate("troupeau.pb.aucunGroupe") in analyse.problemes)
     }
 
     @Test

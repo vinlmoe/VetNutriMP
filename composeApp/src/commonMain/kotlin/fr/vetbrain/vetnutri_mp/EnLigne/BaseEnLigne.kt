@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.EnLigne
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.DataBase.NutrientValueEntity
 import fr.vetbrain.vetnutri_mp.Sync.ApiException
 import fr.vetbrain.vetnutri_mp.Sync.CleSync
@@ -394,7 +396,7 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
                 if (valeur == null) {
                     if (connue == null) {
                         if (contenu.contient(definition.nom, cle) || magasin.ligneGroupe(definition.nom, cle) != null) {
-                            lectureSeule(definition.nom)
+                            lectureSeule()
                         }
                         continue
                     }
@@ -431,7 +433,7 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
                     contenu.valeurs.pour(valeur.refAliment).firstOrNull { it.nutrientLabel == valeur.nutrientLabel }
                 } else contenu.table(codec)?.parCle?.get(cle)) ?: magasin.ligneGroupe(definition.nom, cle)?.let { codec.entite(it.row) }
                 if (partagee != null && connue == null) {
-                    if (codec.ligne(partagee) != ligne) lectureSeule(definition.nom)
+                    if (codec.ligne(partagee) != ligne) lectureSeule(codec.ligne(partagee))
                     continue
                 }
                 if (connue == null) {
@@ -495,7 +497,7 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
         }
         if (nouvellesVersions > 0) {
             UserErrors.report(
-                    "Cette fiche est citée par des rations ou des consultations : une nouvelle version a été créée avec vos modifications, l'ancienne reste citée."
+                    translate("enLigne.nouvelleVersion")
             )
         }
     }
@@ -542,9 +544,11 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
     private fun memesLignes(a: JsonObject, b: JsonObject): Boolean =
             (a.keys + b.keys).all { memeValeur(it, a[it], b[it]) }
 
-    private fun lectureSeule(table: String): Nothing {
+    /** Refus d'une écriture dans la base partagée ou un groupe ; [fiche] : la ligne visée, pour la nommer. */
+    private fun lectureSeule(fiche: JsonObject? = null): Nothing {
+        val nom = fiche?.let { listOf("name", "nom").firstNotNullOfOrNull { c -> (it[c] as? JsonPrimitive)?.takeIf { v -> v.isString }?.content } }
         val e = SyncException(
-                "Fiche de la base partagée ou d'un groupe ($table) : lecture seule. « Dupliquer dans ma base » permet de la modifier."
+                if (nom.isNullOrBlank()) translate("enLigne.lectureSeule") else translate("enLigne.lectureSeuleNommee", nom)
         )
         signaler(e)
         throw e
@@ -552,7 +556,7 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
 
     private fun signaler(e: SyncException) {
         if (e is ApiException && e.authentificationRequise) return
-        UserErrors.report("Enregistrement impossible : ${e.message}")
+        UserErrors.report(translate("enLigne.enregistrementImpossible", e.messageLisible()))
     }
 
     /**
@@ -563,7 +567,7 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
         val racine = TablesSynchronisees.racineCatalogue(refusee.table)
         val espaceId = magasin.espace
         if (racine == null || espaceId == null) {
-            val e = SyncException("Fiche citée : modification refusée par le serveur.")
+            val e = SyncException(translate("enLigne.ficheCitee"))
             signaler(e)
             throw e
         }
@@ -572,7 +576,7 @@ class BaseEnLigne(val magasin: MagasinEnLigne, val catalogue: CatalogueEnLigne) 
         } else {
             (refusee.row[TablesSynchronisees.requise(refusee.table).parent!!.colonne] as? JsonPrimitive)?.contentOrNull
         }
-        if (id == null) throw SyncException("Fiche citée : modification refusée par le serveur.")
+        if (id == null) throw SyncException(translate("sync.erreur.ficheCitee"))
         val rows = buildJsonObject {
             @Suppress("UNCHECKED_CAST")
             val codecRacine = CodecsEnLigne.de(racine.nom) as CodecLigne<Any>

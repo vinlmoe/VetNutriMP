@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import androidx.lifecycle.ViewModel
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import androidx.compose.runtime.getValue
@@ -63,6 +64,20 @@ class RecipeEditViewModel(
     // État des messages
     private val _message = mutableStateOf<String?>(null)
     val message: State<String?> = _message
+
+    /** Vrai si [message] annonce un échec (couleur de la carte). */
+    var messageErreur by mutableStateOf(false)
+        private set
+
+    private fun reussite(texte: String) {
+        messageErreur = false
+        _message.value = texte
+    }
+
+    private fun echec(texte: String) {
+        messageErreur = true
+        _message.value = texte
+    }
     
     // État de la recherche
     private val _searchQuery = mutableStateOf("")
@@ -117,7 +132,7 @@ class RecipeEditViewModel(
             _recipes.addAll(loadedRecipes)
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            _message.value = translate("recipe.error.load", e.message ?: "")
+            echec(translate("recipe.error.load", e.messageLisible()))
         } finally {
             _isLoading.value = false
         }
@@ -231,7 +246,7 @@ class RecipeEditViewModel(
                     val existingAliment = _selectedIngredients.find { it.refAlimUnif == aliment.uuid }
                     if (existingAliment != null) {
                         
-                        _message.value = translate("recipe.error.alimentAlreadyAdded")
+                        echec(translate("recipe.error.alimentAlreadyAdded"))
                         return
                     }
                     
@@ -288,12 +303,12 @@ class RecipeEditViewModel(
      */
     fun saveRecipe() {
         if (_newRecipeName.value.isBlank()) {
-            _message.value = translate("recipe.error.nameRequired")
+            echec(translate("recipe.error.nameRequired"))
             return
         }
 
         if (_selectedIngredients.isEmpty()) {
-            _message.value = translate("recipe.error.ingredientRequired")
+            echec(translate("recipe.error.ingredientRequired"))
             return
         }
         
@@ -326,7 +341,7 @@ class RecipeEditViewModel(
                     // Modification d'une recette existante
                     recipeRepository.renameRecipe(recipeToSave.uuid, recipeToSave.name)
                     recipeRepository.replaceAliments(recipeToSave.uuid, recipeToSave.alimentMutableList)
-                    _message.value = translate("recipe.success.updated")
+                    reussite(translate("recipe.success.updated"))
                 } else {
                     // Création d'une nouvelle recette
                     val newRecipe = recipeRepository.createRecipe(
@@ -335,7 +350,7 @@ class RecipeEditViewModel(
                         description = recipeToSave.description
                     )
                     recipeRepository.addAliments(newRecipe.uuid, recipeToSave.alimentMutableList)
-                    _message.value = translate("recipe.success.created")
+                    reussite(translate("recipe.success.created"))
                 }
                 
                 // Recharger les recettes et sortir du mode édition
@@ -344,7 +359,7 @@ class RecipeEditViewModel(
                 
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _message.value = translate("recipe.error.save", e.message ?: "")
+                echec(translate("recipe.error.save", e.messageLisible()))
             } finally {
                 _isLoading.value = false
             }
@@ -359,11 +374,11 @@ class RecipeEditViewModel(
             try {
                 _isLoading.value = true
                 recipeRepository.deleteRecipe(recipe.uuid)
-                _message.value = translate("recipe.success.deleted")
+                reussite(translate("recipe.success.deleted"))
                 loadRecipesInternal()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _message.value = translate("recipe.error.delete", e.message ?: "")
+                echec(translate("recipe.error.delete", e.messageLisible()))
             } finally {
                 _isLoading.value = false
             }
@@ -379,14 +394,14 @@ class RecipeEditViewModel(
                 _isLoading.value = true
                 val duplicatedRecipe = recipeRepository.cloneRecipe(recipe.uuid)
                 if (duplicatedRecipe != null) {
-                    _message.value = translate("recipe.success.duplicated")
+                    reussite(translate("recipe.success.duplicated"))
                 } else {
-                    _message.value = translate("recipe.error.duplicate")
+                    echec(translate("recipe.error.duplicate"))
                 }
                 loadRecipesInternal()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _message.value = translate("recipe.error.duplicateDetail", e.message ?: "")
+                echec(translate("recipe.error.duplicateDetail", e.messageLisible()))
             } finally {
                 _isLoading.value = false
             }

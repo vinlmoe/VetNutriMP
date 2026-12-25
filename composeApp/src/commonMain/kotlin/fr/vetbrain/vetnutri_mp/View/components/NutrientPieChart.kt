@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fr.vetbrain.vetnutri_mp.Localization.pourcent
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
 import fr.vetbrain.vetnutri_mp.Data.AlimentRation
@@ -183,7 +184,7 @@ private fun NutrientLegendItem(
         
         // Valeur et pourcentage
         Text(
-            text = "${TextUtils.formatDecimal(value, 1)}g (${TextUtils.formatDecimal(percentage, 1)}%)",
+            text = "${TextUtils.formatDecimal(value, 1)} g (${pourcent(TextUtils.formatDecimal(percentage, 1))})",
             style = MaterialTheme.typography.body2,
             color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f)
         )

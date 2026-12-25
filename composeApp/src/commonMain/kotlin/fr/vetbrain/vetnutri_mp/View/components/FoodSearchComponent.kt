@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View.Components
 
+import fr.vetbrain.vetnutri_mp.Localization.deuxPoints
 import fr.vetbrain.vetnutri_mp.Components.AppAlertDialog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -63,6 +64,8 @@ data class FoodSearchConfig(
         val layout: FoodSearchLayout = FoodSearchLayout.VERTICAL,
         val maxHeight: Int? = null,
         val onFoodSelected: ((AlimentEv) -> Unit)? = null,
+        /** Clic sur une ligne quand on ne choisit pas un aliment (liste des aliments : ouvrir la fiche). */
+        val onFoodOpened: ((AlimentEv) -> Unit)? = null,
         val onFoodAction: ((AlimentEv, String) -> Unit)? = null,
         val availableActions: List<String> = emptyList(),
         val isLoading: Boolean = false,
@@ -683,13 +686,8 @@ private fun FiltersSection(
                                                 onFiltersChange(filters.copy(dataB = newDataB))
                                         },
                                         valueToString = {
-                                                if (it.isEmpty()) "Toutes"
-                                                else {
-                                                        // Utilisation directe de l'enum
-                                                        // DataB - plus propre et type-safe
-                                                        val dataBEnum = DataB.fromCode(it)
-                                                        dataBEnum?.displayName ?: it
-                                                }
+                                                if (it.isEmpty()) translate("donnees.toutesLesBases")
+                                                else DataBMapping.getDisplayName(it)
                                         },
                                         modifier = Modifier.fillMaxWidth(),
                                         height = 40.dp,
@@ -864,24 +862,8 @@ private fun CompactFilters(
                                 onFiltersChange(filters.copy(dataB = newDataB))
                         },
                         valueToString = {
-                                if (it.isEmpty()) "Toutes"
-                                else {
-                                        val displayName = DataBMapping.getDisplayName(it)
-                                        // Fallback si DataBMapping ne fonctionne pas
-                                        if (displayName == it) {
-                                                when (it) {
-                                                        "0" -> "CIQUAL"
-                                                        "1" -> "FCEN"
-                                                        "2" -> "PetFood Divers"
-                                                        "4" -> "Générique"
-                                                        "5" -> "Aliment Barf"
-                                                        "VF24" -> "VetFood 2024"
-                                                        else -> it
-                                                }
-                                        } else {
-                                                displayName
-                                        }
-                                }
+                                if (it.isEmpty()) translate("donnees.toutesLesBases")
+                                else DataBMapping.getDisplayName(it)
                         },
                         modifier = Modifier.weight(1f),
                         height = 40.dp,
@@ -930,7 +912,7 @@ private fun FoodSearchResults(
                                                 aliment = aliment,
                                                 config = config,
                                                 deuxColonnes = deuxColonnes,
-                                                onClick = { config.onFoodSelected?.invoke(aliment) }
+                                                onClick = (config.onFoodSelected ?: config.onFoodOpened)?.let { action -> { action(aliment) } }
                                         )
                                 }
                         }
@@ -946,13 +928,14 @@ private fun FoodListItem(
         aliment: AlimentEv,
         config: FoodSearchConfig,
         deuxColonnes: Boolean,
-        onClick: () -> Unit,
+        onClick: (() -> Unit)?,
         modifier: Modifier = Modifier
 ) {
         val isSelected = config.selectedFood?.uuid == aliment.uuid
 
         Card(
-                modifier = modifier.fillMaxWidth().clickable { onClick() },
+                // Une ligne sans action n'a pas l'air d'un bouton
+                modifier = modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
                 elevation = if (isSelected) AppSizes.elevationMedium else AppSizes.elevationSmall,
                 backgroundColor =
                         if (isSelected) VetNutriColors.Primary.copy(alpha = 0.1f)
@@ -967,7 +950,7 @@ private fun FoodListItem(
                             val identite: @Composable (Modifier) -> Unit = { m ->
                               Column(modifier = m) {
                                 Text(
-                                        text = aliment.nom ?: "Sans nom",
+                                        text = aliment.nom ?: translate("commun.sansNom"),
                                         style = MaterialTheme.typography.subtitle1,
                                         fontWeight =
                                                 if (isSelected) FontWeight.Bold
@@ -1100,9 +1083,6 @@ private fun FoodListItem(
                                                         when (actionKey) {
                                                                 LocalizationKeys.General.EDIT -> Icons.Default.Edit
                                                                 LocalizationKeys.General.DELETE -> Icons.Default.Delete
-                                                                LocalizationKeys.General.ANALYSE ->
-                                                                        Icons.Default.Analytics
-                                                                LocalizationKeys.General.COMPARE -> Icons.Default.Compare
                                                                 LocalizationKeys.General.ADD -> Icons.Default.Add
                                                                 else -> Icons.Default.MoreVert
                                                         }
@@ -1112,9 +1092,6 @@ private fun FoodListItem(
                                                                 LocalizationKeys.General.EDIT -> VetNutriColors.Primary
                                                                 LocalizationKeys.General.DELETE ->
                                                                         MaterialTheme.colors.error
-                                                                LocalizationKeys.General.ANALYSE ->
-                                                                        VetNutriColors.Secondary
-                                                                LocalizationKeys.General.COMPARE -> VetNutriColors.Primary
                                                                 LocalizationKeys.General.ADD -> VetNutriColors.Primary
                                                                 else ->
                                                                         MaterialTheme.colors
@@ -1187,26 +1164,26 @@ private fun AlimentDetailsContent(aliment: AlimentEv, referenceEv: ReferenceEv? 
                 // Informations générales
                 item {
                         Text(
-                                text = aliment.nom ?: "Sans nom",
+                                text = aliment.nom ?: translate("commun.sansNom"),
                                 style = MaterialTheme.typography.h6,
                                 fontWeight = FontWeight.Bold
                         )
                 }
 
                 if (!aliment.brand.isNullOrEmpty()) {
-                        item { DetailRow("Marque", aliment.brand!!) }
+                        item { DetailRow(translate("recipe.detail.brand"), aliment.brand!!) }
                 }
 
                 if (!aliment.gamme.isNullOrEmpty()) {
-                        item { DetailRow("Gamme", aliment.gamme!!) }
+                        item { DetailRow(translate("recipe.detail.range"), aliment.gamme!!) }
                 }
 
                 aliment.typeAliment?.let { type -> 
-                        item { DetailRow("Type", type.translateEnum()) }
+                        item { DetailRow(translate("recipe.detail.type"), type.translateEnum()) }
                 }
 
                 aliment.group?.let { group -> 
-                        item { DetailRow("Groupe", group.translateEnum()) }
+                        item { DetailRow(translate("recipe.detail.group"), group.translateEnum()) }
                 }
 
                 // Espèces ciblées (hors ALL)
@@ -1215,7 +1192,7 @@ private fun AlimentDetailsContent(aliment: AlimentEv, referenceEv: ReferenceEv? 
                                 it.translateEnum()
                         }
                 if (species.isNotEmpty()) {
-                        item { DetailRow("Espèces", species.joinToString(", ")) }
+                        item { DetailRow(translate("recipe.detail.species"), species.joinToString(", ")) }
                 }
 
                 // Indications principales (hors ALL/AUTRE)
@@ -1224,11 +1201,11 @@ private fun AlimentDetailsContent(aliment: AlimentEv, referenceEv: ReferenceEv? 
                                 .filter { it != AlimIndic.ALL && it != AlimIndic.AUTRE }
                                 .map { it.translateEnum() }
                 if (indications.isNotEmpty()) {
-                        item { DetailRow("Indications", indications.joinToString(", ")) }
+                        item { DetailRow(translate("recipe.detail.indications"), indications.joinToString(", ")) }
                 }
 
                 if (!aliment.ingredients.isNullOrEmpty()) {
-                        item { DetailRow("Ingrédients", aliment.ingredients!!) }
+                        item { DetailRow(translate("recipe.detail.ingredients"), aliment.ingredients!!) }
                 }
 
                 item { Divider() }
@@ -1262,7 +1239,7 @@ private fun AlimentDetailsContent(aliment: AlimentEv, referenceEv: ReferenceEv? 
 private fun DetailRow(label: String, value: String) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
-                        text = "$label :",
+                        text = label + deuxPoints(),
                         style = MaterialTheme.typography.body2,
                         modifier = Modifier.weight(1f)
                 )
@@ -1374,7 +1351,7 @@ fun AdvancedSortDialog(
                                         selectedValue = localSortCriteria,
                                         options = listOf(null) + SortCriteria.entries,
                                         onValueChange = { localSortCriteria = it },
-                                        valueToString = { it?.displayName ?: "Aucun" },
+                                        valueToString = { it?.displayName ?: translate("commun.aucun") },
                                         modifier = Modifier.fillMaxWidth(),
                                         height = 40.dp,
                                         fontSize = 12.sp,
@@ -1442,7 +1419,7 @@ fun AdvancedSortDialog(
  * Obtient le nom traduit d'un nutriment selon son type en utilisant les traductions JSON
  */
 private fun obtenirNomTraduitNutriment(nutriment: Nutrient?): String {
-        if (nutriment == null) return "Sélectionner"
+        if (nutriment == null) return translate("commun.selectionner")
         return when (nutriment) {
                 is NutrientLipid -> nutriment.translateEnum()
                 is NutrientMacro -> nutriment.translateEnum()

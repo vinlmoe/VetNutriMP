@@ -5,6 +5,7 @@ import fr.vetbrain.vetnutri_mp.Examens.EtudiantInscrit
 import fr.vetbrain.vetnutri_mp.Examens.GroupeEtudiants
 import fr.vetbrain.vetnutri_mp.Examens.ReponseEtudiants
 import fr.vetbrain.vetnutri_mp.Examens.ReponseGroupes
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Sync.EspaceApi
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -237,7 +238,7 @@ class ClientMembres(private val api: AppelApi) : ServiceMembres {
             json.decodeFromString(lecteur, texte)
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            throw SyncException("Réponse inattendue du serveur.", e)
+            throw SyncException(translate("sync.erreur.reponse"), e)
         }
     }
 

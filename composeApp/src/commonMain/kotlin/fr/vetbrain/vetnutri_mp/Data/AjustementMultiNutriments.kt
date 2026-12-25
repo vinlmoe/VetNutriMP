@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Data
 
+import fr.vetbrain.vetnutri_mp.Localization.translateEnum
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
@@ -62,7 +64,7 @@ internal fun ConstraintAdjustmentResult.toRationAdjustmentResult(): RationAdjust
                 if (!success && violatedConstraints.isNotEmpty()) {
                         val bullets =
                                 violatedConstraints.joinToString("\n") {
-                                        "• ${it.refLevel.label} ${it.nutrient.label}"
+                                        "• ${nomTraduitNutriment(it.nutrient)} (${it.refLevel.translateEnum().lowercase()})"
                                 }
                         "$message\n$bullets"
                 } else {
@@ -220,7 +222,7 @@ suspend fun calculerAjustement(
                 if (pourcentageEnergieAlimentsComplets != null) {
                         require(pourcentageEnergieAlimentsComplets.isFinite() &&
                                 pourcentageEnergieAlimentsComplets in 0.0..100.0) {
-                                "Le pourcentage d'énergie des aliments complets doit être compris entre 0 et 100."
+                                translate("ajustement.pourcentageInvalide")
                         }
                         val cible = pourcentageEnergieAlimentsComplets / 100.0 * besoinEnergetiqueTotal
                         var apportVerrouille = 0.0
@@ -237,10 +239,10 @@ suspend fun calculerAjustement(
                         }
                         val reste = cible - apportVerrouille
                         require(reste >= -1e-6) {
-                                "Les aliments complets verrouillés dépassent la part d'énergie demandée."
+                                translate("ajustement.completsTropVerrouilles")
                         }
                         require(reste <= 1e-6 || disponibles.isNotEmpty()) {
-                                "Aucun aliment complet ajustable ne permet d'atteindre la part d'énergie demandée."
+                                translate("ajustement.aucunComplet")
                         }
                         for ((i, densite) in disponibles) {
                                 adjustedAliments[i] = adjustedAliments[i].copy(
@@ -593,7 +595,7 @@ suspend fun calculerAjustement(
                                 energieTotale += ar.getEnergie(referenceUtilisee, equationRepository)
                         }
                         require(kotlin.math.abs(energieTotale - besoinEnergetiqueTotal) <= 0.01) {
-                                "Impossible de respecter le besoin énergétique avec cette répartition et ces ajustements. Essayez l'ajustement par contraintes."
+                                translate("ajustement.besoinInaccessible")
                         }
                 }
 
@@ -614,7 +616,7 @@ suspend fun calculerAjustement(
                 e.rethrowIfCancellation()
                 return RationAdjustmentResult(
                         success = false,
-                        message = translate("analnut.error.sequential_adjust", e.message ?: "")
+                        message = translate("analnut.error.sequential_adjust", e.messageLisible())
                 )
         }
 }
@@ -797,7 +799,7 @@ private fun adjustRationForNutrient(
                 e.rethrowIfCancellation()
                 return RationAdjustmentResult(
                         success = false,
-                        message = translate(LocalizationKeys.AnalNut.ADJUST_FAIL) + ": ${e.message}"
+                        message = translate(LocalizationKeys.AnalNut.ADJUST_FAIL) + ": ${e.messageLisible()}"
                 )
         }
 }
@@ -1034,7 +1036,7 @@ private suspend fun ajusterAlimentsPourNutriment(
                 return RationAdjustmentResult(
                         success = false,
                         message =
-                                translate(LocalizationKeys.AnalNut.ADJUST_FAIL) + ": ${e.message}"
+                                translate(LocalizationKeys.AnalNut.ADJUST_FAIL) + ": ${e.messageLisible()}"
                 )
         }
 }
@@ -1243,7 +1245,7 @@ private suspend fun adjustRationForMultipleNutrients(
                 e.rethrowIfCancellation()
                 return RationAdjustmentResult(
                         success = false,
-                        message = translate("analnut.error.sequential_adjust", e.message ?: "")
+                        message = translate("analnut.error.sequential_adjust", e.messageLisible())
                 )
         }
 }

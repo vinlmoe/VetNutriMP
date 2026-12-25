@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Data
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Enumer.Espece
 import fr.vetbrain.vetnutri_mp.Enumer.Nutrient
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
@@ -140,7 +141,7 @@ fun ConsultationEv.pourTypeTroupeau(parametres: ParametresTypeTroupeau): Consult
  */
 fun rationParAnimalTroupeau(rationGroupe: Ration, facteur: Double, nomType: String): Ration =
         rationGroupe.copy(
-                name = "${rationGroupe.name} — par individu ($nomType)",
+                name = translate("troupeau.rationParIndividu", rationGroupe.name, nomType),
                 alimentMutableList =
                         rationGroupe.alimentMutableList
                                 .map { it.copy(quantite = it.quantite.coerceAtLeast(0.0) * facteur) }
@@ -355,7 +356,7 @@ fun AnalyseTroupeau.apportsTroupeauEntier(): List<LigneApportTroupeau> {
                 seuils = seuils,
                 groupesHorsNormes =
                         connues.mapNotNull { (t, l) ->
-                            l.conformite?.let { c -> t.type.nom.ifBlank { "Groupe sans nom" } to c }
+                            l.conformite?.let { c -> t.type.nom.ifBlank { translate("troupeau.groupeSansNom") } to c }
                         },
                 ratio = ratio
         )
@@ -428,19 +429,19 @@ class AnalyseurTroupeau(private val equationRepository: EquationSource?) {
                 types.map { type ->
                     val p = consultation.parametresType(type)
                     val reference = p.referenceId?.let { references[it] }
-                    val nom = type.nom.ifBlank { "Groupe sans nom" }
+                    val nom = type.nom.ifBlank { translate("troupeau.groupeSansNom") }
                     when {
-                        p.nombre <= 0 -> Besoin(type, p, reference, null, null, "Effectif nul : ce groupe ne reçoit rien.")
-                        p.referenceId == null -> Besoin(type, p, null, null, null, "Choisir un référentiel pour « $nom ».")
-                        reference == null -> Besoin(type, p, null, null, null, "Référentiel de « $nom » introuvable.")
-                        p.poids <= 0.0 -> Besoin(type, p, reference, null, null, "Poids de « $nom » à renseigner.")
-                        p.k <= 0.0 -> Besoin(type, p, reference, null, null, "K de « $nom » doit être positif.")
+                        p.nombre <= 0 -> Besoin(type, p, reference, null, null, translate("troupeau.pb.effectifNul"))
+                        p.referenceId == null -> Besoin(type, p, null, null, null, translate("troupeau.pb.referentielAChoisir", nom))
+                        reference == null -> Besoin(type, p, null, null, null, translate("troupeau.pb.referentielIntrouvable", nom))
+                        p.poids <= 0.0 -> Besoin(type, p, reference, null, null, translate("troupeau.pb.poids", nom))
+                        p.k <= 0.0 -> Besoin(type, p, reference, null, null, translate("troupeau.pb.k", nom))
                         else -> {
                             val vars = p.variablesSupplementaires()
                             val bee = CalculMetabolique.besoinEnergetiqueStandard(p.poids, reference, vars)
                             val mw = CalculMetabolique.poidsMetabolique(p.poids, reference, vars)
                             if (bee == null || !bee.isFinite() || bee <= 0.0)
-                                    Besoin(type, p, reference, mw, null, "Équation BEE absente ou invalide dans « ${reference.nom} ».")
+                                    Besoin(type, p, reference, mw, null, translate("troupeau.pb.equationBee", reference.nom))
                             else Besoin(type, p, reference, mw, bee, null)
                         }
                     }
@@ -450,9 +451,9 @@ class AnalyseurTroupeau(private val equationRepository: EquationSource?) {
         val besoinGroupe =
                 if (actifs.isNotEmpty() && actifs.all { it.besoin != null }) actifs.sumOf { it.parametres.nombre * it.besoin!! }
                 else null
-        if (types.isEmpty()) problemes += "Ajouter au moins un groupe d'individus au troupeau (modifier la fiche)."
-        else if (actifs.isEmpty()) problemes += "Aucun animal : tous les effectifs sont nuls."
-        if (rationGroupe == null) problemes += "Sélectionner une ration."
+        if (types.isEmpty()) problemes += translate("troupeau.pb.aucunGroupe")
+        else if (actifs.isEmpty()) problemes += translate("troupeau.pb.aucunAnimal")
+        if (rationGroupe == null) problemes += translate("troupeau.pb.aucuneRation")
 
         // Nutriments évalués : ceux des référentiels de tous les groupes (et des maladies), pour que
         // l'apport au troupeau entier compte chaque groupe même si son référentiel n'a pas ce seuil
@@ -470,7 +471,7 @@ class AnalyseurTroupeau(private val equationRepository: EquationSource?) {
                                 facteur = if (b.parametres.nombre <= 0) 0.0 else null,
                                 rationParAnimal = null,
                                 energieParAnimal = null,
-                                message = b.message ?: "Répartition impossible tant que les besoins de tous les groupes ne sont pas calculables."
+                                message = b.message ?: translate("troupeau.pb.repartition")
                         )
                     } else {
                         val facteur = besoin / besoinGroupe
@@ -515,7 +516,7 @@ class AnalyseurTroupeau(private val equationRepository: EquationSource?) {
         if (ration == null || distribues.isEmpty()) {
             return AnalyseTypeTroupeau(
                     type, parametres, reference, poidsMetabolique, besoinStandard, besoin, facteur, ration,
-                    energieParAnimal = 0.0, message = "Ration vide."
+                    energieParAnimal = 0.0, message = translate("troupeau.pb.rationVide")
             )
         }
         val nutriments = (nutrimentsAvecSeuil(reference) + nutrimentsTroupeau).distinctBy { it.label }

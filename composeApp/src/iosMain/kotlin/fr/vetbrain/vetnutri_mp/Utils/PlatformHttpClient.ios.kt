@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Utils
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -26,7 +27,7 @@ actual object PlatformHttpClient {
             val nsUrl: NSURL? = NSURL(string = url)
             if (nsUrl == null) {
                 continuation.resumeWithException(
-                        UpdateException("URL de mise à jour invalide: $url")
+                        UpdateException(translate("lien.adresseRefusee", url))
                 )
                 return@suspendCancellableCoroutine
             }
@@ -39,9 +40,9 @@ actual object PlatformHttpClient {
                         when {
                             error != null -> {
                                 val message: String =
-                                        error.localizedDescription ?: "Erreur réseau inconnue"
+                                        error.localizedDescription
                                 continuation.resumeWithException(
-                                        UpdateException("Erreur réseau iOS: $message")
+                                        UpdateException(message)
                                 )
                             }
                             data != null -> {
@@ -53,14 +54,14 @@ actual object PlatformHttpClient {
                                 } else {
                                     continuation.resumeWithException(
                                             UpdateException(
-                                                    "Impossible de décoder la réponse de mise à jour"
+                                                    translate("miseAJour.fichierIllisible")
                                             )
                                     )
                                 }
                             }
                             else -> {
                                 continuation.resumeWithException(
-                                        UpdateException("Réponse vide du serveur de mise à jour")
+                                        UpdateException(translate("miseAJour.fichierIllisible"))
                                 )
                             }
                         }

@@ -1,6 +1,6 @@
 {
-  "version": "3.4.2",
-  "generatedAtEpochMs": 1798070400000,
+  "version": "3.4.2.1",
+  "generatedAtEpochMs": 1798156800000,
   "animals": [],
   "foods": [
     {
@@ -836787,7 +836787,7 @@
         {
           "uuid": "cf085a08-6935-4ae3-87c2-6f78ede1871c",
           "foodId": "C3",
-          "quantity": 180.20000000000002,
+          "quantity": 12.0,
           "targetRef": 0
         },
         {
@@ -836837,7 +836837,7 @@
         {
           "uuid": "9d2f03b5-1795-4d5c-abe8-c4b4cba5d47c",
           "foodId": "C1",
-          "quantity": 100.0,
+          "quantity": 12.0,
           "targetRef": 0
         },
         {

@@ -43,7 +43,6 @@ fun BiblioRefEditView(
         val actionInProgress by viewModel.actionInProgress.collectAsState()
         val doiLoading by viewModel.doiLoading.collectAsState()
         val doiError by viewModel.doiError.collectAsState()
-        val coroutineScope = rememberCoroutineScope()
 
         var doiInput by remember { mutableStateOf("") }
 
@@ -302,15 +301,8 @@ fun BiblioRefEditView(
                                         ) { Text(translate("general.reset")) }
 
                                         Button(
-                                                onClick = {
-                                                        coroutineScope.launch {
-                                                                viewModel.saveBiblioRef()
-                                                                // Attendre un peu avant de naviguer
-                                                                // en arrière
-                                                                kotlinx.coroutines.delay(500)
-                                                                onNavigateBack()
-                                                        }
-                                                },
+                                                // Le message de réussite s'affiche dans la liste
+                                                onClick = { viewModel.saveBiblioRef(onSaved = onNavigateBack) },
                                                 enabled = isValid && !actionInProgress && !lectureSeule
                                         ) { Text(if (isEditMode) translate("biblioRef.edit.updateButton") else translate("general.add")) }
                                 }

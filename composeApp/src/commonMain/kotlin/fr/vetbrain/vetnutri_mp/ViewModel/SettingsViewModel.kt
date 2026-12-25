@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import androidx.lifecycle.ViewModel
@@ -100,10 +101,6 @@ class SettingsViewModel(
     suspend fun getAdviceCount(): Int = conseilRepository?.getConseilsCount()?.getOrThrow() ?: 0
 
     // --- Préférences (instance partagée avec la fiche animal) ---
-
-    /** false dans les aperçus et tests construits sans dépôt de préférences */
-    val preferencesAvailable: Boolean
-        get() = preferencesRepository != null
 
     /** Préférences courantes ; défaut si le dépôt n'est pas fourni (aperçus, tests). */
     suspend fun getLoadedPreferences(): fr.vetbrain.vetnutri_mp.Data.PreferencesApplication =
@@ -343,8 +340,8 @@ class SettingsViewModel(
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             finishApiImport()
-            appendApiImportLog(translate("settings.errorFormat", e.message ?: ""))
-            ImportResult.Error(translate("settings.jsonbinErrorImport", e.message ?: ""))
+            appendApiImportLog(translate("settings.errorFormat", e.messageLisible()))
+            ImportResult.Error(translate("settings.jsonbinErrorImport", e.messageLisible()))
         }
     }
 
@@ -364,7 +361,7 @@ class SettingsViewModel(
                     translate("settings.nutritionalReqWrongViewModel")
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            _nutritionalRequirementMessage.value = translate("settings.errorFormat", e.message ?: "")
+            _nutritionalRequirementMessage.value = translate("settings.errorFormat", e.messageLisible())
         }
     }
 
@@ -580,7 +577,7 @@ class SettingsViewModel(
                         e.rethrowIfCancellation()
                         log("❌ ERREUR: Fichier introuvable - ${e.message}")
                         throw IllegalStateException(
-                                translate("settings.importFileNotFound", e.message ?: "")
+                                translate("settings.importFileNotFound", e.messageLisible())
                         )
                     }
 
@@ -660,7 +657,7 @@ class SettingsViewModel(
             logMessages.forEach { AppLog.d("SettingsViewModel", (it).toString()) }
             AppLog.e("SettingsViewModel", e.message ?: "Erreur", e)
             log("=".repeat(60))
-            ImportResult.Error(translate("settings.autoImportErrorFormat", e.message ?: ""))
+            ImportResult.Error(translate("settings.autoImportErrorFormat", e.messageLisible()))
         }
     }
 

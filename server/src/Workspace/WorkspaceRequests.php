@@ -51,7 +51,7 @@ final class WorkspaceRequests
     public function create(string $userId, string $type, string $nom, ?string $message): array
     {
         if (!in_array($type, WorkspaceType::SHARED, true)) {
-            throw ApiException::validation('Type d\'organisation invalide (cabinet ou ecole).', 'type');
+            throw ApiException::validation('Type d\'organisation invalide (clinique ou école).', 'type');
         }
         $nom = trim($nom);
         if ($nom === '') {

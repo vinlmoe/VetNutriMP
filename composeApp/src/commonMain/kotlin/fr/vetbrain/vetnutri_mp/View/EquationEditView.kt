@@ -3,6 +3,7 @@ package fr.vetbrain.vetnutri_mp.View
 import fr.vetbrain.vetnutri_mp.Components.AdaptiveTabRow
 import fr.vetbrain.vetnutri_mp.Components.BoutonOuvrirReference
 import fr.vetbrain.vetnutri_mp.Components.ChampListe
+import fr.vetbrain.vetnutri_mp.Utils.VariablesEquation
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,6 +29,7 @@ import fr.vetbrain.vetnutri_mp.Enumer.VariableKind
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.Animal
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.General
 import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Localization.translateEnum
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.Utils.ExpressionEvaluator
@@ -106,7 +108,7 @@ fun EquationEditView(
     }
 
     // Titre dynamique basé sur l'opération (création ou édition)
-    val title = if (equationId == null) "Nouvelle équation" else "Modifier l'équation"
+    val title = if (equationId == null) translate("equation.edition.nouvelle") else translate("equation.edition.modifier")
 
     // Compte associé : équation de la base partagée ou d'un groupe en lecture seule
     val ficheSync = rememberFicheSync("EQUATIONS", equationId)
@@ -174,19 +176,6 @@ fun EquationEditView(
                             ) { Text(translate("general.ok")) }
                         }
                 )
-            }
-
-            // Afficher l'erreur s'il y en a une
-            val message = operationMessage
-            if (message != null && message.isNotEmpty() && message.startsWith("Erreur")) {
-                Snackbar(
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                        action = {
-                            TextButton(onClick = { viewModel.clearOperationMessage() }) {
-                                Text(translate("settings.close"))
-                            }
-                        }
-                ) { Text(message) }
             }
         }
     }
@@ -291,7 +280,7 @@ private fun EquationEditTab(
                             }
                             translated
                         } else {
-                            "Aucun nutriment sélectionné"
+                            translate("equation.edition.aucunNutriment")
                         }
                     }
             )
@@ -338,7 +327,7 @@ private fun EquationEditTab(
                     modifier = Modifier.padding(4.dp)
             ) {
                 Text(
-                        "Variables reconnues : ${recognizedVars.joinToString(", ")}",
+                        translate("equation.edition.reconnues", recognizedVars.joinToString(", ")),
                         modifier = Modifier.padding(4.dp),
                         style = MaterialTheme.typography.caption
                 )
@@ -360,7 +349,7 @@ private fun EquationEditTab(
                         modifier = Modifier.padding(4.dp)
                 ) {
                     Text(
-                            "Variables non reconnues : ${unrecognizedVars.joinToString(", ")}",
+                            translate("equation.edition.nonReconnues", unrecognizedVars.joinToString(", ")),
                             modifier = Modifier.padding(4.dp),
                             style = MaterialTheme.typography.caption
                     )
@@ -374,84 +363,7 @@ private fun EquationEditTab(
         var expandedVariables by remember { mutableStateOf(false) }
 
         // Obtenir toutes les variables disponibles
-        val allAvailableVariables = remember {
-            val variableKindList =
-                    VariableKind.entries.map {
-                        "${it.variable} - ${it.translateEnum()}" to it.variable
-                    }
-            val nutrientsMain =
-                    fr.vetbrain.vetnutri_mp.Enumer.NutrientMain.entries.map {
-                        "${it.translateEnum()} - ${it.label}" to it.label
-                    }
-                  
-            val nutrientsLipides =
-                    fr.vetbrain.vetnutri_mp.Enumer.NutrientLipid.entries.map {
-                        "${it.translateEnum()} - ${it.label}" to it.label
-                    }
-            val nutrientsVitamines =
-                    fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam.entries.map {
-                        "${it.translateEnum()} - ${it.label}" to it.label
-                    }
-            val nutrientsMacro =
-                    fr.vetbrain.vetnutri_mp.Enumer.NutrientMacro.entries.map {
-                        "${it.translateEnum()} - ${it.label}" to it.label
-                    }
-            val nutrientsMin =
-                    fr.vetbrain.vetnutri_mp.Enumer.NutrientMin.entries.map {
-                        "${it.translateEnum()} - ${it.label}" to it.label
-                    }
-            val nutrientsOther =
-                    fr.vetbrain.vetnutri_mp.Enumer.NutrientOther.entries.map {
-                        "${it.translateEnum()} - ${it.label}" to it.label
-                    }
-            val nutrientsAnalysis =
-                    fr.vetbrain.vetnutri_mp.Enumer.NutrientAnalysis.entries.map {
-                        "${it.translateEnum()} - ${it.label}" to it.label
-                    }
-            val acideAmines =
-                    fr.vetbrain.vetnutri_mp.Enumer.AAEnum.entries.map {
-                        "${it.translateEnum()} - ${it.label}" to it.label
-                    }
-            val customNutrients =
-                    fr.vetbrain.vetnutri_mp.Enumer.CustomNutrientRegistry.all().map {
-                        "${it.nameToString()} - ${it.label}" to it.label
-                    }
-
-            // Variables système
-            val systemVariables =
-                    listOf(
-                            "BW - Poids corporel" to "BW",
-                            "BEE - Besoin énergétique de base" to "BEE",
-                            "MW - Poids métabolique" to "MW",
-                            "iBW - Poids corporel idéal" to "iBW",
-                            "AW - Poids adulte" to "AW",
-                            "L - Longueur" to "L",
-                            "wG - Gain de poids" to "wG",
-                            "wL - Perte de poids" to "wL"
-                    )
-
-            // Combiner toutes les variables et les trier par nom d'affichage
-            val allVariables = (variableKindList +
-                            nutrientsMain +
-                            nutrientsLipides +
-                            nutrientsVitamines +
-                            nutrientsMacro +
-                            nutrientsMin +
-                            nutrientsOther +
-                            acideAmines +
-                            nutrientsAnalysis +
-                            customNutrients +
-                            systemVariables)
-                    .sortedBy { it.first }
-            
-            // Debug temporaire pour voir si DM est dans la liste finale
-            val dmInList = allVariables.find { it.second == "DM" }
-            if (dmInList != null) {
-            } else {
-            }
-            
-            allVariables
-        }
+        val allAvailableVariables = remember { VariablesEquation.proposees() }
 
         Box {
             OutlinedButton(
@@ -566,7 +478,7 @@ private fun EquationEditTab(
             Spacer(modifier = Modifier.height(4.dp))
             if (!isSaved) {
                 Text(
-                        "Les associations seront appliquées à l'enregistrement de l'équation.",
+                        translate("equation.edition.associationsDifferees"),
                         style = MaterialTheme.typography.caption,
                         color = Color.Gray
                 )
@@ -649,45 +561,8 @@ private fun EquationTestTab(
     // Identifier les variables non reconnues en utilisant la même logique que le ViewModel
     val unrecognizedVariables =
             remember(variablesInExpression) {
-                // Fonction helper pour vérifier si une variable est un nutriment (même logique que
-                // le ViewModel)
-                fun isNutrientVariable(variable: String): Boolean {
-                    val nutrientsMain =
-                            fr.vetbrain.vetnutri_mp.Enumer.NutrientMain.entries.map { it.label }
-                    val nutrientsLipides =
-                            fr.vetbrain.vetnutri_mp.Enumer.NutrientLipid.entries.map { it.label }
-                    val nutrientsVitamines =
-                            fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam.entries.map { it.label }
-                    val nutrientsMacro =
-                            fr.vetbrain.vetnutri_mp.Enumer.NutrientMacro.entries.map { it.label }
-                    val nutrientsMin =
-                            fr.vetbrain.vetnutri_mp.Enumer.NutrientMin.entries.map { it.label }
-                    val acideAmines = fr.vetbrain.vetnutri_mp.Enumer.AAEnum.entries.map { it.label }
-
-                    return variable in
-                            (nutrientsMain +
-                                    nutrientsLipides +
-                                    nutrientsVitamines +
-                                    nutrientsMacro +
-                                    nutrientsMin +
-                                    acideAmines)
-                }
-
-                variablesInExpression.filter { variable ->
-                    // Utiliser exactement la même logique que validerCoherenceEquation dans le
-                    // ViewModel
-                    // Vérifier si la variable est reconnue dans VariableKind
-                    VariableKind.entries.none { it.variable == variable } &&
-                            // Vérifier si c'est une variable système connue
-                            variable !in setOf("BW", "BEE", "MW", "iBW", "AW", "L", "wG", "wL") &&
-                            // Vérifier si c'est une variable de nutriment (utiliser la même logique
-                            // que le ViewModel)
-                            !isNutrientVariable(variable)
-                }
+                variablesInExpression.filterNot { VariablesEquation.estConnue(it) }
             }
-
-    // Debug
-    LaunchedEffect(variablesInExpression, unrecognizedVariables) {}
 
     // Initialiser les valeurs par défaut pour les variables reconnues
     LaunchedEffect(variablesInExpression, unrecognizedVariables) {
@@ -766,7 +641,7 @@ private fun EquationTestTab(
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                             text =
-                                    "L'expression contient des variables non reconnues : ${unrecognizedVariables.joinToString(", ")}",
+                                    translate("equation.edition.variablesInconnues", unrecognizedVariables.joinToString(", ")),
                             style = MaterialTheme.typography.body2,
                             color = Color(0xFFE65100)
                     )
@@ -839,12 +714,12 @@ private fun EquationTestTab(
 
                             // Convertir les valeurs string en double
                             testVariables.forEach { (variable, value) ->
-                                val doubleValue = value.toDoubleOrNull()
+                                val doubleValue = value.trim().replace(',', '.').toDoubleOrNull()
                                 if (doubleValue != null) {
                                     variablesMap[variable] = doubleValue
                                 } else {
                                     hasError = true
-                                    errorMessage = "Valeur invalide pour $variable : '$value'"
+                                    errorMessage = translate("equation.edition.valeurInvalide", variable, value)
                                 }
                             }
 
@@ -857,7 +732,7 @@ private fun EquationTestTab(
                                 testResult = result
                                 testError =
                                         if (result == null) {
-                                            "Erreur lors de l'évaluation de l'expression"
+                                            translate("equation.edition.erreurEvaluation")
                                         } else {
                                             null
                                         }
@@ -868,7 +743,7 @@ private fun EquationTestTab(
                         } catch (e: Exception) {
                             e.rethrowIfCancellation()
                             testResult = null
-                            testError = "Erreur : ${e.message}"
+                            testError = translate("commun.erreurDetail", e.messageLisible())
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -945,14 +820,14 @@ private fun EquationTestTab(
                             testResult = result
                             testError =
                                     if (result == null) {
-                                        "Erreur lors de l'évaluation de l'expression"
+                                        translate("equation.edition.erreurEvaluation")
                                     } else {
                                         null
                                     }
                         } catch (e: Exception) {
                             e.rethrowIfCancellation()
                             testResult = null
-                            testError = "Erreur : ${e.message}"
+                            testError = translate("commun.erreurDetail", e.messageLisible())
                         }
                     },
                     modifier = Modifier.fillMaxWidth()

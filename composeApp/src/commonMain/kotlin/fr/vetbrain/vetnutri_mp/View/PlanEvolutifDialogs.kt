@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Localization.pourcent
 import fr.vetbrain.vetnutri_mp.Components.AppAlertDialog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -138,7 +139,7 @@ fun EtapeEditDialog(
                                 onValueChange = { texte ->
                                     variablesTexte = variablesTexte + (kind to normalizeDecimalInput(texte))
                                 },
-                                label = { Text(kind.label) },
+                                label = { Text("${nomVariable(kind)} (${kind.label})") },
                                 placeholder = {
                                     Text(
                                             translate(
@@ -269,7 +270,7 @@ fun SynthesePlanDialog(
                         val bilan = bilans[etape.uuid]
                         val besoin = bilan?.besoinTotal
                         if (bilan != null && besoin != null && besoin > 0.0)
-                                "${TextUtils.formatDecimal(bilan.energieApportee / besoin * 100.0, 0)} %"
+                                pourcent(TextUtils.formatDecimal(bilan.energieApportee / besoin * 100.0, 0))
                         else "—"
                     }
                     // Nutriments dont le minimum n'est pas couvert dans au moins une étape
@@ -352,7 +353,7 @@ private fun SectionPositions(
                 val position = carte[label]
                 CelluleTexte(
                         texte =
-                                position?.let { "${TextUtils.formatDecimal(it.pourcentage, 0)} %" }
+                                position?.let { pourcent(TextUtils.formatDecimal(it.pourcentage, 0)) }
                                         ?: "—",
                         largeur = largeurCellule,
                         gras = position?.horsNorme == true,

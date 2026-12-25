@@ -1,5 +1,8 @@
 package fr.vetbrain.vetnutri_mp.Export
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
+import fr.vetbrain.vetnutri_mp.Utils.UserErrors
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import android.app.Activity
 import android.content.Context
@@ -85,6 +88,7 @@ actual object PdfExporter {
                         return true
                 } catch (t: Throwable) {
                         t.rethrowIfCancellation()
+                        UserErrors.report(translate("fichier.pdfImpossible", t.messageLisible()), t)
                         return false
                 }
     }

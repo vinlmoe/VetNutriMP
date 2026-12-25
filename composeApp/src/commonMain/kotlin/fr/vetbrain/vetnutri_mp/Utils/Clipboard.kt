@@ -15,3 +15,10 @@ expect fun copyToClipboardComposable(text: String)
  */
 @Composable
 expect fun getClipboardTextComposable(): String?
+
+/**
+ * Copie depuis un clic : dans le navigateur, avec une seconde méthode quand l'accès direct au presse-papiers est refusé
+ * (`LocalClipboardManager` y échouait sans le dire).
+ */
+@Composable
+expect fun rememberCopierTexte(): (String) -> Unit

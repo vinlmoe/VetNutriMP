@@ -20,11 +20,6 @@ data class PreferencesEspece(
         return TypeExpressionBesoin.getById(typeExpressionBesoinId)
     }
 
-    /** Obtient le nom d'affichage du type d'expression */
-    fun getTypeExpressionBesoinDisplayName(): String {
-        return getTypeExpressionBesoinEnum().displayName
-    }
-
     /** Obtient l'énumération Espece correspondante */
     fun getEspeceEnum(): Espece {
         return try {

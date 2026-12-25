@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import androidx.lifecycle.ViewModel
 import fr.vetbrain.vetnutri_mp.Data.preparerCopieARendre
 import fr.vetbrain.vetnutri_mp.Examens.ArchiveCopies
@@ -105,7 +106,7 @@ class ExamensEnLigneViewModel(
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             AppLog.w("ExamensEnLigne", "Action refusée : ${e.message}")
-            _ecran.update { it.copy(erreur = translate("examens.erreur", e.message ?: "")) }
+            _ecran.update { it.copy(erreur = translate("examens.erreur", e.messageLisible())) }
         } finally {
             _ecran.update { it.copy(chargement = false) }
         }
@@ -161,8 +162,8 @@ class ExamensEnLigneViewModel(
      * d'un animal) réduit à la consultation [consultationId] ([preparerCopieARendre]).
      */
     fun rendreCopie(examenId: String, consultationId: String?, numero: String?, exporterAnimal: suspend () -> String): Job = action { s ->
-        val examen = _ecran.value.examensEtudiant.firstOrNull { it.id == examenId }.orUserError("l'examen n'est plus proposé") ?: return@action
-        val consultation = consultationId.orUserError("aucune consultation n'est choisie") ?: return@action
+        val examen = _ecran.value.examensEtudiant.firstOrNull { it.id == examenId }.orUserError(translate("erreur.raison.examenFerme")) ?: return@action
+        val consultation = consultationId.orUserError(translate("erreur.raison.consultationAChoisir")) ?: return@action
         val copie = preparerCopieARendre(exporterAnimal(), consultation, examen.examCode, examen.exerciseCode, numero)
         val rendu = s.rendreCopie(examen.id, copie, numero)
         _ecran.update { e ->
@@ -215,7 +216,7 @@ class ExamensEnLigneViewModel(
 
     /** Crée ([examenId] null) ou modifie un examen de l'école choisie. */
     fun enregistrerExamen(examenId: String?, saisie: SaisieExamen): Job = action { s ->
-        val ecole = _ecran.value.ecoleId.orUserError("aucune école n'est choisie") ?: return@action
+        val ecole = _ecran.value.ecoleId.orUserError(translate("erreur.raison.ecoleAChoisir")) ?: return@action
         if (examenId == null) s.creerExamen(ecole, saisie) else s.modifierExamen(ecole, examenId, saisie)
         _ecran.update { it.copy(message = translate("examens.examenEnregistre", saisie.title)) }
         chargerEcole(s, ecole)
@@ -223,7 +224,7 @@ class ExamensEnLigneViewModel(
 
     /** Publie, clôt ou rouvre un examen (contrôle de la version lue). */
     fun changerEtat(examen: ExamenEnLigne, etat: String): Job = action { s ->
-        val ecole = _ecran.value.ecoleId.orUserError("aucune école n'est choisie") ?: return@action
+        val ecole = _ecran.value.ecoleId.orUserError(translate("erreur.raison.ecoleAChoisir")) ?: return@action
         require(etat in EtatExamen.TOUS)
         s.modifierExamen(ecole, examen.id, SaisieExamen(
                 examen.examCode, examen.exerciseCode, examen.title, examen.instructions,
@@ -232,7 +233,7 @@ class ExamensEnLigneViewModel(
     }
 
     fun supprimerExamen(examen: ExamenEnLigne): Job = action { s ->
-        val ecole = _ecran.value.ecoleId.orUserError("aucune école n'est choisie") ?: return@action
+        val ecole = _ecran.value.ecoleId.orUserError(translate("erreur.raison.ecoleAChoisir")) ?: return@action
         s.supprimerExamen(ecole, examen.id)
         if (_ecran.value.examenOuvert == examen.id) _ecran.update { it.copy(examenOuvert = null, copies = emptyList()) }
         chargerEcole(s, ecole)
@@ -254,7 +255,7 @@ class ExamensEnLigneViewModel(
 
     /** Télécharge toutes les copies remises d'un examen, avec leur liste ([ArchiveCopies]). */
     fun telechargerCopies(examen: ExamenEnLigne): Job = action { s ->
-        val ecole = _ecran.value.ecoleId.orUserError("aucune école n'est choisie") ?: return@action
+        val ecole = _ecran.value.ecoleId.orUserError(translate("erreur.raison.ecoleAChoisir")) ?: return@action
         val copies = s.copiesRemises(ecole, examen.id, avecCopies = true)
         if (copies.isEmpty()) {
             _ecran.update { it.copy(message = translate("examens.aucuneCopie")) }
@@ -268,14 +269,14 @@ class ExamensEnLigneViewModel(
 
     /** Dépublie (ou republie) les notes déjà envoyées depuis la notation. */
     fun publierNotes(examen: ExamenEnLigne, publier: Boolean): Job = action { s ->
-        val ecole = _ecran.value.ecoleId.orUserError("aucune école n'est choisie") ?: return@action
+        val ecole = _ecran.value.ecoleId.orUserError(translate("erreur.raison.ecoleAChoisir")) ?: return@action
         s.publierNotes(ecole, examen.id, publier)
         _ecran.update { it.copy(message = translate(if (publier) "examens.notesPubliees" else "examens.notesDepubliees")) }
         chargerEcole(s, ecole)
     }
 
     fun creerCleEtudiants(joursValidite: Int, utilisations: Int): Job = action { s ->
-        val ecole = _ecran.value.ecoleId.orUserError("aucune école n'est choisie") ?: return@action
+        val ecole = _ecran.value.ecoleId.orUserError(translate("erreur.raison.ecoleAChoisir")) ?: return@action
         val cle = s.creerCleEtudiants(ecole, joursValidite, utilisations)
         _ecran.update { it.copy(cleEtudiants = cle.key) }
     }

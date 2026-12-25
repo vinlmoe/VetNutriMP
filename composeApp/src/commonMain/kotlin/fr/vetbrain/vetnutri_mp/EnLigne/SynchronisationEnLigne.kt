@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.EnLigne
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Sync.ApercuEnvoiInitial
 import fr.vetbrain.vetnutri_mp.Sync.ApiException
 import fr.vetbrain.vetnutri_mp.Sync.CompteSync
@@ -65,7 +66,7 @@ class SynchronisationEnLigne(
     /** La base partagée vient toujours du serveur : ni import ni effacement du catalogue. */
     override suspend fun catalogueGereParLeServeur(): Boolean = true
 
-    private fun indisponible(): String = "Dans la version web, la session et l'espace se choisissent à l'ouverture de la page."
+    private fun indisponible(): String = translate("enLigne.sessionDansLaPage")
 
     override suspend fun definirServeur(adresse: String): String? = indisponible()
     override suspend fun connecter(email: String, motDePasse: String, codeTotp: String?): ResultatConnexion =
@@ -139,7 +140,7 @@ class SynchronisationEnLigne(
     override suspend fun dupliquer(table: String, id: String): ResultatActionSync = action {
         val copie = api.dupliquer(espace.id, table, id)
         base.magasin.rafraichir()
-        ResultatActionSync(true, "Copie créée dans votre base.", copie.id)
+        ResultatActionSync(true, translate("sync.copieCreee"), copie.id)
     }
 
     override suspend fun lireFiche(table: String, id: String): Map<String, List<JsonObject>>? {
@@ -156,7 +157,7 @@ class SynchronisationEnLigne(
             source: String?,
             lignes: Map<String, List<JsonObject>>?
     ): ResultatActionSync {
-        if (justification.isBlank()) return ResultatActionSync(false, "La justification est obligatoire.")
+        if (justification.isBlank()) return ResultatActionSync(false, translate("sync.justificationObligatoire"))
         return action {
             val corps = if (revision) {
                 buildJsonObject {
@@ -176,7 +177,7 @@ class SynchronisationEnLigne(
                 }
             }
             val proposition = api.proposer(corps)
-            ResultatActionSync(true, "Proposition envoyée : un administrateur l'examinera.", proposition.id)
+            ResultatActionSync(true, translate("sync.propositionEnvoyee"), proposition.id)
         }
     }
 
@@ -196,15 +197,15 @@ class SynchronisationEnLigne(
         ResultatPropositions(api.mesPropositions())
     } catch (e: Exception) {
         e.rethrowIfCancellation()
-        ResultatPropositions(erreur = e.message ?: "Serveur injoignable.")
+        ResultatPropositions(erreur = e.message ?: translate("sync.erreur.injoignable"))
     }
 
     private suspend fun action(bloc: suspend () -> ResultatActionSync): ResultatActionSync = try {
         bloc()
     } catch (e: SyncException) {
         AppLog.w("SynchronisationEnLigne", "Action refusée : ${e.message}")
-        ResultatActionSync(false, if (e is ApiException && e.authentificationRequise) "Session expirée : reconnectez-vous." else e.message
-                ?: "Action refusée.")
+        ResultatActionSync(false, if (e is ApiException && e.authentificationRequise) translate("sync.erreur.sessionExpiree") else e.message
+                ?: translate("sync.erreur.actionRefusee"))
     }
 
     /** Examens en ligne : la session de la page. */

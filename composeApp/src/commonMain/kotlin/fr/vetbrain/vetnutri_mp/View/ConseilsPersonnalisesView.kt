@@ -155,9 +155,9 @@ fun ConseilsPersonnalisesView(
                     Text(
                             text =
                                     if (searchQuery.isNotEmpty() || selectedCategory != null) {
-                                        "Aucun conseil ne correspond à votre recherche"
+                                        translate("conseil.aucunFiltre")
                                     } else {
-                                        "Aucun conseil personnalisé disponible"
+                                        translate("conseil.aucun")
                                     },
                             style = MaterialTheme.typography.h6
                     )
@@ -211,7 +211,7 @@ fun ConseilsPersonnalisesView(
                 title = { Text(translate("auto.view.conseilspersonnalisesview.supprimer_le_conseil")) },
                 text = {
                     Text(
-                            "Êtes-vous sûr de vouloir supprimer le conseil \"${conseilToDelete?.title}\" ?"
+                            translate("conseil.confirmerSuppression", conseilToDelete?.title.orEmpty())
                     )
                 },
                 confirmButton = {

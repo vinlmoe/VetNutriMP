@@ -860,18 +860,18 @@ fun AnalyseGraphiqueAlimentsView(
                     FloatingActionButton(
                         onClick = {
                             val aliment = aliments.find { it.uuid == alimentSelectionne }
-                                .orUserError("aucun aliment n'est sélectionné")
+                                .orUserError(translate("erreur.raison.aucunAliment"))
                             if (aliment != null) {
                                 // Même logique que RationsView.kt pour une mise à jour immédiate
                                 coroutineScope.launch {
                                     val alimentComplet = viewModel.getAlimentComplet(aliment.uuid)
-                                        .orUserError("l'aliment « ${aliment.nom ?: aliment.uuid} » est introuvable en base")
+                                        .orUserError(translate("erreur.raison.alimentIntrouvable", aliment.nom ?: aliment.uuid))
                                         ?: return@launch
                                     // Sélections relues après le chargement : elles ont pu changer
                                     val ration = selectedRation
-                                        .orUserError("aucune ration n'est sélectionnée") ?: return@launch
+                                        .orUserError(translate("erreur.raison.aucuneRation")) ?: return@launch
                                     val consultation = selectedConsultation
-                                        .orUserError("aucune consultation n'est sélectionnée") ?: return@launch
+                                        .orUserError(translate("erreur.raison.aucuneConsultation")) ?: return@launch
                                     val newAlimentRation = AlimentRation(
                                         refAlimUnif = alimentComplet.uuid,
                                         quantite = 100.0,
@@ -887,7 +887,7 @@ fun AnalyseGraphiqueAlimentsView(
                                     val rationIndex = updatedRations.indexOfFirst { it.uuid == ration.uuid }
                                     if (rationIndex < 0) {
                                         UserErrors.report(
-                                            "Action impossible : la ration « ${ration.name} » n'appartient plus à la consultation sélectionnée."
+                                            translate("erreur.rationHorsConsultation", ration.name)
                                         )
                                         return@launch
                                     }
@@ -915,15 +915,15 @@ fun AnalyseGraphiqueAlimentsView(
                     FloatingActionButton(
                         onClick = {
                             val aliment = aliments.find { it.uuid == alimentSelectionne }
-                                .orUserError("aucun aliment n'est sélectionné")
+                                .orUserError(translate("erreur.raison.aucunAliment"))
                             if (aliment != null) {
                                 // Même logique que RationsView.kt pour une mise à jour immédiate
                                 coroutineScope.launch {
                                     val alimentComplet = viewModel.getAlimentComplet(aliment.uuid)
-                                        .orUserError("l'aliment « ${aliment.nom ?: aliment.uuid} » est introuvable en base")
+                                        .orUserError(translate("erreur.raison.alimentIntrouvable", aliment.nom ?: aliment.uuid))
                                         ?: return@launch
                                     val consultation = selectedConsultation
-                                        .orUserError("aucune consultation n'est sélectionnée") ?: return@launch
+                                        .orUserError(translate("erreur.raison.aucuneConsultation")) ?: return@launch
                                     // Nouvelle ration nommée d'après la marque de l'aliment
                                     val nomRation = alimentComplet.brand ?: alimentComplet.nom ?: translate("graphAliments.newRation")
                                     val nouvelleRation = fr.vetbrain.vetnutri_mp.Data.Ration(

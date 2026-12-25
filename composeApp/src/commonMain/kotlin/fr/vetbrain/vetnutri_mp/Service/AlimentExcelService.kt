@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Service
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Utils.Csv
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
@@ -59,7 +61,7 @@ class AlimentExcelService {
             
             if (rows.isEmpty()) {
                 logError("Le fichier CSV est vide")
-                return ImportResult(emptyList(), listOf("Le fichier CSV est vide"))
+                return ImportResult(emptyList(), listOf(translate("csvAliments.vide")))
             }
 
             // Analyse des en-têtes
@@ -93,7 +95,7 @@ class AlimentExcelService {
                     // Ligne où seules des colonnes recopiées (marque, groupe, type) sont remplies :
                     // sans nom, ce n'est pas un aliment.
                     if (row.nom.isNullOrBlank()) {
-                        warnings.add("Ligne ${index + 2} sans nom : ignorée")
+                        warnings.add(translate("csvAliments.ligneSansNom", "${index + 2}"))
                         return@forEachIndexed
                     }
                     logInfo("AlimentExcelRow créé: nom='${row.nom}', nutriments=${row.nutriments.size}, dataB='${row.dataB}'")
@@ -108,7 +110,7 @@ class AlimentExcelService {
                 } catch (e: Exception) {
                     e.rethrowIfCancellation()
                     errorCount++
-                    val errorMsg = "❌ Erreur ligne ${index + 2}: ${e.message}"
+                    val errorMsg = translate("csvAliments.erreurLigne", "${index + 2}", e.messageLisible())
                     logError("$errorMsg - Exception: ${e::class.simpleName}")
                     logError("Stack trace: ${e.stackTraceToString()}")
                     errors.add(errorMsg)
@@ -127,7 +129,7 @@ class AlimentExcelService {
             e.rethrowIfCancellation()
             logError("Erreur critique lors de l'import CSV: ${e.message}")
             logError("Stack trace: ${e.stackTraceToString()}")
-            return ImportResult(emptyList(), listOf("Erreur critique: ${e.message}"))
+            return ImportResult(emptyList(), listOf(translate("csvAliments.erreurImport", e.messageLisible())))
         }
     }
 
@@ -135,28 +137,7 @@ class AlimentExcelService {
      * Crée les en-têtes du CSV
      */
     private fun createCsvHeaders(): List<String> {
-        val headers = mutableListOf(
-            "UUID",
-            "Nom",
-            "Marque",
-            "Gamme",
-            "Ingrédients",
-            "Groupe Alimentaire",
-            "Type Aliment",
-            "Conditionnement",
-            "Prix",
-            "Catégorie Prix",
-            "Quantité Interne",
-            "Consistant",
-            "Obsolète",
-            "Date dernière mise à jour",
-            "Données Base",
-            "Espèces",
-            "Énergie par Espèce",
-            "Indications",
-            "UUID Ration",
-            "Bibliographie"
-        )
+        val headers = COLONNES_GENERALES.toMutableList()
 
         // Ajouter les colonnes de nutriments avec unité dans l'en-tête
         AlimentExcelRow.ALL_NUTRIENTS.forEach { nutrient ->
@@ -234,7 +215,7 @@ class AlimentExcelService {
             logError("Ligne $lineNumber: Nombre de colonnes incorrect - attendu ${headers.size}, trouvé ${values.size}")
             logError("Headers: ${headers.joinToString("|")}")
             logError("Values: ${values.joinToString("|")}")
-            throw IllegalArgumentException("Nombre de colonnes incorrect: attendu ${headers.size}, trouvé ${values.size}")
+            throw IllegalArgumentException(translate("csvAliments.colonnesIncorrectes", "${headers.size}", "${values.size}"))
         }
 
         // Créer une map header -> valeur pour un accès par nom
@@ -735,10 +716,9 @@ class AlimentExcelService {
                 if (valeurs.size > LIGNES_CITEES) "…" else ""
             val exemple = valeurs.first().texte.trim().take(30)
             if (valeurs.size == 1) {
-                "Colonne « $colonne » : « $exemple » n'est pas un nombre, valeur ignorée (ligne $lignes)"
+                translate("csvAliments.valeurIgnoree", colonne, exemple, lignes)
             } else {
-                "Colonne « $colonne » : ${valeurs.size} valeurs ignorées, ce ne sont pas des nombres " +
-                    "(lignes $lignes ; par exemple « $exemple »)"
+                translate("csvAliments.valeursIgnorees", colonne, "${valeurs.size}", lignes, exemple)
             }
         }
 
@@ -758,6 +738,30 @@ class AlimentExcelService {
     )
 
     companion object {
+        /** Colonnes du fichier avant celles des nutriments (en français : format du fichier). */
+        val COLONNES_GENERALES = listOf(
+            "UUID",
+            "Nom",
+            "Marque",
+            "Gamme",
+            "Ingrédients",
+            "Groupe Alimentaire",
+            "Type Aliment",
+            "Conditionnement",
+            "Prix",
+            "Catégorie Prix",
+            "Quantité Interne",
+            "Consistant",
+            "Obsolète",
+            "Date dernière mise à jour",
+            "Données Base",
+            "Espèces",
+            "Énergie par Espèce",
+            "Indications",
+            "UUID Ration",
+            "Bibliographie"
+        )
+
         /** Nombre de lignes citées dans le message d'une colonne aux valeurs ignorées. */
         private const val LIGNES_CITEES = 10
 

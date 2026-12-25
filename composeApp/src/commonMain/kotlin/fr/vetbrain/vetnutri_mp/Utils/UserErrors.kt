@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Utils
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Sync.ApiException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,11 +29,24 @@ object UserErrors {
 
 /**
  * Renvoie la valeur, ou signale à l'utilisateur que l'action est impossible et renvoie null.
- * Usage : `val ration = selectedRation.orUserError("aucune ration n'est sélectionnée") ?: return@launch`
+ * Usage : `val ration = selectedRation.orUserError(translate("erreur.raison.aucuneRation")) ?: return@launch`
  *
  * @param raison fin de phrase après « Action impossible : »
  */
 fun <T : Any> T?.orUserError(raison: String): T? {
-    if (this == null) UserErrors.report("Action impossible : $raison.")
+    if (this == null) UserErrors.report(translate("erreur.actionImpossible", raison))
     return this
+}
+
+/** Message d'une erreur à citer dans une phrase ; jamais « null ». */
+fun Throwable?.messageLisible(): String =
+        this?.message?.takeIf { it.isNotBlank() } ?: translate("general.unknownError")
+
+/**
+ * Dit à l'utilisateur qu'un enregistrement (ou une suppression) qu'il a demandé n'a pas eu lieu : sans
+ * message, il croirait la modification faite. Session en ligne perdue : la page de connexion suffit.
+ */
+fun signalerEchecEnregistrement(erreur: Throwable) {
+    if (erreur is ApiException && erreur.authentificationRequise) return
+    UserErrors.report(translate("enLigne.enregistrementImpossible", erreur.messageLisible()), erreur)
 }

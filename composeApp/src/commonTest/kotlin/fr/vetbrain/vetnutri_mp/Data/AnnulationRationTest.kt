@@ -32,6 +32,18 @@ class AnnulationRationTest {
     }
 
     @Test
+    fun alimentsAjoutesParLeGesteRetires_saufCorrigesDepuis() {
+        val avant = listOf(ligne("a", 100.0))
+        val apres = listOf(ligne("a", 130.0), ligne("b", 5.0), ligne("c", 7.0))
+        // c corrigé à la main, d ajouté ensuite : gardés
+        val courant = listOf(ligne("a", 130.0), ligne("b", 5.0), ligne("c", 9.0), ligne("d", 1.0))
+        assertEquals(
+                listOf("ref-a" to 100.0, "ref-c" to 9.0, "ref-d" to 1.0),
+                annulerModificationRation(avant, apres, courant).contenu()
+        )
+    }
+
+    @Test
     fun alimentRepriseEntreTemps_pasEnDouble() {
         val avant = listOf(ligne("a", 1.0))
         val courant = listOf(ligne("neuf", 80.0, ref = "ref-a"))

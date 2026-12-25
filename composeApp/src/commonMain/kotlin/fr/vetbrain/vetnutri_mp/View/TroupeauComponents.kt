@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Localization.pourcent
 import fr.vetbrain.vetnutri_mp.Localization.traduireRace
 import fr.vetbrain.vetnutri_mp.Utils.enTexte
 
@@ -420,7 +421,7 @@ private fun LigneEtatGroupe(
                     selectedValue = reference,
                     options = references,
                     onValueChange = { onChange(p.copy(referenceId = it.uuid)) },
-                    valueToString = { "${it.nom} — ${it.stadePhysio.label}" },
+                    valueToString = { "${it.nom} — ${it.stadePhysio.translateEnum()}" },
                     modifier = Modifier.fillMaxWidth()
             )
             if (p.referenceId == null)
@@ -629,7 +630,7 @@ private fun SyntheseTroupeau(
             { m ->
                 TuileTroupeau(
                         translate("troupeau.couverture"),
-                        couverture?.let { "${formaterNombreTroupeau(it, 0)} %" } ?: "—",
+                        couverture?.let { pourcent(formaterNombreTroupeau(it, 0)) } ?: "—",
                         m,
                         couleur = couverture?.let { couleurCouverture(it) },
                         progression = couverture?.let { (it / 100.0).toFloat() }
@@ -695,12 +696,12 @@ private fun SyntheseTroupeau(
                                 modifier = Modifier.padding(start = if (choisi) 6.dp else 0.dp)
                         )
                     }
-                    Text(t.part?.let { "${formaterNombreTroupeau(it * 100.0, 1)} %" } ?: "—", fontSize = 12.sp, modifier = Modifier.weight(0.6f))
+                    Text(t.part?.let { pourcent(formaterNombreTroupeau(it * 100.0, 1)) } ?: "—", fontSize = 12.sp, modifier = Modifier.weight(0.6f))
                     Text(t.besoinEnergetique?.let { "${formaterNombreTroupeau(it, 0)} kcal" } ?: "—", fontSize = 12.sp, modifier = Modifier.weight(0.9f))
                     Text(t.energieParAnimal?.let { "${formaterNombreTroupeau(it, 0)} kcal" } ?: "—", fontSize = 12.sp, modifier = Modifier.weight(0.9f))
                     Box(Modifier.weight(0.7f)) {
                         val cv = t.couvertureEnergie
-                        if (cv != null) PastilleTroupeau("${formaterNombreTroupeau(cv, 0)} %", couleurCouverture(cv)) else Text("—", fontSize = 12.sp)
+                        if (cv != null) PastilleTroupeau(pourcent(formaterNombreTroupeau(cv, 0)), couleurCouverture(cv)) else Text("—", fontSize = 12.sp)
                     }
                     Box(Modifier.weight(0.8f)) {
                         val horsNormes = t.nonConformes
@@ -749,7 +750,7 @@ private fun CarteGroupeTroupeau(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
             )
-            t.couvertureEnergie?.let { PastilleTroupeau("${formaterNombreTroupeau(it, 0)} %", couleurCouverture(it)) }
+            t.couvertureEnergie?.let { PastilleTroupeau(pourcent(formaterNombreTroupeau(it, 0)), couleurCouverture(it)) }
             val horsNormes = t.nonConformes
             if (t.rationParAnimal != null)
                     if (horsNormes.isEmpty()) PastilleTroupeau(translate("troupeau.aucun"), couleurConformeTroupeau)
@@ -757,7 +758,7 @@ private fun CarteGroupeTroupeau(
         }
         Text(
                 listOfNotNull(
-                        t.part?.let { "${translate("troupeau.colPart")} ${formaterNombreTroupeau(it * 100.0, 1)} %" },
+                        t.part?.let { translate("troupeau.colPart") + " " + pourcent(formaterNombreTroupeau(it * 100.0, 1)) },
                         t.besoinEnergetique?.let { "${translate("troupeau.colBesoinIndividu")} ${formaterNombreTroupeau(it, 0)} kcal" }
                 ).joinToString(" · "),
                 fontSize = 12.sp,

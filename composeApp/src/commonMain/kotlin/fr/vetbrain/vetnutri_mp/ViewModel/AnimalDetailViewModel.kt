@@ -4,6 +4,8 @@ import fr.vetbrain.vetnutri_mp.Utils.orUserError
 
 import androidx.lifecycle.ViewModel
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
+import fr.vetbrain.vetnutri_mp.Utils.signalerEchecEnregistrement
+import fr.vetbrain.vetnutri_mp.Utils.UserErrors
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -415,7 +417,7 @@ class AnimalDetailViewModel(
                 updateRationInConsultation(updatedRation)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                AppLog.e("AnimalDetailViewModel", e.message ?: "Erreur", e)
+                signalerEchecEnregistrement(e)
             }
         }
     }
@@ -859,50 +861,33 @@ class AnimalDetailViewModel(
         recalculerAnalyseTroupeau()
     }
 
-    /** Applique une recette (liste d'aliments) à la ration sélectionnée et recharge l'état */
+    /**
+     * Ajoute à la ration sélectionnée les aliments d'une recette. Un aliment déjà présent voit sa quantité
+     * cumulée, comme lors d'un ajout à la main ; le geste s'annule.
+     */
+    @OptIn(ExperimentalUuidApi::class)
     fun applyRecipeToRation(recipe: Ration) {
-        if (!ecritureAutorisee()) return
-        if (estAnalyseGroupee()) return
-
-        val rationActuelle = _selectedRation.value
-        if (rationActuelle == null) {
-
-            return
-        }
-
-        val consultationActuelle = _selectedConsultation.value
-        if (consultationActuelle == null) {
-
-            return
-        }
-
-        viewModelScope.launch {
-            try {
-
-                consultationRepository.applyRecipeToRation(recipe, rationActuelle.uuid)
-
-                // Recharger la consultation pour refléter les nouveaux aliments
-
-                val refreshed =
-                        consultationRepository.getConsultationById(consultationActuelle.uuid)
-
-                if (refreshed != null) {
-
-                    _selectedConsultation.value = refreshed
-
-                    // Resélectionner la ration par UUID
-                    val rationMiseAJour =
-                            refreshed.rations.firstOrNull { it.uuid == rationActuelle.uuid }
-                    if (rationMiseAJour != null) {
-
-                        selectRation(rationMiseAJour)
-                    } else {}
-                } else {}
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-
-                AppLog.e("AnimalDetailViewModel", e.message ?: "Erreur", e)
+        if (!ecritureAutorisee() || estAnalyseGroupee()) return
+        val rationId = _selectedRation.value?.uuid ?: return
+        lancerEcriture {
+            val complets = recipe.alimentMutableList.map { ligne ->
+                ligne to ligne.refAlimUnif?.let { foodRepository.getFoodById(it) }
             }
+            // Ration du moment : elle a pu être modifiée pendant la lecture des aliments
+            val courante = _selectedConsultation.value?.rations?.firstOrNull { it.uuid == rationId }
+                    ?: _selectedRation.value?.takeIf { it.uuid == rationId }
+                    ?: return@lancerEcriture
+            var aliments = courante.alimentMutableList.toList()
+            for ((ligne, complet) in complets) {
+                if (complet == null) continue
+                aliments = ajouterOuCumulerAliment(
+                        aliments,
+                        ligne.copy(uuid = Uuid.random().toString(), refRation = rationId, refAlimUnif = complet.uuid, aliment = complet)
+                )
+            }
+            if (aliments != courante.alimentMutableList.toList()) updateRationAliments(courante, aliments, recetteAjoutee = recipe.name)
+            val absents = complets.count { it.second == null }
+            if (absents > 0) UserErrors.report(translate("recipe.alimentsAbsents", absents.toString()))
         }
     }
 
@@ -972,7 +957,19 @@ class AnimalDetailViewModel(
                 isEditingConsultation = false
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                AppLog.e("AnimalDetailViewModel", e.message ?: "Erreur", e)
+                signalerEchecEnregistrement(e)
+            }
+        }
+    }
+
+    /** Écriture demandée par l'utilisateur : un échec lui est dit, jamais avalé. */
+    private fun lancerEcriture(ecriture: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                ecriture()
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                signalerEchecEnregistrement(e)
             }
         }
     }
@@ -1013,7 +1010,7 @@ class AnimalDetailViewModel(
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                AppLog.e("AnimalDetailViewModel", e.message ?: "Erreur", e)
+                signalerEchecEnregistrement(e)
             }
         }
     }
@@ -1112,7 +1109,7 @@ class AnimalDetailViewModel(
 
     fun deleteConsultation(consultation: ConsultationEv) {
         if (!ecritureAutorisee()) return
-        viewModelScope.launch {
+        lancerEcriture {
             consultationRepository.deleteConsultation(consultation)
 
             // Rafraîchir les consultations depuis la base de données
@@ -1150,7 +1147,7 @@ class AnimalDetailViewModel(
                 addConsultation(duplicatedConsultation)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                AppLog.e("AnimalDetailViewModel", e.message ?: "Erreur", e)
+                signalerEchecEnregistrement(e)
             }
         }
     }
@@ -1179,10 +1176,10 @@ class AnimalDetailViewModel(
     /** Dernière suppression ou dernier ajustement encore annulable, proposé dans un message. */
     val annulationRation: StateFlow<AnnulationRation?> = _annulationRation.asStateFlow()
 
-    private fun proposerAnnulation(avant: Ration, apres: Ration, alimentRetire: String? = null) {
+    private fun proposerAnnulation(avant: Ration, apres: Ration, alimentRetire: String? = null, recetteAjoutee: String? = null) {
         val consultation = _selectedConsultation.value ?: return
         _annulationRation.value =
-                AnnulationRation(consultation.uuid, avant.uuid, avant.alimentMutableList.toList(), apres.alimentMutableList.toList(), alimentRetire)
+                AnnulationRation(consultation.uuid, avant.uuid, avant.alimentMutableList.toList(), apres.alimentMutableList.toList(), alimentRetire, recetteAjoutee)
     }
 
     /** Le message a disparu, ou la modification ne peut plus être annulée. */
@@ -1223,14 +1220,14 @@ class AnimalDetailViewModel(
                 if (_selectedRation.value === ration) updateRationAliments(ration, aliments)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                AppLog.e("AnimalDetailViewModel", e.message ?: "Erreur", e)
+                signalerEchecEnregistrement(e)
             }
         }
     }
 
     fun updateAnimal(updatedAnimal: AnimalEv) {
         if (!ecritureAutorisee()) return
-        viewModelScope.launch {
+        lancerEcriture {
 
             // Conserver l'UUID et les consultations de l'animal original, mais préserver le jsonbinId de updatedAnimal
             val animalToUpdate =
@@ -1308,7 +1305,7 @@ class AnimalDetailViewModel(
                 _showFullScreenEdit.value = false
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                AppLog.e("AnimalDetailViewModel", e.message ?: "Erreur", e)
+                signalerEchecEnregistrement(e)
                 return@launch
             }
         }
@@ -1428,7 +1425,7 @@ class AnimalDetailViewModel(
                 updateRationAliments(courante, aliments, annulable = false)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                AppLog.e("AnimalDetailViewModel", "Mise à jour des versions impossible : ${e.message}", e)
+                signalerEchecEnregistrement(e)
             }
         }
     }
@@ -1470,9 +1467,9 @@ class AnimalDetailViewModel(
     @OptIn(ExperimentalUuidApi::class)
     fun duplicateRation(ration: Ration) {
         if (!ecritureAutorisee()) return
-        viewModelScope.launch {
+        lancerEcriture {
             // Obtenir la consultation courante
-            val currentConsultation = _selectedConsultation.value ?: return@launch
+            val currentConsultation = _selectedConsultation.value ?: return@lancerEcriture
 
             // Créer une copie de la ration avec un nouveau UUID et un nom indiquant qu'il s'agit
             // d'une copie
@@ -1533,7 +1530,7 @@ class AnimalDetailViewModel(
      * @param ration Ration à mettre à jour
      * @param aliments Nouvelle liste d'aliments
      */
-    fun updateRationAliments(ration: Ration, aliments: List<AlimentRation>, annulable: Boolean = true) {
+    fun updateRationAliments(ration: Ration, aliments: List<AlimentRation>, annulable: Boolean = true, recetteAjoutee: String? = null) {
         if (!ecritureAutorisee()) return
         if (RationAggregator.estRationGroupee(ration.uuid) || estAnalyseGroupee()) return
         // Créer une nouvelle liste avec de nouveaux objets pour forcer la recomposition
@@ -1547,7 +1544,7 @@ class AnimalDetailViewModel(
 
         // Mettre à jour la ration dans la consultation
         updateRationInConsultation(updatedRation)
-        if (annulable) proposerAnnulation(ration, updatedRation)
+        if (annulable) proposerAnnulation(ration, updatedRation, recetteAjoutee = recetteAjoutee)
 
         // Relancer l'analyse pour garantir la recomposition complète des sections dépendantes
         analyserRationSelectionnee()
@@ -1580,7 +1577,7 @@ class AnimalDetailViewModel(
                         updateConsultation(consultation)
                     }
                 }
-            } catch (e: Exception) { e.rethrowIfCancellation(); AppLog.d("AnimalDetailViewModel", "Exception ignorée : ${e.message}") }
+            } catch (e: Exception) { e.rethrowIfCancellation(); signalerEchecEnregistrement(e) }
         }
     }
 
@@ -1602,7 +1599,7 @@ class AnimalDetailViewModel(
                         updateConsultation(consultation)
                     }
                 }
-            } catch (e: Exception) { e.rethrowIfCancellation(); AppLog.d("AnimalDetailViewModel", "Exception ignorée : ${e.message}") }
+            } catch (e: Exception) { e.rethrowIfCancellation(); signalerEchecEnregistrement(e) }
         }
     }
 
@@ -1666,7 +1663,7 @@ class AnimalDetailViewModel(
                 calculerValeursMetaboliques(consultationToSave)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                AppLog.e("AnimalDetailViewModel", e.message ?: "Erreur", e)
+                signalerEchecEnregistrement(e)
             }
         }
     }
@@ -1968,7 +1965,7 @@ class AnimalDetailViewModel(
                         calculerValeursMetaboliques(consultationMiseAJour)
                     }
                 }
-            } catch (e: Exception) { e.rethrowIfCancellation(); AppLog.d("AnimalDetailViewModel", "Exception ignorée : ${e.message}") }
+            } catch (e: Exception) { e.rethrowIfCancellation(); signalerEchecEnregistrement(e) }
         }
     }
 
@@ -1999,7 +1996,7 @@ class AnimalDetailViewModel(
                         calculerValeursMetaboliques(consultationMiseAJour)
                     }
                 }
-            } catch (e: Exception) { e.rethrowIfCancellation(); AppLog.d("AnimalDetailViewModel", "Exception ignorée : ${e.message}") }
+            } catch (e: Exception) { e.rethrowIfCancellation(); signalerEchecEnregistrement(e) }
         }
     }
 
@@ -2055,7 +2052,7 @@ class AnimalDetailViewModel(
                         calculerValeursMetaboliques(consultationMiseAJour)
                     }
                 }
-            } catch (e: Exception) { e.rethrowIfCancellation(); AppLog.d("AnimalDetailViewModel", "Exception ignorée : ${e.message}") }
+            } catch (e: Exception) { e.rethrowIfCancellation(); signalerEchecEnregistrement(e) }
         }
     }
 
@@ -2132,7 +2129,7 @@ class AnimalDetailViewModel(
                     }
                 }
                 if (quitterModeAjout) isAddingWeight = false
-            } catch (e: Exception) { e.rethrowIfCancellation(); AppLog.d("AnimalDetailViewModel", "Exception ignorée : ${e.message}") }
+            } catch (e: Exception) { e.rethrowIfCancellation(); signalerEchecEnregistrement(e) }
         }
     }
 

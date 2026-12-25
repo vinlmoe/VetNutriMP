@@ -20,19 +20,6 @@ import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.Utils.isIosPlatform
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
-/** Composant d'affichage d'un champ de texte non modifiable pour les valeurs nutritionnelles */
-@OptIn(ExperimentalMaterialApi::class)
-@Composable
-fun TextFieldNut(value: Labelable?, label: String) {
-        TextField(
-            value = value?.translateEnum() ?: "",
-                onValueChange = {},
-                readOnly = true,
-                label = { Text(label.translate()) },
-                modifier = Modifier
-        )
-}
-
 /** Composant de liste déroulante personnalisée pour sélectionner parmi des éléments Labelable */
 @Preview
 @Composable
@@ -75,73 +62,6 @@ fun ComboBox(
                                                 onItemSelected(item.label ?: "null")
                                         }
                                 )
-                        }
-                }
-        }
-}
-
-/** Composant générique de liste déroulante pour tout type de données */
-@OptIn(ExperimentalMaterialApi::class)
-@Composable
-fun <T> GenericDropdown(
-        selectedItem: T?,
-        onItemSelected: (T?) -> Unit,
-        items: List<T?>,
-        getDisplayText: (T?) -> String,
-        placeholder: String,
-        modifier: Modifier = Modifier
-) {
-        var expanded by remember { mutableStateOf(false) }
-
-        ExposedDropdownMenuBox(
-                expanded = expanded,
-                onExpandedChange = { expanded = !expanded },
-                modifier = modifier
-        ) {
-                OutlinedTextField(
-                        value = selectedItem?.let { getDisplayText(it) } ?: placeholder,
-                        onValueChange = {},
-                        readOnly = true,
-                        trailingIcon = {
-                                Icon(
-                                        if (expanded) Icons.Default.KeyboardArrowUp
-                                        else Icons.Default.KeyboardArrowDown,
-                                        contentDescription = null,
-                                        modifier = Modifier.padding(AppSizes.paddingXSmall)
-                                )
-                        },
-                        colors =
-                                TextFieldDefaults.outlinedTextFieldColors(
-                                        focusedBorderColor = VetNutriColors.Primary,
-                                        unfocusedBorderColor = Color.Gray
-                                ),
-                        modifier = Modifier.fillMaxWidth()
-                )
-
-                DropdownMenu(
-                        expanded = expanded,
-                        onDismissRequest = {
-                                if (!isIosPlatform) {
-                                        expanded = false
-                                }
-                        },
-                        modifier = Modifier.exposedDropdownSize()
-                ) {
-                        items.forEach { item ->
-                                DropdownMenuItem(
-                                        onClick = {
-                                                onItemSelected(item)
-                                                expanded = false
-                                        }
-                                ) {
-                                        Text(
-                                                text = getDisplayText(item),
-                                                style =
-                                                        MaterialTheme.typography.body1.copy(
-                                                                fontSize = AppSizes.fontSizeBody1
-                                                        )
-                                        )
-                                }
                         }
                 }
         }

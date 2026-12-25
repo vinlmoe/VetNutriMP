@@ -1,5 +1,8 @@
 package fr.vetbrain.vetnutri_mp
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
+import fr.vetbrain.vetnutri_mp.Utils.UserErrors
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Localization.AndroidContext
 import fr.vetbrain.vetnutri_mp.Data.ApiEnvelope
@@ -16,14 +19,15 @@ private suspend fun saveJson(defaultFileName: String, write: (OutputStream) -> U
         val uri = JsonFileOperationsBridge.pickExport(defaultFileName.ifBlank { "vetnutri_export.json" }) ?: return false
         withContext(Dispatchers.IO) {
             val stream = AndroidContext.appContext.contentResolver.openOutputStream(uri, "wt")
-                ?: error("Impossible d'ouvrir la destination")
+                ?: error(translate("fichier.destinationFermee"))
             stream.use { write(it) }
         }
         true
     } catch (e: CancellationException) {
         throw e
-    } catch (ignored: Exception) {
-        ignored.rethrowIfCancellation()
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
+        UserErrors.report(translate("fichier.ecritureImpossible", defaultFileName, e.messageLisible()), e)
         false
     }
 }
@@ -67,7 +71,7 @@ actual suspend fun openImageFileBase64(): String? {
     val uri = JsonFileOperationsBridge.pickImport(arrayOf("image/png", "image/jpeg")) ?: return null
     return kotlinx.coroutines.withContext(fr.vetbrain.vetnutri_mp.Utils.AppDispatchers.IO) {
         val octets = fr.vetbrain.vetnutri_mp.Localization.AndroidContext.appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: error("Impossible de lire l'image choisie")
+                ?: error(translate("fichier.imageIllisible"))
         android.util.Base64.encodeToString(octets, android.util.Base64.NO_WRAP)
     }
 }

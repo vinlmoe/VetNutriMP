@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View.AnalyseGraphique
 
+import fr.vetbrain.vetnutri_mp.Utils.Recherche
 import fr.vetbrain.vetnutri_mp.Utils.enTexte
 
 import androidx.compose.foundation.clickable
@@ -91,9 +92,9 @@ internal fun libellesExport(): LibellesExport {
     )
 }
 
-/** Nom de fichier sans espace ni caractère réservé. */
+/** Nom de fichier sans accent, espace ni caractère réservé. */
 internal fun nomFichierSur(texte: String): String =
-        texte.map { if (it.isLetterOrDigit() && it.code < 128) it else '_' }
+        Recherche.sansAccents(texte).map { if (it.code < 128 && (it.isLetterOrDigit() || it == '-')) it else '_' }
                 .joinToString("")
                 .replace(Regex("_+"), "_")
                 .trim('_')

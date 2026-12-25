@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Utils
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import kotlin.math.*
 
 /**
@@ -39,20 +40,20 @@ class MathParser {
         this.profondeur = 0
 
         if (expression.isEmpty()) {
-            throw MathParserException("Expression vide")
+            throw MathParserException(translate("equation.erreur.vide"))
         }
         // Une équation peut venir d'un fichier ou d'un cas reçu : ni longueur ni imbrication sans
         // borne, sinon quelques milliers de parenthèses font déborder la pile (erreur qui n'est
         // pas une Exception et arrêtait l'application).
         if (expression.length > LONGUEUR_MAX) {
-            throw MathParserException("Expression trop longue (plus de $LONGUEUR_MAX caractères)")
+            throw MathParserException(translate("equation.erreur.tropLongue", "$LONGUEUR_MAX"))
         }
 
         val result = parseExpression()
 
         if (position < expression.length) {
             throw MathParserException(
-                    "Caractères inattendus à la fin de l'expression: '${expression.substring(position)}'"
+                    translate("equation.erreur.finInattendue", expression.substring(position))
             )
         }
 
@@ -186,7 +187,7 @@ class MathParser {
                     nextChar()
                     val divisor = parseFactor()
                     if (divisor == 0.0) {
-                        throw MathParserException("Division par zéro")
+                        throw MathParserException(translate("equation.erreur.divisionZero"))
                     }
                     result /= divisor
                 }
@@ -215,7 +216,7 @@ class MathParser {
 
     private fun parseBase(): Double {
         if (++profondeur > PROFONDEUR_MAX) {
-            throw MathParserException("Expression trop imbriquée (plus de $PROFONDEUR_MAX niveaux)")
+            throw MathParserException(translate("equation.erreur.tropImbriquee", "$PROFONDEUR_MAX"))
         }
         try {
             return parseBaseSansCompte()
@@ -241,7 +242,7 @@ class MathParser {
             nextChar()
             val result = parseExpression()
             if (currentChar() != ')') {
-                throw MathParserException("Parenthèse fermante manquante")
+                throw MathParserException(translate("equation.erreur.parenthese"))
             }
             nextChar()
             return result
@@ -257,7 +258,7 @@ class MathParser {
             return parseVariableOrFunction()
         }
 
-        throw MathParserException("Caractère inattendu: '${currentChar()}'")
+        throw MathParserException(translate("equation.erreur.caractere", "${currentChar()}"))
     }
 
     private fun parseNumber(): Double {
@@ -269,7 +270,7 @@ class MathParser {
 
         val numberStr = expression.substring(start, position)
         return numberStr.toDoubleOrNull()
-                ?: throw MathParserException("Nombre invalide: '$numberStr'")
+                ?: throw MathParserException(translate("equation.erreur.nombre", numberStr))
     }
 
     private fun parseVariableOrFunction(): Double {
@@ -335,7 +336,7 @@ class MathParser {
 
         if (currentChar() != ')') {
             throw MathParserException(
-                    "Parenthèse fermante manquante pour la fonction '$functionName'"
+                    translate("equation.erreur.parentheseFonction", functionName)
             )
         }
         nextChar()
@@ -380,7 +381,7 @@ class MathParser {
             "sqrt" -> {
                 verifierNombreArguments(name, args, 1)
                 if (args[0] < 0) {
-                    throw MathParserException("Racine carrée d'un nombre négatif")
+                    throw MathParserException(translate("equation.erreur.racineNegative"))
                 }
                 sqrt(args[0])
             }
@@ -391,14 +392,14 @@ class MathParser {
             "ln" -> {
                 verifierNombreArguments(name, args, 1)
                 if (args[0] <= 0) {
-                    throw MathParserException("Logarithme d'un nombre négatif ou nul")
+                    throw MathParserException(translate("equation.erreur.logarithme"))
                 }
                 ln(args[0])
             }
             "log" -> {
                 verifierNombreArguments(name, args, 1)
                 if (args[0] <= 0) {
-                    throw MathParserException("Logarithme d'un nombre négatif ou nul")
+                    throw MathParserException(translate("equation.erreur.logarithme"))
                 }
                 log10(args[0])
             }
@@ -412,13 +413,13 @@ class MathParser {
             }
             "min" -> {
                 if (args.isEmpty()) {
-                    throw MathParserException("La fonction 'min' nécessite au moins un argument")
+                    throw MathParserException(translate("equation.erreur.sansArgument", "min"))
                 }
                 args.minOrNull()!!
             }
             "max" -> {
                 if (args.isEmpty()) {
-                    throw MathParserException("La fonction 'max' nécessite au moins un argument")
+                    throw MathParserException(translate("equation.erreur.sansArgument", "max"))
                 }
                 args.maxOrNull()!!
             }
@@ -434,14 +435,14 @@ class MathParser {
                 verifierNombreArguments(name, args, 1)
                 round(args[0])
             }
-            else -> throw MathParserException("Fonction inconnue: '$name'")
+            else -> throw MathParserException(translate("equation.erreur.fonctionInconnue", name))
         }
     }
 
     private fun verifierNombreArguments(functionName: String, args: List<Double>, expected: Int) {
         if (args.size != expected) {
             throw MathParserException(
-                    "La fonction '$functionName' attend $expected argument(s), mais ${args.size} fourni(s)"
+                    translate("equation.erreur.nombreValeurs", functionName, "$expected", "${args.size}")
             )
         }
     }

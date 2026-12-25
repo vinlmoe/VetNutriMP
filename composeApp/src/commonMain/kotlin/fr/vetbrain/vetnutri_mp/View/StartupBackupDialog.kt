@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Localization.pourcent
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -130,7 +131,7 @@ fun StartupBackupDialog(
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "${(restoreProgress * 100).toInt()}%",
+                                text = pourcent((restoreProgress * 100).toInt()),
                                 style = MaterialTheme.typography.body2,
                                 color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f)
                             )
@@ -336,10 +337,10 @@ private fun StartupBackupItem(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                StatItem("Animaux", backup.animalCount.toString())
-                StatItem("Aliments", backup.foodCount.toString())
-                StatItem("Équations", backup.equationCount.toString())
-                StatItem("Conseils", backup.conseilCount.toString())
+                StatItem(translate("legacy.animaux"), backup.animalCount.toString())
+                StatItem(translate("database.stat.foods"), backup.foodCount.toString())
+                StatItem(translate("legacy.equations"), backup.equationCount.toString())
+                StatItem(translate("database.stat.conseils"), backup.conseilCount.toString())
             }
             
             Spacer(modifier = Modifier.height(8.dp))
