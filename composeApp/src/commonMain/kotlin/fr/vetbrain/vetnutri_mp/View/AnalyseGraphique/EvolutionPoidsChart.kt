@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View.AnalyseGraphique
 
+import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
 import fr.vetbrain.vetnutri_mp.Localization.deuxPoints
 import fr.vetbrain.vetnutri_mp.Utils.enTexte
 import androidx.compose.foundation.clickable
@@ -869,10 +870,24 @@ fun PoidsTableau(
                                                     )
 
                                                     if (!consultationData.isFromConsultation && consultationData.weightUuid != null) {
-                                                        IconButtonWithTooltip(
-                                                            onClick = {
-                                                                viewModel.deleteWeight(consultationData.weightUuid!!)
+                                                        var aSupprimer by remember(consultationData.weightUuid) { mutableStateOf(false) }
+                                                        if (aSupprimer) ConfirmDialog(
+                                                            title = translate(LocalizationKeys.Graph.TOOLTIP_DELETE_WEIGHT),
+                                                            message = translate(
+                                                                "graph.deleteWeightConfirm",
+                                                                consultationData.date.enTexte(),
+                                                                GraphFormattingUtils.formatWeight(consultationData.weight.toDouble())
+                                                            ),
+                                                            confirmText = translate(LocalizationKeys.General.DELETE),
+                                                            onConfirm = {
+                                                                aSupprimer = false
+                                                                consultationData.weightUuid?.let(viewModel::deleteWeight)
                                                             },
+                                                            onDismiss = { aSupprimer = false },
+                                                            isDestructive = true
+                                                        )
+                                                        IconButtonWithTooltip(
+                                                            onClick = { aSupprimer = true },
                                                             imageVector = Icons.Default.Delete,
                                                             contentDescription = translate(LocalizationKeys.Graph.TOOLTIP_DELETE_WEIGHT),
                                                             tooltip = translate(LocalizationKeys.Graph.TOOLTIP_DELETE_WEIGHT),

@@ -191,26 +191,6 @@ fun RationEditDialog(ration: Ration?, onDismiss: () -> Unit, onSave: (Ration) ->
         )
 }
 
-/**
- * Composant compact pour afficher une ligne d'information avec label et valeur Format en colonne
- * pour économiser l'espace
- */
-@Composable
-private fun CompactLocalInfoRow(label: String, value: String) {
-        Column {
-                Text(
-                        text = label,
-                        style = MaterialTheme.typography.caption,
-                        color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f)
-                )
-                Text(
-                        text = value,
-                        style = MaterialTheme.typography.caption,
-                        fontWeight = FontWeight.Medium
-                )
-        }
-}
-
 /** Dialogue agrandi pour les valeurs métaboliques */
 @Composable
 internal fun MetabolicValuesDialog(
@@ -964,29 +944,4 @@ internal fun CoefficientsDialog(
                 },
                 confirmButton = { TextButton(onClick = onDismiss) { Text(translate(General.CLOSE)) } }
         )
-}
-
-/** Composable pour afficher une ligne d'information détaillée avec description */
-@Composable
-private fun DetailedLocalInfoRow(label: String, value: String, description: String? = null) {
-        Column {
-                Text(
-                        text = label,
-                        style = MaterialTheme.typography.subtitle1,
-                        fontWeight = FontWeight.Bold,
-                        color = VetNutriColors.Primary
-                )
-                Text(
-                        text = value,
-                        style = MaterialTheme.typography.body1,
-                        fontWeight = FontWeight.Medium
-                )
-                description?.let {
-                        Text(
-                                text = it,
-                                style = MaterialTheme.typography.caption,
-                                color = VetNutriColors.Primary.copy(alpha = 0.7f)
-                        )
-                }
-        }
 }

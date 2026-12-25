@@ -324,100 +324,6 @@ internal fun AppNavHost(
             )
         }
 
-        Screen.BiblioRefList -> {
-            BiblioRefListView(
-                viewModel = models.biblioRefViewModel,
-                onEditBiblioRef = { biblioRefId ->
-                    nav.selectedBiblioRefId = biblioRefId
-                    nav.navigate(Screen.BiblioRefEdit)
-                },
-                onCreateBiblioRef = {
-                    nav.selectedBiblioRefId = null
-                    nav.navigate(Screen.BiblioRefEdit)
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
-        Screen.BiblioRefEdit -> {
-            BiblioRefEditView(
-                viewModel = models.biblioRefViewModel,
-                biblioRefId = nav.selectedBiblioRefId,
-                onNavigateBack = {
-                    nav.selectedBiblioRefId = null
-                    nav.navigate(Screen.BiblioRefList)
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
-        Screen.EquationList -> {
-            EquationListView(
-                viewModel = models.equationViewModel,
-                onEditEquation = { equationId ->
-                    nav.selectedEquationId = equationId
-                    models.equationViewModel.clearOperationMessage()
-                    nav.navigate(Screen.EquationEdit)
-                },
-                onCreateEquation = {
-                    nav.selectedEquationId = null
-                    models.equationViewModel.clearOperationMessage()
-                    nav.navigate(Screen.EquationEdit)
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
-        Screen.EquationEdit -> {
-            EquationEditView(
-                viewModel = models.equationViewModel,
-                equationId = nav.selectedEquationId,
-                onNavigateBack = {
-                    nav.selectedEquationId = null
-                    nav.navigate(Screen.EquationList)
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
-
-        Screen.ReferenceEvList -> {
-            NutrientRequirementView(
-                viewModel = models.referenceEvViewModel,
-                onEditReference = { referenceEvId ->
-                    nav.selectedReferenceEvId = referenceEvId
-                    nav.navigate(Screen.NewReferenceEvEdit)
-                },
-                onCreateReference = {
-                    nav.selectedReferenceEvId = null
-                    nav.navigate(Screen.NewReferenceEvEdit)
-                },
-                onEditNutrients = { referenceEvId ->
-                    nav.selectedReferenceEvId = referenceEvId
-                    nav.navigate(Screen.ReferenceEvNutrient)
-                },
-                onBulkEdit = { ids ->
-                    nav.selectedReferenceIdsForBulk = ids
-                    models.bulkReferenceEditorViewModel.loadReferences(ids)
-                    models.bulkReferenceEditorViewModel.loadAvailableBiblioRefs()
-                    nav.navigate(Screen.BulkReferenceEditor)
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
-        Screen.ReferenceEvNutrient -> {
-            ReferenceEvNutrientView(
-                referenceEvViewModel = models.referenceEvViewModel,
-                biblioRefRepository = repos.biblioRefRepository,
-                referenceEvRepository = repos.referenceRepository,
-                platformDispatcher = repos.platformDispatcher,
-                referenceEvId = nav.selectedReferenceEvId ?: "",
-                onNavigateBack = { nav.navigate(Screen.EquationList) },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
         Screen.BulkReferenceEditor -> {
             BulkReferenceEditorView(
                 viewModel = models.bulkReferenceEditorViewModel,
@@ -425,15 +331,6 @@ internal fun AppNavHost(
                     nav.selectedCalculationTab = 2
                     nav.navigate(Screen.CalculationTabs)
                 },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
-        Screen.ReferenceEvTabs -> {
-            NewReferenceEvEditView(
-                viewModel = models.newReferenceEvViewModel,
-                referenceId = nav.selectedReferenceEvId,
-                onNavigateBack = { nav.navigate(Screen.ReferenceEvList) },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -865,29 +762,6 @@ internal fun AppNavHost(
                 onNavigateBack = { nav.navigate(Screen.Settings) },
                 modifier = Modifier.fillMaxSize()
             )
-        }
-
-        Screen.TestYellowBox -> {
-            Box(modifier = Modifier.fillMaxSize().background(Color.Yellow)) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        translate("auto.navigation.appnavhost.test_boate_jaune_ceci_est_un_test_de_visibilita"),
-                        style = MaterialTheme.typography.h4,
-                        color = Color.Red,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(24.dp)
-                    )
-                    Spacer(modifier = Modifier.height(24.dp))
-                    Button(
-                        onClick = { nav.navigate(Screen.List) },
-                        colors = ButtonDefaults.buttonColors(backgroundColor = Color.Blue)
-                    ) { Text(translate("auto.navigation.appnavhost.retour_a_la_liste"), color = Color.White) }
-                }
-            }
         }
     }
 }

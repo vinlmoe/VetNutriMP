@@ -69,7 +69,7 @@ final class WorkspaceService
     public function create(string $createurId, string $type, string $nom, ?array $coordonnees = null): array
     {
         if (!in_array($type, WorkspaceType::SHARED, true)) {
-            throw ApiException::validation('Type d\'espace invalide (cabinet ou ecole).', 'type');
+            throw ApiException::validation('Type d\'espace invalide (clinique ou école).', 'type');
         }
         $nom = self::validerNom($nom);
         return $this->db->transaction(function () use ($createurId, $type, $nom, $coordonnees): array {
@@ -82,7 +82,7 @@ final class WorkspaceService
                 [$createurId]
             );
             if ($crees >= self::MAX_ESPACES_PAR_COMPTE) {
-                throw ApiException::conflict('too_many_workspaces', sprintf('Vous avez déjà créé %d cabinets ou écoles.', self::MAX_ESPACES_PAR_COMPTE));
+                throw ApiException::conflict('too_many_workspaces', sprintf('Vous avez déjà créé %d cliniques ou écoles.', self::MAX_ESPACES_PAR_COMPTE));
             }
             $id = $this->inserer($type, $nom, $coordonnees, null, $createurId);
             $this->insererMembre($id, $createurId, Role::RESPONSABLE);
@@ -275,7 +275,7 @@ final class WorkspaceService
             $espace = $this->db->fetchOne('SELECT type, totp_required_from FROM workspaces WHERE id = ? FOR UPDATE', [$workspaceId])
                 ?? throw ApiException::notFound('workspace_not_found', 'Espace de travail introuvable.');
             if ($espace['type'] === WorkspaceType::PERSONAL) {
-                throw ApiException::forbidden('personal_workspace', 'Ce réglage est réservé aux cabinets et aux écoles.');
+                throw ApiException::forbidden('personal_workspace', 'Ce réglage est réservé aux cliniques et aux écoles.');
             }
             if (($espace['totp_required_from'] !== null) === $exiger) {
                 return false;

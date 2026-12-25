@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Components
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.*
 import androidx.compose.runtime.Composable
@@ -19,8 +20,8 @@ fun ConfirmDialog(
         message: String,
         onConfirm: () -> Unit,
         onDismiss: () -> Unit,
-        confirmText: String = "Confirmer",
-        dismissText: String = "Annuler",
+        confirmText: String = translate("general.confirm"),
+        dismissText: String = translate("general.cancel"),
         isDestructive: Boolean = false,
         onDismissRequest: () -> Unit = onDismiss,
         modifier: Modifier = Modifier

@@ -6,6 +6,7 @@ import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import fr.vetbrain.vetnutri_mp.Localization.translate
 
 @Composable
 actual fun QRCodeScannerView(
@@ -14,7 +15,7 @@ actual fun QRCodeScannerView(
     modifier: Modifier
 ) {
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text("Scanner QR Code non disponible sur Desktop")
+        Text(translate("qr.indisponible"))
     }
 }
 

@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.catch
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
@@ -204,7 +205,7 @@ class FabricationAlimentViewModel(
                 lecture()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _erreur.value = translate("multiration.erreur.lecture", e.message ?: "")
+                _erreur.value = translate("multiration.erreur.lecture", e.messageLisible())
             }
         }
     }
@@ -315,7 +316,7 @@ class FabricationAlimentViewModel(
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _erreur.value = translate("multiration.erreur.lecture", e.message ?: "")
+                _erreur.value = translate("multiration.erreur.lecture", e.messageLisible())
             }
         }
     }
@@ -515,7 +516,7 @@ class FabricationAlimentViewModel(
                 _message.value = translate("fabrication.publications.copiees", ajoutees.toString())
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _erreur.value = translate("multiration.erreur.enregistrement", e.message ?: "")
+                _erreur.value = translate("multiration.erreur.enregistrement", e.messageLisible())
             }
         }
     }
@@ -649,7 +650,7 @@ class FabricationAlimentViewModel(
                 _erreur.value = translate("fabrication.erreur.${e.cle}", *e.arguments.toTypedArray())
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _erreur.value = translate("multiration.erreur.calcul", e.message ?: "")
+                _erreur.value = translate("multiration.erreur.calcul", e.messageLisible())
             } finally {
                 _calculEnCours.value = false
             }
@@ -681,7 +682,7 @@ class FabricationAlimentViewModel(
                 _alimentEnregistre.value = aliment
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _erreur.value = translate("multiration.erreur.enregistrement", e.message ?: "")
+                _erreur.value = translate("multiration.erreur.enregistrement", e.messageLisible())
             } finally {
                 _enregistrementEnCours.value = false
             }
@@ -736,7 +737,7 @@ class FabricationAlimentViewModel(
 
     fun signalerEchecExport(e: Exception) {
         AppLog.w("FabricationAliment", "export impossible : ${e.message}")
-        _erreur.value = translate("fabrication.erreur.export", e.message ?: "")
+        _erreur.value = translate("fabrication.erreur.export", e.messageLisible())
     }
 
     // --- Fabrications enregistrées --------------------------------------------------------------------
@@ -765,7 +766,7 @@ class FabricationAlimentViewModel(
                 rechargerListe()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _erreur.value = translate("multiration.erreur.enregistrement", e.message ?: "")
+                _erreur.value = translate("multiration.erreur.enregistrement", e.messageLisible())
             }
         }
     }
@@ -791,7 +792,7 @@ class FabricationAlimentViewModel(
                     _erreur.value = translate("fabrication.message.introuvables", referencesPerdues.toString(), alimentsPerdus.toString())
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _erreur.value = translate("multiration.erreur.chargement", e.message ?: "")
+                _erreur.value = translate("multiration.erreur.chargement", e.messageLisible())
             }
         }
     }
@@ -809,7 +810,7 @@ class FabricationAlimentViewModel(
                 rechargerListe()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _erreur.value = translate("multiration.erreur.suppression", e.message ?: "")
+                _erreur.value = translate("multiration.erreur.suppression", e.messageLisible())
             }
         }
     }

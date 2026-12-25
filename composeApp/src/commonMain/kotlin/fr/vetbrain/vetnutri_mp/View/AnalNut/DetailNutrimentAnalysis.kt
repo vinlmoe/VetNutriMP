@@ -1,5 +1,8 @@
 package fr.vetbrain.vetnutri_mp.View.AnalNut
 
+import fr.vetbrain.vetnutri_mp.Localization.translateEnum
+import fr.vetbrain.vetnutri_mp.Data.nomTraduitNutriment
+import fr.vetbrain.vetnutri_mp.Localization.pourcent
 import fr.vetbrain.vetnutri_mp.Components.AppAlertDialog
 import fr.vetbrain.vetnutri_mp.Components.TexteOuvrantReference
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -105,7 +108,6 @@ private fun obtenirCouleurConformite(
  */
 @Composable
 fun NutrientDetailDialog(
-        nom: String,
         valeurNutritionnelle: ValeurNutritionnelle,
         ration: Ration,
         poidsMetabolique: Double?,
@@ -129,7 +131,7 @@ fun NutrientDetailDialog(
         AppAlertDialog(
                 modifier = Modifier.fillMaxWidth().fillMaxHeight(0.9f),
                 onDismissRequest = onDismiss,
-                title = { DialogTitre(titre = translate(LocalizationKeys.AnalNut.DETAILS_TITLE, nom), onDismiss = onDismiss) },
+                title = { DialogTitre(titre = translate(LocalizationKeys.AnalNut.DETAILS_TITLE, nomTraduitNutriment(valeurNutritionnelle.nutriment)), onDismiss = onDismiss) },
                 text = {
                         Column(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
 
@@ -1306,9 +1308,9 @@ private fun ReferenceLevelsList(
                                                                                 2
                                                                         )
                                                                 else if (defaultEnergyFactor != null)
-                                                                        "${TextUtils.formatDecimal(valeurRef * 100.0, 0)}%"
+                                                                        pourcent(TextUtils.formatDecimal(valeurRef * 100.0, 0))
                                                                 else
-                                                                        "${TextUtils.formatDecimal(valeurRef.toDouble(), 2)} ${uniteRef.label}",
+                                                                        "${TextUtils.formatDecimal(valeurRef.toDouble(), 2)} ${uniteRef.translateEnum()}",
                                                         style = MaterialTheme.typography.body2,
                                                         color = couleurConformite
                                                 )

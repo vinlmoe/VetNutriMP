@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Utils.Recherche
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,8 +60,8 @@ fun SelectionDialog(
         initialSelectedIds: Set<String>,
         onConfirm: (Set<String>) -> Unit,
         onDismiss: () -> Unit,
-        confirmLabel: String = "Valider",
-        emptyLabel: String = "Aucun élément disponible.",
+        confirmLabel: String = translate("commun.valider"),
+        emptyLabel: String = translate("selection.aucunElement"),
         filtersContent: (@Composable () -> Unit)? = null,
         filterPredicate: (SelectionItem) -> Boolean = { true }
 ) {
@@ -75,23 +76,7 @@ fun SelectionDialog(
                 remember(items, searchQuery, filterPredicate) {
                         val baseItems = items.filter(filterPredicate)
                         if (searchQuery.isBlank()) baseItems
-                        else {
-                                val words =
-                                        searchQuery.trim().split("\\s+".toRegex()).map {
-                                                it.lowercase()
-                                        }
-                                baseItems.filter { item ->
-                                        val haystack =
-                                                buildString {
-                                                        append(item.title.lowercase())
-                                                        item.subtitle?.let {
-                                                                append(" ")
-                                                                append(it.lowercase())
-                                                        }
-                                                }
-                                        words.all { word -> haystack.contains(word) }
-                                }
-                        }
+                        else baseItems.filter { Recherche.correspond(searchQuery, it.title, it.subtitle) }
                 }
 
         val availableItems = filteredItems.filterNot { it.id in selectedIds }
@@ -176,7 +161,7 @@ fun SelectionDialog(
                                                         ) {
                                                                 SelectionListCard(
                                                                         title =
-                                                                                "Disponibles (${availableItems.size})",
+                                                                                "${translate("selection.disponibles")} (${availableItems.size})",
                                                                         items = availableItems,
                                                                         showAdd = true,
                                                                         onAdd = { item ->
@@ -209,7 +194,7 @@ fun SelectionDialog(
 
                                                                 SelectionListCard(
                                                                         title =
-                                                                                "Sélectionnés (${selectedItems.size})",
+                                                                                translate("selection.selectionnes", "${selectedItems.size}"),
                                                                         items = selectedItems,
                                                                         showRemove = true,
                                                                         onRemove = { item ->
@@ -234,7 +219,7 @@ fun SelectionDialog(
                                                                                         1f
                                                                                 ),
                                                                         title =
-                                                                                "Disponibles (${availableItems.size})",
+                                                                                "${translate("selection.disponibles")} (${availableItems.size})",
                                                                         items = availableItems,
                                                                         showAdd = true,
                                                                         onAdd = { item ->
@@ -271,7 +256,7 @@ fun SelectionDialog(
                                                                                         1f
                                                                                 ),
                                                                         title =
-                                                                                "Sélectionnés (${selectedItems.size})",
+                                                                                translate("selection.selectionnes", "${selectedItems.size}"),
                                                                         items = selectedItems,
                                                                         showRemove = true,
                                                                         onRemove = { item ->

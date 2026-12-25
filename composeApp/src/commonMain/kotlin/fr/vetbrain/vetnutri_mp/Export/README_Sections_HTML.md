@@ -17,7 +17,7 @@ Ce système permet de créer et gérer des sections HTML réutilisables qui peuv
 2. **HtmlSectionParser**: Parseur pour convertir le contenu en HTML propre
 3. **HtmlSectionRepository**: Gestionnaire de persistance des sections
 4. **HtmlSectionViewModel**: ViewModel pour la logique métier
-5. **HtmlSectionManagerView**: Interface utilisateur pour gérer les sections
+5. **ConseilsPersonnalisesView** / **ConseilEditView** (`View/`): liste et édition des conseils
 
 ## Utilisation
 
@@ -110,7 +110,7 @@ ViewModel/
 └── HtmlSectionViewModel.kt   # ViewModel de gestion
 
 View/
-└── HtmlSectionManagerView.kt # Interface utilisateur
+└── ../View/ConseilEditView.kt  # Interface utilisateur
 
 Example/
 └── HtmlSectionExample.kt     # Exemples d'utilisation

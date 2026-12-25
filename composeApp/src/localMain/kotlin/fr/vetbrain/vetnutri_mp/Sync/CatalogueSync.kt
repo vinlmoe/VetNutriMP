@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Sync
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Utils.TimeStamp
@@ -42,18 +43,18 @@ object LecteurInstantane {
             ligne: suspend (table: String, row: JsonObject, server: InfosServeur?) -> Unit
     ): Entete = withContext(AppDispatchers.IO) {
         FileSystem.SYSTEM.source(fichier).buffer().use { source ->
-            val premiere = source.readUtf8Line() ?: throw SyncException("Instantané du catalogue vide.")
+            val premiere = source.readUtf8Line() ?: throw SyncException(messageCatalogue("Instantané du catalogue vide."))
             val entete = try {
                 Json.parseToJsonElement(premiere.trim().removeSuffix("{").trimEnd() + "{}}").jsonObject
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                throw SyncException("Instantané du catalogue illisible.", e)
+                throw SyncException(messageCatalogue("Instantané du catalogue illisible."), e)
             }
             if (entete["format"]?.jsonPrimitive?.contentOrNull != FORMAT) {
-                throw SyncException("Instantané du catalogue : format inattendu.")
+                throw SyncException(messageCatalogue("Instantané du catalogue : format inattendu."))
             }
             val version = entete["version"]?.jsonPrimitive?.intOrNull
-                    ?: throw SyncException("Instantané du catalogue : version absente.")
+                    ?: throw SyncException(messageCatalogue("Instantané du catalogue : version absente."))
             var table: String? = null
             var fin = false
             while (true) {
@@ -62,7 +63,7 @@ object LecteurInstantane {
                 if (brut.isEmpty()) continue
                 if (brut == "}}") { fin = true; break }
                 if (brut.startsWith("{")) {
-                    val nom = table ?: throw SyncException("Instantané du catalogue : ligne hors table.")
+                    val nom = table ?: throw SyncException(messageCatalogue("Instantané du catalogue : ligne hors table."))
                     val objet = Json.parseToJsonElement(brut.removeSuffix(",")).jsonObject
                     val server = (objet["_server"] as? JsonObject)?.let { s ->
                         InfosServeur(
@@ -75,10 +76,10 @@ object LecteurInstantane {
                     continue
                 }
                 if (brut == "]" || brut == "],") { table = null; continue }
-                val debut = DEBUT_TABLE.matchEntire(brut) ?: throw SyncException("Instantané du catalogue : ligne inattendue.")
+                val debut = DEBUT_TABLE.matchEntire(brut) ?: throw SyncException(messageCatalogue("Instantané du catalogue : ligne inattendue."))
                 table = if (debut.groupValues[2].isEmpty()) debut.groupValues[1] else null
             }
-            if (!fin) throw SyncException("Instantané du catalogue incomplet.")
+            if (!fin) throw SyncException(messageCatalogue("Instantané du catalogue incomplet."))
             Entete(version, entete["roomVersion"]?.jsonPrimitive?.intOrNull)
         }
     }
@@ -428,4 +429,10 @@ internal object DatesSync {
         e.rethrowIfCancellation()
         null
     }
+}
+
+/** Le détail technique va au journal ; l'utilisateur lit une phrase, dans sa langue. */
+private fun messageCatalogue(detail: String): String {
+    AppLog.w("CatalogueSync", detail)
+    return translate("sync.erreur.catalogue")
 }

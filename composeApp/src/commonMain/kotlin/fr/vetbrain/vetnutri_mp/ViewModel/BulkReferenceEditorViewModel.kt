@@ -1,5 +1,8 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Localization.translateEnum
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.Csv
 import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.cancel
@@ -95,7 +98,7 @@ class BulkReferenceEditorViewModel(
                 _consistencyErrors.value = emptyList()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _error.value = "Erreur lors du chargement : ${e.message ?: "Erreur inconnue"}"
+                _error.value = translate("editeurReferentiels.erreurLecture", e.messageLisible())
             } finally {
                 _loading.value = false
             }
@@ -180,13 +183,13 @@ class BulkReferenceEditorViewModel(
                     val optimax = getCellValueForLevel(ref.uuid, nutrient.label, Reflevel.OPTIMAX).toDoubleOrNull()
 
                     if (min != null && max != null && min > max)
-                        errors.add(ConsistencyError(ref.uuid, nutrient.label, "MIN ($min) > MAX ($max)"))
+                        errors.add(ConsistencyError(ref.uuid, nutrient.label, "${Reflevel.MIN.translateEnum()} ($min) > ${Reflevel.MAX.translateEnum()} ($max)"))
                     if (min != null && optimin != null && min > optimin)
-                        errors.add(ConsistencyError(ref.uuid, nutrient.label, "MIN ($min) > OPTIMIN ($optimin)"))
+                        errors.add(ConsistencyError(ref.uuid, nutrient.label, "${Reflevel.MIN.translateEnum()} ($min) > ${Reflevel.OPTIMIN.translateEnum()} ($optimin)"))
                     if (optimin != null && optimax != null && optimin > optimax)
-                        errors.add(ConsistencyError(ref.uuid, nutrient.label, "OPTIMIN ($optimin) > OPTIMAX ($optimax)"))
+                        errors.add(ConsistencyError(ref.uuid, nutrient.label, "${Reflevel.OPTIMIN.translateEnum()} ($optimin) > ${Reflevel.OPTIMAX.translateEnum()} ($optimax)"))
                     if (optimax != null && max != null && optimax > max)
-                        errors.add(ConsistencyError(ref.uuid, nutrient.label, "OPTIMAX ($optimax) > MAX ($max)"))
+                        errors.add(ConsistencyError(ref.uuid, nutrient.label, "${Reflevel.OPTIMAX.translateEnum()} ($optimax) > ${Reflevel.MAX.translateEnum()} ($max)"))
                 }
             }
         }
@@ -265,7 +268,7 @@ class BulkReferenceEditorViewModel(
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _error.value = "Erreur lors de la sauvegarde : ${e.message ?: "Erreur inconnue"}"
+                _error.value = translate("editeurReferentiels.erreurEnregistrement", e.messageLisible())
             } finally {
                 _loading.value = false
             }
@@ -281,7 +284,7 @@ class BulkReferenceEditorViewModel(
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 _error.value =
-                        "Erreur lors du chargement des bibliographies : ${e.message}"
+                        translate("biblioAliments.erreurLecture", e.messageLisible())
             }
         }
     }

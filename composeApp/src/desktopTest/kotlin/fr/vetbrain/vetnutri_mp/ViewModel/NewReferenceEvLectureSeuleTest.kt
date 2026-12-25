@@ -2,8 +2,10 @@ package fr.vetbrain.vetnutri_mp.ViewModel
 
 import fr.vetbrain.vetnutri_mp.Data.Equation
 import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
+import fr.vetbrain.vetnutri_mp.Utils.UserErrors
 import java.lang.reflect.Proxy
 import java.util.concurrent.Executors
 import kotlin.test.AfterTest
@@ -28,6 +30,7 @@ class NewReferenceEvLectureSeuleTest {
     }
 
     private val ecritures = mutableListOf<String>()
+    private var reponse: () -> Boolean = { true }
     private val reference = ReferenceEv(uuid = "ref-partagee", nom = "Référentiel partagé")
 
     private val repository = Proxy.newProxyInstance(
@@ -40,6 +43,7 @@ class NewReferenceEvLectureSeuleTest {
             "toString" -> "FauxDepot"
             "hashCode" -> 0
             "equals" -> false
+            "update", "create" -> { ecritures += methode.name; reponse() }
             else -> {
                 ecritures += methode.name
                 if (methode.returnType == java.lang.Boolean.TYPE) true
@@ -87,5 +91,41 @@ class NewReferenceEvLectureSeuleTest {
         vm.setEquationBWSilently(equation)
         attendre()
         assertTrue(ecritures.isNotEmpty())
+    }
+
+    /** Flèche retour : l'éditeur ne se ferme que si l'enregistrement a eu lieu, sinon la saisie serait perdue. */
+    @Test
+    fun retourSeulementApresUnEnregistrementReussi() = runBlocking(thread) {
+        AppDispatchers.setDispatchers(io = thread, default = thread, main = thread)
+        UserErrors.dismiss()
+        val vm = NewReferenceEvViewModel(repository)
+        vm.initForEdit(reference.uuid)
+        attendre()
+        var retours = 0
+
+        reponse = { error("disque plein") }
+        vm.saveReferenceSilently { retours++ }
+        attendre()
+        assertEquals(0, retours)
+        assertEquals(translate("enLigne.enregistrementImpossible", "disque plein"), UserErrors.current.value)
+
+        reponse = { false }
+        vm.saveReferenceSilently { retours++ }
+        attendre()
+        assertEquals(0, retours)
+
+        reponse = { true }
+        vm.saveReferenceSilently { retours++ }
+        vm.saveReferenceSilently { retours++ } // second appui pendant l'enregistrement
+        attendre()
+        assertEquals(1, retours)
+
+        ecritures.clear()
+        vm.updateReferenceProperty("nom", "")
+        vm.saveReferenceSilently { retours++ }
+        attendre()
+        assertEquals(1, retours, "sans nom, rien n'est enregistré : l'écran demande quoi faire")
+        assertTrue(ecritures.isEmpty())
+        UserErrors.dismiss()
     }
 }

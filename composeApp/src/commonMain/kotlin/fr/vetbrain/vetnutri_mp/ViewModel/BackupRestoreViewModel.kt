@@ -1,6 +1,7 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
 import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.cancel
 import fr.vetbrain.vetnutri_mp.Utils.enTexte
@@ -66,7 +67,7 @@ class BackupRestoreViewModel(
                 _backups.value = availableBackups
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _error.value = "Erreur lors du chargement des sauvegardes: ${e.message}"
+                _error.value = translate("sauvegarde.erreurListe", e.messageLisible())
             } finally {
                 _isLoading.value = false
             }
@@ -86,11 +87,11 @@ class BackupRestoreViewModel(
                 if (result.isSuccess) {
                     loadBackups() // Recharger la liste
                 } else {
-                    _error.value = "Erreur lors de la création de la sauvegarde: ${result.exceptionOrNull()?.message}"
+                    _error.value = translate("sauvegarde.erreurCreation", result.exceptionOrNull().messageLisible())
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _error.value = "Erreur lors de la création de la sauvegarde: ${e.message}"
+                _error.value = translate("sauvegarde.erreurCreation", e.messageLisible())
             } finally {
                 _isLoading.value = false
             }
@@ -105,34 +106,34 @@ class BackupRestoreViewModel(
             _isRestoring.value = true
             _error.value = null
             _restoreProgress.value = 0.0
-            _restoreLog.value = "Début de la restauration..."
+            _restoreLog.value = translate("sauvegarde.etape.debut")
             
             try {
                 // Simuler le progrès
                 _restoreProgress.value = 0.1
-                _restoreLog.value = "Préparation de la restauration..."
+                _restoreLog.value = translate("sauvegarde.etape.preparation")
                 
                 _restoreProgress.value = 0.3
-                _restoreLog.value = "Lecture du fichier de sauvegarde..."
+                _restoreLog.value = translate("sauvegarde.etape.lecture")
                 
                 val result = backupService.restoreBackup(metadata)
                 
                 _restoreProgress.value = 0.7
-                _restoreLog.value = "Import des données..."
+                _restoreLog.value = translate("sauvegarde.etape.import")
                 
                 if (result.isSuccess) {
                     _restoreProgress.value = 1.0
-                    _restoreLog.value = "Restauration terminée avec succès!"
+                    _restoreLog.value = translate("sauvegarde.etape.fin")
                     // Afficher le dialog de bilan
                     _showRestoreResultDialog.value = result.getOrNull()
                 } else {
-                    _error.value = "Erreur lors de la restauration: ${result.exceptionOrNull()?.message}"
-                    _restoreLog.value = "Erreur: ${result.exceptionOrNull()?.message}"
+                    _error.value = translate("sauvegarde.erreurRestauration", result.exceptionOrNull().messageLisible())
+                    _restoreLog.value = translate("commun.erreurDetail", result.exceptionOrNull().messageLisible())
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _error.value = "Erreur lors de la restauration: ${e.message}"
-                _restoreLog.value = "Erreur: ${e.message}"
+                _error.value = translate("sauvegarde.erreurRestauration", e.messageLisible())
+                _restoreLog.value = translate("commun.erreurDetail", e.messageLisible())
             } finally {
                 _isRestoring.value = false
             }
@@ -156,11 +157,11 @@ class BackupRestoreViewModel(
                 if (result.isSuccess) {
                     loadBackups() // Recharger la liste
                 } else {
-                    _error.value = "Erreur lors de la suppression: ${result.exceptionOrNull()?.message}"
+                    _error.value = translate("sauvegarde.erreurSuppression", result.exceptionOrNull().messageLisible())
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _error.value = "Erreur lors de la suppression: ${e.message}"
+                _error.value = translate("sauvegarde.erreurSuppression", e.messageLisible())
             }
         }
     }
@@ -195,7 +196,7 @@ class BackupRestoreViewModel(
             "${localDateTime.date.enTexte()} ${localDateTime.hour.toString().padStart(2, '0')}:${localDateTime.minute.toString().padStart(2, '0')}"
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            "Date inconnue"
+            translate("sauvegarde.dateInconnue")
         }
     }
 

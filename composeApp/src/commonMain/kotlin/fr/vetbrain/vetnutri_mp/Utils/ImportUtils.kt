@@ -31,6 +31,14 @@ object ImportUtils {
         resolutionsProblematiques.clear()
     }
 
+    private const val ECHEC_TOTAL = "ECHEC_TOTAL"
+
+    /** Nutriments du fichier que l'application ne connaît pas : leurs besoins ne sont pas repris. */
+    fun nutrimentsNonReconnus(): List<String> =
+            resolutionsProblematiques.filter { it.startsWith(ECHEC_TOTAL) }
+                    .map { it.substringAfter("'").substringBefore("' - ") }
+                    .distinct()
+
     /** Génère un rapport détaillé des résolutions problématiques */
     fun genererRapportResolutionsProblematiques(): String {
         val rapport = StringBuilder()

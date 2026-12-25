@@ -1,6 +1,8 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
+import fr.vetbrain.vetnutri_mp.Utils.signalerEchecEnregistrement
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -354,7 +356,7 @@ class AnimalListViewModel(
                 shareService.uploadJson(jsonContent, shareOptions)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                Result.failure(Exception(translate(LocalizationKeys.AnimalList.EXPORT_EXAM_ERROR_DETAIL, e.message ?: ""), e))
+                Result.failure(Exception(translate(LocalizationKeys.AnimalList.EXPORT_EXAM_ERROR_DETAIL, e.messageLisible()), e))
             }
         }
     }
@@ -407,7 +409,12 @@ class AnimalListViewModel(
 
     fun deleteAnimal(animal: AnimalEv) {
         viewModelScope.launch {
-            animalRepository.deleteAnimal(animal)
+            try {
+                animalRepository.deleteAnimal(animal)
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                signalerEchecEnregistrement(e)
+            }
             loadAnimals() // Refresh the list after deletion
         }
     }
@@ -605,8 +612,8 @@ class AnimalListViewModel(
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             finishApiImport()
-            appendApiImportLog(translate(LocalizationKeys.AnimalList.IMPORT_LOG_ERROR, e.message ?: ""))
-            ImportResult.Error(translate(LocalizationKeys.AnimalList.IMPORT_JSONBIN_ERROR, e.message ?: ""))
+            appendApiImportLog(translate(LocalizationKeys.AnimalList.IMPORT_LOG_ERROR, e.messageLisible()))
+            ImportResult.Error(translate(LocalizationKeys.AnimalList.IMPORT_JSONBIN_ERROR, e.messageLisible()))
         }
     }
 
@@ -730,7 +737,7 @@ class AnimalListViewModel(
                         e.rethrowIfCancellation()
                         _importResult.value =
                                 ImportResult.Error(
-                                        translate(LocalizationKeys.AnimalList.IMPORT_ANIMALS_ERROR, e.message ?: "")
+                                        translate(LocalizationKeys.AnimalList.IMPORT_ANIMALS_ERROR, e.messageLisible())
                                 )
                         AppLog.e("AnimalListViewModel", e.message ?: "Erreur", e)
                     }

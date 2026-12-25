@@ -1,225 +1,66 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
 import androidx.lifecycle.ViewModel
-import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
-import fr.vetbrain.vetnutri_mp.Utils.AppLog
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import fr.vetbrain.vetnutri_mp.Data.BiblioRef
-import fr.vetbrain.vetnutri_mp.Data.CoefP
-import fr.vetbrain.vetnutri_mp.Data.Equation
+import androidx.lifecycle.viewModelScope
 import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
-import fr.vetbrain.vetnutri_mp.Enumer.Espece
-import fr.vetbrain.vetnutri_mp.Enumer.StadePhysio
-import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
-import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
-import fr.vetbrain.vetnutri_mp.Utils.PlatformDispatcher
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys
 import fr.vetbrain.vetnutri_mp.Localization.translate
-import kotlin.coroutines.CoroutineContext
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
+import fr.vetbrain.vetnutri_mp.Sync.SyncException
+import fr.vetbrain.vetnutri_mp.Utils.AppLog
+import fr.vetbrain.vetnutri_mp.Utils.UserErrors
+import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-import fr.vetbrain.vetnutri_mp.Utils.Recherche
 
-/** ViewModel pour la gestion des références évaluées (ReferenceEv). */
-class ReferenceEvViewModel(
-        private val repository: ReferenceEvRepositoryInterface,
-        private val equationRepository: EquationRepository? = null,
-        private val platformDispatcher: PlatformDispatcher = PlatformDispatcher(),
-        private val coroutineContext: CoroutineContext = platformDispatcher.provideMainDispatcher()
-) : ViewModel() {
-    private val job = SupervisorJob()
-    private val scope = CoroutineScope(coroutineContext + job)
-
-    // Référence courante en édition
-    private val _currentReferenceEv = MutableStateFlow(ReferenceEv())
-    val currentReferenceEv: StateFlow<ReferenceEv> = _currentReferenceEv.asStateFlow()
-
-    // État des champs du formulaire
-    private val _nom = MutableStateFlow("")
-    val nom: StateFlow<String> = _nom.asStateFlow()
-
-    private val _description = MutableStateFlow("")
-    val description: StateFlow<String> = _description.asStateFlow()
-
-    private val _nomEnergie = MutableStateFlow("")
-    val nomEnergie: StateFlow<String> = _nomEnergie.asStateFlow()
-
-    private val _espece = MutableStateFlow(Espece.CHIEN)
-    val espece: StateFlow<Espece> = _espece.asStateFlow()
-
-    private val _stadePhysio = MutableStateFlow(StadePhysio.ADULTE)
-    val stadePhysio: StateFlow<StadePhysio> = _stadePhysio.asStateFlow()
-
-    private val _isMaladie = MutableStateFlow(false)
-    val isMaladie: StateFlow<Boolean> = _isMaladie.asStateFlow()
-
-    private val _nomMaladie = MutableStateFlow("")
-    val nomMaladie: StateFlow<String> = _nomMaladie.asStateFlow()
-
-    // Validité du formulaire
-    private val _isValid = MutableStateFlow(false)
-    val isValid: StateFlow<Boolean> = _isValid.asStateFlow()
-
-    // Messages d'opération et état de chargement
-    private val _operationMessage = MutableStateFlow("")
-    val operationMessage: StateFlow<String> = _operationMessage.asStateFlow()
-
-    private val _actionInProgress = MutableStateFlow(false)
-    val actionInProgress: StateFlow<Boolean> = _actionInProgress.asStateFlow()
-
-    // États pour la liste des références
+/** Liste des référentiels nutritionnels : lecture, duplication, suppression. L'édition est dans [NewReferenceEvViewModel]. */
+class ReferenceEvViewModel(private val repository: ReferenceEvRepositoryInterface) : ViewModel() {
     private val _allReferences = MutableStateFlow<List<ReferenceEv>>(emptyList())
     val allReferences: StateFlow<List<ReferenceEv>> = _allReferences.asStateFlow()
 
-    // État pour la recherche
-    private val _searchText = MutableStateFlow("")
-    val searchText: StateFlow<String> = _searchText.asStateFlow()
-
-    // État pour le filtre par espèce
-    private val _selectedEspece = MutableStateFlow<Espece?>(null)
-    val selectedEspece: StateFlow<Espece?> = _selectedEspece.asStateFlow()
-
-    // États pour l'état de chargement et les erreurs
     private val _loading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = _loading.asStateFlow()
 
-    private val _error = MutableStateFlow("")
-    val error: StateFlow<String> = _error.asStateFlow()
-
-    // États pour les équations disponibles
-    private val _loadingEquations = MutableStateFlow(false)
-
-    private val _availableEquations = MutableStateFlow<List<Equation>>(emptyList())
-    val availableEquations: StateFlow<List<Equation>> = _availableEquations.asStateFlow()
-
-    // Références filtrées en fonction des critères de recherche
-    val filteredReferences =
-            combine(allReferences, searchText, selectedEspece) { list, search, espece ->
-                var filtered = list
-
-                // Filtre par texte de recherche
-                if (search.isNotBlank()) {
-                    filtered =
-                            filtered.filter { reference ->
-                                Recherche.correspond(
-                                        search,
-                                        reference.nom,
-                                        reference.description,
-                                        reference.nomEnergie,
-                                        reference.nomMaladie.takeIf { reference.maladie }
-                                )
-                            }
-                }
-
-                // Filtre par espèce
-                if (espece != null) {
-                    filtered = filtered.filter { it.espece == espece }
-                }
-
-                filtered
-            }
-
     init {
-        // Charger les références au démarrage
         loadAllReferences()
     }
 
     /** Charge toutes les références depuis le repository */
     fun loadAllReferences() {
-        scope.launch {
+        viewModelScope.launch {
+            _loading.value = true
             try {
-                _loading.value = true
-                _error.value = ""
-
-                val references = repository.getAll()
-                references.forEach { ref ->
-                }
-                _allReferences.value = references
+                _allReferences.value = repository.getAll()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _error.value =
-                        translate(LocalizationKeys.Reference.VM_LOAD_ALL_ERROR_FORMAT, e.message ?: translate(LocalizationKeys.General.UNKNOWN_ERROR))
+                signaler(LocalizationKeys.Reference.VM_LOAD_ALL_ERROR_FORMAT, e)
             } finally {
                 _loading.value = false
             }
         }
     }
 
-    /** Crée une nouvelle référence */
-    suspend fun createReference(
-            nom: String,
-            description: String,
-            espece: Espece,
-            stadePhysio: StadePhysio,
-            nomEnergie: String,
-            maladie: Boolean = false,
-            nomMaladie: String = ""
-    ): ReferenceEv {
-        _loading.value = true
-
-        try {
-            val newReference = ReferenceEv()
-            newReference.nom = nom
-            newReference.description = description
-            newReference.espece = espece
-            newReference.stadePhysio = stadePhysio
-            newReference.nomEnergie = nomEnergie
-            newReference.maladie = maladie
-            newReference.nomMaladie = nomMaladie
-
-            repository.create(newReference)
-            loadAllReferences() // Recharger la liste
-
-            return newReference
-        } catch (e: Exception) {
-            e.rethrowIfCancellation()
-            _error.value =
-                    "Erreur lors de la création de la référence: ${e.message ?: "Erreur inconnue"}"
-            throw e
-        } finally {
-            _loading.value = false
-        }
-    }
-
-    /** Met à jour une référence existante */
-    suspend fun updateReference(reference: ReferenceEv) {
-        _loading.value = true
-
-        try {
-
-            repository.update(reference)
-            loadAllReferences() // Recharger la liste
-        } catch (e: Exception) {
-            e.rethrowIfCancellation()
-            _error.value =
-                    "Erreur lors de la mise à jour de la référence: ${e.message ?: "Erreur inconnue"}"
-            throw e
-        } finally {
-            _loading.value = false
-        }
-    }
-
-    /** Supprime une référence */
+    /** Supprime une référence ; un échec est montré à l'utilisateur. */
     suspend fun deleteReference(referenceId: String) {
         _loading.value = true
-
         try {
             repository.delete(referenceId)
-            loadAllReferences() // Recharger la liste
+            loadAllReferences()
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            _error.value =
-                    "Erreur lors de la suppression de la référence: ${e.message ?: "Erreur inconnue"}"
-            throw e
+            signaler("reference.vm.deleteErrorFormat", e)
         } finally {
             _loading.value = false
+        }
+    }
+
+    /** Un refus du serveur (version web) est déjà montré par l'enregistrement en ligne. */
+    private fun signaler(cle: String, e: Exception) {
+        AppLog.w("ReferenceEvViewModel", e.message ?: "Erreur", e)
+        if (e !is SyncException) {
+            UserErrors.report(translate(cle, e.message ?: translate(LocalizationKeys.General.UNKNOWN_ERROR)))
         }
     }
 
@@ -232,7 +73,7 @@ class ReferenceEvViewModel(
 
             val duplicated = ReferenceEv(
                 uuid = newUuid,
-                nom = source.nom + " (Copie)",
+                nom = source.nom + translate("general.copySuffix"),
                 description = source.description,
                 maladie = source.maladie,
                 nomMaladie = source.nomMaladie,
@@ -244,30 +85,16 @@ class ReferenceEvViewModel(
 
 
             // Référencer les équations associées (pas de duplication)
-            duplicated.equationBW = source.equationBW?.let {
-                it
-            }
-            duplicated.equationBEE = source.equationBEE?.let {
-                it
-            }
-            duplicated.equationDEcom = source.equationDEcom?.let {
-                it
-            }
-            duplicated.equationDEraw = source.equationDEraw?.let {
-                it
-            }
-            duplicated.equationME = source.equationME?.let {
-                it
-            }
+            duplicated.equationBW = source.equationBW
+            duplicated.equationBEE = source.equationBEE
+            duplicated.equationDEcom = source.equationDEcom
+            duplicated.equationDEraw = source.equationDEraw
+            duplicated.equationME = source.equationME
 
             // Référencer les équations nutritionnelles (pas de duplication)
             duplicated.equationsNut = source.equationsNut.toMutableList()
 
             // Référencer les nutriments avec leurs références bibliographiques existantes
-            val minCount = source.getRefMapMin().size
-            val maxCount = source.getRefMapMax().size
-            val ominCount = source.getRefMapOMin().size
-            val omaxCount = source.getRefMapOMax().size
 
             // MIN
             source.getRefMapMin().forEach { (nutrient, nutRef) ->
@@ -315,11 +142,6 @@ class ReferenceEvViewModel(
             }
 
             // Référencer les coefficients modificateurs (pas de duplication)
-            val k1Count = source.modk1.size
-            val k2Count = source.modk2.size
-            val k3Count = source.modk3.size
-            val k4Count = source.modk4.size
-            val k5Count = source.modk5.size
 
             duplicated.modk1.clear()
             duplicated.modk1.addAll(source.modk1) // Référence directe
@@ -339,299 +161,13 @@ class ReferenceEvViewModel(
             duplicated.nomk4 = source.nomk4
             duplicated.nomk5 = source.nomk5
 
-            val saveResult = repository.create(duplicated)
-
-            if (saveResult) {
-                loadAllReferences()
-                _operationMessage.value = "Référence dupliquée avec succès"
-            } else {
-                _operationMessage.value = "Erreur lors de la sauvegarde de la référence dupliquée"
-            }
+            if (repository.create(duplicated)) loadAllReferences()
+            else UserErrors.report(translate("reference.vm.duplicateError"))
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            _error.value = "Erreur lors de la duplication: ${e.message ?: "Erreur inconnue"}"
+            signaler("reference.vm.duplicateErrorFormat", e)
         } finally {
             _loading.value = false
         }
-    }
-
-    // Méthode cloneEquation supprimée - on référence directement les équations existantes
-
-    // Méthode cloneBiblioRef supprimée - on référence directement les bibliographies existantes
-
-    // Méthode cloneCoefP supprimée - on référence directement les coefficients existants
-
-    // Initialiser pour l'édition
-    fun initForEdit() {
-        _currentReferenceEv.value = ReferenceEv()
-        _nom.value = ""
-        _description.value = ""
-        _nomEnergie.value = ""
-        _espece.value = Espece.CHIEN
-        _stadePhysio.value = StadePhysio.ADULTE
-        _isMaladie.value = false
-        _nomMaladie.value = ""
-
-        validateForm()
-    }
-
-    // Charger une référence existante par son ID
-    fun loadReferenceEvById(referenceEvId: String) {
-        _actionInProgress.value = true
-
-        scope.launch {
-            try {
-                val referenceEv = repository.getById(referenceEvId)
-
-                // Récupération des équations associées
-                // L'appel suivant semble ne pas exister, commentons-le pour l'instant
-                // val associatedEquations = repository.getEquationsForReference(referenceEvId)
-                // 
-                // associatedEquations.forEach { equation ->
-                //     
-                // }
-
-                // Mise à jour des états si la référence est trouvée
-                referenceEv?.let { ref ->
-                    // D'abord, copions les attributs de base de la référence
-                    _currentReferenceEv.value =
-                            _currentReferenceEv.value.copy(
-                                    uuid = ref.uuid,
-                                    nom = ref.nom,
-                                    description = ref.description,
-                                    espece = ref.espece,
-                                    stadePhysio = ref.stadePhysio,
-                                    maladie = ref.maladie,
-                                    nomMaladie = ref.nomMaladie,
-                                    nomEnergie = ref.nomEnergie,
-                                    consistent = ref.consistent
-                            )
-
-                    // Maintenant, assignons chaque équation séparément
-                    val updatedReference = _currentReferenceEv.value
-                    updatedReference.equationBW = ref.equationBW
-                    updatedReference.equationBEE = ref.equationBEE
-                    updatedReference.equationDEcom = ref.equationDEcom
-                    updatedReference.equationDEraw = ref.equationDEraw
-                    updatedReference.equationsNut = ref.equationsNut
-                    _currentReferenceEv.value = updatedReference
-
-                    // Mettons à jour les autres états
-                    _nom.value = ref.nom
-                    _description.value = ref.description
-                    _nomEnergie.value = ref.nomEnergie
-                    _espece.value = ref.espece
-                    _stadePhysio.value = ref.stadePhysio
-                    _isMaladie.value = ref.maladie
-                    _nomMaladie.value = ref.nomMaladie
-
-                    _operationMessage.value = "Référence chargée avec succès"
-                }
-                        ?: run {
-                            _operationMessage.value =
-                                    "Référence non trouvée avec l'ID: $referenceEvId"
-                        }
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                _error.value = "Erreur lors du chargement de la référence: ${e.message}"
-                _operationMessage.value = "Erreur lors du chargement de la référence: ${e.message}"
-            } finally {
-                _actionInProgress.value = false
-            }
-        }
-    }
-
-    fun updateDescription(value: String) {
-        _description.value = value
-        validateForm()
-    }
-
-    // Valider le formulaire
-    private fun validateForm() {
-        _isValid.value =
-                _nom.value.isNotBlank() &&
-                        (!_isMaladie.value || (_isMaladie.value && _nomMaladie.value.isNotBlank()))
-    }
-
-    // Sauvegarder la référence
-    suspend fun saveReferenceEv() {
-        _actionInProgress.value = true
-        try {
-            val referenceEv = ReferenceEv()
-            referenceEv.nom = _nom.value
-            referenceEv.description = _description.value
-            referenceEv.nomEnergie = _nomEnergie.value
-            referenceEv.espece = _espece.value
-            referenceEv.stadePhysio = _stadePhysio.value
-            referenceEv.maladie = _isMaladie.value
-            referenceEv.nomMaladie = if (_isMaladie.value) _nomMaladie.value else ""
-
-            if (_currentReferenceEv.value.uuid.isBlank()) {
-                // Création
-                val newReference =
-                        createReference(
-                                nom = referenceEv.nom,
-                                description = referenceEv.description,
-                                espece = referenceEv.espece,
-                                stadePhysio = referenceEv.stadePhysio,
-                                nomEnergie = referenceEv.nomEnergie,
-                                maladie = referenceEv.maladie,
-                                nomMaladie = referenceEv.nomMaladie
-                        )
-                _currentReferenceEv.value = newReference
-            } else {
-                // Mise à jour - préserver toutes les données existantes
-                val currentRef = _currentReferenceEv.value
-
-                val updatedReference = currentRef.copy(
-                        nom = referenceEv.nom,
-                        description = referenceEv.description,
-                        espece = referenceEv.espece,
-                        stadePhysio = referenceEv.stadePhysio,
-                        nomEnergie = referenceEv.nomEnergie,
-                        maladie = referenceEv.maladie,
-                        nomMaladie = referenceEv.nomMaladie
-                        // Tous les autres champs (équations, coefficients, nutriments) sont préservés
-                )
-
-
-
-                updateReference(updatedReference)
-            }
-
-            _operationMessage.value = "Référence sauvegardée avec succès"
-        } catch (e: Exception) {
-            e.rethrowIfCancellation()
-            _operationMessage.value = "Erreur lors de la sauvegarde: ${e.message}"
-            throw e
-        } finally {
-            _actionInProgress.value = false
-        }
-    }
-
-    // Effacer le message d'opération
-    fun clearOperationMessage() {
-        _operationMessage.value = ""
-    }
-
-    /** Met à jour une équation spécifique pour la référence en cours */
-    fun updateReferenceEquation(type: String, equationId: String?) {
-        val currentRef = _currentReferenceEv.value
-
-        scope.launch {
-            _actionInProgress.value = true
-            try {
-                // Clone de la référence actuelle pour modification
-                val updatedReference = currentRef.deepCopy()
-
-                // Rechercher l'équation correspondante dans la liste disponible
-                val selectedEquation =
-                        if (equationId != null) {
-                            _availableEquations.value.find { it.uuid == equationId }
-                        } else {
-                            null
-                        }
-
-                // Mise à jour de l'équation selon son type
-                when (type) {
-                    "BW" -> updatedReference.equationBW = selectedEquation ?: Equation()
-                    "BEE" -> updatedReference.equationBEE = selectedEquation ?: Equation()
-                    "DEcom" -> updatedReference.equationDEcom = selectedEquation ?: Equation()
-                    "DEraw" -> updatedReference.equationDEraw = selectedEquation ?: Equation()
-                }
-
-                // Mise à jour dans la base de données
-                val result = repository.update(updatedReference)
-                if (result) {
-                    // Mise à jour réussie, mise à jour de l'état
-                    _currentReferenceEv.value = updatedReference
-                    _operationMessage.value = "Équation mise à jour avec succès"
-                } else {
-                    _operationMessage.value = "Erreur lors de la mise à jour de l'équation"
-                }
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                _operationMessage.value = "Erreur: ${e.message}"
-                AppLog.e("ReferenceEvViewModel", e.message ?: "Erreur", e)
-            } finally {
-                _actionInProgress.value = false
-            }
-        }
-    }
-
-    /** Associe ou dissocie une équation nutritionnelle à la référence en cours */
-    fun toggleNutritionEquation(equation: Equation) {
-        val currentRef = _currentReferenceEv.value
-
-        // Afficher les équations actuellement associées
-        currentRef.equationsNut.forEach { equationItem -> }
-
-        scope.launch {
-            _actionInProgress.value = true
-            try {
-                // Vérifier si l'équation est déjà associée
-                val isAlreadyAssociated = currentRef.equationsNut.any { it.uuid == equation.uuid }
-
-                // Clone de la référence actuelle pour modification
-                val updatedReference = currentRef.deepCopy()
-
-                // Mise à jour de la liste des équations nutritionnelles
-                if (isAlreadyAssociated) {
-                    // Dissocier l'équation
-                    updatedReference.equationsNut =
-                            updatedReference.equationsNut.filter {
-                                it.uuid != equation.uuid
-                            }.toMutableList()
-                } else {
-                    // Associer l'équation (créer une nouvelle liste pour éviter des problèmes de
-                    // référence)
-                    val newList = updatedReference.equationsNut.toMutableList()
-                    newList.add(equation)
-                    updatedReference.equationsNut = newList
-                }
-
-                // Mise à jour dans la base de données
-                val result = repository.update(updatedReference)
-                if (result) {
-                    // Mise à jour réussie, mise à jour de l'état
-                    _currentReferenceEv.value = updatedReference
-                    val action = if (isAlreadyAssociated) "dissociée" else "associée"
-                    _operationMessage.value = "Équation $action avec succès"
-                } else {
-                    _operationMessage.value =
-                            "Erreur lors de la modification des équations nutritionnelles"
-                }
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                _operationMessage.value = "Erreur: ${e.message}"
-                AppLog.e("ReferenceEvViewModel", e.message ?: "Erreur", e)
-            } finally {
-                _actionInProgress.value = false
-            }
-        }
-    }
-
-    fun loadEquations() {
-        _loadingEquations.value = true
-
-        scope.launch {
-            try {
-                val equations = equationRepository?.getAllEquations() ?: emptyList()
-                _availableEquations.value = equations
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                AppLog.e("ReferenceEvViewModel", e.message ?: "Erreur", e)
-                _operationMessage.value = "Erreur lors du chargement des équations: ${e.message}"
-                _availableEquations.value = emptyList()
-            } finally {
-                _loadingEquations.value = false
-            }
-        }
-    }
-
-    // Appelé par le ViewModelStore quand l'écran est quitté (rememberViewModel)
-
-    override fun onCleared() {
-        scope.cancel()
     }
 }

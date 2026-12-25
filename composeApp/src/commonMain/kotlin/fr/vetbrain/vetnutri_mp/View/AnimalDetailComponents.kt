@@ -305,37 +305,6 @@ fun ConsultationCard(
 }
 
 /**
- * Composant réutilisable pour afficher une carte générique avec un titre et un contenu
- *
- * @param title Le titre de la carte
- * @param content Le contenu de la carte
- * @param modifier Modificateur optionnel pour personnaliser l'apparence
- */
-@Composable
-fun ContentCard(title: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-        Card(
-                modifier = modifier,
-                elevation = AppSizes.cardElevationNormal,
-                backgroundColor = MaterialTheme.colors.surface
-        ) {
-                Column(
-                        modifier = Modifier.fillMaxSize().padding(AppSizes.paddingMedium),
-                        verticalArrangement = Arrangement.spacedBy(AppSizes.paddingSmall)
-                ) {
-                        Text(
-                                text = title,
-                                style = MaterialTheme.typography.h6,
-                                color = VetNutriColors.Primary
-                        )
-
-                        Divider(color = MaterialTheme.colors.onSurface.copy(alpha = 0.12f))
-
-                        content()
-                }
-        }
-}
-
-/**
  * Composant réutilisable pour afficher un message d'information centré
  *
  * @param message Le message à afficher

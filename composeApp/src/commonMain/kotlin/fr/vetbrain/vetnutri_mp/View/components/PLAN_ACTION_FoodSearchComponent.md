@@ -7,7 +7,6 @@ Remplacer les systèmes de recherche d'aliments existants par le composant parta
 
 ### ✅ Composant créé
 - `FoodSearchComponent.kt` - Composant principal avec 3 layouts
-- `FoodSearchComponentExample.kt` - Exemple d'utilisation
 - `README_FoodSearchComponent.md` - Documentation complète
 
 ### 🔄 Vues à migrer

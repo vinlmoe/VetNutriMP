@@ -84,6 +84,24 @@ fun setAsideDatabaseFiles(dbPath: String, tag: String): List<String> {
     return failures
 }
 
+/** Fichier dont la présence demande de mettre la base de côté à la prochaine ouverture. */
+private fun demandeDeMiseDeCote(dbPath: String) = "$dbPath.reset-demande".toPath()
+
+/**
+ * Android et iOS : l'application ne peut pas se relancer elle-même et la base est encore ouverte ;
+ * elle sera mise de côté à la prochaine ouverture ([appliquerMiseDeCoteDemandee]).
+ */
+fun demanderMiseDeCote(dbPath: String) {
+    FileSystem.SYSTEM.write(demandeDeMiseDeCote(dbPath)) { writeUtf8("reset") }
+}
+
+/** Met la base de côté si [demanderMiseDeCote] l'a demandé ; la demande ne vaut qu'une fois. */
+fun appliquerMiseDeCoteDemandee(dbPath: String) {
+    val demande = demandeDeMiseDeCote(dbPath)
+    if (!FileSystem.SYSTEM.exists(demande)) return
+    if (setAsideDatabaseFiles(dbPath, "reset").isEmpty()) FileSystem.SYSTEM.delete(demande)
+}
+
 /**
  * Nombre d'animaux d'un fichier de base existant, lu directement en SQLite (avant Room).
  *

@@ -1,6 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Localization
 
 import fr.vetbrain.vetnutri_mp.Data.Labelable
+import fr.vetbrain.vetnutri_mp.Enumer.TypeExpressionBesoin
 
 /**
  * Utilitaires de localisation pour les enums implémentant [Labelable]. Les clés utilisées suivent
@@ -10,6 +11,8 @@ import fr.vetbrain.vetnutri_mp.Data.Labelable
  * trouvée
  */
 fun Labelable.translateEnum(): String {
+    // Même libellé que l'unité dont il est tiré
+    if (this is TypeExpressionBesoin) return unitReqEnum.translateEnum()
     val className: String = this::class.simpleName ?: "Enum"
     val keyFromLabel: String = buildEnumKey(className, this.label)
     val translatedFromLabel: String = LocalizationManager.translate(keyFromLabel)
@@ -122,3 +125,7 @@ private fun computeNutrientHeuristicKey(className: String, rawLabel: String): St
 
 /** Deux-points après une étiquette : espace avant en français (« Espèce : Chien »), pas en anglais. */
 fun deuxPoints(): String = if (LocalizationManager.currentLocale == "fr") " :" else ":"
+
+/** « 40 % » en français, « 40% » ailleurs. */
+fun pourcent(nombre: String): String = if (LocalizationManager.currentLocale == "fr") "$nombre %" else "$nombre%"
+fun pourcent(nombre: Int): String = pourcent(nombre.toString())

@@ -9,7 +9,6 @@ import fr.vetbrain.vetnutri_mp.Data.Labelable
 enum class TypeExpressionBesoin(
         val unitReqEnum: UnitReqEnum,
         val id: Int = unitReqEnum.id,
-        val displayName: String = unitReqEnum.label,
         override val label: String = unitReqEnum.label
 ) : Labelable {
     PAR_KG(UnitReqEnum.PERKG),
@@ -28,15 +27,6 @@ enum class TypeExpressionBesoin(
          */
         fun getById(id: Int): TypeExpressionBesoin {
             return values().find { it.id == id } ?: DEFAULT
-        }
-
-        /**
-         * Obtient le TypeExpressionBesoin correspondant à un displayName
-         * @param displayName Le nom d'affichage
-         * @return Le TypeExpressionBesoin correspondant ou DEFAULT
-         */
-        fun getByDisplayName(displayName: String): TypeExpressionBesoin {
-            return values().find { it.displayName == displayName } ?: DEFAULT
         }
 
         /**

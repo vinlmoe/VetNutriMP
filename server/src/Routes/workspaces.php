@@ -81,7 +81,7 @@ return static function (Router $r): void {
         if ($app->config()->bool('workspaces.require_validation', true) && !$user->isAdmin()) {
             throw ApiException::forbidden(
                 'workspace_validation_required',
-                'La création d\'un cabinet ou d\'une école passe par une demande validée par un administrateur.'
+                'La création d\'une clinique ou d\'une école passe par une demande validée par un administrateur.'
             );
         }
         $espace = $app->workspaces()->create($user->id, $type, $nom, $corps);

@@ -8,6 +8,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fr.vetbrain.vetnutri_mp.Localization.pourcent
 import fr.vetbrain.vetnutri_mp.Data.ResultatFabrication
 import fr.vetbrain.vetnutri_mp.ExcelPlatform.isCsvFileOperationsSupported
 import fr.vetbrain.vetnutri_mp.ExcelPlatform.saveCsvFileForExport
@@ -37,7 +38,7 @@ internal fun ChampsFiche(o: OptionsFiche, r: ResultatFabrication, avecPublicatio
     if (partielles.isNotEmpty()) {
         CaseFiche(o.avecPartielles, translate("fabrication.garderPartielles", partielles.size.toString())) { o.avecPartielles = it }
         Text(
-                partielles.sortedByDescending { it.partInconnue }.joinToString { "${nomNutriment(it.nutriment.label)} (${nombreSignificatif(it.partInconnue)} %)" },
+                partielles.sortedByDescending { it.partInconnue }.joinToString { "${nomNutriment(it.nutriment.label)} (${pourcent(nombreSignificatif(it.partInconnue))})" },
                 fontSize = 11.sp, color = couleurDiscrete()
         )
     }

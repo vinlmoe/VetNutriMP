@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.EnLigne
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import kotlin.js.Promise
 import kotlinx.coroutines.await
 
@@ -89,7 +90,7 @@ class InstantaneNavigateur private constructor() : SourceInstantane {
         suspend fun charger(): SourceInstantane {
             // Dit au catalogue de ne pas redemander à chaque lecture une base partagée qui n'existe pas
             if (telechargerInstantaneJs().await<JsAny?>() != null) {
-                throw fr.vetbrain.vetnutri_mp.Sync.ApiException(404, "catalog_not_published", "Aucune base partagée publiée.")
+                throw fr.vetbrain.vetnutri_mp.Sync.ApiException(404, "catalog_not_published", translate("web.basePartageeAbsente"))
             }
             return InstantaneNavigateur()
         }

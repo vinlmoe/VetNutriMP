@@ -23,9 +23,9 @@ import androidx.compose.ui.window.Dialog
 import fr.vetbrain.vetnutri_mp.Enumer.*
 import fr.vetbrain.vetnutri_mp.Repository.ExportImportRepository
 import fr.vetbrain.vetnutri_mp.Theme.AppSizes
-import fr.vetbrain.vetnutri_mp.Theme.EchelleInterface
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.Components.IconButtonWithTooltip
+import fr.vetbrain.vetnutri_mp.Components.JournalImport
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
 import fr.vetbrain.vetnutri_mp.Data.Equation
@@ -49,74 +49,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.Settings
 import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 
 // Import délégué via SettingsViewModel.importApiFromFileUI()
 
 internal data class FilterOption<T>(val label: String, val value: T?)
-
-/**
- * Dialogue simple pour les paramètres d'affichage
- * @param viewModel Le ViewModel des paramètres
- * @param onDismiss Callback appelé lorsque l'utilisateur ferme le dialogue
- */
-@Composable
-fun SettingsDialog(
-        viewModel: SettingsViewModel,
-        onDismiss: () -> Unit,
-        onBackupClick: () -> Unit = {}
-) {
-        val uiScale = EchelleInterface.valeur
-
-        AlertDialog(
-                onDismissRequest = onDismiss,
-                title = { Text(translate(Settings.DISPLAY_SETTINGS), style = MaterialTheme.typography.h6) },
-                text = {
-                        Column(
-                                modifier = Modifier.padding(AppSizes.paddingMedium),
-                                verticalArrangement = Arrangement.spacedBy(AppSizes.paddingMedium)
-                        ) {
-                                Text(
-                                        translate(Settings.UI_SCALE),
-                                        style = MaterialTheme.typography.subtitle1
-                                )
-
-                                Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                        Button(
-                                                onClick = { viewModel.decrementUiScale() },
-                                                enabled = uiScale > EchelleInterface.MIN,
-                                                modifier = Modifier.size(AppSizes.buttonHeight)
-                                        ) { Text("-") }
-
-                                        Text(
-                                                "${(uiScale * 100).roundToInt()}%",
-                                                style = MaterialTheme.typography.body1
-                                        )
-
-                                        Button(
-                                                onClick = { viewModel.incrementUiScale() },
-                                                enabled = uiScale < EchelleInterface.MAX,
-                                                modifier = Modifier.size(AppSizes.buttonHeight)
-                                        ) { Text("+") }
-                                }
-                        }
-                },
-                confirmButton = {
-                        Button(
-                                onClick = onDismiss,
-                                colors =
-                                        ButtonDefaults.buttonColors(
-                                                backgroundColor = VetNutriColors.Primary,
-                                                contentColor = Color.White
-                                        )
-                        ) { Text(translate(Settings.CLOSE)) }
-                },
-                backgroundColor = MaterialTheme.colors.surface
-        )
-}
 
 /**
  * Écran des paramètres.
@@ -161,13 +98,7 @@ fun SettingsView(
         // Afficher le dialogue d'alerte quand l'importation est terminée
         LaunchedEffect(nutritionalRequirementMessage) {
                 nutritionalRequirementMessage?.let { message ->
-                        // Afficher le dialogue si le message n'est pas vide et ne contient pas
-                        // l'indicateur de progression
-                        if (message.isNotEmpty() &&
-                                        !message.contains("🔄") &&
-                                        !message.contains("Sélection du fichier") &&
-                                        (message.startsWith("✅") || message.startsWith("❌"))
-                        ) {
+                        if (message.startsWith("✅") || message.startsWith("❌")) {
                                 importDialogMessage = message
                                 showImportDialog = true
                         }
@@ -420,7 +351,7 @@ fun SettingsView(
                                                                 )
                                                                 Spacer(modifier = Modifier.height(6.dp))
                                                                 Text(
-                                                                        "Sélection avancée : animaux ${selectedAnimalIds.size}, aliments ${selectedFoodIds.size}, recettes ${selectedRecipeIds.size}, équations ${selectedEquationIds.size}, références ${selectedReferenceIds.size}, conseils ${selectedConseilIds.size}",
+                                                                        translate("exportApi.resumeSelection", "${selectedAnimalIds.size}", "${selectedFoodIds.size}", "${selectedRecipeIds.size}", "${selectedEquationIds.size}", "${selectedReferenceIds.size}", "${selectedConseilIds.size}"),
                                                                         style = MaterialTheme.typography.body2,
                                                                         color = Color.Gray
                                                                 )
@@ -433,8 +364,8 @@ fun SettingsView(
                                                                 ) {
                                                                         Text(
                                                                                 if (showAdvancedSelection)
-                                                                                        "Masquer la sélection avancée"
-                                                                                else "Afficher la sélection avancée"
+                                                                                        translate("exportApi.masquerSelection")
+                                                                                else translate("exportApi.afficherSelection")
                                                                         )
                                                                 }
                                                         }
@@ -457,7 +388,7 @@ fun SettingsView(
                                                                                 } catch (e: Exception) {
                                                                                         e.rethrowIfCancellation()
                                                                                         selectionLoadError =
-                                                                                                "Erreur chargement animaux : ${e.message}"
+                                                                                                translate("exportApi.erreurAnimaux", e.messageLisible())
                                                                                 } finally {
                                                                                         isLoadingAnimals = false
                                                                                 }
@@ -485,7 +416,7 @@ fun SettingsView(
                                                                                 } catch (e: Exception) {
                                                                                         e.rethrowIfCancellation()
                                                                                         selectionLoadError =
-                                                                                                "Erreur chargement aliments : ${e.message}"
+                                                                                                translate("exportApi.erreurAliments", e.messageLisible())
                                                                                 } finally {
                                                                                         isLoadingFoods = false
                                                                                 }
@@ -513,7 +444,7 @@ fun SettingsView(
                                                                                 } catch (e: Exception) {
                                                                                         e.rethrowIfCancellation()
                                                                                         selectionLoadError =
-                                                                                                "Erreur chargement recettes : ${e.message}"
+                                                                                                translate("exportApi.erreurRecettes", e.messageLisible())
                                                                                 } finally {
                                                                                         isLoadingRecipes = false
                                                                                 }
@@ -537,7 +468,7 @@ fun SettingsView(
                                                                                 } catch (e: Exception) {
                                                                                         e.rethrowIfCancellation()
                                                                                         selectionLoadError =
-                                                                                                "Erreur chargement equations : ${e.message}"
+                                                                                                translate("exportApi.erreurEquations", e.messageLisible())
                                                                                 } finally {
                                                                                         isLoadingEquations = false
                                                                                 }
@@ -561,7 +492,7 @@ fun SettingsView(
                                                                                 } catch (e: Exception) {
                                                                                         e.rethrowIfCancellation()
                                                                                         selectionLoadError =
-                                                                                                "Erreur chargement references : ${e.message}"
+                                                                                                translate("exportApi.erreurReferentiels", e.messageLisible())
                                                                                 } finally {
                                                                                         isLoadingReferences = false
                                                                                 }
@@ -585,7 +516,7 @@ fun SettingsView(
                                                                                 } catch (e: Exception) {
                                                                                         e.rethrowIfCancellation()
                                                                                         selectionLoadError =
-                                                                                                "Erreur chargement conseils : ${e.message}"
+                                                                                                translate("exportApi.erreurConseils", e.messageLisible())
                                                                                 } finally {
                                                                                         isLoadingConseils = false
                                                                                 }
@@ -867,7 +798,7 @@ fun SettingsView(
                                                                         } catch (e: Exception) {
                                                                                 e.rethrowIfCancellation()
                                                                                 fr.vetbrain.vetnutri_mp.Utils.UserErrors.report(
-                                                                                        "Export impossible : ${e.message ?: "erreur de lecture des données"}", e
+                                                                                        translate("exportApi.impossible", e.messageLisible()), e
                                                                                 )
                                                                         }
                                                                 }
@@ -938,40 +869,7 @@ fun SettingsView(
                                                                                                 apiProgress
                                                                                                         .toFloat()
                                                                                 )
-                                                                                Box(
-                                                                                        modifier =
-                                                                                                Modifier.fillMaxWidth()
-                                                                                                        .height(
-                                                                                                                120.dp
-                                                                                                        )
-                                                                                                        .background(
-                                                                                                                Color(
-                                                                                                                        0xFFF5F5F5
-                                                                                                                )
-                                                                                                        )
-                                                                                ) {
-                                                                                        // Affichage
-                                                                                        // simple
-                                                                                        // des logs
-                                                                                        // (limités)
-                                                                                        Column(
-                                                                                                modifier =
-                                                                                                        Modifier.padding(
-                                                                                                                8.dp
-                                                                                                        )
-                                                                                        ) {
-                                                                                                apiLogs.takeLast(
-                                                                                                                10
-                                                                                                        )
-                                                                                                        .forEach {
-                                                                                                                line
-                                                                                                                ->
-                                                                                                                Text(
-                                                                                                                        line
-                                                                                                                )
-                                                                                                        }
-                                                                                        }
-                                                                                }
+                                                                                JournalImport(apiLogs)
                                                                         }
                                                                 },
                                                                 confirmButton = {}
@@ -1003,28 +901,28 @@ fun SettingsView(
                                                                                 is SettingsViewModel.ImportResult.Success -> {
                                                                                         Column {
                                                                                                 Text(
-                                                                                                        "Total pris en compte : ${r.count}"
+                                                                                                        translate("commun.nbTotal", "${r.count}")
                                                                                                 )
                                                                                                 Text(
-                                                                                                        "Importés : ${r.importedCount}"
+                                                                                                        translate("commun.nbImportes", "${r.importedCount}")
                                                                                                 )
                                                                                                 if (r.updatedCount >
                                                                                                                 0
                                                                                                 )
                                                                                                         Text(
-                                                                                                                "Mises à jour : ${r.updatedCount}"
+                                                                                                                translate("commun.nbMisesAJour", "${r.updatedCount}")
                                                                                                         )
                                                                                                 if (r.deletedCount >
                                                                                                                 0
                                                                                                 )
                                                                                                         Text(
-                                                                                                                "Supprimés : ${r.deletedCount}"
+                                                                                                                translate("commun.nbSupprimes", "${r.deletedCount}")
                                                                                                         )
                                                                                                 if (r.errorCount >
                                                                                                                 0
                                                                                                 )
                                                                                                         Text(
-                                                                                                                "Erreurs : ${r.errorCount}",
+                                                                                                                translate("commun.nbErreurs", "${r.errorCount}"),
                                                                                                                 color =
                                                                                                                         MaterialTheme
                                                                                                                                 .colors
@@ -1034,18 +932,19 @@ fun SettingsView(
                                                                                                                 0
                                                                                                 )
                                                                                                         Text(
-                                                                                                                "Conseils : ${r.conseils}"
+                                                                                                                translate("commun.nbConseils", "${r.conseils}")
                                                                                                         )
                                                                                         }
                                                                                 }
-                                                                                is SettingsViewModel.ImportResult.Error -> {
+                                                                                is SettingsViewModel.ImportResult.Error -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                                                                         Text(
-                                                                                                "Erreur : ${r.message}",
+                                                                                                translate("commun.erreurDetail", "${r.message}"),
                                                                                                 color =
                                                                                                         MaterialTheme
                                                                                                                 .colors
                                                                                                                 .error
                                                                                         )
+                                                                                        JournalImport(apiLogs, erreursSeulement = true)
                                                                                 }
                                                                                 null ->
                                                                                         Text(
@@ -1356,12 +1255,12 @@ fun SettingsView(
 }
 
 /** Sections disponibles dans les paramètres */
-enum class SettingsSection(val title: String) {
-        INTERFACE("Interface"),
-        PREFERENCES("Préférences"),
-        IMPORTATION("Importation"),
-        EXCEL("Import/Export Excel"),
-        RECIPES("Recettes"),
-        ADMINISTRATION("Administration"),
-        SYNCHRONISATION("Compte et synchronisation")
+enum class SettingsSection {
+        INTERFACE,
+        PREFERENCES,
+        IMPORTATION,
+        EXCEL,
+        RECIPES,
+        ADMINISTRATION,
+        SYNCHRONISATION
 }

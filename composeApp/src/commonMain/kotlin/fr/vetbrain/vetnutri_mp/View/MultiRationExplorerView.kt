@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import fr.vetbrain.vetnutri_mp.Localization.pourcent
 import fr.vetbrain.vetnutri_mp.Components.AdaptiveTabRow
 import fr.vetbrain.vetnutri_mp.Components.DropdownField
 import fr.vetbrain.vetnutri_mp.Components.FlowRow
@@ -482,7 +483,7 @@ internal fun EditeurAnimaux(
                 )
                 Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                     Text(ref.nom, fontSize = 13.sp)
-                    Text(ref.stadePhysio.label, fontSize = 11.sp, color = couleurDiscrete())
+                    Text(ref.stadePhysio.translateEnum(), fontSize = 11.sp, color = couleurDiscrete())
                 }
             }
         }
@@ -1125,7 +1126,7 @@ private fun BarreProgressionCalcul(enCours: MultiRationViewModel.Progression, on
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
                 translate("multiration.progression", formaterEntier(enCours.faits.toLong()), formaterEntier(enCours.total.toLong())) +
-                        " · ${(part * 100).toInt()} %",
+                        " · " + pourcent((part * 100).toInt()),
                 fontSize = 12.sp,
                 modifier = Modifier.weight(1f)
         )
@@ -1674,7 +1675,7 @@ private fun formaterEntier(n: Long): String =
         n.toString().reversed().chunked(3).joinToString(" ").reversed()
 
 private fun pourcentage(n: Int, total: Int): String? =
-        if (total <= 0) null else "${kotlin.math.round(100.0 * n / total).toInt()} %"
+        if (total <= 0) null else pourcent(kotlin.math.round(100.0 * n / total).toInt())
 
 private fun plage(valeurs: List<Double>): String =
         when {

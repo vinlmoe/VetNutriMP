@@ -16,6 +16,7 @@ import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientMin
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
 import fr.vetbrain.vetnutri_mp.Enumer.VariableKind
+import fr.vetbrain.vetnutri_mp.Localization.translate
 
 /**
  * Évaluateur spécialisé pour les équations vétérinaires Facilite l'utilisation du parser
@@ -671,7 +672,7 @@ object EquationEvaluator {
             typeEquation: TypeEquationValidation = TypeEquationValidation.GENERALE
     ): ResultatValidation {
         if (expression.isBlank()) {
-            return ResultatValidation(false, "Expression vide")
+            return ResultatValidation(false, translate("equation.erreur.vide"))
         }
 
         // Extraire les variables utilisées
@@ -707,7 +708,7 @@ object EquationEvaluator {
         val estSyntaxeValide = ExpressionMathematique.estValide(expression, variablesTest)
 
         if (!estSyntaxeValide) {
-            return ResultatValidation(false, "Erreur de syntaxe dans l'expression")
+            return ResultatValidation(false, translate("equation.erreur.syntaxe"))
         }
 
         return ResultatValidation(true, "Expression valide", emptyList(), variablesUtilisees)

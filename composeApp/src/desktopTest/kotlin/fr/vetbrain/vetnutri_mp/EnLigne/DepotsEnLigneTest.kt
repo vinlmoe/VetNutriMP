@@ -244,7 +244,9 @@ class DepotsEnLigneTest {
         // Base partagée : lecture seule, rien ne part.
         val avant = requetesEnvoi()
         assertFailsWith<SyncException> { c.aliments.deleteFood("std-1") }
-        assertFailsWith<SyncException> { c.aliments.updateFood(complet.copy(nom = "Modifié")) }
+        // Le refus nomme la fiche (utile dans le journal d'un import de plusieurs aliments).
+        val refus = assertFailsWith<SyncException> { c.aliments.updateFood(complet.copy(nom = "Modifié")) }
+        assertTrue("Aliment standard" in refus.message.orEmpty(), refus.message)
         assertEquals(avant, requetesEnvoi())
         assertEquals("Aliment standard", c.aliments.getFoodById("std-1")!!.nom)
         UserErrors.dismiss()

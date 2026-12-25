@@ -1,7 +1,9 @@
 package fr.vetbrain.vetnutri_mp.ExcelPlatform
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
-import fr.vetbrain.vetnutri_mp.Utils.AppLog
+import fr.vetbrain.vetnutri_mp.Utils.FileUtils
+import fr.vetbrain.vetnutri_mp.Utils.UserErrors
 import java.io.File
 import java.util.concurrent.FutureTask
 import javax.swing.JFileChooser
@@ -23,17 +25,8 @@ actual suspend fun openCsvFileForImport(): String? {
             runSwingDialog {
                 val fileChooser =
                         JFileChooser().apply {
-                            dialogTitle = "Importer un fichier CSV"
-                            addChoosableFileFilter(
-                                    FileNameExtensionFilter("Fichiers CSV (*.csv)", "csv")
-                            )
-                            addChoosableFileFilter(
-                                    FileNameExtensionFilter(
-                                            "Fichiers Excel (*.xlsx, *.xls)",
-                                            "xlsx",
-                                            "xls"
-                                    )
-                            )
+                            dialogTitle = translate("fichier.importerCsv")
+                            fileFilter = FileNameExtensionFilter(translate("fichier.typeCsv"), "csv")
                         }
 
                 if (fileChooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
@@ -48,7 +41,7 @@ actual suspend fun openCsvFileForImport(): String? {
             withContext(Dispatchers.IO) { File(selectedPath).readText() }
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            AppLog.e("ExcelFileOperations", e.message ?: "Erreur", e)
+            UserErrors.report(translate("fichier.illisible"), e)
             null
         }
     } else {
@@ -56,40 +49,12 @@ actual suspend fun openCsvFileForImport(): String? {
     }
 }
 
-actual suspend fun saveCsvFileForExport(csvContent: String, defaultFileName: String): Boolean {
-    val selectedPath =
-            runSwingDialog {
-                val fileChooser =
-                        JFileChooser().apply {
-                            dialogTitle = "Exporter vers CSV"
-                            selectedFile = File(defaultFileName)
-                            fileFilter = FileNameExtensionFilter("Fichiers CSV (*.csv)", "csv")
-                        }
-
-                if (fileChooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
-                    fileChooser.selectedFile.absolutePath
-                } else {
-                    null
-                }
+actual suspend fun saveCsvFileForExport(csvContent: String, defaultFileName: String): Boolean =
+        runSwingDialog {
+            FileUtils.enregistrer(translate("fichier.exporterCsv"), defaultFileName, "csv", translate("fichier.typeCsv")) {
+                it.writeText(csvContent)
             }
-
-    return if (selectedPath != null) {
-        try {
-            withContext(Dispatchers.IO) {
-                val file = File(selectedPath)
-                val csvFile = File(file.parent, ensureCsvExtension(file.name))
-                csvFile.writeText(csvContent)
-            }
-            true
-        } catch (e: Exception) {
-            e.rethrowIfCancellation()
-            AppLog.e("ExcelFileOperations", e.message ?: "Erreur", e)
-            false
         }
-    } else {
-        false
-    }
-}
 
 actual suspend fun openCsvFileWithPreview(): String? {
     // Pour Desktop, on utilise la même fonction que l'import normal
@@ -100,9 +65,6 @@ actual fun isCsvFileOperationsSupported(): Boolean {
     return true
 }
 
-/** S'assure que le nom de fichier se termine par ".csv" (ajoute l'extension si absente). */
-internal fun ensureCsvExtension(fileName: String): String =
-    if (fileName.endsWith(".csv")) fileName else "$fileName.csv"
 
 /**
  * Exécute une opération Swing sur l'EDT sans conserver la continuation appelante dans la boucle

@@ -1,22 +1,26 @@
 package fr.vetbrain.vetnutri_mp.Utils
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
+
 /**
  * Enumération des bases de données pour les aliments. Permet de convertir les codes dataB en noms
  * lisibles de manière type-safe.
  */
-enum class DataB(val code: String, val displayName: String) {
+enum class DataB(val code: String, private val nomPropre: String? = null) {
     CIQUAL("0", "CIQUAL"),
     FCEN("1", "FCEN"),
-    PETFOOD_DIVERS("2", "PetFood Divers"),
-    GENERIQUE("4", "Générique"),
-    ALIMENT_BARF("5", "Aliment Barf"),
+    PETFOOD_DIVERS("2"),
+    GENERIQUE("4"),
+    ALIMENT_BARF("5"),
     VETFOOD_2024("VF24", "VetFood 2024"),
     VETFOOD_2026("VF2026", "VetFood 2026"),
-    CHEVAL("CHEVAL", "Cheval");
+    CHEVAL("CHEVAL");
+
+    /** Nom propre de la base, ou nom traduit. */
+    val displayName: String
+        get() = nomPropre ?: translate("donnees.base.$name")
 
     companion object {
-        private const val DEFAULT_DISPLAY_NAME = "Base de données inconnue"
-
         /**
          * Trouve l'enum DataB correspondant au code fourni
          *
@@ -36,7 +40,7 @@ enum class DataB(val code: String, val displayName: String) {
          */
         fun getDisplayName(dataBValue: String?): String {
             if (dataBValue.isNullOrBlank()) {
-                return DEFAULT_DISPLAY_NAME
+                return translate("donnees.baseInconnue")
             }
 
             return fromCode(dataBValue)?.displayName ?: dataBValue

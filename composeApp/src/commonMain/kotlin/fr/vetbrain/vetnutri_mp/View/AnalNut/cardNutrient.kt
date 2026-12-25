@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View.AnalNut
 
+import fr.vetbrain.vetnutri_mp.Localization.pourcent
 import fr.vetbrain.vetnutri_mp.Data.PreferencesApplication
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import androidx.compose.foundation.clickable
@@ -346,7 +347,7 @@ fun AnalyseNutritionnelleCard(
                         if (showDisplayModeText) {
                             finalTypeExpressionBesoin?.let { typeExpr ->
                                 Text(
-                                        text = translate(LocalizationKeys.AnalNut.DISPLAY_MODE, typeExpr.displayName),
+                                        text = translate(LocalizationKeys.AnalNut.DISPLAY_MODE, typeExpr.translateEnum()),
                                         style = MaterialTheme.typography.caption,
                                         color =
                                                 if (preferencesLoaded) VetNutriColors.Primary
@@ -1066,7 +1067,7 @@ private fun PieChartLegendItem(
         }
         
         Text(
-            text = "${TextUtils.formatDecimal(percentage, 1)}%",
+            text = pourcent(TextUtils.formatDecimal(percentage, 1)),
             style = MaterialTheme.typography.caption,
             color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f)
         )

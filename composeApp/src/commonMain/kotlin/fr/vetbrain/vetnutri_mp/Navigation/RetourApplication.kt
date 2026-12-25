@@ -18,16 +18,12 @@ internal fun AppNavController.ecranDeRetour(ecran: Screen = screen): Screen? = w
     Screen.Detail -> detailReturnScreen
     Screen.Settings -> retourParametres
     Screen.FoodEdit -> Screen.FoodList
-    Screen.BiblioRefEdit -> Screen.BiblioRefList
-    Screen.EquationEdit, Screen.ReferenceEvNutrient -> Screen.EquationList
-    Screen.ReferenceEvTabs -> Screen.ReferenceEvList
     Screen.BulkReferenceEditor, Screen.NewReferenceEvEdit, Screen.ConseilEdit -> Screen.CalculationTabs
     Screen.SpeciesPreferences, Screen.BackupRestore, Screen.LegacyMigration,
     Screen.BulkAddBiblioToFoods, Screen.AdministrationSite -> Screen.Settings
     Screen.CrossAnalysisGrading, Screen.CrossAnalysisResults -> Screen.CrossAnalysis
-    Screen.Create, Screen.FoodList, Screen.CalculationTabs, Screen.BiblioRefList, Screen.EquationList,
-    Screen.ReferenceEvList, Screen.CrossAnalysis, Screen.MultiRation, Screen.Fabrication,
-    Screen.ExamensEnLigne, Screen.CasEnvoyes, Screen.TestYellowBox -> Screen.List
+    Screen.Create, Screen.FoodList, Screen.CalculationTabs, Screen.CrossAnalysis, Screen.MultiRation,
+    Screen.Fabrication, Screen.ExamensEnLigne, Screen.CasEnvoyes -> Screen.List
 }
 
 /** Nombre de Retour entre l'écran affiché et la liste des animaux. */

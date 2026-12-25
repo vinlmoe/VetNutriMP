@@ -1,6 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Cas
 
 import fr.vetbrain.vetnutri_mp.Examens.AppelApi
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Sync.ApiException
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -281,7 +282,7 @@ class ClientCas(private val api: AppelApi) : ServiceCas {
             json.decodeFromString(lecteur, texte)
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            throw SyncException("Réponse inattendue du serveur.", e)
+            throw SyncException(translate("sync.erreur.reponse"), e)
         }
     }
 

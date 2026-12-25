@@ -49,8 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import fr.vetbrain.vetnutri_mp.Utils.rememberCopierTexte
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Cas.AncreCas
@@ -368,10 +367,19 @@ private fun SuiviDestinataires(cas: CasEnvoye) {
     }
 }
 
+/** Copie [lien] et le dit : un lien de cas n'est montré qu'une fois. */
+@Composable
+private fun BoutonCopierLien(lien: String) {
+    val copier = rememberCopierTexte()
+    var copie by remember(lien) { mutableStateOf(false) }
+    OutlinedButton(onClick = { copier(lien); copie = true }) {
+        Text(translate(if (copie) "cas.lien.copie" else "cas.lien.copier"))
+    }
+}
+
 /** Boîtes de dépôt du compte : liens permanents à donner (à ses étudiants) pour recevoir leurs cas. */
 @Composable
 private fun BoitesDeDepot(ecran: EcranCas, viewModel: CasViewModel) {
-    val pressePapiers = LocalClipboardManager.current
     var nom by remember { mutableStateOf("") }
     var aSupprimer by remember { mutableStateOf<BoiteDepot?>(null) }
     Text(translate("cas.depot.titre"), style = MaterialTheme.typography.h6)
@@ -396,7 +404,7 @@ private fun BoitesDeDepot(ecran: EcranCas, viewModel: CasViewModel) {
                 )
                 SelectionContainer { Text(lien, style = MaterialTheme.typography.body2) }
                 Row {
-                    TextButton(onClick = { pressePapiers.setText(AnnotatedString(lien)) }) { Text(translate("cas.lien.copier")) }
+                    BoutonCopierLien(lien)
                     TextButton(onClick = { aSupprimer = boite }) { Text(translate("cas.supprimer"), color = VetNutriColors.Error) }
                 }
             }
@@ -650,6 +658,16 @@ private fun BlocCommentaires(
 
 @Composable
 private fun LigneCommentaire(commentaire: CommentaireCas, viewModel: CasViewModel, occupe: Boolean, onRepondre: (() -> Unit)?) {
+    var aSupprimer by remember(commentaire.id) { mutableStateOf(false) }
+    if (aSupprimer) ConfirmDialog(
+            title = translate("cas.commentaire.supprimer.titre"),
+            // Le serveur efface aussi les réponses des autres comptes
+            message = translate(if (commentaire.parentId == null) "cas.commentaire.supprimer.confirmer" else "cas.commentaire.supprimer.reponse"),
+            confirmText = translate("cas.commentaire.supprimer"),
+            onConfirm = { aSupprimer = false; viewModel.supprimerCommentaire(commentaire) },
+            onDismiss = { aSupprimer = false },
+            isDestructive = true
+    )
     val couleur = when {
         commentaire.resolved -> Color.Gray
         commentaire.kind == NatureCommentaire.ERREUR -> VetNutriColors.Error
@@ -674,7 +692,7 @@ private fun LigneCommentaire(commentaire: CommentaireCas, viewModel: CasViewMode
             }
         }
         if (commentaire.mine) {
-            IconButton(onClick = { viewModel.supprimerCommentaire(commentaire) }, enabled = !occupe, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = { aSupprimer = true }, enabled = !occupe, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Default.Delete, contentDescription = translate("cas.commentaire.supprimer"), tint = VetNutriColors.Error, modifier = Modifier.size(18.dp))
             }
         }
@@ -731,7 +749,6 @@ fun DialogueEnvoyerCas(
         onDismiss: () -> Unit
 ) {
     val ecran by viewModel.ecran.collectAsState()
-    val pressePapiers = LocalClipboardManager.current
     var titreSaisi by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf("") }
     var anonymiserSaisi by remember { mutableStateOf<Boolean?>(null) }
@@ -816,7 +833,7 @@ fun DialogueEnvoyerCas(
             if (montrerLien) {
                 Text(translate(if (ecran.depotFait == null && ecran.adresseA.isEmpty()) "cas.envoi.fait" else "cas.envoi.fait.depot"), style = MaterialTheme.typography.body2)
                 SelectionContainer { Text(lien, style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium) }
-                OutlinedButton(onClick = { pressePapiers.setText(AnnotatedString(lien)) }) { Text(translate("cas.lien.copier")) }
+                BoutonCopierLien(lien)
                 Text(translate("cas.envoi.unique"), style = MaterialTheme.typography.caption)
             } else {
                 TextButton(onClick = { montrerLien = true }) { Text(translate("cas.lien.montrer"), style = MaterialTheme.typography.caption) }

@@ -234,35 +234,3 @@ fun CalculationTabsView(
                 }
         }
 }
-
-/**
- * Vue temporaire pour afficher les besoins nutritionnels À développer ultérieurement avec un
- * ViewModel dédié
- */
-@Composable
-fun NutrientRequirementViewTemp() {
-        Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                Text(translate("calculationTabs.featureInDevelopment"), style = MaterialTheme.typography.h5)
-
-                Text(
-                        translate("calculationTabs.featureInDevelopmentDesc"),
-                        style = MaterialTheme.typography.body1,
-                        modifier = Modifier.padding(horizontal = 32.dp, vertical = 16.dp)
-                )
-        }
-}
-
-sealed class Screen {
-        object List : Screen()
-        object Create : Screen()
-        object Detail : Screen()
-        object FoodList : Screen()
-        object FoodEdit : Screen()
-        object BiblioRefList : Screen()
-        object BiblioRefEdit : Screen()
-        object EquationList : Screen()
-        object EquationEdit : Screen()
-        object CalculationTabs : Screen()
-        object ReferenceEvList : Screen()
-        object ReferenceEvEdit : Screen()
-}

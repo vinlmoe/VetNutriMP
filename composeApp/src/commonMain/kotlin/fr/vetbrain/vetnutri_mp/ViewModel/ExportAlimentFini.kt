@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Localization.pourcent
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Data.ApiEnvelope
 import fr.vetbrain.vetnutri_mp.Data.ResultatFabrication
@@ -73,7 +74,7 @@ internal fun nomFichierAliment(nom: String): String =
 
 /** Matières premières par part décroissante du mélange de départ. */
 internal fun ingredientsFabrication(r: ResultatFabrication): String =
-        r.recette.filter { it.part > 0.0 }.sortedByDescending { it.part }.joinToString { "${it.matiere.nom} ${nombre(it.part, 2)} %" }
+        r.recette.filter { it.part > 0.0 }.sortedByDescending { it.part }.joinToString { "${it.matiere.nom} ${pourcent(nombre(it.part, 2))}" }
 
 /**
  * Fiche du produit fini. Elle dit aussi ce qui n'est pas conforme et ce qui n'est pas renseigné :
@@ -91,7 +92,7 @@ internal fun ficheAlimentFini(r: ResultatFabrication, aliment: AlimentEv): Fiche
                 nomTraduitNutriment(t.nutriment) + if (t.partielle) " *" else "",
                 nombreSignificatif(t.valeur) + " " + unite,
                 if (r.energie > 0.0) nombreSignificatif(t.valeur / r.energie * 1000.0) + " " + unite else "",
-                nombre(t.retention * 100.0, if (t.retention > 0.99) 1 else 0) + " %"
+                pourcent(nombre(t.retention * 100.0, if (t.retention > 0.99) 1 else 0))
         )
     }
     val gardees = r.teneurs.filter { it.nutriment in aliment.valMap && it.sansPerte > 0.0 }
@@ -133,7 +134,7 @@ internal fun ficheAlimentFini(r: ResultatFabrication, aliment: AlimentEv): Fiche
             lignes = r.bilan.map { b ->
                 val e = config.procede.etapes[b.etape]
                 listOf("${b.etape + 1}. ${nomEtape(e)}", nombre(e.consigne, 1) + " °C", nombre(e.dureeTotale, 1) + " min",
-                        nombre(r.profil.temperatureMax(b.etape), 1) + " °C", nombre(b.humidite, 1) + " %")
+                        nombre(r.profil.temperatureMax(b.etape), 1) + " °C", pourcent(nombre(b.humidite, 1)))
             }
     )
 

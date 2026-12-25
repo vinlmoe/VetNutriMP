@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Sync
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -111,7 +112,7 @@ class SyncManager(
         }
         val local = store.lireEtat()
         if (local.workspaceId != null && local.serverUrl != normalisee) {
-            return "Cet appareil est associé à un espace d'un autre serveur : dissociez-le d'abord."
+            return translate("sync.erreur.autreServeur")
         }
         store.modifierEtat { it.copy(serverUrl = normalisee) }
         client(normalisee)
@@ -129,11 +130,11 @@ class SyncManager(
             definirServeur(fr.vetbrain.vetnutri_mp.Compte.PagesLegales.SITE_PAR_DEFAUT)?.let { return ResultatConnexion.Erreur(it) }
         }
         val client = api ?: store.lireEtat().serverUrl?.let { client(it) }
-                ?: return ResultatConnexion.Erreur("Indiquez d'abord l'adresse du serveur.")
+                ?: return ResultatConnexion.Erreur(translate("sync.erreur.adresseManquante"))
         return try {
             apresConnexion(client, client.connecter(email, motDePasse, codeTotp))
         } catch (e: ApiException) {
-            if (e.code == "totp_required") ResultatConnexion.CodeRequis(e.message ?: "Code requis.")
+            if (e.code == "totp_required") ResultatConnexion.CodeRequis(e.message ?: translate("serveur.totp_required"))
             else ResultatConnexion.Erreur(messageErreur(e))
         } catch (e: Exception) {
             e.rethrowIfCancellation()
@@ -157,7 +158,7 @@ class SyncManager(
         val local = store.lireEtat()
         if (local.workspaceId != null && local.accountId != null && local.accountId != profil.user.id) {
             client.deconnecter()
-            return ResultatConnexion.Erreur("Cet appareil est associé à un autre compte : dissociez-le d'abord.")
+            return ResultatConnexion.Erreur(translate("sync.erreur.autreCompte"))
         }
         store.modifierEtat {
             it.copy(accountId = profil.user.id, accountEmail = profil.user.email, accountName = profil.user.displayName)
@@ -191,7 +192,7 @@ class SyncManager(
             inscription: fr.vetbrain.vetnutri_mp.Compte.InscriptionExterne?
     ): fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne {
         val client = clientDeConnexion()
-                ?: return fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne.Erreur("Indiquez d'abord l'adresse du serveur.", definitive = true)
+                ?: return fr.vetbrain.vetnutri_mp.Compte.ResultatConnexionExterne.Erreur(translate("sync.erreur.adresseManquante"), definitive = true)
         val corps = fr.vetbrain.vetnutri_mp.Compte.ConnexionExterne.corpsFin(
                 secret = demande.secret, codeTotp = codeTotp, inscription = inscription, garderSession = true)
         return try {
@@ -231,10 +232,10 @@ class SyncManager(
      */
     override suspend fun choisirEspace(espaceId: String): String? {
         val espace = _etat.value.espacesDisponibles.firstOrNull { it.id == espaceId }
-                ?: return "Espace introuvable : rechargez la liste."
+                ?: return translate("sync.erreur.espaceIntrouvable")
         val local = store.lireEtat()
         if (local.workspaceId != null && local.workspaceId != espaceId) {
-            return "Cet appareil est déjà associé à un autre espace : dissociez-le d'abord."
+            return translate("sync.erreur.autreEspace")
         }
         store.modifierEtat {
             it.copy(workspaceId = espace.id, workspaceName = espace.name, workspaceType = espace.type,
@@ -346,7 +347,7 @@ class SyncManager(
     }
 
     override suspend fun changerEspace(espaceId: String): String? {
-        val espace = _etat.value.espacesDisponibles.firstOrNull { it.id == espaceId } ?: return "Espace introuvable : rechargez la liste."
+        val espace = _etat.value.espacesDisponibles.firstOrNull { it.id == espaceId } ?: return translate("sync.erreur.espaceIntrouvable")
         if (store.lireEtat().workspaceId == espaceId) return null
         arreterPassages()
         basculer?.let { return it(espace, store.lireEtat()) }
@@ -400,7 +401,7 @@ class SyncManager(
         return try {
             val copie = client.dupliquer(espace, table, id)
             synchroniserMaintenant()
-            ResultatActionSync(true, "Copie créée dans votre base : elle arrive avec la synchronisation en cours.", copie.id)
+            ResultatActionSync(true, translate("sync.copieEnCours"), copie.id)
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             echecAction(e)
@@ -420,11 +421,11 @@ class SyncManager(
             source: String?,
             lignes: Map<String, List<JsonObject>>?
     ): ResultatActionSync {
-        if (justification.isBlank()) return ResultatActionSync(false, "La justification est obligatoire.")
+        if (justification.isBlank()) return ResultatActionSync(false, translate("sync.justificationObligatoire"))
         val (client, espace) = clientEtEspace() ?: return ResultatActionSync(false, MESSAGE_CONNEXION)
         val corps = if (revision) {
             val famille = lignes ?: CatalogueSync.lireFamille(store, table, id)
-                    ?: return ResultatActionSync(false, "Fiche introuvable sur cet appareil.")
+                    ?: return ResultatActionSync(false, translate("sync.erreur.ficheIntrouvable"))
             buildJsonObject {
                 put("kind", "revision"); put("targetTable", table); put("targetId", id)
                 put("content", buildJsonObject {
@@ -439,7 +440,7 @@ class SyncManager(
                 m.table == table && m.cle == CleSync.texte(listOf(id)) ||
                         CatalogueSync.racineDe(store, m.table, m.cle) == (table to id)
             }
-            if (enAttente) return ResultatActionSync(false, "Des modifications de cette fiche ne sont pas encore envoyées : synchronisez d'abord.")
+            if (enAttente) return ResultatActionSync(false, translate("sync.modificationsNonEnvoyees"))
             buildJsonObject {
                 put("kind", "creation"); put("workspaceId", espace); put("targetTable", table); put("targetId", id)
                 put("justification", justification.trim())
@@ -448,7 +449,7 @@ class SyncManager(
         }
         return try {
             val proposition = client.proposer(corps)
-            ResultatActionSync(true, "Proposition envoyée : un administrateur l'examinera.", proposition.id)
+            ResultatActionSync(true, translate("sync.propositionEnvoyee"), proposition.id)
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             echecAction(e)
@@ -564,7 +565,7 @@ class SyncManager(
         verrou.withLock {
             val client = api
             if (client == null) {
-                _etat.update { it.copy(derniereErreur = "Indiquez d'abord l'adresse du serveur.") }
+                _etat.update { it.copy(derniereErreur = translate("sync.erreur.adresseManquante")) }
                 return@withLock
             }
             val local = store.lireEtat()
@@ -621,11 +622,12 @@ class SyncManager(
     }
 
     private fun messageErreur(e: Exception): String = when {
-        e is ApiException && e.authentificationRequise -> "Session expirée : reconnectez-vous."
+        e is ApiException && e.authentificationRequise -> translate("sync.erreur.sessionExpiree")
         e is ApiException && e.status == 429 ->
-            "Trop de demandes : réessayez" + (e.retryAfterSeconds?.let { " dans $it s." } ?: " plus tard.")
-        e is SyncException -> e.message ?: "Synchronisation impossible."
-        else -> "Synchronisation impossible : ${e.message ?: e::class.simpleName}"
+            e.retryAfterSeconds?.let { translate("sync.erreur.tropDeDemandesDelai", "$it") }
+                    ?: translate("sync.erreur.tropDeDemandes")
+        e is SyncException -> e.message ?: translate("sync.erreur.impossible")
+        else -> translate("sync.erreur.impossibleDetail", "${e.message ?: e::class.simpleName}")
     }
 
     /** Modification locale notée : passage [antiRebondMs] après la dernière. */
@@ -670,7 +672,7 @@ class SyncManager(
         /** Délai entre la dernière modification locale et l'envoi automatique. */
         const val ANTI_REBOND_MS = 30_000L
 
-        private const val MESSAGE_CONNEXION = "Connectez-vous et choisissez un espace d'abord."
+        private val MESSAGE_CONNEXION get() = translate("sync.erreur.connexionRequise")
 
         /** Tables comptées dans l'aperçu du premier envoi, dans l'ordre d'affichage. */
         val TABLES_APERCU = listOf(

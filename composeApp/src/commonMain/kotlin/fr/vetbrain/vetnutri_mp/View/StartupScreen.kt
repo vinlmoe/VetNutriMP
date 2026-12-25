@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import androidx.compose.foundation.clickable
@@ -53,11 +54,6 @@ data class DatabaseStatus(
 )
 
 internal fun journaliserMiseAJour(@Suppress("UNUSED_PARAMETER") message: String): Unit = Unit
-
-private fun extraireVersionJson(contenu: String): String? {
-        val motif: Regex = "\"version\"\\s*:\\s*\"([^\"]+)\"".toRegex()
-        return motif.find(contenu)?.groupValues?.getOrNull(1)
-}
 
 /**
  * Écran de démarrage qui affiche l'état de la base de données et permet à l'utilisateur de choisir
@@ -129,6 +125,7 @@ fun StartupScreen(
         var recoveryBackup by remember { mutableStateOf<BackupService.BackupMetadata?>(null) }
         var isRestoringBackup by remember { mutableStateOf(false) }
         var recoveryResultMessage by remember { mutableStateOf<String?>(null) }
+        var reinitialisationPrevue by remember { mutableStateOf(false) }
         // Sauvegarde JSON annoncée dans le dialogue « base illisible » (proposée après redémarrage)
         var unreadableRecoveryBackup by remember { mutableStateOf<BackupService.BackupMetadata?>(null) }
         // Import automatique Windows différé tant que la proposition de restauration est en cours
@@ -359,7 +356,7 @@ fun StartupScreen(
                                         }
                                 } catch (e: Exception) {
                                         e.rethrowIfCancellation()
-                                        appUpdateError = translate("startup.update_check_error", e.message ?: "")
+                                        appUpdateError = translate("startup.update_check_error", e.messageLisible())
                                         journaliserMiseAJour("❌ EXCEPTION CAPTURÉE LORS DE LA VÉRIFICATION:")
                                         journaliserMiseAJour("Type d'exception: ${e::class.simpleName}")
                                         journaliserMiseAJour("Message: ${e.message}")
@@ -387,7 +384,7 @@ fun StartupScreen(
                                         foodCount = 0,
                                         referenceCount = 0,
                                         needsUpdate = true,
-                                        error = e.message
+                                        error = e.messageLisible()
                                 )
                         unreadableRecoveryBackup =
                                 try {
@@ -1028,10 +1025,14 @@ fun StartupScreen(
                                                                         referenceCount = 0,
                                                                         needsUpdate = true,
                                                                         error =
-                                                                                translate("startup.factory_reset_error", resetError ?: "")
+                                                                                translate("startup.factory_reset_error", resetError)
                                                                 )
                                                         isUpdatingDatabase = false
                                                         showRecoveryDialog = true
+                                                } else {
+                                                        // Téléphone et tablette : la base est mise de côté à la prochaine ouverture
+                                                        isUpdatingDatabase = false
+                                                        reinitialisationPrevue = true
                                                 }
                                         }
                                 },
@@ -1094,7 +1095,7 @@ fun StartupScreen(
                                                                         onFailure = { e ->
                                                                                 translate(
                                                                                         "startup.empty_db_restore_error",
-                                                                                        e.message ?: ""
+                                                                                        e.messageLisible()
                                                                                 )
                                                                         }
                                                                 )
@@ -1123,6 +1124,19 @@ fun StartupScreen(
                                 text = { Text(message) },
                                 confirmButton = {
                                         TextButton(onClick = { recoveryResultMessage = null }) {
+                                                Text(translate(LocalizationKeys.General.OK))
+                                        }
+                                }
+                        )
+                }
+
+                if (reinitialisationPrevue) {
+                        AlertDialog(
+                                onDismissRequest = { reinitialisationPrevue = false },
+                                title = { Text(translate("startup.db_unreadable_title")) },
+                                text = { Text(translate("startup.reinitialisationAuRedemarrage")) },
+                                confirmButton = {
+                                        TextButton(onClick = { reinitialisationPrevue = false }) {
                                                 Text(translate(LocalizationKeys.General.OK))
                                         }
                                 }

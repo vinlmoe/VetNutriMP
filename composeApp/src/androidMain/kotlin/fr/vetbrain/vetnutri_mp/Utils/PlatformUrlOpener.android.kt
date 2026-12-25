@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Utils
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
@@ -24,7 +25,7 @@ actual object PlatformUrlOpener {
             context.startActivity(intent)
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            throw UpdateException("Impossible d'ouvrir l'URL: $url", e)
+            throw UpdateException(translate("lien.ouvertureImpossible", url), e)
         }
     }
 }

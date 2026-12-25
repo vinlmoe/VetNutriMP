@@ -1,5 +1,8 @@
 package fr.vetbrain.vetnutri_mp.Data
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Localization.translateEnum
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Enumer.FoodKind
 import fr.vetbrain.vetnutri_mp.Enumer.Nutrient
@@ -103,7 +106,7 @@ suspend fun adjustRationByConstraints(
                         return ConstraintAdjustmentResult(
                                 success = false,
                                 message =
-                                        "Aucun aliment disponible pour l'ajustement par contraintes (tous les aliments sont verrouillés)."
+                                        translate("ajustement.toutVerrouille")
                         )
                 }
 
@@ -155,7 +158,7 @@ suspend fun adjustRationByConstraints(
                 if (pourcentageEnergieAlimentsComplets != null) {
                         require(pourcentageEnergieAlimentsComplets.isFinite() &&
                                 pourcentageEnergieAlimentsComplets in 0.0..100.0) {
-                                "Le pourcentage d'énergie des aliments complets doit être compris entre 0 et 100."
+                                translate("ajustement.pourcentageInvalide")
                         }
                         val requiredCompletGrams =
                                 (pourcentageEnergieAlimentsComplets / 100.0) * besoinEnergetiqueTotal
@@ -277,7 +280,7 @@ suspend fun adjustRationByConstraints(
                 if (constraints.isEmpty()) {
                         return ConstraintAdjustmentResult(
                                 success = false,
-                                message = "Aucune contrainte MIN/MAX exploitable trouvée dans la référence sélectionnée."
+                                message = translate("ajustement.aucunSeuil")
                         )
                 }
 
@@ -340,7 +343,7 @@ suspend fun adjustRationByConstraints(
                                 ConstraintAdjustmentResult(
                                         success = true,
                                         message =
-                                                "Ration ajustée par programmation sous contrainte : ${constraintInfos.size} contrainte(s) MIN/MAX satisfaite(s) simultanément.",
+                                                translate("ajustement.contraintesSatisfaites", "${constraintInfos.size}"),
                                         adjustedAliments = adjusted
                                 )
                         }
@@ -348,19 +351,19 @@ suspend fun adjustRationByConstraints(
                                 if (solution.violatedConstraints == listOf("__non_convergent__")) {
                                         ConstraintAdjustmentResult(
                                                 success = false,
-                                                message = "Le solveur n'a pas convergé — vérifiez les bornes min/max des aliments."
+                                                message = translate("ajustement.sansSolution")
                                         )
                                 } else {
                                         val violatedInfos =
                                                 solution.violatedConstraints.mapNotNull { constraintInfos[it] }
                                         val details =
                                                 violatedInfos.joinToString(", ") {
-                                                        "${it.refLevel.label}(${it.nutrient.label})"
+                                                        "${nomTraduitNutriment(it.nutrient)} (${it.refLevel.translateEnum().lowercase()})"
                                                 }
                                         ConstraintAdjustmentResult(
                                                 success = false,
                                                 message =
-                                                        "Impossible de satisfaire simultanément : $details avec les aliments et bornes actuels.",
+                                                        translate("ajustement.contraintesIncompatibles", details),
                                                 violatedConstraints = violatedInfos
                                         )
                                 }
@@ -370,7 +373,7 @@ suspend fun adjustRationByConstraints(
                 e.rethrowIfCancellation()
                 return ConstraintAdjustmentResult(
                         success = false,
-                        message = "Erreur lors de l'ajustement par contraintes : ${e.message}"
+                        message = translate("ajustement.erreurContraintes", e.messageLisible())
                 )
         }
 }

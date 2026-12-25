@@ -59,7 +59,18 @@ fun BiblioRefListView(
                 }
             }
 
+    // « Référence ajoutée », « supprimée », ou l'échec
+    val message by viewModel.operationMessage.collectAsState()
+    val scaffoldState = rememberScaffoldState()
+    LaunchedEffect(message) {
+        message?.let {
+            scaffoldState.snackbarHostState.showSnackbar(it)
+            viewModel.clearOperationMessage()
+        }
+    }
+
     Scaffold(
+            scaffoldState = scaffoldState,
             floatingActionButton = {
                 FloatingActionButton(
                         onClick = onCreateBiblioRef,

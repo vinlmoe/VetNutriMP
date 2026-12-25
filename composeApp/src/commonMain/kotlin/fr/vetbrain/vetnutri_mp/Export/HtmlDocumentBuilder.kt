@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Export
 
+import fr.vetbrain.vetnutri_mp.Localization.pourcent
 import fr.vetbrain.vetnutri_mp.Data.EquationSource
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
@@ -32,6 +33,7 @@ import fr.vetbrain.vetnutri_mp.Enumer.AAEnum
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientAnalysis
 import fr.vetbrain.vetnutri_mp.Enumer.TypeExpressionBesoin
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.Evolutive
+import fr.vetbrain.vetnutri_mp.Localization.deuxPoints
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Localization.translateEnum
 import fr.vetbrain.vetnutri_mp.Utils.LiensReference
@@ -115,22 +117,10 @@ object HtmlDocumentBuilder {
         // Calculer le nombre d'unités
         val nombreUnites = alimentRation.quantite / quantInt
 
-        // Formater le résultat
+        val nombre = NumberUtils.format(nombreUnites.toDouble(), 1)
         return when (cont) {
-            ContEnum.SACHET ->
-                    "${NumberUtils.format(nombreUnites.toDouble(), 1)} sachet${if (nombreUnites > 1) "s" else ""} (${quantInt}g/sachet)"
-            ContEnum.CAN ->
-                    "${NumberUtils.format(nombreUnites.toDouble(), 1)} boîte${if (nombreUnites > 1) "s" else ""} (${quantInt}g/boîte)"
-            ContEnum.ML -> "${NumberUtils.format(nombreUnites.toDouble(), 1)} ml (${quantInt}g/ml)"
-            ContEnum.COMP ->
-                    "${NumberUtils.format(nombreUnites.toDouble(), 1)} comprimé${if (nombreUnites > 1) "s" else ""} (${quantInt}g/comprimé)"
-            ContEnum.BOUCH ->
-                    "${NumberUtils.format(nombreUnites.toDouble(), 1)} cuillère${if (nombreUnites > 1) "s" else ""} (${quantInt}g/cuillère)"
-            ContEnum.DOSETTE ->
-                    "${NumberUtils.format(nombreUnites.toDouble(), 1)} dosette${if (nombreUnites > 1) "s" else ""} (${quantInt}g/dosette)"
-            ContEnum.GEL -> "${NumberUtils.format(nombreUnites.toDouble(), 1)} gel (${quantInt}g/gel)"
-            ContEnum.PRESSION ->
-                    "${NumberUtils.format(nombreUnites.toDouble(), 1)} pression${if (nombreUnites > 1) "s" else ""} (${quantInt}g/pression)"
+            ContEnum.SACHET, ContEnum.CAN, ContEnum.ML, ContEnum.COMP, ContEnum.BOUCH, ContEnum.DOSETTE,
+            ContEnum.GEL, ContEnum.PRESSION -> translate("doc.unite.${cont.name}", nombre, quantInt.toString())
             else -> null
         }
     }
@@ -293,12 +283,12 @@ object HtmlDocumentBuilder {
                 <div class='two-col'>
                     <div>
                         <div><b>${escapeXml(info.nom)}</b></div>
-                        <div>N° ordre: ${escapeXml(info.numeroOrdre)}</div>
+                        <div>${texte("doc.numeroOrdre", info.numeroOrdre)}</div>
                         <div>${adresse}</div>
                     </div>
                     <div class='right'>
-                        <div>Téléphone: ${escapeXml(telephone)}</div>
-                        <div>Email: ${escapeXml(email)}</div>
+                        <div>${texte("cr.telephone", telephone)}</div>
+                        <div>${texte("doc.courriel", email)}</div>
                     </div>
                 </div>
             </div>
@@ -311,8 +301,8 @@ object HtmlDocumentBuilder {
         val gauche = listOf(clinique.nom, clinique.adressePostale, "${clinique.codePostal} ${clinique.ville}".trim())
                 .filter { it.isNotBlank() }.joinToString("<br/>") { escapeXml(it) }
         val droite = listOfNotNull(
-                clinique.telephone.takeIf { it.isNotBlank() }?.let { "Téléphone: ${escapeXml(it)}" },
-                clinique.email.takeIf { it.isNotBlank() }?.let { "Email: ${escapeXml(it)}" }
+                clinique.telephone.takeIf { it.isNotBlank() }?.let { texte("cr.telephone", it) },
+                clinique.email.takeIf { it.isNotBlank() }?.let { texte("doc.courriel", it) }
         ).joinToString("<br/>")
         return """
             <div class='header-card'>
@@ -334,6 +324,12 @@ object HtmlDocumentBuilder {
     private val logoSur = Regex("^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$")
 
 
+    /** Texte traduit, échappé pour le document. */
+    private fun texte(cle: String, vararg args: String): String = escapeXml(translate(cle, *args))
+
+    /** « Nom : » en français, « Name: » ailleurs. */
+    private fun etiquette(cle: String): String = texte(cle) + deuxPoints()
+
     private fun buildFooter(): String = """
         </body>
         </html>
@@ -344,11 +340,11 @@ object HtmlDocumentBuilder {
         val espece = animal.getEspece().translateEnum()
         return """
             <div class='section'>
-                <h2>Animal</h2>
-                <div><b>ID :</b> ${escapeXml(animal.id)}</div>
-                <div><b>Nom :</b> ${escapeXml(animal.nom)}</div>
-                <div><b>Espèce :</b> ${escapeXml(espece)}</div>
-                <div class='small muted'><b>UUID :</b> ${escapeXml(animal.uuid)}</div>
+                <h2>${texte("doc.animal")}</h2>
+                <div><b>${etiquette("doc.identification")}</b> ${escapeXml(animal.id)}</div>
+                <div><b>${etiquette("doc.nom")}</b> ${escapeXml(animal.nom)}</div>
+                <div><b>${etiquette("doc.espece")}</b> ${escapeXml(espece)}</div>
+                <div class='small muted'><b>${etiquette("doc.identifiant")}</b> ${escapeXml(animal.uuid)}</div>
             </div>
         """.trimIndent()
     }
@@ -384,9 +380,9 @@ object HtmlDocumentBuilder {
                 }.joinToString("\n")
         return """
             <div class='section'>
-                <h2>Composition de la ration</h2>
+                <h2>${texte("doc.compositionRation")}</h2>
                 <table>
-                    <thead><tr><th>Couleur</th><th>Aliment</th><th>Quantité</th></tr></thead>
+                    <thead><tr><th>${texte("doc.couleur")}</th><th>${texte("doc.aliment")}</th><th>${texte("doc.quantite")}</th></tr></thead>
                     <tbody>
                         ${rows}
                     </tbody>
@@ -399,7 +395,7 @@ object HtmlDocumentBuilder {
         if (rations.isEmpty()) return ""
         return buildString {
             rations.forEach { ration ->
-                val header = if (ration.name.isNotBlank()) "<h2>Ration: ${escapeXml(ration.name)}</h2>" else ""
+                val header = if (ration.name.isNotBlank()) "<h2>${texte("doc.rationNommee", ration.name)}</h2>" else ""
                 val block = buildRationBlock(ration)
                 append("<div class='section'>${header}${block}</div>")
             }
@@ -410,9 +406,9 @@ object HtmlDocumentBuilder {
         if (reference == null) return ""
         return """
             <div class='section'>
-                <h2>Référence utilisée</h2>
-                <div><b>Nom:</b> ${escapeXml(reference.nom)}</div>
-                <div class='small muted'><b>UUID:</b> ${escapeXml(reference.uuid)}</div>
+                <h2>${texte("doc.referentiel")}</h2>
+                <div><b>${etiquette("doc.nom")}</b> ${escapeXml(reference.nom)}</div>
+                <div class='small muted'><b>${etiquette("doc.identifiant")}</b> ${escapeXml(reference.uuid)}</div>
             </div>
         """.trimIndent()
     }
@@ -422,7 +418,7 @@ object HtmlDocumentBuilder {
         val items = conseils.joinToString("\n") { "<li>${escapeXml(it)}</li>" }
         return """
             <div class='section'>
-                <h2>Conseils</h2>
+                <h2>${texte("doc.conseils")}</h2>
                 <ul>${items}</ul>
             </div>
         """.trimIndent()
@@ -451,7 +447,7 @@ object HtmlDocumentBuilder {
             clinique: CliniqueInfo? = null
     ): String {
         return buildHeader(
-                        if (title.isNotBlank()) title else "Analyse de ration",
+                        if (title.isNotBlank()) title else translate("cr.analyseRation"),
                         isLandscape
                 ) +
                 buildCliniqueHeader(clinique) +
@@ -534,17 +530,17 @@ object HtmlDocumentBuilder {
 
         return """
             <div class='section'>
-                <h2>Bilan énergétique</h2>
+                <h2>${texte("doc.bilanEnergetique")}</h2>
                 <table>
                     <tbody>
-                        <tr><td>Poids métabolique</td><td class='right'>${poidsMetabolique?.let { TextUtils.formatDecimal(it, 3) } ?: "—"} kg<sup>p</sup></td></tr>
-                        <tr><td>Besoin énergétique standard (BEE)</td><td class='right'>${kcal(besoinEnergetiqueStandard)}</td></tr>
-                        <tr><td>Énergie additionnelle (réf. maladies)</td><td class='right'>${kcal(energieAdditionnelle)}</td></tr>
-                        <tr><td><b>Besoin énergétique total (BE)</b></td><td class='right'><b>${kcal(besoinEnergetiqueTotal)}</b></td></tr>
-                        <tr><td>Énergie apportée par la ration</td><td class='right'>${kcal(energieApportee)}</td></tr>
-                        <tr><td>% de couverture</td><td class='right'><span style='color:${couvertureColor}'>${pourcentageCouverture?.let { TextUtils.formatDecimal(it, 0) } ?: "—"}%</span></td></tr>
-                        <tr><td>K calculé</td><td class='right'>${kCalcule?.let { TextUtils.formatDecimal(it, 2) } ?: "—"}</td></tr>
-                        <tr><td>K observé</td><td class='right'><span style='color:${kObserveColor}'>${kObserve?.let { TextUtils.formatDecimal(it, 2) } ?: "—"}</span></td></tr>
+                        <tr><td>${texte("doc.poidsMetabolique")}</td><td class='right'>${poidsMetabolique?.let { TextUtils.formatDecimal(it, 3) } ?: "—"} kg<sup>p</sup></td></tr>
+                        <tr><td>${texte("doc.bee")}</td><td class='right'>${kcal(besoinEnergetiqueStandard)}</td></tr>
+                        <tr><td>${texte("doc.energieAdditionnelle")}</td><td class='right'>${kcal(energieAdditionnelle)}</td></tr>
+                        <tr><td><b>${texte("doc.besoinTotal")}</b></td><td class='right'><b>${kcal(besoinEnergetiqueTotal)}</b></td></tr>
+                        <tr><td>${texte("doc.energieApportee")}</td><td class='right'>${kcal(energieApportee)}</td></tr>
+                        <tr><td>${texte("doc.couverture")}</td><td class='right'><span style='color:${couvertureColor}'>${pourcentageCouverture?.let { pourcent(TextUtils.formatDecimal(it, 0)) } ?: "—"}</span></td></tr>
+                        <tr><td>${texte("doc.kCalcule")}</td><td class='right'>${kCalcule?.let { TextUtils.formatDecimal(it, 2) } ?: "—"}</td></tr>
+                        <tr><td>${texte("doc.kObserve")}</td><td class='right'><span style='color:${kObserveColor}'>${kObserve?.let { TextUtils.formatDecimal(it, 2) } ?: "—"}</span></td></tr>
                     </tbody>
                 </table>
             </div>
@@ -624,7 +620,7 @@ object HtmlDocumentBuilder {
                     <colgroup>
                         <col class='col-nom'/><col class='col-valeur'/><col class='col-repere'/>
                     </colgroup>
-                    <thead><tr><th>Nutriment</th><th>Valeur</th><th>Repère</th></tr></thead>
+                    <thead><tr><th>${texte("doc.nutriment")}</th><th>${texte("doc.valeur")}</th><th>${texte("doc.repere")}</th></tr></thead>
                     <tbody>
                         $rows
                     </tbody>
@@ -634,7 +630,7 @@ object HtmlDocumentBuilder {
 
         return """
             <div class='section'>
-                <h2>Analyse nutritionnelle</h2>
+                <h2>${texte("doc.analyseNutritionnelle")}</h2>
                 $sectionsHtml
                 ${buildCompositionEnergyBlock(valeurs)}
                 ${buildQuantitativeSectionBlock(ration, valeurs)}
@@ -747,7 +743,7 @@ object HtmlDocumentBuilder {
         fun table(titre: String, data: List<Pair<String, Double>>): String {
             if (data.isEmpty()) return ""
             val rows = data.joinToString("\n") { (nom, pct) ->
-                "<tr><td>${escapeXml(nom)}</td><td class='right'>${TextUtils.formatDecimal(pct, 1)}%</td></tr>"
+                "<tr><td>${escapeXml(nom)}</td><td class='right'>${pourcent(TextUtils.formatDecimal(pct, 1))}</td></tr>"
             }
             return """
                 <h3>${escapeXml(titre)}</h3>
@@ -756,8 +752,8 @@ object HtmlDocumentBuilder {
         }
 
         return """
-            ${table("Composition", composition)}
-            ${table("Origine de l'énergie", energie)}
+            ${table(translate("doc.composition"), composition)}
+            ${table(translate("doc.origineEnergie"), energie)}
         """.trimIndent()
     }
 
@@ -773,9 +769,9 @@ object HtmlDocumentBuilder {
 
         data class Mode(val titre: String, val factor: Double?)
         val modes = listOf(
-                Mode("Par 100g de ration", if (quantiteTotaleRation > 0.0) 100.0 / quantiteTotaleRation else null),
-                Mode("Par 100g de matière sèche", if (matiereSecheTotale > 0.0) 100.0 / matiereSecheTotale else null),
-                Mode("Par 1000 kcal", if (energieTotaleKcal > 0.0) 1000.0 / energieTotaleKcal else null)
+                Mode(translate("doc.par100gRation"), if (quantiteTotaleRation > 0.0) 100.0 / quantiteTotaleRation else null),
+                Mode(translate("doc.par100gMatiereSeche"), if (matiereSecheTotale > 0.0) 100.0 / matiereSecheTotale else null),
+                Mode(translate("doc.par1000kcal"), if (energieTotaleKcal > 0.0) 1000.0 / energieTotaleKcal else null)
         )
 
         val tables = modes.mapNotNull { mode ->
@@ -797,7 +793,7 @@ object HtmlDocumentBuilder {
         if (tables.isBlank()) return ""
 
         return """
-            <h2>Section quantitative</h2>
+            <h2>${texte("doc.sectionQuantitative")}</h2>
             $tables
         """.trimIndent()
     }
@@ -840,7 +836,7 @@ object HtmlDocumentBuilder {
             }
         }
         return buildHeader(
-                        if (title.isNotBlank()) title else "Ordonnance nutritionnelle",
+                        if (title.isNotBlank()) title else translate("doc.ordonnance"),
                         isLandscape || colonnesMax > 5
                 ) +
                 buildPractitionerHeader(practitioner, clinique) +
@@ -933,7 +929,7 @@ object HtmlDocumentBuilder {
         val escaped = escapeXml(text).replace("\n", "<br/>")
         return """
             <div class='section'>
-                <h2>Notes</h2>
+                <h2>${texte("doc.notes")}</h2>
                 <div class='small'>${escaped}</div>
             </div>
         """.trimIndent()

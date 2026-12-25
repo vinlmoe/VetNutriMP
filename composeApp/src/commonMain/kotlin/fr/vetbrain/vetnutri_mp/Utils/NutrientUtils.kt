@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Utils
 
+import fr.vetbrain.vetnutri_mp.Data.nomTraduitNutriment
 import fr.vetbrain.vetnutri_mp.Enumer.*
 import fr.vetbrain.vetnutri_mp.Localization.translate
 
@@ -23,7 +24,7 @@ object NutrientUtils {
                     NutrientInfo(
                             coef = nutrient.coef,
                             label = nutrient.label,
-                            displayName = nutrient.toString(),
+                            displayName = nomTraduitNutriment(nutrient),
                             unite = nutrient.unite,
                             category = category
                     )
@@ -34,7 +35,7 @@ object NutrientUtils {
                     NutrientInfo(
                             coef = nutrient.coef,
                             label = nutrient.label,
-                            displayName = nutrient.nameToString(),
+                            displayName = nomTraduitNutriment(nutrient),
                             unite = nutrient.unite,
                             category = category
                     )
@@ -45,7 +46,7 @@ object NutrientUtils {
                     NutrientInfo(
                             coef = nutrient.coef,
                             label = nutrient.label,
-                            displayName = nutrient.nameToString(),
+                            displayName = nomTraduitNutriment(nutrient),
                             unite = nutrient.unite,
                             category = category
                     )
@@ -56,7 +57,7 @@ object NutrientUtils {
                     NutrientInfo(
                             coef = nutrient.coef,
                             label = nutrient.label,
-                            displayName = nutrient.displayName,
+                            displayName = nomTraduitNutriment(nutrient),
                             unite = nutrient.unite,
                             category = category
                     )
@@ -67,7 +68,7 @@ object NutrientUtils {
                     NutrientInfo(
                             coef = nutrient.coef,
                             label = nutrient.label,
-                            displayName = nutrient.nameToString(),
+                            displayName = nomTraduitNutriment(nutrient),
                             unite = nutrient.unite,
                             category = category
                     )
@@ -78,7 +79,7 @@ object NutrientUtils {
                     NutrientInfo(
                             coef = nutrient.coef,
                             label = nutrient.label,
-                            displayName = nutrient.nom,
+                            displayName = nomTraduitNutriment(nutrient),
                             unite = nutrient.unite,
                             category = category
                     )
@@ -89,7 +90,7 @@ object NutrientUtils {
                     NutrientInfo(
                             coef = nutrient.coef,
                             label = nutrient.label,
-                            displayName = nutrient.displayName,
+                            displayName = nomTraduitNutriment(nutrient),
                             unite = nutrient.unite,
                             category = category
                     )
@@ -100,7 +101,7 @@ object NutrientUtils {
                     NutrientInfo(
                             coef = nutrient.coef,
                             label = nutrient.label,
-                            displayName = nutrient.nameToString(),
+                            displayName = nomTraduitNutriment(nutrient),
                             unite = nutrient.unite,
                             category = category
                     )
@@ -111,7 +112,7 @@ object NutrientUtils {
                     NutrientInfo(
                             coef = nutrient.coef,
                             label = nutrient.label,
-                            displayName = nutrient.nameToString(),
+                            displayName = nomTraduitNutriment(nutrient),
                             unite = nutrient.unite,
                             category = category
                     )

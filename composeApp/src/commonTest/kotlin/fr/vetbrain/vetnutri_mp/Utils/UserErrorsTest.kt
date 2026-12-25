@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Utils
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,7 +21,7 @@ class UserErrorsTest {
     fun valeurAbsenteSignaleeALUtilisateur() {
         val absente: String? = null
         assertNull(absente.orUserError("aucune ration n'est sélectionnée"))
-        assertEquals("Action impossible : aucune ration n'est sélectionnée.", UserErrors.current.value)
+        assertEquals(translate("erreur.actionImpossible", "aucune ration n'est sélectionnée"), UserErrors.current.value)
     }
 
     @Test

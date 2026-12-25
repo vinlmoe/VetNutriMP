@@ -114,6 +114,24 @@ class DatabaseGuardTest {
         assertEquals("wal", wal?.single()?.readText())
     }
 
+    /** Téléphone et tablette : « Réinitialiser » met la base de côté à l'ouverture suivante, une seule fois. */
+    @Test
+    fun miseDeCoteDemandee_appliqueeALOuvertureSuivanteSeulement() {
+        File(dbPath).writeText("illisible")
+        appliquerMiseDeCoteDemandee(dbPath)
+        assertTrue(File(dbPath).exists(), "rien n'a été demandé")
+
+        demanderMiseDeCote(dbPath)
+        assertTrue(File(dbPath).exists(), "la base encore ouverte n'est pas touchée")
+        appliquerMiseDeCoteDemandee(dbPath)
+        assertFalse(File(dbPath).exists())
+        assertEquals("illisible", tempDir.listFiles { f -> f.name.startsWith("vetnutri.db.reset.") }?.single()?.readText())
+
+        File(dbPath).writeText("nouvelle base")
+        appliquerMiseDeCoteDemandee(dbPath)
+        assertEquals("nouvelle base", File(dbPath).readText())
+    }
+
     @Test
     fun backupDatabaseFiles_missingFiles_doesNotThrowAndCreatesNoBackup() {
         // Aucun fichier DB n'existe encore (premier lancement)

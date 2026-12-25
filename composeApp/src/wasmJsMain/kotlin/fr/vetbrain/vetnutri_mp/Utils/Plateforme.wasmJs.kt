@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import fr.vetbrain.vetnutri_mp.Data.ApiEnvelope
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.PlatformFile.PlatformFile
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +42,9 @@ actual fun copyToClipboardComposable(text: String) {
     remember(text) { copierDansPressePapiers(text) }
 }
 
+@Composable
+actual fun rememberCopierTexte(): (String) -> Unit = remember { { texte: String -> copierDansPressePapiers(texte) } }
+
 /** Le navigateur ne donne le presse-papiers qu'en asynchrone, après autorisation : non lu ici. */
 @Composable
 actual fun getClipboardTextComposable(): String? = null
@@ -50,7 +54,7 @@ actual fun setFullscreen(isFullscreen: Boolean) {}
 actual fun isFullscreen(): Boolean = false
 
 actual fun Json.encodeEnvelopeToFile(envelope: ApiEnvelope, file: PlatformFile): Result<Unit> =
-        Result.failure(UnsupportedOperationException("Pas de fichiers dans la version web."))
+        Result.failure(UnsupportedOperationException(translate("web.indisponible")))
 
 actual object PlatformUrlOpener {
     actual fun openUrl(url: String) = ouvrirAdresse(url)
@@ -74,14 +78,14 @@ actual fun createPreferencesStorage(): PreferencesStorage = preferencesDeLaPage
 actual fun rememberShareLauncher(): (String) -> Unit = remember { { texte: String -> copierDansPressePapiers(texte) } }
 
 actual object PlatformHttpClient {
-    actual suspend fun fetchXml(url: String): String = throw UpdateException("Pas de vérification de mise à jour dans la version web.")
-    actual suspend fun fetchJson(url: String): String = throw UpdateException("Pas de vérification de mise à jour dans la version web.")
+    actual suspend fun fetchXml(url: String): String = throw UpdateException(translate("web.indisponible"))
+    actual suspend fun fetchJson(url: String): String = throw UpdateException(translate("web.indisponible"))
 }
 
 internal actual object PlatformCrypto {
-    actual fun secureRandomBytes(size: Int): ByteArray = throw UnsupportedOperationException("Chiffrement local indisponible dans la version web.")
+    actual fun secureRandomBytes(size: Int): ByteArray = throw UnsupportedOperationException(translate("web.indisponible"))
     actual fun aesCbcEncrypt(plain: ByteArray, key: ByteArray, iv: ByteArray): ByteArray =
-            throw UnsupportedOperationException("Chiffrement local indisponible dans la version web.")
+            throw UnsupportedOperationException(translate("web.indisponible"))
     actual fun aesCbcDecrypt(cipher: ByteArray, key: ByteArray, iv: ByteArray): ByteArray =
-            throw UnsupportedOperationException("Chiffrement local indisponible dans la version web.")
+            throw UnsupportedOperationException(translate("web.indisponible"))
 }

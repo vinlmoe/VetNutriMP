@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Repository
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import kotlinx.coroutines.withContext
@@ -53,7 +54,7 @@ class DatabaseConseilRepository(private val dao: HtmlSectionDao) : ConseilReposi
         return@withContext try {
             val entity =
                     dao.getSectionById(conseilId)
-                            ?: return@withContext Result.failure(Exception("Conseil non trouvé"))
+                            ?: return@withContext Result.failure(Exception(translate("conseils.introuvable")))
             val conseil = entity.toDomain()
             val conseilMisAJour =
                     conseil.copy(usageCount = conseil.usageCount + 1, lastUsed = Clock.System.now())
@@ -122,7 +123,7 @@ class DatabaseConseilRepository(private val dao: HtmlSectionDao) : ConseilReposi
         return@withContext try {
             val template =
                     dao.getSectionById(templateId)?.toDomain()
-                            ?: return@withContext Result.failure(Exception("Template non trouvé"))
+                            ?: return@withContext Result.failure(Exception(translate("conseils.introuvable")))
 
             val nouveauConseil =
                     template.copy(
@@ -189,7 +190,7 @@ class DatabaseConseilRepository(private val dao: HtmlSectionDao) : ConseilReposi
         return@withContext try {
             val conseil =
                     dao.getSectionById(conseilId)?.toDomain()
-                            ?: return@withContext Result.failure(Exception("Conseil non trouvé"))
+                            ?: return@withContext Result.failure(Exception(translate("conseils.introuvable")))
 
             val template =
                     conseil.copy(
@@ -236,7 +237,7 @@ class DatabaseConseilRepository(private val dao: HtmlSectionDao) : ConseilReposi
         return@withContext try {
             val entity =
                     dao.getSectionById(conseilId)
-                            ?: return@withContext Result.failure(Exception("Conseil non trouvé"))
+                            ?: return@withContext Result.failure(Exception(translate("conseils.introuvable")))
             dao.deleteSection(entity)
             Result.success(Unit)
         } catch (e: Exception) {

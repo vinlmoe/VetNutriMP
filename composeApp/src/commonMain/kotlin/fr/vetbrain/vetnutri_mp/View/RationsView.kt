@@ -574,7 +574,7 @@ fun RationsView(
                                                 label = { Text(translate(RationKeys.RECIPE_NAME)) },
                                                 modifier = Modifier.fillMaxWidth()
                                         )
-                                        val especeLabel = selectedRation?.espece ?: ""
+                                        val especeLabel = selectedRation?.espece?.let { Espece.getFromString(it)?.translateEnum() ?: it } ?: ""
                                         if (especeLabel.isNotEmpty()) {
                                                 Text(
                                                         "${translate(Animal.SPECIES)}${deuxPoints()} $especeLabel",
@@ -585,6 +585,7 @@ fun RationsView(
                         },
                         confirmButton = {
                                 Button(
+                                        enabled = newRecipeName.isNotBlank(),
                                         onClick = {
                                                 val ration = selectedRation
                                                 if (ration != null && newRecipeName.isNotBlank()) {
@@ -640,11 +641,11 @@ fun RationsView(
                                         // La sélection a pu changer pendant le chargement de l'aliment
                                         val consultation =
                                                 selectedConsultation.orUserError(
-                                                        "aucune consultation n'est sélectionnée"
+                                                        translate("erreur.raison.aucuneConsultation")
                                                 ) ?: return@launch
                                         val ration =
                                                 rationForAddAliment.orUserError(
-                                                        "la ration n'est plus disponible"
+                                                        translate("erreur.raison.rationIndisponible")
                                                 ) ?: return@launch
                                         val newAlimentRation =
                                                 AlimentRation(
@@ -668,7 +669,7 @@ fun RationsView(
                                                 updatedRations.indexOfFirst { it.uuid == ration.uuid }
                                         if (rationIndex < 0) {
                                                 UserErrors.report(
-                                                        "Action impossible : la ration « ${ration.name} » n'appartient plus à la consultation sélectionnée."
+                                                        translate("erreur.rationHorsConsultation", ration.name)
                                                 )
                                                 return@launch
                                         }
@@ -943,9 +944,8 @@ fun RationsView(
 
                 // Dialog détaillé de nutriment
                 if (showNutrimentDetailDialog && selectedNutrimentData != null) {
-                        val (nom, valeurNutritionnelle, ration) = selectedNutrimentData!!
+                        val (valeurNutritionnelle, ration) = selectedNutrimentData!!
                         NutrientDetailDialog(
-                                nom = nom,
                                 valeurNutritionnelle = valeurNutritionnelle,
                                 ration = ration,
                                 poidsMetabolique = poidsMetabolique,

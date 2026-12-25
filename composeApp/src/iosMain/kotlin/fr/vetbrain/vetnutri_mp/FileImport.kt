@@ -2,6 +2,9 @@
 
 package fr.vetbrain.vetnutri_mp
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
+import fr.vetbrain.vetnutri_mp.Utils.UserErrors
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Data.ApiEnvelope
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
@@ -50,8 +53,8 @@ private var jsonPickerDelegate: JsonPickerDelegate? = null
 private suspend fun pickJsonUrl(
         types: List<Any?> = listOf(UTTypeJSON, UTTypePlainText)
 ): NSURL? = withContext(Dispatchers.Main) {
-    check(jsonPickerDelegate == null) { "Une sélection de fichier est déjà ouverte" }
-    val presenter = checkNotNull(jsonPresenter()) { "Sélecteur de fichier indisponible" }
+    check(jsonPickerDelegate == null) { translate("fichier.selectionOuverte") }
+    val presenter = checkNotNull(jsonPresenter()) { translate("fichier.selecteurIndisponible") }
     suspendCancellableCoroutine { continuation ->
         val picker = UIDocumentPickerViewController(forOpeningContentTypes = types)
         val delegate = JsonPickerDelegate { url ->
@@ -82,8 +85,8 @@ private class JsonMultiPickerDelegate(val complete: (List<NSURL>) -> Unit) : NSO
 private var jsonMultiPickerDelegate: JsonMultiPickerDelegate? = null
 
 private suspend fun pickJsonUrls(): List<NSURL> = withContext(Dispatchers.Main) {
-    check(jsonMultiPickerDelegate == null) { "Une sélection de fichier est déjà ouverte" }
-    val presenter = checkNotNull(jsonPresenter()) { "Sélecteur de fichier indisponible" }
+    check(jsonMultiPickerDelegate == null) { translate("fichier.selectionOuverte") }
+    val presenter = checkNotNull(jsonPresenter()) { translate("fichier.selecteurIndisponible") }
     suspendCancellableCoroutine { continuation ->
         val picker = UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeJSON, UTTypePlainText))
         picker.allowsMultipleSelection = true
@@ -128,7 +131,7 @@ actual suspend fun openImageFileBase64(): String? {
     return withContext(AppDispatchers.IO) {
         val access = url.startAccessingSecurityScopedResource()
         try {
-            val donnees = NSData.dataWithContentsOfURL(url) ?: error("Impossible de lire l'image choisie")
+            val donnees = NSData.dataWithContentsOfURL(url) ?: error(translate("fichier.imageIllisible"))
             donnees.base64EncodedStringWithOptions(0u)
         } finally {
             if (access) url.stopAccessingSecurityScopedResource()
@@ -142,7 +145,7 @@ actual suspend fun openJsonFileContent(): String? {
         val access = url.startAccessingSecurityScopedResource()
         try {
             NSString.stringWithContentsOfURL(url, NSUTF8StringEncoding, null)
-                ?: error("Impossible de lire le fichier sélectionné en UTF-8")
+                ?: error(translate("fichier.illisible"))
         } finally {
             if (access) url.stopAccessingSecurityScopedResource()
         }
@@ -178,8 +181,9 @@ actual suspend fun exportJsonToFile(content: String, defaultFileName: String): B
         }
     } catch (e: CancellationException) {
         throw e
-    } catch (ignored: Exception) {
-        ignored.rethrowIfCancellation()
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
+        UserErrors.report(translate("fichier.ecritureImpossible", defaultFileName, e.messageLisible()), e)
         false
     }
 }

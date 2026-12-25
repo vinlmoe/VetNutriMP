@@ -19,16 +19,6 @@ class DatabaseConsultationRepository(
         private val consultationDao: ConsultationDao,
         private val foodRepository: FoodRepository
 ) : ConsultationRepository {
-    override suspend fun applyRecipeToRation(recipe: Ration, rationId: String) {
-        withContext(AppDispatchers.IO) {
-            recipe.alimentMutableList.forEach { aliment ->
-                try {
-                    val entity = aliment.copy(refRation = rationId).toEntity()
-                    consultationDao.insertAlimentRation(entity)
-                } catch (ignored: Exception) { ignored.rethrowIfCancellation(); AppLog.d("ConsultationRepository", "Exception ignorée : ${ignored.message}") }
-            }
-        }
-    }
     override suspend fun saveConsultation(consultation: ConsultationEv) {
         withContext(AppDispatchers.IO) {
             try {

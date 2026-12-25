@@ -2,6 +2,8 @@ package fr.vetbrain.vetnutri_mp.ViewModel
 
 import androidx.lifecycle.ViewModel
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
+import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
+import fr.vetbrain.vetnutri_mp.Utils.signalerEchecEnregistrement
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Enumer.AlimIndic
 import fr.vetbrain.vetnutri_mp.Enumer.Espece
@@ -267,7 +269,12 @@ class FoodListViewModel(private val foodRepository: FoodRepository) : ViewModel(
         /** Supprime un aliment */
         fun deleteFood(food: AlimentEv) {
                 viewModelScope.launch {
-                        foodRepository.deleteFood(food.uuid)
+                        try {
+                                foodRepository.deleteFood(food.uuid)
+                        } catch (e: Exception) {
+                                e.rethrowIfCancellation()
+                                signalerEchecEnregistrement(e)
+                        }
                         // Plus besoin d'appeler loadFoods() car le Flow se met à jour
                         // automatiquement
                 }

@@ -27,6 +27,7 @@ import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import fr.vetbrain.vetnutri_mp.Repository.EquationsMemorisees
 import fr.vetbrain.vetnutri_mp.Repository.PrevisionPoidsRepository
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
+import fr.vetbrain.vetnutri_mp.Utils.signalerEchecEnregistrement
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Utils.genUUID
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
@@ -105,7 +106,7 @@ class PrevisionPoidsViewModel(
                 depot.enregistrerReglages(reglages)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                AppLog.e("PrevisionPoidsViewModel", "Réglages non enregistrés", e)
+                signalerEchecEnregistrement(e)
             }
         }
     }

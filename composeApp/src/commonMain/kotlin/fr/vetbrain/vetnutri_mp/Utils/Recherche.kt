@@ -34,6 +34,21 @@ object Recherche {
         return resultat.toString()
     }
 
+    /** Texte sans accent ni ligature, casse gardée (noms de fichiers) : « Médor » → « Medor ». */
+    fun sansAccents(texte: String): String = buildString {
+        for (c in texte) {
+            if (c in '\u0300'..'\u036F') continue
+            val remplacement = sansAccent(c.lowercaseChar())
+            append(
+                    when {
+                        remplacement == null -> c.toString()
+                        c.isUpperCase() -> remplacement.replaceFirstChar { it.uppercaseChar() }
+                        else -> remplacement
+                    }
+            )
+        }
+    }
+
     /** Mots normalisés de la requête ; vide si la requête est vide. */
     fun mots(requete: String): List<String> =
             normaliser(requete).split(' ').filter { it.isNotEmpty() }

@@ -238,7 +238,7 @@ private fun Reglages(etat: EtatSynchronisation, ecran: EcranSync, viewModel: Syn
         when {
             !etat.sessionOuverte && etat.espace == null ->
                 Text(translate("sync.espace.connexionRequise"), style = MaterialTheme.typography.body2)
-            !etat.sessionOuverte -> Text(translate("sync.espace.associeA", etat.espace?.name.orEmpty()), style = MaterialTheme.typography.body2)
+            !etat.sessionOuverte -> Text(translate("sync.espace.associeA", etat.espace?.let(::nomEspace).orEmpty()), style = MaterialTheme.typography.body2)
             espaces.isEmpty() -> Text(
                     translate(fr.vetbrain.vetnutri_mp.Sync.cleCompteEnAttente(etat.statutCompte) ?: "sync.espace.aucun"),
                     style = MaterialTheme.typography.body2
@@ -256,13 +256,9 @@ private fun Reglages(etat: EtatSynchronisation, ecran: EcranSync, viewModel: Syn
                     RadioButton(selected = choisi, onClick = null)
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(espace.name, style = MaterialTheme.typography.body1)
-                        // Type (si le nom ne le dit pas déjà) et rôle du compte dans l'espace
-                        val details = listOfNotNull(
-                                libelleTypeEspace(espace).takeIf { it != espace.name },
-                                espace.role?.let(::libelleRole)
-                        )
-                        if (details.isNotEmpty()) Text(details.joinToString(" · "), style = MaterialTheme.typography.caption)
+                        Text(nomEspace(espace), style = MaterialTheme.typography.body1)
+                        val details = detailsEspace(espace)
+                        if (details.isNotEmpty()) Text(details, style = MaterialTheme.typography.caption)
                     }
                 }
             }
@@ -294,7 +290,7 @@ private fun Reglages(etat: EtatSynchronisation, ecran: EcranSync, viewModel: Syn
                         !etat.associe -> translate("sync.etat.local")
                         !etat.envoiInitialFait -> translate("sync.etat.envoiAFaire")
                         !etat.sessionOuverte -> translate("sync.etat.horsLigne")
-                        else -> translate("sync.etat.actif", etat.espace?.name.orEmpty())
+                        else -> translate("sync.etat.actif", etat.espace?.let(::nomEspace).orEmpty())
                     },
                     style = MaterialTheme.typography.body1
             )
@@ -524,6 +520,16 @@ fun libelleTable(table: String): String = translate("sync.table.$table").let { i
 private fun libelleTypeEspace(espace: EspaceApi): String = translate("sync.espace.type." + espace.type).let {
     if (it.startsWith("sync.espace.type.")) espace.type else it
 }
+
+/** Nom d'un espace ; celui que le serveur donne d'office à un espace personnel (en français) suit la langue. */
+internal fun nomEspace(espace: EspaceApi): String =
+        if (espace.type == "personal" && espace.name == "Espace personnel") libelleTypeEspace(espace) else espace.name
+
+/** Type (si le nom ne le dit pas déjà) et rôle du compte dans l'espace. */
+internal fun detailsEspace(espace: EspaceApi): String = listOfNotNull(
+        libelleTypeEspace(espace).takeIf { it != nomEspace(espace) },
+        espace.role?.let { translate(fr.vetbrain.vetnutri_mp.Compte.RoleEspace.cleLibelle(it, espace.type)) }
+).joinToString(" · ")
 
 internal fun libelleRole(role: String): String = translate("sync.role.$role").let { if (it.startsWith("sync.role.")) role else it }
 

@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.Service
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Data.AlimentExcelRow
 import fr.vetbrain.vetnutri_mp.Repository.BiblioRefRepository
@@ -53,7 +55,7 @@ class ExcelFoodService(
         if (parseResult.aliments.isEmpty()) {
             return@withContext ExcelImportResult(
                 success = false,
-                message = "Aucun aliment valide trouvé dans le fichier CSV",
+                message = translate("csvAliments.aucunValide"),
                 importedCount = 0,
                 errorCount = parseResult.errors.size,
                 errors = parseResult.errors
@@ -84,7 +86,7 @@ class ExcelFoodService(
 
             val finalResult = ExcelImportResult(
                 success = true,
-                message = "Import réussi: ${importResult.importedCount} aliments importés, ${importResult.updatedCount} mis à jour",
+                message = translate("csvAliments.importReussi", "${importResult.importedCount}", "${importResult.updatedCount}"),
                 importedCount = importResult.importedCount,
                 updatedCount = importResult.updatedCount,
                 errorCount = importResult.errorCount + parseResult.errors.size,
@@ -99,10 +101,10 @@ class ExcelFoodService(
             
             val errorResult = ExcelImportResult(
                 success = false,
-                message = "Erreur lors de l'import: ${e.message}",
+                message = translate("csvAliments.erreurImport", e.messageLisible()),
                 importedCount = 0,
                 errorCount = parseResult.errors.size + 1,
-                errors = parseResult.errors + listOf("Erreur d'import: ${e.message}")
+                errors = parseResult.errors + listOf(translate("csvAliments.erreurImport", e.messageLisible()))
             )
             
             return@withContext errorResult
@@ -123,9 +125,8 @@ class ExcelFoodService(
         ExcelImportResult(
             success = parseResult.aliments.isNotEmpty(),
             message = if (parseResult.aliments.isNotEmpty())
-                "Aliments lus dans le fichier : ${parseResult.aliments.size} " +
-                    "(nouveaux : $nouveaux, déjà dans la base : $connus). Rien n'est encore enregistré."
-            else "Aucun aliment valide trouvé dans le fichier CSV",
+                translate("csvAliments.lus", "${parseResult.aliments.size}", "$nouveaux", "$connus")
+            else translate("csvAliments.aucunValide"),
             importedCount = nouveaux,
             updatedCount = connus,
             errorCount = parseResult.errors.size,

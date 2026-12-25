@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import androidx.lifecycle.viewModelScope
 import fr.vetbrain.vetnutri_mp.Repository.ExportImportRepository
@@ -26,7 +28,7 @@ internal fun launchJsonFileImport(
             throw e
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            onError("Erreur d'import : ${e.message}")
+            onError(e.messageLisible())
         }
     }
 }
@@ -36,7 +38,7 @@ internal fun importAnimalJsonFile(viewModel: AnimalListViewModel, clearFoods: Bo
         if (clearFoods) {
             // Validate before honoring the explicitly selected food reset option.
             val parsed = withContext(AppDispatchers.IO) { ImportUtils.importAnimalsFromJson(content) }
-            require(parsed.animals.isNotEmpty()) { "Aucun animal dans le fichier" }
+            require(parsed.animals.isNotEmpty()) { translate("import.aucunAnimal") }
             withContext(AppDispatchers.IO) { viewModel.getFoodRepository()?.clearAllFoods() }
         }
         viewModel.importAnimalsFromJson(content)
@@ -48,7 +50,7 @@ internal fun importFoodJsonFile(viewModel: SettingsViewModel) {
         viewModel.setImportResult(SettingsViewModel.ImportResult.Error(it))
     }) { content ->
         val foods = withContext(AppDispatchers.IO) { ImportUtils.importFoodsFromJson(content) }
-        require(foods.isNotEmpty()) { "Aucun aliment dans le fichier" }
+        require(foods.isNotEmpty()) { translate("import.aucunAliment") }
         viewModel.importFoodsFromList(foods)
     }
 }
@@ -76,7 +78,7 @@ internal fun importApiJsonFile(viewModel: SettingsViewModel) {
             }
             if (counts.errorCount > 0) {
                 viewModel.setImportResult(SettingsViewModel.ImportResult.Error(
-                    "Import partiel : ${counts.errorCount} erreur(s). Consultez le journal d'import."
+                    translate("import.partielCopie", "${counts.errorCount}")
                 ))
             } else {
                 val total = counts.animals + counts.foods + counts.equations + counts.references +

@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Data.PoidsChien
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
 import fr.vetbrain.vetnutri_mp.Data.CalculMetabolique
 import fr.vetbrain.vetnutri_mp.Data.ConsultationEv
@@ -235,7 +236,7 @@ object PreparateurPrevision {
         val derniere = suivi.last()
         val poidsVise = derniere.idealWeight?.takeIf { it > 0 } ?: bwi
         if (bw0 !in POIDS_MIN..POIDS_MAX || bwi !in POIDS_MIN..POIDS_MAX || bw0 / bwi > 2.0 || poidsVise !in POIDS_MIN..POIDS_MAX) {
-            return PreparationPrevision.Refus(listOf(MotifRefus.DONNEES_NON_PLAUSIBLES), "poids $bw0 kg, poids idéal $bwi kg")
+            return PreparationPrevision.Refus(listOf(MotifRefus.DONNEES_NON_PLAUSIBLES), translate("prevision.detail.poids", "$bw0", "$bwi"))
         }
         if (bw0 < 0.95 * bwi) return PreparationPrevision.Refus(listOf(MotifRefus.PRISE_DE_POIDS))
         if (bw0 < bwi) avertissements += Avertissement.EXTRAPOLATION_NON_VALIDEE
@@ -250,8 +251,7 @@ object PreparateurPrevision {
             val suivante = suivi[i + 1]
             val apport = somme(suivante.selectionPrevision().actuelles, apports)
                     ?: return RationPasseeManquante(
-                            "ration actuelle non renseignée à la consultation du ${suivante.date} : " +
-                                    "ration donnée depuis le ${suivi[i].date} inconnue"
+                            translate("prevision.detail.rationPassee", "${suivante.date}", "${suivi[i].date}")
                     )
             rations += PeriodeRation(jour(suivi[i].date!!), apport.kcal)
         }
@@ -270,7 +270,7 @@ object PreparateurPrevision {
         rations += PeriodeRation(jourConsultation, future.kcal)
         val periodes = fusionner(rations)
         if (periodes.any { it.kcalParJour !in KCAL_MIN..KCAL_MAX }) {
-            return PreparationPrevision.Refus(listOf(MotifRefus.DONNEES_NON_PLAUSIBLES), "ration hors de $KCAL_MIN-$KCAL_MAX kcal/j")
+            return PreparationPrevision.Refus(listOf(MotifRefus.DONNEES_NON_PLAUSIBLES), translate("prevision.detail.ration", "$KCAL_MIN", "$KCAL_MAX"))
         }
 
         val compositionActuelle = composition(future)
@@ -284,7 +284,7 @@ object PreparateurPrevision {
                 .distinctBy { it.jour to it.poids }
                 .sortedBy { it.jour }
         if (pesees.any { it.poids !in 0.5 * bw0..1.5 * bw0 }) {
-            return PreparationPrevision.Refus(listOf(MotifRefus.DONNEES_NON_PLAUSIBLES), "pesée éloignée de plus de 50 % du poids initial")
+            return PreparationPrevision.Refus(listOf(MotifRefus.DONNEES_NON_PLAUSIBLES), translate("prevision.detail.pesee"))
         }
 
         val besoinSansDeficit = besoinSansDeficit(debutC, references[debutC.uuid])

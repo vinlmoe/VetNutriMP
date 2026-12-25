@@ -5,7 +5,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 
-/** Dernière modification d'une ration que l'utilisateur peut annuler (suppression, ajustement). */
+/** Dernière modification d'une ration que l'utilisateur peut annuler (suppression, ajustement, recette ajoutée). */
 data class AnnulationRation(
         val consultationId: String,
         val rationId: String,
@@ -13,6 +13,8 @@ data class AnnulationRation(
         val apres: List<AlimentRation>,
         /** Aliment retiré ; null : quantités ajustées. */
         val alimentRetire: String? = null,
+        /** Recette dont les aliments viennent d'être ajoutés. */
+        val recetteAjoutee: String? = null,
         /** Deux modifications identiques restent deux messages. */
         val id: String = genUUID()
 )
@@ -28,9 +30,15 @@ fun annulerModificationRation(
 ): List<AlimentRation> {
     val quantitesAvant = avant.associate { it.uuid to it.quantite }
     val quantitesApres = apres.associate { it.uuid to it.quantite }
-    val resultat = courant.map { ligne ->
+    val resultat = courant.mapNotNull { ligne ->
         val ancienne = quantitesAvant[ligne.uuid]
-        if (ancienne != null && ligne.quantite == quantitesApres[ligne.uuid]) ligne.copy(quantite = ancienne) else ligne
+        when {
+            // Ligne que le geste n'a pas touchée, ou corrigée depuis
+            ligne.quantite != quantitesApres[ligne.uuid] -> ligne
+            // Aliment ajouté par le geste
+            ancienne == null -> null
+            else -> ligne.copy(quantite = ancienne)
+        }
     }.toMutableList()
     avant.forEachIndexed { index, ligne ->
         val retiree = ligne.uuid !in quantitesApres

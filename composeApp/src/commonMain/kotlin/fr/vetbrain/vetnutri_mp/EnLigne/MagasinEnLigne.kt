@@ -172,7 +172,7 @@ class MagasinEnLigne(val api: ClientApiEnLigne) {
     suspend fun enregistrer(modifications: List<ModificationEnLigne>): List<Long?> {
         if (modifications.isEmpty()) return emptyList()
         return verrou.withLock {
-            val id = espace ?: throw SyncException("Aucun espace n'est ouvert.")
+            val id = espace ?: throw SyncException(translate("enLigne.aucunEspace"))
             if (aRelire) {
                 recevoirDepuis(id, revision)
                 aRelire = false
@@ -204,7 +204,7 @@ class MagasinEnLigne(val api: ClientApiEnLigne) {
                 val premier = causes.first()
                 throw RefusEnLigneException(
                         premier.error?.code,
-                        premier.error?.message?.takeIf { it.isNotBlank() } ?: "Modification refusée par le serveur.",
+                        premier.error?.message?.takeIf { it.isNotBlank() } ?: translate("enLigne.refus"),
                         modifications.getOrNull(premier.index)
                 )
             }

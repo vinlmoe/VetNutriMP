@@ -10,8 +10,8 @@ enum class NutrientEnergy(
     val colr: String
 ) : Nutrient {
     TOT("tot", 0, "kcal", "TOT", "#5DFFFA"),
-    DE("iDE", 1, "kcal/100g", "DE", "#3358FF"),
-    DEDM("DEDM", 2, "Kcal/100g", "DEDM", "#F8FF5D"),
+    DE("iDE", 1, "kcal/100 g", "DE", "#3358FF"),
+    DEDM("DEDM", 2, "kcal/100 g", "DEDM", "#F8FF5D"),
     K("K", 4, "", "Kener", "#F8FF5D"),
     PERC("PERC", 4, "%", "PERC", "#F8FF5D"),
     BEE("BEE", 4, "kcal", "BEE", "#F8FF5D"),

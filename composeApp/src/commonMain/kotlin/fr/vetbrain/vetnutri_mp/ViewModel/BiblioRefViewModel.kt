@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.ViewModel
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import androidx.lifecycle.ViewModel
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
@@ -95,12 +97,12 @@ class BiblioRefViewModel(private val repository: BiblioRefRepository) : ViewMode
                 // Vérifier la validité
                 validateForm()
             } else {
-                _operationMessage.value = "Référence non trouvée (ID: $biblioRefId)"
+                _operationMessage.value = translate("biblioRef.vm.introuvable", "$biblioRefId")
                 
             }
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            _operationMessage.value = "Erreur lors du chargement: ${e.message}"
+            _operationMessage.value = translate("biblioRef.vm.erreurLecture", e.messageLisible())
             AppLog.e("BiblioRefViewModel", e.message ?: "Erreur", e)
         } finally {
             _actionInProgress.value = false
@@ -171,7 +173,7 @@ class BiblioRefViewModel(private val repository: BiblioRefRepository) : ViewMode
                 validateForm()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _doiError.value = "DOI introuvable ou API inaccessible"
+                _doiError.value = translate("biblioRef.doiIntrouvable")
             } finally {
                 _doiLoading.value = false
             }
@@ -183,8 +185,8 @@ class BiblioRefViewModel(private val repository: BiblioRefRepository) : ViewMode
         _doiError.value = ""
     }
 
-    /** Sauvegarde la référence bibliographique actuelle */
-    fun saveBiblioRef() {
+    /** Enregistre la référence saisie. [onSaved] seulement si c'est fait : après un échec, la saisie reste à l'écran. */
+    fun saveBiblioRef(onSaved: () -> Unit = {}) {
         if (!isValid.value) {
             return
         }
@@ -229,20 +231,16 @@ class BiblioRefViewModel(private val repository: BiblioRefRepository) : ViewMode
                 // jour avec onConflictStrategy.REPLACE
                 repository.insertBiblioRef(biblioRefToSave)
 
-                if (isNewReference) {
-                    _operationMessage.value = "Référence ajoutée avec succès"
-                } else {
-                    _operationMessage.value = "Référence mise à jour avec succès"
-                }
-
                 // Forcer le rafraîchissement des références pour mettre à jour la liste
                 refreshBiblioRefs()
 
                 // Réinitialiser le formulaire après sauvegarde
                 initForEdit()
+                _operationMessage.value = translate(if (isNewReference) "biblioRef.vm.ajoutee" else "biblioRef.vm.modifiee")
+                onSaved()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _operationMessage.value = "Erreur: ${e.message}"
+                _operationMessage.value = translate("commun.erreurDetail", e.messageLisible())
                 AppLog.e("BiblioRefViewModel", e.message ?: "Erreur", e)
             } finally {
                 _actionInProgress.value = false
@@ -257,7 +255,7 @@ class BiblioRefViewModel(private val repository: BiblioRefRepository) : ViewMode
                 // Créer une duplication complète avec un nouvel UUID
                 val duplicated = BiblioRef(
                     uuid = genUUID(),
-                    firstAuthor = biblioRef.firstAuthor + " (Copie)",
+                    firstAuthor = biblioRef.firstAuthor + translate("general.copySuffix"),
                     year = biblioRef.year,
                     completeRef = biblioRef.completeRef,
                     comments = biblioRef.comments,
@@ -266,10 +264,10 @@ class BiblioRefViewModel(private val repository: BiblioRefRepository) : ViewMode
                 )
                 repository.insertBiblioRef(duplicated)
                 refreshBiblioRefs()
-                _operationMessage.value = "Référence dupliquée avec succès"
+                _operationMessage.value = translate("biblioRef.vm.dupliquee")
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _operationMessage.value = "Erreur: ${e.message}"
+                _operationMessage.value = translate("commun.erreurDetail", e.messageLisible())
             }
         }
     }
@@ -282,7 +280,7 @@ class BiblioRefViewModel(private val repository: BiblioRefRepository) : ViewMode
             try {
                 repository.deleteBiblioRef(biblioRef)
                 refreshBiblioRefs()
-                _operationMessage.value = "Référence supprimée avec succès"
+                _operationMessage.value = translate("biblioRef.vm.supprimee")
 
                 // Réinitialiser le formulaire si la référence supprimée était en cours d'édition
                 if (_currentBiblioRef.value.uuid == biblioRef.uuid) {
@@ -290,7 +288,7 @@ class BiblioRefViewModel(private val repository: BiblioRefRepository) : ViewMode
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                _operationMessage.value = "Erreur: ${e.message}"
+                _operationMessage.value = translate("commun.erreurDetail", e.messageLisible())
                 AppLog.e("BiblioRefViewModel", e.message ?: "Erreur", e)
             } finally {
                 _actionInProgress.value = false

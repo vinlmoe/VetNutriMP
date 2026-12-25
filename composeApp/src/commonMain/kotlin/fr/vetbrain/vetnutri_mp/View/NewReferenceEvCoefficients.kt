@@ -114,10 +114,10 @@ fun CoefficientGroupView(
                         } else {
                                 val groupName =
                                         groupNames.getOrElse(groupIndex) {
-                                                "Groupe ${groupIndex + 1}"
+                                                translate("new_reference.groupeNumero", "${groupIndex + 1}")
                                         }
                                 Text(
-                                        text = groupName.ifEmpty { "Groupe ${groupIndex + 1}" },
+                                        text = groupName.ifEmpty { translate("new_reference.groupeNumero", "${groupIndex + 1}") },
                                         style = MaterialTheme.typography.h6,
                                         modifier =
                                                 Modifier.weight(1f).clickable(enabled = !lectureSeule) {
@@ -233,14 +233,14 @@ fun AddCoefficientDialog(onDismiss: () -> Unit, onConfirm: (String, Double) -> U
         fun validateAndConfirm() {
                 if (description.isBlank()) {
                         showError = true
-                        errorMessage = "La description ne peut pas être vide"
+                        errorMessage = translate("coefficient.descriptionVide")
                         return
                 }
 
                 val coef = coefText.toDoubleOrNull()
                 if (coef == null) {
                         showError = true
-                        errorMessage = "Le coefficient doit être un nombre valide"
+                        errorMessage = translate("coefficient.nombreInvalide")
                         return
                 }
 
@@ -330,14 +330,14 @@ fun EditCoefficientDialog(
         fun validateAndConfirm() {
                 if (description.isBlank()) {
                         showError = true
-                        errorMessage = "La description ne peut pas être vide"
+                        errorMessage = translate("coefficient.descriptionVide")
                         return
                 }
 
                 val coef = coefText.toDoubleOrNull()
                 if (coef == null) {
                         showError = true
-                        errorMessage = "Le coefficient doit être un nombre valide"
+                        errorMessage = translate("coefficient.nombreInvalide")
                         return
                 }
 

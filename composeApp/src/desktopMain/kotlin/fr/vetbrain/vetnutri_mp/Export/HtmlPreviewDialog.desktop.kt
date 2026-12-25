@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Export
 
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.AlertDialog
@@ -22,7 +23,7 @@ actual fun HtmlPreviewDialog(
     if (!isVisible) return
     AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text("Prévisualisation") },
+            title = { Text(translate("documents.apercu")) },
             text = {
                 SwingPanel(
                         modifier = Modifier.fillMaxWidth().height(400.dp),
@@ -32,7 +33,7 @@ actual fun HtmlPreviewDialog(
                         }
                 )
             },
-            confirmButton = { Button(onClick = onConfirmExport) { Text("Exporter en PDF") } },
-            dismissButton = { Button(onClick = onDismiss) { Text("Fermer") } }
+            confirmButton = { Button(onClick = onConfirmExport) { Text(translate("documents.exporterPdf")) } },
+            dismissButton = { Button(onClick = onDismiss) { Text(translate("documents.fermer")) } }
     )
 }

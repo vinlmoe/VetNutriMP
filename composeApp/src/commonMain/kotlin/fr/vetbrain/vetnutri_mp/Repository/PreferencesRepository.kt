@@ -57,22 +57,6 @@ class PreferencesRepository(private val preferencesStorage: PreferencesStorage) 
         return _preferences
     }
 
-    /** Obtient les unités valides pour l'expression des besoins (excluant UnitType.AUTRE) */
-    fun getValidUnits(): List<UnitReqEnum> {
-        return UnitReqEnum.values().filter { it.type != UnitType.AUTRE }
-    }
-
-    /** Convertit un UnitReqEnum vers le format d'affichage utilisé dans les préférences */
-    fun unitToDisplayString(unit: UnitReqEnum): String {
-        return when (unit) {
-            UnitReqEnum.PERKG -> "Par kg"
-            UnitReqEnum.PERMS -> "Par kg de poids métabolique"
-            UnitReqEnum.PERKCAL -> "Par Mcal de BEE"
-            UnitReqEnum.PERKJ -> "Par MJ de BEE"
-            else -> unit.label
-        }
-    }
-
     /** Charge les préférences depuis le stockage */
     suspend fun loadPreferences(): Unit = withContext(AppDispatchers.IO) {
         try {

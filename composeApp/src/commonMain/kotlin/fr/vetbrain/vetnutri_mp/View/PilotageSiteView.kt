@@ -54,7 +54,7 @@ import fr.vetbrain.vetnutri_mp.ExcelPlatform.saveCsvFileForExport
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Theme.AppSizes
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
-import fr.vetbrain.vetnutri_mp.Utils.AppLog
+import fr.vetbrain.vetnutri_mp.Utils.signalerEchecEnregistrement
 import fr.vetbrain.vetnutri_mp.Utils.dateHeureIsoLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.ViewModel.AdministrationSiteViewModel
@@ -107,7 +107,7 @@ internal fun OngletPilotage(viewModel: AdministrationSiteViewModel, ecran: Ecran
                         )
                     } catch (e: Exception) {
                         e.rethrowIfCancellation()
-                        AppLog.w("Pilotage", "Export CSV impossible : ${e.message}")
+                        signalerEchecEnregistrement(e)
                     }
                 }
             }) {

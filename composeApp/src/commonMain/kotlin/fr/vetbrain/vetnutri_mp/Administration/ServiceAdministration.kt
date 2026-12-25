@@ -4,6 +4,7 @@ import fr.vetbrain.vetnutri_mp.Compte.AnnonceSite
 import fr.vetbrain.vetnutri_mp.Compte.ReponseAnnonces
 import fr.vetbrain.vetnutri_mp.Compte.DemandeOrganisation
 import fr.vetbrain.vetnutri_mp.Examens.AppelApi
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Sync.SyncException
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import io.ktor.http.encodeURLParameter
@@ -471,7 +472,7 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
             json.decodeFromString(lecteur, texte)
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            throw SyncException("Réponse inattendue du serveur.", e)
+            throw SyncException(translate("sync.erreur.reponse"), e)
         }
     }
 
@@ -540,7 +541,7 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
             ((json.parseToJsonElement(texte) as? JsonObject)?.get("proposal") as? JsonObject)?.get("content") as? JsonObject
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            throw SyncException("Réponse inattendue du serveur.", e)
+            throw SyncException(translate("sync.erreur.reponse"), e)
         }
     }
 
@@ -724,7 +725,7 @@ class ClientAdministration(private val api: AppelApi) : ServiceAdministration {
     /** Le serveur nomme le compte `account` (inscriptions) ou `user` (rôle, désactivation, TOTP). */
     @Serializable
     private data class ReponseCompte(val account: CompteAdmin? = null, val user: CompteAdmin? = null) {
-        fun compte(): CompteAdmin = account ?: user ?: throw SyncException("Réponse inattendue du serveur.")
+        fun compte(): CompteAdmin = account ?: user ?: throw SyncException(translate("sync.erreur.reponse"))
     }
 
     @Serializable

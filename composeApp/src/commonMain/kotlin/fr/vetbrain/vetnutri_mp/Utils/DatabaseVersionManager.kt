@@ -191,12 +191,10 @@ class DatabaseVersionManager {
                 val embeddedVersion = jsonElement["version"]?.toString()?.removeSurrounding("\"")
                 val embeddedTimestamp = jsonElement["generatedAtEpochMs"]?.toString()?.toLongOrNull()
 
-
                 if (embeddedVersion != null) {
                     // Récupérer la version déjà importée
                     val storedVersion = getStoredJsonVersion()
                     val storedTimestamp = getStoredJsonTimestamp()
-
 
                     // Si aucune version n'a été importée, une mise à jour est nécessaire
                     if (storedVersion == null) {
@@ -338,35 +336,6 @@ class DatabaseVersionManager {
         _jsonTimestamp.value = null
     }
 
-
-
-
-
-    /**
-     * Génère un message de mise à jour pour le JSON
-     * @param currentJsonVersion Version actuelle du JSON importé
-     * @param newJsonVersion Nouvelle version du JSON intégré
-     * @return Message formaté
-     */
-    fun generateJsonUpdateMessage(currentJsonVersion: String?, newJsonVersion: String?): String {
-        return "Une nouvelle version du fichier de données est disponible :\n" +
-                "• Version actuelle : ${currentJsonVersion ?: "Aucune"} → ${formatVersion(newJsonVersion ?: "Inconnue")}\n" +
-                "• Nouvelle version : ${formatVersion(newJsonVersion ?: "Inconnue")}\n" +
-                "• Source : Fichier intégré à l'application"
-    }
-
-    /**
-     * Génère un message de mise à jour
-     * @param currentVersion Version actuelle
-     * @param newVersion Nouvelle version disponible
-     * @return Message formaté
-     */
-    fun generateUpdateMessage(currentVersion: String, newVersion: String): String {
-        return "Une nouvelle version de la base de données est disponible :\n" +
-                "• Version actuelle : ${formatVersion(currentVersion)}\n" +
-                "• Nouvelle version : ${formatVersion(newVersion)}\n" +
-                "• Dernière mise à jour : ${_lastUpdateDate.value ?: "Jamais"}"
-    }
     
     /**
      * Vérifie si la base de données a déjà été initialisée

@@ -1,5 +1,8 @@
 package fr.vetbrain.vetnutri_mp.Export
 
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
+import fr.vetbrain.vetnutri_mp.Utils.UserErrors
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.ui.graphics.ImageBitmap
@@ -31,7 +34,7 @@ actual suspend fun exporterZip(contenu: ByteArray, nomFichier: String): Boolean 
         val uri = JsonFileOperationsBridge.pickExportZip(nomFichier) ?: return false
         withContext(Dispatchers.IO) {
             val flux = AndroidContext.appContext.contentResolver.openOutputStream(uri, "wt")
-                ?: error("Impossible d'ouvrir la destination")
+                ?: error(translate("fichier.destinationFermee"))
             flux.use { it.write(contenu) }
         }
         true
@@ -39,7 +42,7 @@ actual suspend fun exporterZip(contenu: ByteArray, nomFichier: String): Boolean 
         throw e
     } catch (e: Exception) {
         e.rethrowIfCancellation()
-        fr.vetbrain.vetnutri_mp.Utils.AppLog.e("exporterZip", e.message ?: "Erreur", e)
+        UserErrors.report(translate("fichier.ecritureImpossible", nomFichier, e.messageLisible()), e)
         false
     }
 }

@@ -35,8 +35,7 @@ import fr.vetbrain.vetnutri_mp.Theme.AppSizes
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.ViewModel.AnimalDetailViewModel
 import fr.vetbrain.vetnutri_mp.Components.genererTexteRationPressePapier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import fr.vetbrain.vetnutri_mp.Utils.rememberCopierTexte
 import androidx.compose.material.icons.filled.Assignment
 import kotlinx.coroutines.launch
 
@@ -82,7 +81,7 @@ fun SectionAlimentsRation(
 ) {
         var editingAlimentId by remember { mutableStateOf<String?>(null) }
         val coroutineScope = rememberCoroutineScope()
-        val clipboardManager = LocalClipboardManager.current
+        val copierTexte = rememberCopierTexte()
 
         // Quantité tapée et pas encore validée : enregistrée quand on passe à autre chose.
         // Pas à la perte du focus : refermer le champ pendant un clic décalerait la liste sous le pointeur
@@ -165,7 +164,7 @@ fun SectionAlimentsRation(
                                         translate(LocalizationKeys.General.COPY), Icons.Filled.Assignment,
                                         {
                                                 rationApresSaisie()?.let { ration ->
-                                                        clipboardManager.setText(AnnotatedString(genererTexteRationPressePapier(ration)))
+                                                        copierTexte(genererTexteRationPressePapier(ration))
                                                         showSnackbar(translate(LocalizationKeys.Ration.COPIED_TO_CLIPBOARD))
                                                 }
                                         },
@@ -353,73 +352,3 @@ fun SectionAlimentsRation(
 
 /** Action de l'en-tête de la section ; [principale] : reste visible sur un petit écran. */
 private class ActionSection(val menu: ActionMenu, val principale: Boolean = false)
-
-/**
- * Calcule la densité énergétique d'un aliment selon les formules de la référence
- * @param alimentRation L'aliment ration pour lequel calculer la densité énergétique
- * @param reference La référence contenant les équations DE commerciale et brute
- * @return La densité énergétique en kcal/100g
- */
-private fun calculerDensiteEnergetique(
-        alimentRation: fr.vetbrain.vetnutri_mp.Data.AlimentRation,
-        reference: ReferenceEv
-): Double {
-        try {
-                val aliment = alimentRation.aliment ?: return 0.0
-
-                // Déterminer si l'aliment est commercial (complet/complémentaire) ou brut,
-                // selon FoodKind (même règle que EquationEvaluator.calculerEnergiePour100g)
-                val estCommercial =
-                        aliment.typeAliment == fr.vetbrain.vetnutri_mp.Enumer.FoodKind.COMPLET ||
-                                aliment.typeAliment ==
-                                        fr.vetbrain.vetnutri_mp.Enumer.FoodKind.COMPLEMENTAIRE
-
-                // Choisir l'équation appropriée
-                val equation =
-                        if (estCommercial) {
-                                reference.equationDEcom
-                        } else {
-                                reference.equationDEraw
-                        }
-
-                if (equation == null || equation.equationScript.isEmpty()) {
-                        return 0.0
-                }
-
-                // Créer les variables pour l'évaluation
-                val variables = mutableMapOf<String, Double>()
-
-                // Ajouter les nutriments principaux nécessaires aux formules
-                aliment.valMap.forEach { (nutrient, quantity) ->
-                        when (nutrient.label.uppercase()) {
-                                "PROTEINE", "PB" -> {
-                                        variables["PB"] = quantity.value.toDouble()
-                                        variables["PROT"] =
-                                                quantity.value
-                                                        .toDouble() // Alias pour compatibilité
-                                        variables["PROTEINE"] = quantity.value.toDouble()
-                                }
-                                "LIPIDE" -> {
-                                        variables["LIPIDE"] = quantity.value.toDouble()
-                                        variables["LIP"] =
-                                                quantity.value
-                                                        .toDouble() // Alias pour compatibilité
-                                }
-                                "ENA" -> variables["ENA"] = quantity.value.toDouble()
-                                "CENDRE" -> variables["CENDRE"] = quantity.value.toDouble()
-                        }
-                }
-
-                // Évaluer l'équation
-                val resultat =
-                        fr.vetbrain.vetnutri_mp.Utils.ExpressionMathematique.evaluer(
-                                equation.equationScript,
-                                variables
-                        )
-
-                return resultat ?: 0.0
-        } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                return 0.0
-        }
-}

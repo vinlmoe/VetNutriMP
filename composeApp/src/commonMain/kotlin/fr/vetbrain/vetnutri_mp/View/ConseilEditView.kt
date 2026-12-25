@@ -19,6 +19,7 @@ import fr.vetbrain.vetnutri_mp.Components.TopBarSimple
 import fr.vetbrain.vetnutri_mp.Enumer.Espece
 import fr.vetbrain.vetnutri_mp.Export.*
 import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Theme.AppSizes
 import kotlin.time.Clock
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
@@ -175,7 +176,7 @@ fun ConseilEditView(
 
                 // Section espèces cibles - Utilise le composant réutilisable MultiSelectionCard
                 MultiSelectionCard(
-                        titre = "Espèces cibles",
+                        titre = translate("conseil.especesCibles"),
                         elementsDisponibles = Espece.entries,
                         elementsSelectionnes = selectedEspecesState.toMutableList(),
                         onSelectionChange = { newSelection -> selectedEspecesState = newSelection },
@@ -246,12 +247,12 @@ fun ConseilEditView(
                                         if (result.isSuccess) {
                                             showSuccessDialog = true
                                         } else {
-                                            errorMessage = "Erreur lors de la sauvegarde"
+                                            errorMessage = translate("commun.erreurEnregistrement")
                                             showErrorDialog = true
                                         }
                                     } catch (e: Exception) {
                                         e.rethrowIfCancellation()
-                                        errorMessage = "Erreur : ${e.message}"
+                                        errorMessage = translate("commun.erreurDetail", e.messageLisible())
                                         showErrorDialog = true
                                     } finally {
                                         isSaving = false
@@ -271,7 +272,7 @@ fun ConseilEditView(
                                     color = Color.White
                             )
                         } else {
-                            Text(if (isEditMode) "Modifier" else "Créer")
+                            Text(if (isEditMode) translate("commun.modifier") else translate("commun.creer"))
                         }
                     }
                 }

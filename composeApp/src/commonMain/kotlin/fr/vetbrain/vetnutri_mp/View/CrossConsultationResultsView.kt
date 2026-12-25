@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Localization.pourcent
 import fr.vetbrain.vetnutri_mp.Utils.Csv
 import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.GrapheXY
 import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.DefaultVerticalBar
@@ -126,7 +127,7 @@ private fun buildMetricOptions(): List<MetricOption> {
             NutrientAnalysis.entries.map { r ->
                 MetricOption(
                         key = "r:${r.label}",
-                        label = r.displayName,
+                        label = nomTraduitNutriment(r),
                         unit = if (r.unite.isBlank()) "ratio" else r.unite,
                         extractor = { (it.ratioValues[r.label] ?: 0.0).toFloat().coerceAtLeast(0f) },
                         kind = MetricKind.RATIO,
@@ -1065,7 +1066,7 @@ private fun TexteEcart(ecart: Double?, modifier: Modifier = Modifier, align: Tex
     // de plus de 10 % sont mis en avant.
     val couleur = if (ecart != null && kotlin.math.abs(ecart) > 10.0) VetNutriColors.PrimaryVariant else discretResultats()
     Text(
-            ecart?.let { "${if (it > 0) "+" else ""}${NumberUtils.format(it, 0)} %" } ?: "—",
+            ecart?.let { (if (it > 0) "+" else "") + pourcent(NumberUtils.format(it, 0)) } ?: "—",
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             color = couleur,

@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import fr.vetbrain.vetnutri_mp.Data.*
 import fr.vetbrain.vetnutri_mp.DataBase.AppDatabase
+import fr.vetbrain.vetnutri_mp.Utils.LignesJournal
 import kotlin.test.*
 import kotlinx.coroutines.test.runTest
 
@@ -45,7 +46,10 @@ class RecipeImportTest {
             val invalid = updated.copy(name = "Invalid", aliments = listOf(
                 RecipeIngredientApi("missing", "unknown-food", 10.0)
             ))
-            assertEquals(1, importer.importAll(envelope(invalid)).errorCount)
+            val journal = mutableListOf<String>()
+            assertEquals(1, importer.importAll(envelope(invalid), ExportImportRepository.ImportProgressListener({}, { journal.add(it) })).errorCount)
+            // L'élément refusé est nommé : c'est ce que montre le résultat de l'import
+            assertTrue("Invalid" in journal.filter(LignesJournal::estErreur).map(LignesJournal::texte).single())
             assertEquals("Updated", db.recipeDao().getRecipeById("recipe")?.name)
             assertEquals(ingredient, db.recipeDao().getAlimentsForRecipe("recipe").single())
 

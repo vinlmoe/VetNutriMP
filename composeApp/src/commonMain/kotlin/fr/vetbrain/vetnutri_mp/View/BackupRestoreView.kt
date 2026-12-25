@@ -377,10 +377,10 @@ private fun BackupItem(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                StatItem("Animaux", backup.animalCount.toString())
-                StatItem("Aliments", backup.foodCount.toString())
-                StatItem("Équations", backup.equationCount.toString())
-                StatItem("Conseils", backup.conseilCount.toString())
+                StatItem(translate("legacy.animaux"), backup.animalCount.toString())
+                StatItem(translate("database.stat.foods"), backup.foodCount.toString())
+                StatItem(translate("legacy.equations"), backup.equationCount.toString())
+                StatItem(translate("database.stat.conseils"), backup.conseilCount.toString())
             }
             
             Spacer(modifier = Modifier.height(8.dp))

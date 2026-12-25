@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.nomFichierSur
+import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Localization.traduireRace
 import fr.vetbrain.vetnutri_mp.Localization.translateEnum
 import fr.vetbrain.vetnutri_mp.Localization.deuxPoints
@@ -87,16 +89,11 @@ internal fun formatAlimentDisplayName(aliment: AlimentEv?): String {
         return result
 }
 
-/**
- * Génère un nom de fichier par défaut pour l'export PDF
- * Format: "ID animal + Nom Animal + date consultation.pdf"
- */
-private fun generateDefaultPdfFileName(animal: AnimalEv?, consultation: ConsultationEv?): String {
-    val animalId = animal?.id ?: translate(AnimalDetail.UNKNOWN_ID)
-    val animalName = animal?.nom ?: translate(AnimalDetail.UNKNOWN_NAME)
-    val consultationDate = consultation?.date?.enTexte() ?: translate(AnimalDetail.UNKNOWN_DATE)
-    return "${animalId}_${animalName}_${consultationDate}.pdf"
-}
+/** Nom proposé pour un document PDF : identifiant saisi, nom de l'animal, date de la consultation (AAAA-MM-JJ). */
+private fun generateDefaultPdfFileName(animal: AnimalEv?, consultation: ConsultationEv?): String =
+        nomFichierSur(
+                listOfNotNull(animal?.id, animal?.nom, consultation?.date?.toString()).filter { it.isNotBlank() }.joinToString("_")
+        ) + ".pdf"
 
 internal fun buildCompteRenduText(
         animal: AnimalEv?,
@@ -171,7 +168,7 @@ internal fun buildCompteRenduText(
                 appendLine(translate(AnimalDetail.CR_SECTION_IDENTIFICATION))
                 appendLine("${translate(AnimalDetail.CR_LABEL_NAME)}${deuxPoints()} ${text(animal?.nom)}")
                 appendLine("${translate(AnimalDetail.CR_LABEL_OWNER)}${deuxPoints()} ${text(animal?.ownerName)}")
-                appendLine("${translate(AnimalDetail.CR_LABEL_SEX)}${deuxPoints()} ${text(animal?.sexe()?.displayName)}")
+                appendLine("${translate(AnimalDetail.CR_LABEL_SEX)}${deuxPoints()} ${text(animal?.sexe()?.translateEnum())}")
                 appendLine("${translate(AnimalDetail.CR_LABEL_SPECIES)}${deuxPoints()} ${text(animal?.getEspece()?.translateEnum())}")
                 appendLine("${translate(AnimalDetail.CR_LABEL_BREED)}${deuxPoints()} ${text(animal?.let { traduireRace(it.race, it.getEspece()) })}")
                 appendLine("${translate(AnimalDetail.CR_LABEL_BIRTHDATE)}${deuxPoints()} ${text(animal?.birthdate?.enTexte())}")
@@ -336,7 +333,7 @@ internal fun buildCompteRenduHtml(
                     <h2>${translate(AnimalDetail.CR_SECTION_IDENTIFICATION)}</h2>
                     <div><b>${translate(AnimalDetail.CR_LABEL_NAME)}:</b> ${escapeHtml(animal?.nom?.ifBlank { "-" } ?: "-")}</div>
                     <div><b>${translate(AnimalDetail.CR_LABEL_OWNER)}:</b> ${escapeHtml(animal?.ownerName?.ifBlank { "-" } ?: "-")}</div>
-                    <div><b>${translate(AnimalDetail.CR_LABEL_SEX)}:</b> ${escapeHtml(animal?.sexe()?.displayName?.ifBlank { "-" } ?: "-")}</div>
+                    <div><b>${translate(AnimalDetail.CR_LABEL_SEX)}:</b> ${escapeHtml(animal?.sexe()?.translateEnum()?.ifBlank { "-" } ?: "-")}</div>
                     <div><b>${translate(AnimalDetail.CR_LABEL_SPECIES)}:</b> ${escapeHtml(animal?.getEspece()?.label?.ifBlank { "-" } ?: "-")}</div>
                     <div><b>${translate(AnimalDetail.CR_LABEL_BREED)}:</b> ${escapeHtml(animal?.let { traduireRace(it.race, it.getEspece()) }?.ifBlank { "-" } ?: "-")}</div>
                     <div><b>${translate(AnimalDetail.CR_LABEL_BIRTHDATE)}:</b> ${escapeHtml(animal?.birthdate?.enTexte() ?: "-")}</div>
@@ -388,6 +385,10 @@ internal fun buildCompteRenduHtml(
         """.trimIndent()
 }
 
+/** Nom lisible du fichier d'un animal : l'identifiant saisi et le nom, jamais l'identifiant technique. */
+internal fun nomFichierAnimal(animal: AnimalEv): String =
+        nomFichierSur(listOfNotNull(animal.id, animal.nom).filter { it.isNotBlank() }.joinToString("_")) + "_export.json"
+
 /**
  * Fonction pour exporter un animal complet avec toutes ses données associées (références, rations, consultations, aliments)
  * Utilise un sélecteur de fichier pour choisir l'emplacement de sauvegarde
@@ -408,7 +409,7 @@ internal suspend fun exporterAnimalComplet(
                 )
                 
                 // Générer le nom de fichier
-                val fileName = "${animal.id ?: animal.uuid}_${animal.nom}_export.json"
+                val fileName = nomFichierAnimal(animal)
                 
                 // Le sélecteur Desktop doit être demandé hors du dispatcher Compose.
                 // L'implémentation de plateforme transfère ensuite le dialogue sur l'EDT.
@@ -432,7 +433,7 @@ internal suspend fun exporterAnimalComplet(
                 e.rethrowIfCancellation()
                 AppLog.e("AnimalDetailView", e.message ?: "Erreur", e)
                 snackbarHostState.showSnackbar(
-                        message = "${translate(AnimalDetail.EXPORT_ERROR)}${e.message}",
+                        message = "${translate(AnimalDetail.EXPORT_ERROR)}${e.messageLisible()}",
                         duration = SnackbarDuration.Long
                 )
         }
@@ -469,7 +470,7 @@ internal suspend fun partagerAnimalEnLigne(
                 }
                 
                 // Générer le nom de fichier
-                val fileName = "${animal.id ?: animal.uuid}_${animal.nom}_export.json"
+                val fileName = nomFichierAnimal(animal)
                 
                 // IMPORTANT: Recharger l'animal depuis la BDD pour s'assurer d'avoir le jsonbinId à jour
                 val animalFromDb: AnimalEv? = settingsViewModel.reloadAnimal(animal.uuid)
@@ -537,7 +538,7 @@ internal suspend fun partagerAnimalEnLigne(
                 AppLog.e("AnimalDetailView", e.message ?: "Erreur", e)
                 withContext(AppDispatchers.Main) {
                         snackbarHostState.showSnackbar(
-                                message = "${translate(AnimalDetail.SHARE_ERROR)}${e.message}",
+                                message = "${translate(AnimalDetail.SHARE_ERROR)}${e.messageLisible()}",
                                 duration = SnackbarDuration.Long
                         )
                 }
