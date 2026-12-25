@@ -85,7 +85,20 @@ data class VitesseConservation(
                 VitesseConservation(NutrientVitam.VITB1.label, 0.004, 0.46, FiabiliteCinetique.MESUREE)
         )
 
-        fun pour(nutriment: String): VitesseConservation? = PAR_DEFAUT.firstOrNull { it.nutriment == nutriment }
+        /**
+         * Vitesses propres à un aliment humide ([ActiviteEau.estHumide]), à la place de celles des
+         * croquettes. Thiamine : 17,8 % perdus en six mois d'entrepôt dans la boîte pour chat dont elle
+         * vient du seul prémélange ; les recettes avec levure la gardent mieux. La température de
+         * l'entrepôt n'était pas réglée : la vitesse est prise à 20 °C. À 50 °C, elle suit l'énergie
+         * d'activation de la thiamine en solution à pH 6 (20 kcal/mol, soit un rapport de 24).
+         */
+        val HUMIDE: List<VitesseConservation> = listOf(
+                VitesseConservation(NutrientVitam.VITB1.label, 0.033, 0.80, FiabiliteCinetique.EXTRAPOLEE)
+        )
+
+        /** Vitesse de [nutriment] ; celle des croquettes quand un aliment [humide] n'a pas la sienne. */
+        fun pour(nutriment: String, humide: Boolean = false): VitesseConservation? =
+                (if (humide) HUMIDE.firstOrNull { it.nutriment == nutriment } else null) ?: PAR_DEFAUT.firstOrNull { it.nutriment == nutriment }
     }
 }
 
@@ -107,6 +120,9 @@ data class ActiviteEau(val moyenne: Double, val minimum: Double, val maximum: Do
 
         /** Humidité (%) au-delà de laquelle le produit n'est plus un aliment sec. */
         const val HUMIDITE_MAX = 20.0
+
+        /** Trop d'eau pour un aliment sec : les mesures faites sur des croquettes ne valent plus. */
+        fun estHumide(humidite: Double): Boolean = humidite > HUMIDITE_MAX
 
         /** X (g d'eau / 100 g de matière sèche), C et k du modèle GAB de chaque aliment mesuré. */
         private val GAB = listOf(

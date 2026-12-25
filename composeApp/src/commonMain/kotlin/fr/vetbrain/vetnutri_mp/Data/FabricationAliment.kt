@@ -242,8 +242,11 @@ class FabricantAliment(private val equationRepository: EquationSource) {
             if (energies[r].none { it > 0.0 }) throw FabricationException("energieAbsente", listOf(ref.nom))
         }
 
+        // Un aliment humide a ses propres vitesses de perte au stockage ; l'humidité dépend de la formule
+        var humide = false
+
         /** Pertes pendant le stockage, les mêmes pour toutes les matières : elles touchent le produit fini. */
-        fun stockage(nutriment: Nutrient): Double = VitesseConservation.pour(nutriment.label)?.retention(config.conservation) ?: 1.0
+        fun stockage(nutriment: Nutrient): Double = VitesseConservation.pour(nutriment.label, humide)?.retention(config.conservation) ?: 1.0
 
         fun conservees(r: Int, nutriment: Nutrient, stocke: Boolean = false): DoubleArray {
             val t = teneurs[r].getValue(nutriment.label).connues
@@ -261,6 +264,7 @@ class FabricantAliment(private val equationRepository: EquationSource) {
                         EntreeMatiere(matieres[i].aliment.uuid, matieres[i].nom, masse, masse * (humidites[i] ?: 0.0) / 100.0)
                     }
                 })
+        fun produitHumide(parts: DoubleArray): Boolean = ActiviteEau.estHumide(bilan(parts, 100.0).last().humidite)
 
         /** Produit fini pour 100 g, avec les équations du référentiel [r]. */
         fun produit(parts: DoubleArray, r: Int, stocke: Boolean = false): AlimentEv {
@@ -326,6 +330,7 @@ class FabricantAliment(private val equationRepository: EquationSource) {
         if (config.mode == ModeFormule.RECETTE_FIXE) {
             val total = matieres.sumOf { it.ciblePct ?: 0.0 }
             parts = DoubleArray(n) { (matieres[it].ciblePct ?: 0.0) / total }
+            humide = produitHumide(parts)
         } else {
             // L'énergie du produit fini dépend de la formule : point fixe sur le rapport entre
             // l'énergie de l'équation et la somme des matières (et, au moindre coût, sur le coût
@@ -334,6 +339,7 @@ class FabricantAliment(private val equationRepository: EquationSource) {
             val prixMax = matieres.maxOf { it.prixKg ?: 0.0 }.takeIf { it > 0.0 } ?: 1.0
             var coutEnergie = 0.0
             var iterations = 0
+            humide = produitHumide(DoubleArray(n) { 1.0 / n })
             while (true) {
                 iterations++
                 val couts = if (config.mode == ModeFormule.MOINDRE_COUT)
@@ -350,7 +356,10 @@ class FabricantAliment(private val equationRepository: EquationSource) {
                         parts.indices.sumOf { parts[it] * energies[0][it] * nouveaux[0] }.coerceAtLeast(1e-9)
                 val ecart = facteurs.indices.maxOf { abs(nouveaux[it] / facteurs[it] - 1.0) }
                 val ecartCout = if (couts == null) 0.0 else abs(nouveauCout - coutEnergie) / maxOf(nouveauCout, 1e-12)
-                val stable = ecart < SERRAGE / 4 && ecartCout < 1e-6
+                // Une formule qui passe d'un côté à l'autre de la limite est comptée humide : c'est la perte la plus forte
+                val devientHumide = produitHumide(parts) || (humide && iterations >= 8)
+                val stable = ecart < SERRAGE / 4 && ecartCout < 1e-6 && devientHumide == humide
+                humide = devientHumide
                 if (stable || iterations >= ITERATIONS_MAX) {
                     if (!stable) avis += AvisFabrication("convergence")
                     break
@@ -443,7 +452,7 @@ class FabricantAliment(private val equationRepository: EquationSource) {
                 profil, AnalyseBacteries.humidites(etapes, bilanLot),
                 matieres.indices.filter { parts[it] > 0.0 }.map { matieres[it].nom to matieres[it].etape }, config.contaminationDepart
         )
-        avis += avisConservation(config.conservation, activite, teneursProduit)
+        avis += avisConservation(config.conservation, activite, humide, teneursProduit)
         val prixComplet = recette.all { it.part <= 0.0 || it.cout != null }
         return ResultatFabrication(
                 configuration = config.copy(matieres = matieres),
@@ -526,12 +535,12 @@ class FabricantAliment(private val equationRepository: EquationSource) {
         }
     }
 
-    private fun avisConservation(c: ConservationProduit, activite: ActiviteEau?, teneurs: List<TeneurProduit>): List<AvisFabrication> = buildList {
+    private fun avisConservation(c: ConservationProduit, activite: ActiviteEau?, humide: Boolean, teneurs: List<TeneurProduit>): List<AvisFabrication> = buildList {
         if (activite != null && activite.moyenne > ActiviteEau.SEUIL_SUR)
             add(AvisFabrication("activiteEau", listOf((round(activite.moyenne * 100.0) / 100.0).toString(), formaterQuantite(ActiviteEau.humiditePour(ActiviteEau.SEUIL_SUR)))))
         if (!c.agit) return@buildList
-        // Les vitesses viennent de croquettes : un aliment humide a une autre chimie
-        if (activite == null) add(AvisFabrication("conservationHumide"))
+        // Sauf pour la thiamine, les vitesses viennent de croquettes : un aliment humide a une autre chimie
+        if (humide) add(AvisFabrication("conservationHumide"))
         val sansMesure = teneurs.filter { it.nutriment is NutrientVitam && it.sansPerte > 0.0 && VitesseConservation.pour(it.nutriment.label) == null }
         if (sansMesure.isNotEmpty()) add(AvisFabrication("conservationSansMesure", listOf(sansMesure.joinToString { nomTraduitNutriment(it.nutriment) }), alerte = false))
     }
@@ -571,14 +580,45 @@ class FabricantAliment(private val equationRepository: EquationSource) {
         }
         if (config.references.any { it.espece == Espece.CHAT } && config.procede.etapes.any { it.type == TypeEtape.STERILISATION })
             add(AvisFabrication("taurineChat", alerte = false))
-        // Publications contradictoires : aucune perte mesurée dans un essai, plus de la moitié perdue dans un autre
-        val stables = listOf(NutrientVitam.VITB9.label, NutrientVitam.VITB12.label)
+        val naturelles = vitaminesNaturelles(config, matieres, parts, profil)
+        if (naturelles.isNotEmpty()) add(AvisFabrication("vitaminesNaturelles", listOf(naturelles.joinToString { nomTraduitNutriment(it) })))
+        // Publications contradictoires : aucune perte mesurée dans un essai, plus de la moitié perdue dans un autre.
+        // Elles portent sur un prémélange : l'avis précédent suffit pour les formes naturelles
+        val stables = listOf(NutrientVitam.VITB9, NutrientVitam.VITB12).filter { it !in naturelles }.map { it.label }
         if (config.procede.etapes.any { it.type == TypeEtape.STERILISATION } &&
                 stables.any { label -> config.cinetiques.none { it.nutriment == label && it.active && (it.dReference != null || it.perteSaisie) } })
             add(AvisFabrication("vitaminesB9B12Conserve", alerte = false))
     }
 
+    /**
+     * Vitamines apportées surtout (plus de la moitié) par des ingrédients naturels qui passent par la chaleur, alors
+     * que la perte calculée est celle de la forme d'un prémélange. Une perte ou un D choisis par l'utilisateur
+     * valent pour sa recette : plus rien à signaler. Un prémélange se reconnaît à son type (complémentaire). Une étape
+     * qui refroidit un produit encore chaud (enrobage) ne compte pas.
+     */
+    private fun vitaminesNaturelles(
+            config: ConfigurationFabrication, matieres: List<MatierePremiere>, parts: DoubleArray, profil: ProfilThermique
+    ): List<NutrientVitam> = FORMES_NATURELLES_FRAGILES.filter { (vitamine, seuil) ->
+        val proposee = CinetiqueNutriment.PAR_DEFAUT.first { it.nutriment == vitamine.label }
+        if (config.cinetiques.any { it.nutriment == vitamine.label && it.active && (it.perteSaisie || it.dReference != proposee.dReference) }) return@filter false
+        val apports = matieres.indices.map { parts[it] * (matieres[it].aliment.getNutrient(vitamine) ?: 0.0) }
+        val chauffantes = config.procede.etapes.indices.filter { config.procede.etapes[it].consigne >= seuil && profil.temperatureMax(it) >= seuil }
+        val naturels = matieres.indices.filter { i ->
+            matieres[i].aliment.typeAliment != FoodKind.COMPLET && matieres[i].aliment.typeAliment != FoodKind.COMPLEMENTAIRE &&
+                    chauffantes.any { it >= matieres[i].etape }
+        }
+        naturels.sumOf { apports[it] } > apports.sum() / 2.0
+    }.keys.toList()
+
     companion object {
+        /**
+         * Vitamines dont la forme naturelle se perd plus vite que celle d'un prémélange, et température du cœur (°C)
+         * à partir de laquelle le signaler : repères arrondis, d'après les essais des sources `…Naturelle` de [SourcesThermiques].
+         */
+        private val FORMES_NATURELLES_FRAGILES = mapOf(
+                NutrientVitam.VITE to 100.0, NutrientVitam.VITB6 to 100.0, NutrientVitam.VITB9 to 70.0, NutrientVitam.VITB12 to 100.0
+        )
+
         /** Marge numérique des seuils dans le programme linéaire. */
         private const val SERRAGE = 2e-4
         private const val ITERATIONS_MAX = 40

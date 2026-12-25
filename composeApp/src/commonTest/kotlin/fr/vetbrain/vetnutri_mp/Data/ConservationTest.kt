@@ -35,6 +35,21 @@ class ConservationTest {
         assertEquals(0.95, reste(NutrientVitam.VITB1, 12.0, 24.0), 0.04)
     }
 
+    /** Dainton et al. (2022), doi 10.3389/fvets.2022.1090695 : boîte pour chat dont la thiamine vient du seul prémélange, six mois en entrepôt. */
+    @Test
+    fun thiamineDUnAlimentHumide_perdueCommeEnBoite() {
+        val boite = assertNotNull(VitesseConservation.pour(NutrientVitam.VITB1.label, humide = true))
+        assertEquals(1.0 - 0.178, boite.retention(ConservationProduit(6.0, 20.0)), 0.005)
+        // 20 kcal/mol, entre les 18 et 21 mesurées en solution à pH 6 (Voelker et al., 2021)
+        val rapport = exp(20.0 * 4184.0 / 8.314 * (1.0 / 293.15 - 1.0 / 323.15))
+        assertEquals(rapport, boite.parMois50 / boite.parMois20, 0.5)
+        assertTrue(boite.valable && boite.parMois20 > VitesseConservation.pour(NutrientVitam.VITB1.label)!!.parMois20)
+        // Aucune mesure en boîte pour les autres : la vitesse des croquettes reste
+        assertEquals(VitesseConservation.pour(NutrientVitam.VITA.label), VitesseConservation.pour(NutrientVitam.VITA.label, humide = true))
+        assertNull(VitesseConservation.pour(NutrientVitam.VITB12.label, humide = true))
+        assertTrue(ActiviteEau.estHumide(78.0) && !ActiviteEau.estHumide(ActiviteEau.HUMIDITE_MAX) && !ActiviteEau.estHumide(8.0))
+    }
+
     @Test
     fun retention_selonLaDureeEtLaTemperature() {
         assertEquals(1.0, reste(NutrientVitam.VITA, 0.0, 50.0))

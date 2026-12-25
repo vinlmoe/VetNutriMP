@@ -193,6 +193,45 @@ class FabricationAlimentTest {
         assertTrue(saisi.avis.none { it.cle == "vitaminesB9B12Conserve" })
     }
 
+    /** Une vitamine apportée surtout par les ingrédients, et chauffée, est signalée : la perte calculée est celle d'un prémélange. */
+    @Test
+    fun vitaminesNaturelles_signaleesSansPremelange() = runTest {
+        val vitamines = listOf(NutrientVitam.VITE, NutrientVitam.VITB6, NutrientVitam.VITB9, NutrientVitam.VITB12)
+        fun enrichi(a: AlimentEv, teneur: Double, type: FoodKind = FoodKind.MEN) =
+                a.copy(typeAliment = type, valMap = a.valMap.toMutableMap()).apply { vitamines.forEach { setNutrient(it, teneur) } }
+        val foie = enrichi(viande, 1.0)
+        fun recette(teneurPremix: Double, type: FoodKind = FoodKind.COMPLEMENTAIRE, etapeFoie: Int = 0) = listOf(
+                MatierePremiere(foie, ciblePct = 50.0, etape = etapeFoie), MatierePremiere(riz, ciblePct = 49.0),
+                MatierePremiere(enrichi(premix, teneurPremix, type), ciblePct = 1.0))
+        suspend fun signalees(matieres: List<MatierePremiere>, procede: ProcedeType = ProcedeType.HUMIDE, cinetiques: List<CinetiqueNutriment> = CinetiqueNutriment.PAR_DEFAUT) =
+                fabriquer(configuration(matieres, ModeFormule.RECETTE_FIXE, procede = procede).copy(cinetiques = cinetiques)).avis
+        fun noms(vararg v: NutrientVitam) = v.joinToString { nomTraduitNutriment(it) }
+        fun List<AvisFabrication>.naturelles() = firstOrNull { it.cle == "vitaminesNaturelles" }?.arguments?.single()
+
+        val sans = signalees(recette(0.0))
+        assertEquals(noms(*vitamines.toTypedArray()), sans.naturelles())
+        // L'avis sur les essais contradictoires porte sur un prémélange : il ferait double emploi
+        assertTrue(sans.none { it.cle == "vitaminesB9B12Conserve" })
+        // Le prémélange apporte plus de la moitié ; mal typé, il passe pour un ingrédient
+        val avec = signalees(recette(60.0))
+        assertNull(avec.naturelles())
+        assertTrue(avec.any { it.cle == "vitaminesB9B12Conserve" })
+        assertNotNull(signalees(recette(60.0, FoodKind.MEN)).naturelles())
+        // À 85 °C, seuls les folates ; une matière ajoutée après la chaleur n'est pas concernée
+        assertEquals(noms(NutrientVitam.VITB9), signalees(recette(0.0), ProcedeType.PASTEURISE).naturelles())
+        assertEquals(noms(*vitamines.toTypedArray()), signalees(recette(0.0), ProcedeType.CROQUETTES).naturelles())
+        assertNull(signalees(recette(0.0, etapeFoie = 4), ProcedeType.CROQUETTES).naturelles())
+        // Une perte ou un D choisis par l'utilisateur valent pour sa recette
+        val choisies = CinetiqueNutriment.PAR_DEFAUT.map {
+            when (it.nutriment) {
+                NutrientVitam.VITB9.label -> it.copy(mode = ModePerte.TOTALE, perteTotale = 95.0)
+                NutrientVitam.VITB6.label -> it.copy(dReference = 290.0)
+                else -> it
+            }
+        }
+        assertEquals(noms(NutrientVitam.VITE, NutrientVitam.VITB12), signalees(recette(0.0), cinetiques = choisies).naturelles())
+    }
+
     @Test
     fun configurationsImpossibles_sontRefuseesAvecLeurRaison() = runTest {
         suspend fun cle(c: ConfigurationFabrication) = assertFailsWith<FabricationException> { fabriquer(c) }.cle
@@ -253,5 +292,28 @@ class FabricationAlimentTest {
         assertEquals(listOf("graisse"), frais.bacteries.matieresPeuTraitees)
         assertEquals("conservationInvalide", assertFailsWith<FabricationException> { fabriquer(configuration().copy(conservation = ConservationProduit(-1.0))) }.cle)
         assertEquals("contaminationInvalide", assertFailsWith<FabricationException> { fabriquer(configuration().copy(contaminationDepart = Double.NaN)) }.cle)
+    }
+
+    /** La thiamine d'un aliment humide suit la vitesse mesurée en boîte, celle d'une croquette la vitesse des croquettes. */
+    @Test
+    fun conservation_thiaminePlusFragileDansUnAlimentHumide() = runTest {
+        val garde = ConservationProduit(12.0, 20.0)
+        fun thiamine(r: ResultatFabrication) = r.teneurs.first { it.nutriment == NutrientVitam.VITB1 }.retentionConservation
+        val sec = VitesseConservation.pour(NutrientVitam.VITB1.label)!!.retention(garde)
+        val enBoite = VitesseConservation.pour(NutrientVitam.VITB1.label, humide = true)!!.retention(garde)
+        assertTrue(enBoite < 0.7 && sec > 0.95, "$enBoite / $sec")
+        val croquettes = fabriquer(configuration().copy(conservation = garde))
+        assertEquals(sec, thiamine(croquettes), 1e-9)
+        assertTrue(croquettes.avis.none { it.cle == "conservationHumide" })
+        val boite = fabriquer(configuration(matieres().map { it.copy(etape = 0) }, procede = ProcedeType.HUMIDE).copy(conservation = garde))
+        assertTrue(boite.humidite > ActiviteEau.HUMIDITE_MAX, "${boite.humidite}")
+        assertEquals(enBoite, thiamine(boite), 1e-9)
+        assertTrue(boite.avis.any { it.cle == "conservationHumide" } && boite.avis.none { it.cle == "convergence" })
+        // Une recette fixe suit la même règle ; sans eau ajoutée, les mêmes matières donnent un produit sec
+        val recette = matieres().map { m -> m.copy(etape = 0, ciblePct = boite.recette.first { it.matiere.aliment === m.aliment }.part) }
+        val figee = fabriquer(configuration(recette, ModeFormule.RECETTE_FIXE, procede = ProcedeType.HUMIDE).copy(conservation = garde))
+        assertEquals(enBoite, thiamine(figee), 1e-9)
+        val seche = ProcedeFabrication(20.0, listOf(EtapeFabrication(type = TypeEtape.MELANGE, consigne = 20.0, duree = 5.0)))
+        assertEquals(sec, thiamine(fabriquer(configuration(recette, ModeFormule.RECETTE_FIXE).copy(procede = seche, conservation = garde))), 1e-9)
     }
 }

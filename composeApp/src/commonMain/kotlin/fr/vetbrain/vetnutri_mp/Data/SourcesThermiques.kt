@@ -96,6 +96,10 @@ object SourcesThermiques {
     private val wilkinson = PublicationThermique("wilkinson1981", "Wilkinson S. A., Earle M. D., Cleland A. C.", 1981,
             "Kinetics of vitamin A degradation in beef liver puree on heat processing", "Journal of Food Science, 46(1), 32",
             "https://ift.onlinelibrary.wiley.com/doi/10.1111/j.1365-2621.1981.tb14523.x", "10.1111/j.1365-2621.1981.tb14523.x")
+    private val sachdeva = PublicationThermique("sachdeva2021", "Sachdeva B., Kaushik R., Arora S., Khan A.", 2021,
+            "Effect of processing conditions on the stability of native vitamin A and fortified retinol acetate in milk",
+            "International Journal for Vitamin and Nutrition Research, 91(1-2), 133-142",
+            "https://doi.org/10.1024/0300-9831/a000617", "10.1024/0300-9831/a000617")
     private val awuah = PublicationThermique("awuah2007", "Awuah G. B., Ramaswamy H. S., Economides A.", 2007,
             "Thermal processing and quality: principles and overview", "Chemical Engineering and Processing, 46(6), 584-602",
             "https://doi.org/10.1016/j.cep.2006.08.004", "10.1016/j.cep.2006.08.004")
@@ -105,8 +109,8 @@ object SourcesThermiques {
     private val morin = PublicationThermique("morin2021", "Morin P., Gorman A., Lambrakis L.", 2021,
             "A literature review on vitamin retention during the extrusion of dry pet food", "Animal Feed Science and Technology",
             "https://www.sciencedirect.com/science/article/abs/pii/S0377840121001619", "10.1016/j.anifeedsci.2021.114975")
-    private val petitsPois = PublicationThermique("pois1981", "", null,
-            "A kinetic study of the loss of vitamin C, color, and firmness during thermal processing of canned peas", "Journal of Food Science",
+    private val petitsPois = PublicationThermique("pois1981", "Rao M. A., Lee C. Y., Katz J., Cooley H. J.", 1981,
+            "A kinetic study of the loss of vitamin C, color, and firmness during thermal processing of canned peas", "Journal of Food Science, 46(2), 636-637",
             "https://www.researchgate.net/publication/229994954_A_Kinetic_Study_of_the_Loss_of_Vitamin_C_Color_and_Firmness_During_Thermal_Processing_of_Canned_Peas")
     private val lathrop = PublicationThermique("lathrop1980", "Lathrop, Leung", 1980,
             "Rates of ascorbic acid degradation during thermal processing of canned peas", "Journal of Food Science, 45(1), 152-153",
@@ -158,6 +162,15 @@ object SourcesThermiques {
     private val disabatino = PublicationThermique("disabatino2021", "DiSabatino B., Parr J. M., Kritikos G., Monteith G., Verbrugghe A.", 2021,
             "In extruded feline diets, thiamine degraded at a similar rate when stored at -20°C, compared to room temperature",
             "The Canadian Veterinary Journal, 62(4), 374-378", "https://pmc.ncbi.nlm.nih.gov/articles/PMC7953928/")
+    private val daintonStockage = PublicationThermique("dainton2022stockage", "Dainton A. N., White B., Lambrakis L., Aldrich C. G.", 2022,
+            "Impacts of vitamin premix and/or yeast ingredient inclusion in a canned cat food on thiamin retention during 6 months of storage",
+            "Frontiers in Veterinary Science, 9, 1090695", "https://doi.org/10.3389/fvets.2022.1090695", "10.3389/fvets.2022.1090695")
+    private val voelker = PublicationThermique("voelker2021", "Voelker A. L., Taylor L. S., Mauer L. J.", 2021,
+            "Effect of pH and concentration on the chemical stability and reaction kinetics of thiamine mononitrate and thiamine chloride hydrochloride in solution",
+            "BMC Chemistry, 15, 47", "https://doi.org/10.1186/s13065-021-00773-y", "10.1186/s13065-021-00773-y")
+    private val kritikos = PublicationThermique("kritikos2017", "Kritikos G., Parr J. M., Verbrugghe A.", 2017,
+            "The role of thiamine and effects of deficiency in dogs and cats", "Veterinary Sciences, 4(4), 59",
+            "https://doi.org/10.3390/vetsci4040059", "10.3390/vetsci4040059")
     private val pham = PublicationThermique("pham1986", "Pham Q. T.", 1986, "Simplified equation for predicting the freezing time of foodstuffs",
             "Journal of Food Technology, 21(2), 209-219", "https://doi.org/10.1111/j.1365-2621.1986.tb00442.x", "10.1111/j.1365-2621.1986.tb00442.x")
     private val silva = PublicationThermique("silva2025", "da Silva M. U., Bernardino A. C. R., Henríquez L. B. F., Janeiro V., Vasconcellos R. S.", 2025,
@@ -174,6 +187,10 @@ object SourcesThermiques {
     private val reglement = PublicationThermique("ue142", "Commission européenne", 2011,
             "Règlement (UE) n° 142/2011, annexe XIII, chapitre II (aliments pour animaux familiers), modifié par le règlement (UE) 2020/762", "EUR-Lex",
             "https://eur-lex.europa.eu/eli/reg/2011/142")
+
+    /** Manuel lu pour ces vitamines ; il cite les essais, dont les originaux n'ont pas été lus. Adresse : celle de l'éditeur, page de copyright. */
+    private val villota = PublicationThermique("villota2007", "Villota R., Hawkes J. G.", 2007, "Reaction kinetics in food systems",
+            "Handbook of Food Engineering, 2nd ed. (Heldman D. R., Lund D. B., eds), CRC Press, ISBN 978-0-8247-5331-3, 125-286", "https://www.crcpress.com")
 
     private fun appui(cle: String, publication: PublicationThermique, lecture: LectureSource, nutriments: List<String>, vararg parametres: ParametreCinetique) =
             AppuiPublication(cle, publication, nutriments.toSet(), parametres.toSet(), lecture)
@@ -198,8 +215,9 @@ object SourcesThermiques {
             appui("b1Levures", dainton2022, LectureSource.TEXTE_INTEGRAL, b1),
             appui("b1Extrusion", morin, LectureSource.EXTRAIT, b1, ParametreCinetique.EXTRUSION),
             appui("b1Pressage", yang, LectureSource.TEXTE_INTEGRAL, b1, ParametreCinetique.PRESSAGE),
-            appui("aFoie", wilkinson, LectureSource.RESUME, a, ParametreCinetique.D),
-            appui("aTableau", awuah, LectureSource.EXTRAIT, a, ParametreCinetique.D, ParametreCinetique.Z),
+            appui("aLait", sachdeva, LectureSource.TEXTE_INTEGRAL, a, ParametreCinetique.D),
+            appui("aTableau", awuah, LectureSource.EXTRAIT, a, ParametreCinetique.Z),
+            appui("aFoie", wilkinson, LectureSource.RESUME, a),
             appui("aExtrusion", tran, LectureSource.EXTRAIT, a, ParametreCinetique.EXTRUSION),
             appui("aUsine", galli, LectureSource.TEXTE_INTEGRAL, a, ParametreCinetique.EXTRUSION),
             appui("aPressage", yang, LectureSource.TEXTE_INTEGRAL, a, ParametreCinetique.PRESSAGE),
@@ -215,16 +233,20 @@ object SourcesThermiques {
             appui("b9Boites", dainton2023, LectureSource.TEXTE_INTEGRAL, b9, ParametreCinetique.D),
             appui("b9Chat", deNoya, LectureSource.RESUME, b9),
             appui("b9Naturel", nguyen, LectureSource.RESUME, b9),
+            appui("b9Naturelle", villota, LectureSource.CITATION, b9),
             appui("b9Extrusion", tran, LectureSource.EXTRAIT, b9, ParametreCinetique.EXTRUSION),
             appui("b6Cereale", evans, LectureSource.RESUME, b6, ParametreCinetique.D, ParametreCinetique.Z),
             appui("b6Extrusion", yang, LectureSource.TEXTE_INTEGRAL, b6, ParametreCinetique.EXTRUSION),
             appui("b6Boites", dainton2023, LectureSource.TEXTE_INTEGRAL, b6),
+            appui("b6Naturelle", villota, LectureSource.CITATION, b6),
             appui("b12Boites", dainton2023, LectureSource.TEXTE_INTEGRAL, b12, ParametreCinetique.D),
             appui("b12Chat", deNoya, LectureSource.RESUME, b12),
             appui("b12Lait", ceribeli, LectureSource.RESUME, b12),
+            appui("b12Naturelle", villota, LectureSource.CITATION, b12),
             appui("eAutoclave", regimes, LectureSource.CITATION, e, ParametreCinetique.D),
             appui("eExtrusion", tran, LectureSource.EXTRAIT, e, ParametreCinetique.EXTRUSION),
             appui("eAliment", yang, LectureSource.TEXTE_INTEGRAL, e),
+            appui("eNaturelle", villota, LectureSource.CITATION, e),
             appui("dExtrusion", mooney, LectureSource.TEXTE_INTEGRAL, d, ParametreCinetique.EXTRUSION),
             appui("dAliment", yang, LectureSource.TEXTE_INTEGRAL, d, ParametreCinetique.EXTRUSION, ParametreCinetique.PRESSAGE),
             appui("kAliment", yang, LectureSource.TEXTE_INTEGRAL, k, ParametreCinetique.EXTRUSION, ParametreCinetique.PRESSAGE)
@@ -241,10 +263,13 @@ object SourcesThermiques {
     val CONGELATION: AppuiPublication = appui("congelation", pham, LectureSource.TEXTE_INTEGRAL, emptyList())
     val ACTIVITE_EAU: AppuiPublication = appui("activiteEau", silva, LectureSource.TEXTE_INTEGRAL, emptyList())
 
-    /** Vitesses de [VitesseConservation.PAR_DEFAUT]. */
+    /** Vitesses de [VitesseConservation.PAR_DEFAUT] et de [VitesseConservation.HUMIDE]. */
     val CONSERVATION: List<AppuiPublication> = listOf(
             appui("conservationCroquettes", mooney, LectureSource.TEXTE_INTEGRAL, a + d + e + b9 + b1),
-            appui("conservationB1", disabatino, LectureSource.TEXTE_INTEGRAL, b1)
+            appui("conservationB1", disabatino, LectureSource.TEXTE_INTEGRAL, b1),
+            appui("conservationB1Boite", daintonStockage, LectureSource.TEXTE_INTEGRAL, b1),
+            appui("conservationB1Chaleur", voelker, LectureSource.TEXTE_INTEGRAL, b1),
+            appui("conservationB1Contraire", kritikos, LectureSource.CITATION, b1)
     )
 
     /** Résistance à la chaleur des bactéries de [GermeCible] et objectifs du règlement. */
