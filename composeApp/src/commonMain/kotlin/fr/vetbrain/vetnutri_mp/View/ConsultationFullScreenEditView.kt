@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Components.RetourSysteme
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -182,6 +183,7 @@ fun ConsultationFullScreenEditView(
         }
 
         val quitterEnEnregistrant by rememberUpdatedState(enregistrerEtQuitter)
+        RetourSysteme(enregistrerEtQuitter)
         // Effet pour sauvegarder automatiquement quand le composant est détruit
         DisposableEffect(Unit) {
                 onDispose {

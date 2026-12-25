@@ -47,6 +47,10 @@ data class AnimalEv(
     val effectifTroupeau: Int
         get() = typesTroupeau.orEmpty().sumOf { it.nombre.coerceAtLeast(0) }
 
+    /** Sexe saisi ; null s'il n'est pas précisé. */
+    fun sexe(): Sex? = Sex.entries.firstOrNull { it.id == sexId }
+
+    /** Comme [sexe], mais « mâle entier » s'il n'est pas précisé : ne pas l'afficher. */
     fun getSex(): Sex {
         return Sex.values().firstOrNull { it.id == sexId } ?: Sex.MALE_ENTIER
     }

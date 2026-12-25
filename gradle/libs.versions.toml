@@ -10,6 +10,7 @@ android-targetSdk = "36"
 androidx-activityCompose = "1.10.0"
 androidx-graphics = "1.0.1"
 androidx-lifecycle = "2.11.0"
+androidx-navigationevent = "1.1.0"
 compose = "1.13.0"
 compose-multiplatform = "1.13.0"
 # Material 3 et les icônes étendues ne suivent plus la version de Compose Multiplatform :
@@ -40,6 +41,7 @@ androidx-activity-compose = { module = "androidx.activity:activity-compose", ver
 androidx-graphics-path = { module = "androidx.graphics:graphics-path", version.ref = "androidx-graphics" }
 androidx-lifecycle-runtime-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "androidx-lifecycle" }
 androidx-lifecycle-viewmodel = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel", version.ref = "androidx-lifecycle" }
+androidx-navigationevent-compose = { module = "org.jetbrains.androidx.navigationevent:navigationevent-compose", version.ref = "androidx-navigationevent" }
 androidx-room-common = { module = "androidx.room:room-common", version.ref = "room" }
 androidx-room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
 androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }

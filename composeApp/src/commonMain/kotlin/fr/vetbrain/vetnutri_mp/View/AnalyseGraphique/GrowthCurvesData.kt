@@ -259,11 +259,11 @@ fun poidsReferenceCourbeCroissance(consultations: List<ConsultationEv>, poidsDer
 
 /**
  * Index, dans [courbes], de la courbe de croissance proposée par défaut : celle du sexe de
- * l'animal et, pour le chien, de sa classe de poids, fixée par [poidsReference] (en kg, voir
+ * l'animal (celle du mâle si [sexe] est null, non précisé) et, pour le chien, de sa classe de poids, fixée par [poidsReference] (en kg, voir
  * [poidsReferenceCourbeCroissance] ; au-delà de 40 kg, la classe [30-40] kg). Sans poids, la
  * plus petite classe du sexe. 0 si aucune courbe ne correspond.
  */
-fun indexCourbeCroissanceParDefaut(courbes: List<CurveP>, sexe: Sex, poidsReference: Double?): Int {
+fun indexCourbeCroissanceParDefaut(courbes: List<CurveP>, sexe: Sex?, poidsReference: Double?): Int {
         val femelle = sexe == Sex.FEMELLE_ENTIERE || sexe == Sex.FEMELLE_STERILISEE
         val cle =
                 if (courbes.any { it.description == LocalizationKeys.Graph.CURVE_CAT_MALE }) {

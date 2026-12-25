@@ -399,11 +399,12 @@ fun RationsView(
                 }
 
 
-        val typeExpressionSelector: @Composable RowScope.() -> Unit = {
+        // tactile : téléphone, cibles de 48 dp
+        val typeExpressionSelector: @Composable RowScope.(tactile: Boolean) -> Unit = { tactile ->
                 Box {
                         Row(
                                 modifier = Modifier
-                                        .heightIn(min = AppSizes.iconSizeXSmall)
+                                        .heightIn(min = if (tactile) AppSizes.buttonHeight else AppSizes.iconSizeXSmall)
                                         .clickable(role = androidx.compose.ui.semantics.Role.Button) {
                                                 showTypeExpressionMenu = true
                                         }
@@ -475,7 +476,7 @@ fun RationsView(
                                 contentDescription = translate("ration.exportAnalysisPdf"),
                                 tooltip = translate("ration.exportAnalysisPdf"),
                                 tint = VetNutriColors.Primary,
-                                modifier = Modifier.size(AppSizes.iconSizeXSmall),
+                                modifier = Modifier.size(if (tactile) AppSizes.buttonHeight else AppSizes.iconSizeXSmall),
                                 onClick = {
                                         val rationAExporter = selectedRation
                                         val animalActuel = animal
@@ -731,7 +732,7 @@ fun RationsView(
                                 selectedRation = selectedRation,
                                 showSnackbar = showSnackbar,
                                 troupeauEntier = troupeauEntier,
-                                typeExpressionSelector = typeExpressionSelector,
+                                typeExpressionSelector = { typeExpressionSelector(true) },
                                 typeTroupeauAnalyse = typeTroupeauAnalyse,
                                 viewModel = viewModel
                         )
@@ -780,7 +781,7 @@ fun RationsView(
                                 selectedRation = selectedRation,
                                 showSnackbar = showSnackbar,
                                 troupeauEntier = troupeauEntier,
-                                typeExpressionSelector = typeExpressionSelector,
+                                typeExpressionSelector = { typeExpressionSelector(false) },
                                 hauteur = hauteurGrille,
                                 viewModel = viewModel
                         )

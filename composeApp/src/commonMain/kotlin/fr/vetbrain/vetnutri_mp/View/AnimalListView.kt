@@ -4,6 +4,7 @@ import fr.vetbrain.vetnutri_mp.Localization.traduireRace
 import fr.vetbrain.vetnutri_mp.Localization.deuxPoints
 import fr.vetbrain.vetnutri_mp.Components.AppAlertDialog
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,9 +27,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Utils.orUserError
+import fr.vetbrain.vetnutri_mp.Components.ActionMenu
 import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
+import fr.vetbrain.vetnutri_mp.Components.EtatVide
 import fr.vetbrain.vetnutri_mp.Components.IconButtonWithTooltip
 import fr.vetbrain.vetnutri_mp.Components.JournalImport
+import fr.vetbrain.vetnutri_mp.Components.MenuActions
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
 import fr.vetbrain.vetnutri_mp.Data.especesTroupeau
 import fr.vetbrain.vetnutri_mp.Data.ConsultationKeyword
@@ -70,6 +74,7 @@ fun AnimalListView(
         importRapide: Boolean = true
 ) {
         val animals: List<AnimalEv> = viewModel.animals.collectAsState().value
+        val listeChargee by viewModel.listeChargee.collectAsState()
         val searchQuery = viewModel.searchQuery.collectAsState().value
         val selectedEspece = viewModel.selectedEspece.collectAsState().value
         val selectedSortOrder = viewModel.sortOrder.collectAsState().value
@@ -128,8 +133,8 @@ fun AnimalListView(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Rangée de boutons pour les listes spéciales
-                        Row(
+                        // Listes spéciales : à la ligne plutôt que de couper un mot (petit écran, échelle agrandie)
+                        FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -391,23 +396,22 @@ fun AnimalListView(
                         Spacer(modifier = Modifier.height(16.dp))
 
                         if (animals.isEmpty()) {
-                                Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center
-                                ) {
-                                        Text(
-                                                text =
-                                                        if (showExamDossiers)
-                                                                translate(AnimalList.NO_EXAM_DOSSIERS_FOUND)
-                                                        else if (searchQuery.isEmpty() &&
-                                                                        selectedEspece == null &&
-                                                                        !hasKeywordFilter
-                                                        )
-                                                                translate(AnimalList.NO_ANIMAL_FOUND)
-                                                        else
-                                                                translate(AnimalList.NO_FILTER_RESULTS),
-                                                style = MaterialTheme.typography.body1
-                                        )
+                                val sansFiltre = searchQuery.isEmpty() && selectedEspece == null && !hasKeywordFilter
+                                when {
+                                        // Première lecture en cours : rien n'est encore vide
+                                        !listeChargee ->
+                                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                        CircularProgressIndicator(color = VetNutriColors.Primary)
+                                                }
+                                        showExamDossiers -> EtatVide(translate(AnimalList.NO_EXAM_DOSSIERS_FOUND))
+                                        sansFiltre ->
+                                                EtatVide(
+                                                        titre = translate(AnimalList.NO_ANIMAL_FOUND),
+                                                        explication = translate("animalList.noAnimalHint"),
+                                                        libelleAction = translate(AnimalList.ADD_ANIMAL_DESC),
+                                                        onAction = onAddAnimal
+                                                )
+                                        else -> EtatVide(translate(AnimalList.NO_FILTER_RESULTS))
                                 }
                         } else {
                                 LazyColumn(
@@ -755,7 +759,7 @@ private fun EspeceDropdown(
 
 @OptIn(ExperimentalUuidApi::class, ExperimentalMaterialApi::class)
 @Composable
-private fun AnimalCard(
+internal fun AnimalCard(
         animal: AnimalEv,
         onClick: () -> Unit,
         onDelete: () -> Unit,
@@ -765,9 +769,12 @@ private fun AnimalCard(
 ) {
         var showDeleteConfirmation by remember { mutableStateOf(false) }
 
+        // Toute la carte ouvre la fiche ; la suppression est dans le menu, loin de ce geste
         Card(modifier = modifier.fillMaxWidth(), elevation = 4.dp) {
                 Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier
+                                .clickable(onClickLabel = translate(AnimalList.VIEW_DETAILS_TOOLTIP), role = Role.Button, onClick = onClick)
+                                .padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                         Row(
@@ -828,19 +835,21 @@ private fun AnimalCard(
                                                 )
                                         }
                                 }
-                                Row {
-                                        IconButtonWithTooltip(
-                                                onClick = onClick,
-                                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                                Icons.AutoMirrored.Filled.ArrowForward,
                                                 contentDescription = translate(AnimalList.DETAILS_DESC),
-                                                tooltip = translate(AnimalList.VIEW_DETAILS_TOOLTIP)
+                                                tint = VetNutriColors.Primary
                                         )
-                                        IconButtonWithTooltip(
-                                                onClick = { showDeleteConfirmation = true },
-                                                imageVector = Icons.Default.Delete,
-                                                contentDescription = translate(General.DELETE),
-                                                tooltip = translate(General.DELETE),
-                                                tint = VetNutriColors.Error
+                                        MenuActions(
+                                                listOf(
+                                                        ActionMenu(
+                                                                translate(General.DELETE),
+                                                                Icons.Default.Delete,
+                                                                { showDeleteConfirmation = true },
+                                                                danger = true
+                                                        )
+                                                )
                                         )
                                 }
                         }

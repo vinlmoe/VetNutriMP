@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import fr.vetbrain.vetnutri_mp.Components.RetourSysteme
 import fr.vetbrain.vetnutri_mp.Data.ConsultationEv
 import fr.vetbrain.vetnutri_mp.Data.dernierPoidsConnu
 import fr.vetbrain.vetnutri_mp.Data.manques
@@ -181,6 +182,7 @@ private fun ConsultationsMainView(
         // Téléphone : la liste occupe tout l'écran, le détail la remplace une fois ouvert
         val isCompact = maxWidth < AppSizes.breakpointCompact
         val showDetailOnly = isCompact && showConsultationDetail && selectedConsultation != null
+        if (showDetailOnly) RetourSysteme { onShowConsultationDetail(false) }
 
         val listePane: @Composable (Modifier) -> Unit = { paneModifier ->
             // Liste des consultations

@@ -21,5 +21,5 @@ private val LightColorPalette =
 
 @Composable
 fun VetNutriTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colors = LightColorPalette, typography = VetNutriTypography, content = content)
+    MaterialTheme(colors = LightColorPalette, typography = VetNutriTypography) { AvecEchelleInterface(content) }
 }

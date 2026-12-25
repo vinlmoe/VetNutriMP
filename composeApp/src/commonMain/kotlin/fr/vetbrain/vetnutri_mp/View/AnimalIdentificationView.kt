@@ -15,7 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
 import fr.vetbrain.vetnutri_mp.Data.especeDuGroupe
-import fr.vetbrain.vetnutri_mp.Enumer.Sex
+import fr.vetbrain.vetnutri_mp.Components.libelleSexe
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.Animal
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys.General
 import fr.vetbrain.vetnutri_mp.Localization.translate
@@ -98,7 +98,7 @@ fun AnimalIdentificationView(
             // Sexe (sans objet pour un troupeau)
             if (!animal.estTroupeau) InfoRow(
                     label = Animal.SEX.translate(),
-                    value = Sex.fromId(animal.sexId).translateEnum()
+                    value = libelleSexe(animal.sexe())
             )
 
             // Date de naissance et âge

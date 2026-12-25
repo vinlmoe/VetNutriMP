@@ -31,10 +31,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
-import fr.vetbrain.vetnutri_mp.Components.IconWithTooltip
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Components.CenteredMessage
+import fr.vetbrain.vetnutri_mp.Components.EtatVide
 import fr.vetbrain.vetnutri_mp.Components.RationItem
 import fr.vetbrain.vetnutri_mp.Data.*
 import fr.vetbrain.vetnutri_mp.Data.ValeurNutritionnelle
@@ -65,6 +64,7 @@ import fr.vetbrain.vetnutri_mp.View.AnalNut.SectionCoefficients
 import fr.vetbrain.vetnutri_mp.View.AnalNut.SectionValeursMetaboliques
 import fr.vetbrain.vetnutri_mp.View.AnalNut.AnalyseQuantitativeRationSection
 import fr.vetbrain.vetnutri_mp.View.Components.RecipeDialog
+import fr.vetbrain.vetnutri_mp.ViewModel.AnimalDetailSection
 import fr.vetbrain.vetnutri_mp.ViewModel.AnimalDetailViewModel
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.MutableState
@@ -129,17 +129,20 @@ internal fun ColumnScope.EnTeteRations(
         var showCoefficientsDialog by dialogues.showCoefficientsDialog
         var showMetabolicValuesDialog by dialogues.showMetabolicValuesDialog
         if (selectedConsultation == null) {
-                Box(
-                        modifier =
-                                Modifier.fillMaxSize()
-                                        .padding(AppSizes.paddingLarge),
-                        contentAlignment = Alignment.Center
-                ) {
-                        Text(
-                                translate(Consultation.SELECT_HINT),
-                                textAlign = TextAlign.Center
+                val animal by viewModel.animal.collectAsState()
+                if (animal?.consultations.isNullOrEmpty()) {
+                        // Une ration appartient à une consultation : proposer de la créer d'ici
+                        EtatVide(
+                                titre = translate(Consultation.NONE),
+                                explication = if (lectureSeuleFiche) null else translate("consultation.noneHint"),
+                                libelleAction = translate(Consultation.ADD),
+                                onAction = if (lectureSeuleFiche) null
+                                else ({
+                                        viewModel.navigateTo(AnimalDetailSection.CONSULTATIONS)
+                                        viewModel.createNewConsultationFullScreen()
+                                })
                         )
-                }
+                } else EtatVide(translate(Consultation.SELECT_HINT))
         } else {
                 // En-tête avec nom de la consultation
                 Card(
@@ -319,32 +322,29 @@ internal fun ColumnScope.EnTeteRations(
                                                                                 VetNutriColors
                                                                                         .Primary
                                                                 )
-                                                                Row(
-                                                                    verticalAlignment = Alignment.CenterVertically,
-                                                                    horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingXSmall)
-                                                                ) {
-                                                                    if (!isExamMode && !lectureSeuleFiche) {
-                                                                        IconWithTooltip(
-                                                                            imageVector = Icons.Filled.ContentCopy,
-                                                                            contentDescription = translate("copieRation.reprendre"),
-                                                                            tooltip = translate("copieRation.reprendre"),
-                                                                            onClick = { showCopyRationDialog = true },
-                                                                            enabled = selectedConsultation != null,
-                                                                            tint = VetNutriColors.Primary,
-                                                                            modifier = Modifier.size(AppSizes.iconSizeXSmall)
-                                                                        )
-                                                                    }
-                                                                    if (!lectureSeuleFiche) IconWithTooltip(
-                                                                        imageVector = Icons.Filled.Add,
-                                                                        contentDescription = translate(AnalNut.ADD_RATION),
-                                                                        tooltip = translate(AnalNut.ADD_RATION),
+                                                                if (!isExamMode && !lectureSeuleFiche) {
+                                                                        IconButton(
+                                                                                onClick = { showCopyRationDialog = true },
+                                                                                enabled = selectedConsultation != null
+                                                                        ) {
+                                                                                Icon(
+                                                                                        Icons.Filled.ContentCopy,
+                                                                                        contentDescription = translate("copieRation.reprendre"),
+                                                                                        tint = VetNutriColors.Primary
+                                                                                )
+                                                                        }
+                                                                }
+                                                                if (!lectureSeuleFiche) IconButton(
                                                                         onClick = {
-                                                                            rationToEdit = null
-                                                                            showRationEditDialog = true
-                                                                        },
-                                                                        tint = VetNutriColors.Primary,
-                                                                        modifier = Modifier.size(AppSizes.iconSizeXSmall)
-                                                                    )
+                                                                                rationToEdit = null
+                                                                                showRationEditDialog = true
+                                                                        }
+                                                                ) {
+                                                                        Icon(
+                                                                                Icons.Filled.Add,
+                                                                                contentDescription = translate(AnalNut.ADD_RATION),
+                                                                                tint = VetNutriColors.Primary
+                                                                        )
                                                                 }
                                                         }
                                                         Divider()
@@ -426,6 +426,7 @@ internal fun ColumnScope.EnTeteRations(
                                                                                                         )
                                                                                                 },
                                                                                                 lectureSeule = lectureSeuleFiche,
+                                                                                                tactile = true,
                                                                                                 onDelete = {
                                                                                                         rationToDelete =
                                                                                                                 ration

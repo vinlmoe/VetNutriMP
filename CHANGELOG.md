@@ -8,6 +8,19 @@ Données initiales **3.4.2.2** (3.4.2, numéro aligné sur celui de l'applicatio
 `--allow-in-place-update`). **Les analyses des rations qui citent les aliments corrigés changent.** Vérification complète,
 valeurs corrigées et points à décider : `docs/VERIFICATION_FONCTIONS_ET_BASE_2026-12-23.tex`.
 
+### Modifié
+
+- **Retour** : le Retour d'un téléphone Android et la flèche du navigateur font la même chose que la flèche de l'écran. Ils
+  quittaient l'application ou la page ; ils ferment maintenant la fenêtre ou le menu ouvert, puis ramènent à l'écran précédent.
+- **Échelle de l'interface** : elle agrandit tout l'écran (textes, boutons, champs, fenêtres), et non quelques marges et icônes,
+  et se retrouve à l'ouverture suivante.
+- Création d'un animal : le sexe est « Non précisé » tant qu'il n'est pas choisi, au lieu de « Mâle entier ». Une version
+  antérieure de l'application affiche encore « Mâle entier » pour ces fiches.
+- Liste des animaux : toute la ligne ouvre la fiche ; la suppression est dans un menu, loin de ce geste.
+- Ration sur téléphone : actions d'une ration dans un menu, boutons assez grands pour le doigt, en-tête de l'analyse sans
+  débordement.
+- Liste d'animaux ou rations vides : l'écran dit quoi faire et porte le bouton pour le faire.
+
 ### Corrigé
 
 - **Relecture de tous les boutons et de tous les textes.** Boutons :

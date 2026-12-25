@@ -84,7 +84,6 @@ fun SettingsView(
         var importDialogMessage by remember { mutableStateOf("") }
 
         val coroutineScope = rememberCoroutineScope()
-        val uiScale by viewModel.uiScale.collectAsState()
 
         // État pour l'onglet actuel
         var selectedTab by remember { mutableStateOf(ongletInitial) }

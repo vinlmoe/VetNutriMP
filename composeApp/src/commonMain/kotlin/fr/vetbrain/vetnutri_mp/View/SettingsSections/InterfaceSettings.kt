@@ -14,6 +14,7 @@ import fr.vetbrain.vetnutri_mp.Localization.pourcent
 import fr.vetbrain.vetnutri_mp.View.SettingsComponents.SettingsSection
 import fr.vetbrain.vetnutri_mp.View.SettingsComponents.InfoSection
 import fr.vetbrain.vetnutri_mp.Theme.AppSizes
+import fr.vetbrain.vetnutri_mp.Theme.EchelleInterface
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys
 import fr.vetbrain.vetnutri_mp.Localization.translate
@@ -27,7 +28,7 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun InterfaceSettings(viewModel: SettingsViewModel, modifier: Modifier = Modifier) {
-    val uiScale by viewModel.uiScale.collectAsState()
+    val uiScale = EchelleInterface.valeur
 
     Column(
         modifier = modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
@@ -51,7 +52,7 @@ fun InterfaceSettings(viewModel: SettingsViewModel, modifier: Modifier = Modifie
                     ) {
                         Button(
                             onClick = { viewModel.decrementUiScale() },
-                            enabled = uiScale > 0.5f,
+                            enabled = uiScale > EchelleInterface.MIN,
                             modifier = Modifier.size(AppSizes.buttonHeight),
                             colors = ButtonDefaults.buttonColors(
                                 backgroundColor = VetNutriColors.Secondary
@@ -76,7 +77,7 @@ fun InterfaceSettings(viewModel: SettingsViewModel, modifier: Modifier = Modifie
 
                         Button(
                             onClick = { viewModel.incrementUiScale() },
-                            enabled = uiScale < 2f,
+                            enabled = uiScale < EchelleInterface.MAX,
                             modifier = Modifier.size(AppSizes.buttonHeight),
                             colors = ButtonDefaults.buttonColors(
                                 backgroundColor = VetNutriColors.Secondary

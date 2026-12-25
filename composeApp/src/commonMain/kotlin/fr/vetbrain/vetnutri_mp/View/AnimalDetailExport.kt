@@ -168,7 +168,7 @@ internal fun buildCompteRenduText(
                 appendLine(translate(AnimalDetail.CR_SECTION_IDENTIFICATION))
                 appendLine("${translate(AnimalDetail.CR_LABEL_NAME)}${deuxPoints()} ${text(animal?.nom)}")
                 appendLine("${translate(AnimalDetail.CR_LABEL_OWNER)}${deuxPoints()} ${text(animal?.ownerName)}")
-                appendLine("${translate(AnimalDetail.CR_LABEL_SEX)}${deuxPoints()} ${text(animal?.getSex()?.displayName)}")
+                appendLine("${translate(AnimalDetail.CR_LABEL_SEX)}${deuxPoints()} ${text(animal?.sexe()?.translateEnum())}")
                 appendLine("${translate(AnimalDetail.CR_LABEL_SPECIES)}${deuxPoints()} ${text(animal?.getEspece()?.translateEnum())}")
                 appendLine("${translate(AnimalDetail.CR_LABEL_BREED)}${deuxPoints()} ${text(animal?.let { traduireRace(it.race, it.getEspece()) })}")
                 appendLine("${translate(AnimalDetail.CR_LABEL_BIRTHDATE)}${deuxPoints()} ${text(animal?.birthdate?.enTexte())}")
@@ -333,7 +333,7 @@ internal fun buildCompteRenduHtml(
                     <h2>${translate(AnimalDetail.CR_SECTION_IDENTIFICATION)}</h2>
                     <div><b>${translate(AnimalDetail.CR_LABEL_NAME)}:</b> ${escapeHtml(animal?.nom?.ifBlank { "-" } ?: "-")}</div>
                     <div><b>${translate(AnimalDetail.CR_LABEL_OWNER)}:</b> ${escapeHtml(animal?.ownerName?.ifBlank { "-" } ?: "-")}</div>
-                    <div><b>${translate(AnimalDetail.CR_LABEL_SEX)}:</b> ${escapeHtml(animal?.getSex()?.displayName?.ifBlank { "-" } ?: "-")}</div>
+                    <div><b>${translate(AnimalDetail.CR_LABEL_SEX)}:</b> ${escapeHtml(animal?.sexe()?.translateEnum()?.ifBlank { "-" } ?: "-")}</div>
                     <div><b>${translate(AnimalDetail.CR_LABEL_SPECIES)}:</b> ${escapeHtml(animal?.getEspece()?.label?.ifBlank { "-" } ?: "-")}</div>
                     <div><b>${translate(AnimalDetail.CR_LABEL_BREED)}:</b> ${escapeHtml(animal?.let { traduireRace(it.race, it.getEspece()) }?.ifBlank { "-" } ?: "-")}</div>
                     <div><b>${translate(AnimalDetail.CR_LABEL_BIRTHDATE)}:</b> ${escapeHtml(animal?.birthdate?.enTexte() ?: "-")}</div>

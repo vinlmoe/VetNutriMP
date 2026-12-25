@@ -289,7 +289,7 @@ The main screen is the list of animals. Everything starts from here.
 \rep{4} & Search by ID, name, owner or breed. \\
 \rep{5} & Filter by species. \\
 \rep{6} & Sorting and advanced filters. \\
-\rep{7} & The arrow opens the animal's record; the red bin deletes it. \\
+\rep{7} & A click anywhere on the row opens the animal's record; the menu (three dots) on the right lets you delete it. \\
 \rep{8} & \ui{+} creates a new record. \\
 \rep{9} & The account: sign in, then open workspace and synchronisation (section~\ref{sec:synchronisation}). Optional. \\
 \rep{10} & \ui{Multi-ration exploration}: calculate rations in series (section~\ref{sec:multiration}). \\
@@ -300,6 +300,10 @@ The main screen is the list of animals. Everything starts from here.
 
 With a signed-in account, other icons join this bar (online exams, cases sent). On a phone, the
 icons that do not fit are gathered in a menu.
+
+\textbf{Going back.} Back on an Android phone and the browser's back arrow do the same as the
+\ui{Back} arrow on the screen: they first close the open window or menu, then return to the previous
+screen. From the animal list, they leave the application.
 
 \textbf{Searching a list.} Every search (animals, foods, references, equations, bibliography,
 recipes, advice) ignores case, accents and ligatures: ``oeuf'' finds ``Œuf'', ``age'' finds
@@ -345,7 +349,7 @@ analysis, then prepare the prescription.
 \rep{1} & \ui{Individual} for a single animal, \ui{Herd / group of animals} for a group. \\
 \rep{2} & The species: it filters the references and growth curves offered. \\
 \rep{3} & The birth date, optional: type it, or use \ui{Select a date} or \ui{Today}. \\
-\rep{4} & Sex and reproductive status. \\
+\rep{4} & Sex and reproductive status: \ui{Not specified} until you choose. \\
 \rep{5} & The tick button saves the record. \\
 \end{tabularx}
 
@@ -359,7 +363,7 @@ used. For a group of animals, choose
 % ------------------------------------------------------------------
 \etape{Step 2 — Open the animal's record}{find the working tabs.}
 
-In the list, click the arrow on Filou's row. The record opens on the \ui{Identification} tab.
+In the list, click Filou's row. The record opens on the \ui{Identification} tab.
 
 \captureannotee{08_fiche_identification.png}{The animal's record.}{fiche}{%
   \repere{150}{40}{1}
@@ -1253,6 +1257,10 @@ expressed (for example ``per 1000 kcal'').
 
 \capture{29_param_interface.png}{Interface size.}{param-interface}
 
+The scale enlarges or reduces the whole screen: text, buttons, fields and windows. On a narrow
+screen, a large scale switches the application to its phone layout. The setting is kept on the
+device; in the web version, only until the page is closed.
+
 \subsection{Import, export and Excel}
 
 The \ui{Import/Export} tab exports and imports data in API format, with advanced selection, and
@@ -1633,7 +1641,7 @@ Reference & Set of requirements (minimum, optimum, maximum) for one type of anim
 \section{Quick reference: a consultation in ten moves}
 
 \begin{enumerate}
-  \item Animal list: \ui{+}, or the arrow of an existing animal.
+  \item Animal list: \ui{+}, or the row of an existing animal.
   \item \ui{Consultations}: \ui{+}, or \ui{Follow-up consultation} from the previous one.
   \item Weight; general reference, plus complementary ones for a disease.
   \item BCS.

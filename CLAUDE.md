@@ -76,6 +76,16 @@ La navigation est manuelle (sans Voyager/Decompose). Les écrans sont décrits d
 2. Ajouter un `Screen.MonEcran -> { MonEcranView(...) }` dans `AppNavHost.kt`.
 3. Si l'écran a besoin d'un état sélectionné (ex. un ID), l'ajouter dans `AppNavController`.
 4. Si l'écran a besoin d'un ViewModel, l'ajouter dans `AppNavModels` et l'instancier dans `App.kt`.
+5. Dire où mène son Retour dans `ecranDeRetour` (`RetourApplication.kt`).
+
+### Retour du téléphone et du navigateur
+Un seul chemin pour la flèche de l'écran, le Retour d'Android et celui du navigateur : `PileRetour`
+(`Components/RetourSysteme.kt`), fournie par `AppPrincipale`. Un écran qui a une étape à lui (sous-écran, éditeur,
+détail d'une liste) la déclare par `RetourSysteme { … }`, sous un `if` quand elle s'ouvre par-dessus l'écran : le
+dernier déclaré répond d'abord ; `TopBar` déclare déjà sa propre flèche. Sans déclaration, `RetourApplication` va à `ecranDeRetour(screen)` ; à la liste des animaux, le
+Retour quitte l'application. `EcouterRetourSysteme` (expect) : `BackHandler` sur Android, historique du navigateur en
+web (`HistoriqueRetour` : une entrée par Retour possible, un dialogue ouvert compte pour une), rien ailleurs. Tests :
+`RetourApplicationTest`, `HistoriqueRetourTest`, `RetourSystemeTest`.
 
 ---
 
@@ -1133,10 +1143,23 @@ Une seule instance de `PreferencesRepository` (celle d'`AppContainer`). Les vues
 `viewModel.getLoadedPreferences()` ; ne jamais construire un `PreferencesRepository` dans une vue,
 sinon une modification faite dans Paramètres n'y est pas vue.
 
+### Échelle de l'interface
+`Theme/EchelleInterface` (50 à 200 %, préférence `interface.scale`, relue au démarrage par `AppPrincipale`) s'applique une
+seule fois, par la densité que `VetNutriTheme` fournit à tout l'écran : ne jamais multiplier une taille à la main,
+`AppSizes` n'a que des constantes. Sur Android, `MainActivity.getResources` donne aussi cette densité aux fenêtres
+(dialogues, menus). À 150 %, un écran de 1400 px n'en a plus que 933 dp : prévoir des rangées qui passent à la ligne
+(`FlowRow`) plutôt que des poids fixes. Test : `EchelleInterfaceTest`.
+
+### Écrans vides, sexe non précisé
+- Une liste vide dit quoi faire, avec son bouton : `Components/EtatVide` ; tant que la première lecture n'est pas finie
+  (`AnimalListViewModel.listeChargee`), un indicateur d'attente, jamais « aucun ».
+- Un nouvel animal n'a pas de sexe supposé (`Sex.ID_NON_PRECISE`) : lire `AnimalEv.sexe()`, null tant qu'il n'est pas
+  choisi (`getSex()` rend alors « mâle entier » : ne pas l'afficher) ; champ `Components/ChampSexe`.
+
 ### Petits écrans
 `AppSizes.breakpointCompact` (600 dp) : en dessous, une seule colonne (liste puis détail).
 `AppSizes.breakpointWideScreen` (900 dp) : barre latérale permanente de la fiche animal au-dessus, tiroir
-en dessous. Barres d'onglets : `AdaptiveTabRow` (défilante quand les onglets ne tiennent pas).
+en dessous. Ration : `RationItem(tactile = true)` réunit ses actions dans un menu de 48 dp. Barres d'onglets : `AdaptiveTabRow` (défilante quand les onglets ne tiennent pas).
 Vérifier une mise en page : `GuideScreenshotDriver` avec `VETNUTRI_GUIDE_SIZE=400x800`
 (voir `docs/guide_utilisateur/README.md`).
 

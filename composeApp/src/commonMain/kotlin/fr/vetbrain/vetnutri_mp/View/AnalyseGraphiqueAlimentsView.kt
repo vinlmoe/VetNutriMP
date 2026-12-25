@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Components.RetourSysteme
 import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.LocalHauteurGraphique
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import kotlinx.coroutines.withContext
@@ -344,6 +345,7 @@ fun AnalyseGraphiqueAlimentsView(
         )
     }
 
+    RetourSysteme(onClose)
     ZoneGraphiquesExportables(suiviCalculs, exportEnCours) {
     // Calculs de l'écran (analyses, rations, groupe B, boîtes) : l'export attend leur fin
     SignalerCalculGraphique(isLoading || calculRations || calculComparaison || calculBoites)

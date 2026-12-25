@@ -62,6 +62,7 @@ fun TopBar(
         modifier: Modifier = Modifier,
         actions: @Composable RowScope.() -> Unit = {}
 ) {
+        RetourSysteme(onBackClick)
         Row(
                 modifier = modifier.fillMaxWidth().padding(AppSizes.paddingMedium),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -117,6 +118,7 @@ fun TopBarSimple(
         modifier: Modifier = Modifier,
         actions: @Composable RowScope.() -> Unit = {}
 ) {
+        RetourSysteme(onNavigateBack)
         Row(
                 modifier = modifier.fillMaxWidth().padding(AppSizes.paddingMedium),
                 horizontalArrangement = Arrangement.SpaceBetween,

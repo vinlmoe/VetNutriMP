@@ -77,7 +77,9 @@ fun SettingsTabs(
                 selectedTabIndex = selectedTab,
                 tabCount = tabs.size,
                 backgroundColor = MaterialTheme.colors.surface,
-                contentColor = VetNutriColors.Primary
+                contentColor = VetNutriColors.Primary,
+                // Icône et libellé côte à côte : plus large qu'un onglet ordinaire
+                minTabWidth = 160.dp
         ) {
             tabs.forEachIndexed { index, tab ->
                 val isSelected = selectedTab == index

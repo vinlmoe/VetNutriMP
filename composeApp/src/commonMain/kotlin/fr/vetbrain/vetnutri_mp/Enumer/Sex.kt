@@ -11,6 +11,9 @@ enum class Sex(val id: Int, val displayName: String, override val label: String,
     FEMELLE_STERILISEE(3, "Femelle stérilisée", "FemSpray", 0.8);
 
     companion object {
+        /** Sexe non saisi : la fiche ne doit pas en affirmer un (voir [fr.vetbrain.vetnutri_mp.Data.AnimalEv.sexe]). */
+        const val ID_NON_PRECISE = -1
+
         fun fromId(id: Int): Sex = values().find { it.id == id } ?: MALE_ENTIER
 
         /** Retourne une version simplifiée du sexe (mâle ou femelle) */
