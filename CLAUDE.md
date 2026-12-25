@@ -1092,7 +1092,7 @@ rétinol seul (µg / 0,3 ; carotène dans `BETACAR`), `ENA` sans les fibres (`CE
 sinon les bases installées ne le reprennent pas. `ValeursAlimentsInitiauxTest` refuse une colonne qui en recopie une autre,
 une vitamine hors de l'ordre de grandeur de son unité, des acides aminés pour 100 g d'aliment, une partie plus lourde que le tout.
 Une valeur inconnue s'omet : jamais 0. Corrections de la 3.3.21 (livrée sous le numéro 3.4.2, aligné sur la version de l'application ; une correction de données seules ajoute un quatrième nombre : 3.4.2.1), valeurs suspectes et points à décider (vitamine E en mg dans les
-aliments **et** les référentiels, à changer ensemble ; sel des recettes) : `docs/VERIFICATION_FONCTIONS_ET_BASE_2026-12-23.tex`.
+aliments **et** les référentiels, à changer ensemble) : `docs/VERIFICATION_FONCTIONS_ET_BASE_2026-12-23.tex`.
 
 ### Archive iOS (Xcode Cloud)
 `iosApp/ci_scripts/ci_post_clone.sh` installe Java (même version que `.github/actions/setup-build`), que la phase Gradle du
