@@ -4,7 +4,7 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ## Non publié
 
-Données initiales **3.4.2.1** (3.4.2, numéro aligné sur celui de l'application, plus la dose d'une recette) : à publier en même temps que le catalogue du serveur (`bin/import-catalog.php` avec
+Données initiales **3.4.2.1** (3.4.2, numéro aligné sur celui de l'application, plus la dose de deux recettes) : à publier en même temps que le catalogue du serveur (`bin/import-catalog.php` avec
 `--allow-in-place-update`). **Les analyses des rations qui citent les aliments corrigés changent.** Vérification complète,
 valeurs corrigées et points à décider : `docs/VERIFICATION_FONCTIONS_ET_BASE_2026-12-23.tex`.
 
@@ -57,7 +57,7 @@ valeurs corrigées et points à décider : `docs/VERIFICATION_FONCTIONS_ET_BASE_
   50 noms et listes d'ingrédients.
 - Ciqual : cendres mesurées de la table 2020 pour 718 aliments, au lieu d'un calcul par différence. FCEN : valine et tyrosine
   inconnues ne sont plus comptées nulles (1 795 aliments), acide oléique d'un fromage fondu, noms de deux groupes.
-- Recette livrée « RM poulet Courgette Vit'i5 bleu » : 12 g de Vit'i5 au lieu de 100 g.
+- Recettes livrées « RM poulet Courgette Vit'i5 » : 12 g de Vit'i5, au lieu de 100 g (bleu) et de 180,2 g (orange).
 - Référentiels : deux publications inventées, livrées par erreur, retirées ; sept seuils de cellulose les citaient.
   Une base déjà installée les garde dans l'onglet Bibliographie (« Dupont, 2020 » et « Martin, 2021 »), où elles se suppriment.
 - Version web : le fichier d'un animal exporté d'un autre compte ou d'un autre espace s'importe (nouveaux identifiants, même
