@@ -37,6 +37,12 @@ class AnimalEvTest {
     }
 
     @Test
+    fun sexe_nonPrecise_nEnAffirmeAucun() {
+        assertNull(AnimalEv(sexId = Sex.ID_NON_PRECISE).sexe())
+        assertEquals(Sex.FEMELLE_ENTIERE, AnimalEv(sexId = Sex.FEMELLE_ENTIERE.id).sexe())
+    }
+
+    @Test
     fun setSex_allValues_roundTrip() {
         Sex.values().forEach { sex ->
             val animal = AnimalEv()

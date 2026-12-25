@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
+import fr.vetbrain.vetnutri_mp.Components.RetourSysteme
 import fr.vetbrain.vetnutri_mp.Components.RichTextEditor
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
@@ -351,6 +352,9 @@ private fun AnimalDetailLayout(
         // Cas reçu ouvert en lecture seule : le bouton Retour ramène aux cas
         casRecuOuvert: Boolean = false
 ) {
+        // Retour du système : comme « Retour » du menu, sauf si une partie de la fiche est ouverte par-dessus
+        RetourSysteme(onNavigateBack)
+
         // Scope pour les coroutines
         val scope = rememberCoroutineScope()
         
@@ -818,6 +822,7 @@ private fun AnimalDetailLayout(
                 when (currentSection) {
                         AnimalDetailSection.IDENTIFICATION -> {
                                 if (isEditing) {
+                                        RetourSysteme { onIsEditingChange(false) }
                                         AnimalEditView(
                                                 animal = animalDetails,
                                                 onSave = { updatedAnimal ->
@@ -1176,6 +1181,7 @@ private fun AnimalDetailLayout(
                                 val besoinEnergetiqueStandard by viewModel.besoinEnergetiqueStandard.collectAsState()
                                 val poidsMetabolique by viewModel.poidsMetabolique.collectAsState()
                                 if (showRichTextEditor) {
+                                        RetourSysteme { showRichTextEditor = false }
                                         // Éditeur de texte enrichi
                                         Column(modifier = Modifier.fillMaxSize()) {
                                                 Row(
@@ -1540,6 +1546,7 @@ private fun AnimalDetailLayout(
                                 Box(modifier = Modifier.weight(1f).fillMaxHeight(), content = contenu)
                         }
                 } else {
+                        if (drawerState.isOpen) RetourSysteme { scope.launch { drawerState.close() } }
                         ModalDrawer(
                                 drawerState = drawerState,
                                 drawerContent = { menu { scope.launch { drawerState.close() } } }

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
 import fr.vetbrain.vetnutri_mp.Data.avecEspeceDuTroupeau
 import fr.vetbrain.vetnutri_mp.Enumer.Espece
+import fr.vetbrain.vetnutri_mp.Enumer.Sex
 import fr.vetbrain.vetnutri_mp.Repository.AnimalRepository
 import kotlin.uuid.ExperimentalUuidApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,7 +17,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalUuidApi::class)
 class CreateAnimalViewModel(private val animalRepository: AnimalRepository) : ViewModel() {
-    private val _animal = MutableStateFlow(AnimalEv(specieId = Espece.CHIEN.label))
+    private val _animal = MutableStateFlow(nouvelAnimal())
     val animal: StateFlow<AnimalEv> = _animal
 
     private val _texteDateNaissance = MutableStateFlow("")
@@ -91,10 +92,13 @@ class CreateAnimalViewModel(private val animalRepository: AnimalRepository) : Vi
     }
 
     fun resetAnimal() {
-        ouvrirAnimal(AnimalEv(specieId = Espece.CHIEN.label))
+        ouvrirAnimal(nouvelAnimal())
     }
 
     suspend fun getRacesBySpecies(specieId: String): List<String> {
         return animalRepository.getRacesBySpecies(specieId)
     }
 }
+
+/** Fiche vierge : le sexe reste « non précisé » tant qu'il n'est pas choisi. */
+private fun nouvelAnimal() = AnimalEv(specieId = Espece.CHIEN.label, sexId = Sex.ID_NON_PRECISE)

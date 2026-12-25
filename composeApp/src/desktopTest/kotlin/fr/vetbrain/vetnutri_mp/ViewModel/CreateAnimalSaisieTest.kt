@@ -38,6 +38,17 @@ class CreateAnimalSaisieTest {
     }
 
     @Test
+    fun sexeNonChoisi_resteNonPrecise() = runTest {
+        val vm = CreateAnimalViewModel(depot)
+        assertNull(vm.animal.value.sexe())
+        vm.nommer("Filou")
+        vm.saveAnimal()
+        assertNull(depot.getAllAnimals().single().sexe())
+        vm.resetAnimal()
+        assertNull(vm.animal.value.sexe())
+    }
+
+    @Test
     fun sansNom_refuseJusquALaSaisie() = runTest {
         val vm = CreateAnimalViewModel(depot)
         vm.nommer("  ")

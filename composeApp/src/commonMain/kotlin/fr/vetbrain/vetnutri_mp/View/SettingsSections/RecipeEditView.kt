@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fr.vetbrain.vetnutri_mp.Components.RetourSysteme
 import fr.vetbrain.vetnutri_mp.Components.BasicAppTextField
 import fr.vetbrain.vetnutri_mp.Components.Section
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
@@ -121,6 +122,7 @@ fun RecipeEditView(
             ) {
                 // En-tête simplifié (seulement en mode édition)
                 if (isEditMode) {
+                    RetourSysteme { viewModel.cancelEditing() }
                     TopAppBar(
                         title = { 
                             Text(

@@ -302,6 +302,7 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
             }
         }
     }
+    LaunchedEffect(Unit) { fr.vetbrain.vetnutri_mp.Theme.EchelleInterface.charger() }
     LaunchedEffect(examSession) {
         animalListViewModel.setExamSession(examSession)
         if (examSession != null && nav.selectedCalculationTab == 3) nav.selectedCalculationTab = 0
@@ -450,7 +451,7 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
                 )
                 else -> Column(modifier = Modifier.fillMaxSize()) {
                     fr.vetbrain.vetnutri_mp.View.BandeauAnnonces(synchronisation)
-                    AppNavHost(nav, models, repos, examSession)
+                    AvecRetourSysteme(nav) { AppNavHost(nav, models, repos, examSession) }
                 }
             }
 

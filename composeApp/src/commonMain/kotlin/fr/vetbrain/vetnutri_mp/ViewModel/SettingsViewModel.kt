@@ -18,7 +18,7 @@ import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
 import fr.vetbrain.vetnutri_mp.Repository.AnimalRepository
 import fr.vetbrain.vetnutri_mp.Repository.FoodRepository
 import fr.vetbrain.vetnutri_mp.Repository.FoodImportResult
-import fr.vetbrain.vetnutri_mp.Theme.AppSizes
+import fr.vetbrain.vetnutri_mp.Theme.EchelleInterface
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationKeys
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import kotlinx.coroutines.launch
@@ -117,9 +117,6 @@ class SettingsViewModel(
     // Options d'import des aliments (configurées depuis l'UI)
     var importMergeNutrients: Boolean = false
     var importOnlyIfNewer: Boolean = false
-    
-    private val _uiScale = MutableStateFlow(1.0)
-    val uiScale: StateFlow<Double> = _uiScale.asStateFlow()
 
     // Résultat de l'importation
     private val _importResult = MutableStateFlow<ImportResult?>(null)
@@ -168,22 +165,22 @@ class SettingsViewModel(
         data class Error(val message: String) : ImportResult()
     }
 
-    /** Définit l'échelle de l'interface utilisateur */
-    fun setUiScale(scale: Double) {
-        val newScale = scale.coerceIn(0.5, 2.0)
-        _uiScale.value = newScale
-        AppSizes.adjustSize(newScale)
+    /** Définit l'échelle de l'interface, gardée pour les prochaines ouvertures. */
+    fun setUiScale(scale: Float) {
+        EchelleInterface.regler(scale)
+        viewModelScope.launch {
+            try {
+                EchelleInterface.enregistrer()
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                AppLog.w("SettingsViewModel", "Échelle de l'interface non enregistrée : ${e.message}")
+            }
+        }
     }
 
-    /** Augmente l'échelle de l'interface utilisateur */
-    fun incrementUiScale() {
-        setUiScale(_uiScale.value + 0.1)
-    }
+    fun incrementUiScale() = setUiScale(EchelleInterface.valeur + EchelleInterface.PAS)
 
-    /** Diminue l'échelle de l'interface utilisateur */
-    fun decrementUiScale() {
-        setUiScale(_uiScale.value - 0.1)
-    }
+    fun decrementUiScale() = setUiScale(EchelleInterface.valeur - EchelleInterface.PAS)
 
     /** Réinitialise le résultat de l'importation */
     fun resetImportResult() {

@@ -54,7 +54,9 @@ fun RationItem(
         onAjouterEtape: (() -> Unit)? = null,
         onSynthesePlan: (() -> Unit)? = null,
         /** Fiche en lecture seule (cas reçu, copie notée) : ni ajout d'étape, ni copie, ni modification, ni suppression. */
-        lectureSeule: Boolean = false
+        lectureSeule: Boolean = false,
+        /** Téléphone : un seul bouton de 48 dp, les actions en toutes lettres dans son menu. */
+        tactile: Boolean = false
 ) {
         Card(
                 modifier =
@@ -115,63 +117,24 @@ fun RationItem(
                                         )
                                 }
                         }
-                        // Actions
-                        Row(horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingXSmall)) {
-                                if (onSynthesePlan != null) {
-                                        IconButton(
-                                                onClick = onSynthesePlan,
-                                                modifier = Modifier.size(AppSizes.iconSizeSmall)
-                                        ) {
-                                                Icon(
-                                                        imageVector = AppIcons.Analytics,
-                                                        contentDescription = translate(Evolutive.PLAN_SUMMARY),
-                                                        tint = VetNutriColors.Primary
-                                                )
+                        val actions = buildList {
+                                if (onSynthesePlan != null)
+                                        add(ActionMenu(translate(Evolutive.PLAN_SUMMARY), AppIcons.Analytics, onSynthesePlan) to VetNutriColors.Primary)
+                                if (!lectureSeule) {
+                                        if (onAjouterEtape != null)
+                                                add(ActionMenu(translate(Evolutive.ADD_STEP_TO), Icons.Filled.Add, onAjouterEtape) to VetNutriColors.Primary)
+                                        if (onDuplicate != null)
+                                                add(ActionMenu(translate("ration.duplicateAction"), Icons.Filled.ContentCopy, onDuplicate) to VetNutriColors.Secondary)
+                                        add(ActionMenu(translate(General.EDIT), Icons.Filled.Edit, onEdit) to VetNutriColors.Secondary)
+                                        add(ActionMenu(translate(General.DELETE), Icons.Filled.Delete, onDelete, danger = true) to VetNutriColors.Error)
+                                }
+                        }
+                        if (tactile) MenuActions(actions.map { it.first })
+                        else Row(horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingXSmall)) {
+                                actions.forEach { (action, couleur) ->
+                                        IconButton(onClick = action.action, modifier = Modifier.size(AppSizes.iconSizeSmall)) {
+                                                Icon(action.icone, contentDescription = action.libelle, tint = couleur)
                                         }
-                                }
-                                if (onAjouterEtape != null && !lectureSeule) {
-                                        IconButton(
-                                                onClick = onAjouterEtape,
-                                                modifier = Modifier.size(AppSizes.iconSizeSmall)
-                                        ) {
-                                                Icon(
-                                                        imageVector = Icons.Filled.Add,
-                                                        contentDescription = translate(Evolutive.ADD_STEP_TO),
-                                                        tint = VetNutriColors.Primary
-                                                )
-                                        }
-                                }
-                                if (onDuplicate != null && !lectureSeule) {
-                                        IconButton(
-                                                onClick = onDuplicate,
-                                                modifier = Modifier.size(AppSizes.iconSizeSmall)
-                                        ) {
-                                                Icon(
-                                                        imageVector = Icons.Filled.ContentCopy,
-                                                        contentDescription = translate("ration.duplicateAction"),
-                                                        tint = VetNutriColors.Secondary
-                                                )
-                                        }
-                                }
-                                if (!lectureSeule) IconButton(
-                                        onClick = onEdit,
-                                        modifier = Modifier.size(AppSizes.iconSizeSmall)
-                                ) {
-                                        Icon(
-                                                imageVector = Icons.Filled.Edit,
-                                                contentDescription = translate(General.EDIT),
-                                                tint = VetNutriColors.Secondary
-                                        )
-                                }
-                                if (!lectureSeule) IconButton(
-                                        onClick = onDelete,
-                                        modifier = Modifier.size(AppSizes.iconSizeSmall)
-                                ) {
-                                        Icon(
-                                                imageVector = Icons.Filled.Delete,
-                                                contentDescription = translate(General.DELETE),
-                                                tint = VetNutriColors.Error
-                                        )
                                 }
                         }
                 }

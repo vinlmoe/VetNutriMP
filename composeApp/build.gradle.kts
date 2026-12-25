@@ -137,6 +137,8 @@ kotlin {
         getByName("wasmJsMain") {
             dependencies {
                 implementation(libs.ktor.client.js)
+                // Le Retour du navigateur ferme d'abord le dialogue ou le menu ouvert (RetourSysteme.wasmJs.kt)
+                implementation(libs.androidx.navigationevent.compose)
             }
         }
 

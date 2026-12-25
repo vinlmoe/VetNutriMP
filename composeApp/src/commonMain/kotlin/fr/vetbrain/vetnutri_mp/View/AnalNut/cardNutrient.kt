@@ -357,60 +357,38 @@ fun AnalyseNutritionnelleCard(
                         }
                     }
 
-                    Row(
+                    FlowRow(
                             modifier = Modifier.align(Alignment.CenterVertically),
-                            verticalAlignment = Alignment.CenterVertically,
+                            itemVerticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(AppSizes.paddingXSmall)
                     ) {
                         headerActions()
-                        Text(
-                                text = if (afficherTousLesNutriments) translate(LocalizationKeys.AnalNut.ALL) else translate(LocalizationKeys.AnalNut.SELECTED),
-                                style = MaterialTheme.typography.caption,
-                                color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f)
+                        BasculeAffichage(
+                                libelle = translate(
+                                        if (afficherTousLesNutriments) LocalizationKeys.AnalNut.ALL
+                                        else LocalizationKeys.AnalNut.SELECTED
+                                ),
+                                action = translate(
+                                        if (afficherTousLesNutriments) LocalizationKeys.AnalNut.SHOW_SELECTED_ONLY
+                                        else LocalizationKeys.AnalNut.SHOW_ALL
+                                ),
+                                active = afficherTousLesNutriments,
+                                onBasculer = { afficherTousLesNutriments = !afficherTousLesNutriments },
+                                tactile = !isLargeView
                         )
-
-                        IconButton(
-                                onClick = { afficherTousLesNutriments = !afficherTousLesNutriments },
-                                modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                    imageVector =
-                                            if (afficherTousLesNutriments) Icons.Filled.ToggleOn
-                                            else Icons.Filled.ToggleOff,
-                                    contentDescription =
-                                            if (afficherTousLesNutriments)
-                                                    translate(LocalizationKeys.AnalNut.SHOW_SELECTED_ONLY)
-                                            else translate(LocalizationKeys.AnalNut.SHOW_ALL),
-                                    tint =
-                                            if (afficherTousLesNutriments) VetNutriColors.Primary
-                                            else MaterialTheme.colors.onSurface.copy(alpha = 0.5f),
-                                    modifier = Modifier.size(24.dp)
-                            )
-                        }
-
-                        // Toggle d'affichage BulletGraph
-                        Text(
-                                text = if (afficherBullet) translate(LocalizationKeys.AnalNut.BULLET_VIEW) else translate(LocalizationKeys.AnalNut.CARDS_VIEW),
-                                style = MaterialTheme.typography.caption,
-                                color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f)
+                        BasculeAffichage(
+                                libelle = translate(
+                                        if (afficherBullet) LocalizationKeys.AnalNut.BULLET_VIEW
+                                        else LocalizationKeys.AnalNut.CARDS_VIEW
+                                ),
+                                action = translate(
+                                        if (afficherBullet) LocalizationKeys.AnalNut.SHOW_CARDS
+                                        else LocalizationKeys.AnalNut.SHOW_BULLETS
+                                ),
+                                active = afficherBullet,
+                                onBasculer = { afficherBullet = !afficherBullet },
+                                tactile = !isLargeView
                         )
-                        IconButton(
-                                onClick = { afficherBullet = !afficherBullet },
-                                modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                    imageVector =
-                                            if (afficherBullet) Icons.Filled.ToggleOn
-                                            else Icons.Filled.ToggleOff,
-                                    contentDescription =
-                                            if (afficherBullet) translate(LocalizationKeys.AnalNut.SHOW_CARDS)
-                                            else translate(LocalizationKeys.AnalNut.SHOW_BULLETS),
-                                    tint =
-                                            if (afficherBullet) VetNutriColors.Primary
-                                            else MaterialTheme.colors.onSurface.copy(alpha = 0.5f),
-                                    modifier = Modifier.size(24.dp)
-                            )
-                        }
                     }
                 }
 

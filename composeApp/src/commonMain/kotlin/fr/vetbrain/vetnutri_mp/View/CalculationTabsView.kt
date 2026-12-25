@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Components.RetourSysteme
 import fr.vetbrain.vetnutri_mp.Components.AdaptiveTabRow
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
@@ -140,6 +141,7 @@ fun CalculationTabsView(
                 return
         }
 
+        RetourSysteme(onNavigateBack)
         Column(modifier = modifier.fillMaxSize()) {
                 TopAppBar(
                         title = { Text(translate("calculationTabs.title")) },

@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import fr.vetbrain.vetnutri_mp.Components.RetourSysteme
 import fr.vetbrain.vetnutri_mp.Service.BackupService.BackupMetadata
 import fr.vetbrain.vetnutri_mp.Components.IconButtonWithTooltip
 import fr.vetbrain.vetnutri_mp.ViewModel.BackupRestoreViewModel
@@ -43,6 +44,8 @@ fun BackupRestoreView(
     var showDeleteDialog by remember { mutableStateOf<BackupMetadata?>(null) }
     var showRestoreDialog by remember { mutableStateOf<BackupMetadata?>(null) }
     
+    RetourSysteme(onBack)
+
     // Effacer l'erreur au montage
     LaunchedEffect(Unit) {
         viewModel.clearError()

@@ -23,6 +23,7 @@ import androidx.compose.ui.window.Dialog
 import fr.vetbrain.vetnutri_mp.Enumer.*
 import fr.vetbrain.vetnutri_mp.Repository.ExportImportRepository
 import fr.vetbrain.vetnutri_mp.Theme.AppSizes
+import fr.vetbrain.vetnutri_mp.Theme.EchelleInterface
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.Components.IconButtonWithTooltip
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
@@ -64,7 +65,7 @@ fun SettingsDialog(
         onDismiss: () -> Unit,
         onBackupClick: () -> Unit = {}
 ) {
-        val uiScale by viewModel.uiScale.collectAsState()
+        val uiScale = EchelleInterface.valeur
 
         AlertDialog(
                 onDismissRequest = onDismiss,
@@ -86,7 +87,7 @@ fun SettingsDialog(
                                 ) {
                                         Button(
                                                 onClick = { viewModel.decrementUiScale() },
-                                                enabled = uiScale > 0.5f,
+                                                enabled = uiScale > EchelleInterface.MIN,
                                                 modifier = Modifier.size(AppSizes.buttonHeight)
                                         ) { Text("-") }
 
@@ -97,7 +98,7 @@ fun SettingsDialog(
 
                                         Button(
                                                 onClick = { viewModel.incrementUiScale() },
-                                                enabled = uiScale < 2f,
+                                                enabled = uiScale < EchelleInterface.MAX,
                                                 modifier = Modifier.size(AppSizes.buttonHeight)
                                         ) { Text("+") }
                                 }
@@ -146,7 +147,6 @@ fun SettingsView(
         var importDialogMessage by remember { mutableStateOf("") }
 
         val coroutineScope = rememberCoroutineScope()
-        val uiScale by viewModel.uiScale.collectAsState()
 
         // État pour l'onglet actuel
         var selectedTab by remember { mutableStateOf(ongletInitial) }

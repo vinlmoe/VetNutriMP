@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.rotate
 import fr.vetbrain.vetnutri_mp.Components.IconButtonWithTooltip
 import fr.vetbrain.vetnutri_mp.Enumer.Espece
-import fr.vetbrain.vetnutri_mp.Enumer.Sex
 import fr.vetbrain.vetnutri_mp.Theme.AppSizes
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.Utils.GraphFormattingUtils
@@ -246,7 +245,7 @@ fun EvolutionPoidsChart(
                 val indexCourbeParDefaut =
                         indexCourbeCroissanceParDefaut(
                                 courbesDisponibles,
-                                animal?.getSex() ?: Sex.MALE_ENTIER,
+                                animal?.sexe(),
                                 poidsReferenceCourbeCroissance(
                                         animal?.consultations.orEmpty(),
                                         consultationsWithAge.lastOrNull()?.weight

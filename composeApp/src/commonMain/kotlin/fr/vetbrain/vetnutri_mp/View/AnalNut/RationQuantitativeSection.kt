@@ -21,7 +21,6 @@ import androidx.compose.material.Divider
 import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.Icon
-import androidx.compose.material.IconButton
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
@@ -29,8 +28,6 @@ import androidx.compose.material.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.ToggleOff
-import androidx.compose.material.icons.filled.ToggleOn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -235,24 +232,14 @@ fun AnalyseQuantitativeRationSection(
                         }
                     }
 
-                    Text(
-                        text = if (afficherTous) translate(AnalNut.ALL) else translate(AnalNut.SELECTED),
-                        style = MaterialTheme.typography.caption,
-                        color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f)
+                    BasculeAffichage(
+                        libelle = translate(if (afficherTous) AnalNut.ALL else AnalNut.SELECTED),
+                        action = translate(if (afficherTous) AnalNut.SHOW_SELECTED_ONLY else AnalNut.SHOW_ALL),
+                        active = afficherTous,
+                        onBasculer = { afficherTous = !afficherTous },
+                        tactile = !isLargeView,
+                        couleur = compositionAccent
                     )
-                    IconButton(
-                        onClick = { afficherTous = !afficherTous },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (afficherTous) Icons.Filled.ToggleOn else Icons.Filled.ToggleOff,
-                            contentDescription = null,
-                            tint =
-                                if (afficherTous) compositionAccent
-                                else MaterialTheme.colors.onSurface.copy(alpha = 0.5f),
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
                 }
             }
 

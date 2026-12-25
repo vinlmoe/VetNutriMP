@@ -67,6 +67,11 @@ class AnimalListViewModel(
     private val preferencesStorage = createPreferencesStorage()
 
     private val _allAnimals = MutableStateFlow<List<AnimalEv>>(emptyList())
+
+    private val _listeChargee = MutableStateFlow(false)
+    /** Vrai une fois la base lue : une liste vide est alors une base (ou une recherche) sans animal. */
+    val listeChargee: StateFlow<Boolean> = _listeChargee.asStateFlow()
+
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery
 
@@ -188,6 +193,8 @@ class AnimalListViewModel(
         viewModelScope.launch {
             _allAnimals.value = animalRepository.getAllAnimals()
             refreshKeywordData()
+            // Après les mots-clés : la liste filtrée a eu le temps de suivre
+            _listeChargee.value = true
         }
     }
 

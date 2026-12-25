@@ -285,7 +285,7 @@ L'écran principal est la liste des animaux. Tout part de là.
 \rep{4} & Recherche par identifiant, nom, propriétaire ou race. \\
 \rep{5} & Filtre par espèce. \\
 \rep{6} & Tri et filtres avancés. \\
-\rep{7} & La flèche ouvre la fiche de l'animal ; la corbeille rouge le supprime. \\
+\rep{7} & Un clic n'importe où sur la ligne ouvre la fiche de l'animal ; le menu (trois points) à droite permet de le supprimer. \\
 \rep{8} & \ui{+} crée un nouveau dossier. \\
 \rep{9} & Le compte : connexion, puis espace ouvert et synchronisation (section~\ref{sec:synchronisation}). Facultatif. \\
 \rep{10} & \ui{Exploration multiration} : calculer des rations en série (section~\ref{sec:multiration}). \\
@@ -296,6 +296,10 @@ L'écran principal est la liste des animaux. Tout part de là.
 
 Avec un compte connecté, d'autres icônes s'ajoutent dans cette barre (examens en ligne, cas
 envoyés). Sur téléphone, les icônes qui ne tiennent pas sont regroupées dans un menu.
+
+\textbf{Revenir en arrière.} Le Retour d'un téléphone Android et la flèche du navigateur font la même
+chose que la flèche \ui{Retour} de l'écran : ils ferment d'abord la fenêtre ou le menu ouvert, puis
+ramènent à l'écran précédent. Depuis la liste des animaux, ils quittent l'application.
 
 \textbf{Rechercher dans une liste.} Toutes les recherches (animaux, aliments, référentiels,
 équations, bibliographie, recettes, conseils) ignorent les majuscules, les accents et les
@@ -343,7 +347,7 @@ grâce à l'analyse, puis préparer l'ordonnance.
 \rep{1} & \ui{Individu} pour un animal seul, \ui{Troupeau / groupe d'animaux} pour un groupe. \\
 \rep{2} & L'espèce : elle filtre les référentiels et les courbes de croissance proposés. \\
 \rep{3} & La date de naissance, facultative : saisie directe, \ui{Sélectionner une date} ou \ui{Aujourd'hui}. \\
-\rep{4} & Le sexe et le statut reproducteur. \\
+\rep{4} & Le sexe et le statut reproducteur : \ui{Non précisé} tant qu'il n'est pas choisi. \\
 \rep{5} & Le bouton coché enregistre le dossier. \\
 \end{tabularx}
 
@@ -356,7 +360,7 @@ l'âge : sans date de naissance, ces courbes ne peuvent pas être utilisées. Po
 % ------------------------------------------------------------------
 \etape{Étape 2 — Ouvrir la fiche de l'animal}{repérer les onglets de travail.}
 
-Dans la liste, cliquez sur la flèche de la ligne de Filou. La fiche s'ouvre sur l'onglet
+Dans la liste, cliquez sur la ligne de Filou. La fiche s'ouvre sur l'onglet
 \ui{Identification}.
 
 \captureannotee{08_fiche_identification.png}{La fiche de l'animal.}{fiche}{%
@@ -1270,6 +1274,10 @@ espèce} fixe l'unité d'expression des besoins (par exemple \og par 1000 kcal\f
 
 \capture{29_param_interface.png}{Taille de l'interface.}{param-interface}
 
+L'échelle agrandit ou réduit tout l'écran : textes, boutons, champs et fenêtres. Sur un écran
+étroit, une grande échelle fait passer l'application à la disposition d'un téléphone. Le réglage est
+gardé sur l'appareil ; dans la version web, seulement jusqu'à la fermeture de la page.
+
 \subsection{Import, export et Excel}
 
 L'onglet \ui{Import/Export} exporte et importe des données au format API, avec une sélection
@@ -1674,7 +1682,7 @@ Troupeau & Dossier qui décrit un groupe d'animaux par groupes d'individus. \\
 \section{Mémo : une consultation en dix gestes}
 
 \begin{enumerate}
-  \item Liste des animaux : \ui{+}, ou flèche d'un animal existant.
+  \item Liste des animaux : \ui{+}, ou ligne d'un animal existant.
   \item \ui{Consultations} : \ui{+}, ou \ui{Consultation de suivi} depuis la précédente.
   \item Poids ; référence générale, et complémentaires en cas de maladie.
   \item NEC.

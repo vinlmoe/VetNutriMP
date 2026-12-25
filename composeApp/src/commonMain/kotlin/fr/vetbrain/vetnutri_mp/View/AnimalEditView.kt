@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import fr.vetbrain.vetnutri_mp.Components.ChampRace
+import fr.vetbrain.vetnutri_mp.Components.ChampSexe
 import fr.vetbrain.vetnutri_mp.Components.ComboBox
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
 import fr.vetbrain.vetnutri_mp.Data.avecEspeceDuTroupeau
@@ -56,7 +57,7 @@ fun AnimalEditView(
         var race by remember { mutableStateOf(raceAffichee) }
         var ownerName by remember { mutableStateOf(animal.ownerName) }
         var summary by remember { mutableStateOf(animal.summary) }
-        var selectedSex by remember { mutableStateOf(animal.getSex()) }
+        var selectedSex by remember { mutableStateOf(animal.sexe()) }
         var selectedEspece by remember { mutableStateOf(animal.getEspece()) }
         var birthDateText by remember { mutableStateOf(animal.birthdate?.enTexte() ?: "") }
         var isDateValid by remember { mutableStateOf(true) }
@@ -233,19 +234,7 @@ fun AnimalEditView(
                                 }
                         }
 
-                        // Sexe avec ComboBox
-                        ComboBox(
-                                items = Sex.values().toList(),
-                                init = selectedSex,
-                                label = Animal.SEX.translate(),
-                                onItemSelected = { selectedLabel ->
-                                        val newSelectedSex =
-                                                Sex.values().find { it.label == selectedLabel }
-                                        newSelectedSex?.let { selectedSex = it }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                itemLabelProvider = { it.translateEnum() }
-                        )
+                        ChampSexe(sexe = selectedSex, onSexe = { selectedSex = it }, modifier = Modifier.fillMaxWidth())
 
                         // Espèce avec ComboBox
                         ComboBox(
@@ -337,7 +326,7 @@ fun AnimalEditView(
                                                                 race = if (race == raceAffichee) animal.race else race,
                                                                 ownerName = ownerName,
                                                                 summary = summary,
-                                                                sexId = selectedSex.id,
+                                                                sexId = selectedSex?.id ?: Sex.ID_NON_PRECISE,
                                                                 birthdate = birthdate,
                                                                 dead = isDead,
                                                                 specieId = selectedEspece.label,

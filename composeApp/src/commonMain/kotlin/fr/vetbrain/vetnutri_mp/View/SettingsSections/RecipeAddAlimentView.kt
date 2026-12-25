@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import fr.vetbrain.vetnutri_mp.Components.RetourSysteme
 import fr.vetbrain.vetnutri_mp.Components.BasicAppTextField
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Enumer.*
@@ -51,6 +52,7 @@ fun RecipeAddAlimentView(
     val allFoods by foodsFlow.collectAsState(initial = emptyList())
     val isLoading = allFoods.isEmpty()
     
+    RetourSysteme(onNavigateBack)
     Scaffold(
         topBar = {
             TopAppBar(

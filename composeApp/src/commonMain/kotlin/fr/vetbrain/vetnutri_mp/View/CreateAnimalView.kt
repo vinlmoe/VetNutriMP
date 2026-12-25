@@ -24,6 +24,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
 import fr.vetbrain.vetnutri_mp.Components.ChampRace
+import fr.vetbrain.vetnutri_mp.Components.ChampSexe
 import fr.vetbrain.vetnutri_mp.Components.ComboBox
 import kotlinx.coroutines.launch
 import fr.vetbrain.vetnutri_mp.Enumer.Espece
@@ -360,21 +361,10 @@ fun CreateAnimalView(
                                 }
                         }
 
-                        ComboBox(
-                                items = Sex.values().toList(),
-                                init = animal.getSex(),
-                                label = AnimalKeys.SEX.translate(),
-                                onItemSelected = { selectedLabel ->
-                                        val selectedSex =
-                                                Sex.values().find { it.label == selectedLabel }
-                                        selectedSex?.let {
-                                                val newAnimal = animal.copy()
-                                                newAnimal.sexId = it.id
-                                                viewModel.updateAnimal(newAnimal)
-                                        }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                itemLabelProvider = { it.translateEnum() }
+                        ChampSexe(
+                                sexe = animal.sexe(),
+                                onSexe = { viewModel.updateAnimal(animal.copy(sexId = it?.id ?: Sex.ID_NON_PRECISE)) },
+                                modifier = Modifier.fillMaxWidth()
                         )
                         }
 

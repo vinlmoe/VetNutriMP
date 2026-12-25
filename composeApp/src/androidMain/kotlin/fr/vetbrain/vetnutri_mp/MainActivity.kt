@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp
 
+import android.content.res.Resources
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -9,9 +10,14 @@ import fr.vetbrain.vetnutri_mp.DataBase.getRoomDatabase
 import fr.vetbrain.vetnutri_mp.ExcelPlatform.ExcelFileOperationsBridge
 import fr.vetbrain.vetnutri_mp.Localization.AndroidContext
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationManager
+import fr.vetbrain.vetnutri_mp.Theme.RessourcesALEchelle
 import fr.vetbrain.vetnutri_mp.Utils.FullscreenManager
 
 class MainActivity : ComponentActivity() {
+    private val ressourcesALEchelle = RessourcesALEchelle { baseContext }
+
+    override fun getResources(): Resources = ressourcesALEchelle.pour(super.getResources())
+
     override fun onCreate(savedInstanceState: Bundle?): Unit {
         super.onCreate(savedInstanceState)
 

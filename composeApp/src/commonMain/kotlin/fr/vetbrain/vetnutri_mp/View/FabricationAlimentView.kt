@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fr.vetbrain.vetnutri_mp.Components.RetourSysteme
 import fr.vetbrain.vetnutri_mp.Components.ActionMenu
 import fr.vetbrain.vetnutri_mp.Components.MenuActions
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
@@ -74,6 +75,7 @@ private fun AtelierFabrication(
 ) {
     val p by viewModel.parametres.collectAsState()
     val problemes = viewModel.problemesParEtape(p)
+    RetourSysteme { viewModel.retourAccueil() }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val largeur = maxWidth
         val compact = largeur < AppSizes.breakpointCompact
