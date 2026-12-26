@@ -7,6 +7,7 @@ rations <- function() {
 }
 
 test_that("les groupes se donnent par lignes, identifiants, noms d'animaux ou colonne", {
+  sans_comparaison()
   r <- rations()
   rex <- r[r$animal == "Rex", ]
   c <- vn_comparer(list(Rex = rex, Autres = c("Mina", "Pixel")))
