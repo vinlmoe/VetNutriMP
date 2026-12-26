@@ -43,7 +43,6 @@ import androidx.compose.material.OutlinedButton
 import androidx.compose.material.Slider
 import androidx.compose.material.Surface
 import androidx.compose.material.Tab
-import androidx.compose.material.TabRow
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.material.icons.Icons
@@ -62,14 +61,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -79,82 +72,30 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Window
-import androidx.compose.ui.window.WindowPosition
-import androidx.compose.ui.window.rememberWindowState
+import fr.vetbrain.vetnutri_mp.Components.AdaptiveTabRow
 import fr.vetbrain.vetnutri_mp.Components.BasicAppTextField
 import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
 import fr.vetbrain.vetnutri_mp.Components.DropdownField
 import fr.vetbrain.vetnutri_mp.Components.PuceFiltre
 import fr.vetbrain.vetnutri_mp.Localization.translate
+import fr.vetbrain.vetnutri_mp.Theme.AppSizes
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
-import fr.vetbrain.vetnutri_mp.Theme.VetNutriTheme
 import fr.vetbrain.vetnutri_mp.Utils.Recherche
-import fr.vetbrain.vetnutri_mp.ViewModel.rememberViewModel
-import java.awt.FileDialog
-import java.awt.Toolkit
-import java.io.File
+import kotlin.math.roundToInt
 
-/** Fenêtre de choix, montrée tant qu'une demande attend : un document, ou le bouton de Paramètres. */
+/** [barre] : ce que l'on fait du contenu choisi, en bas de la fenêtre. */
 @Composable
-internal fun FenetreModules(lien: LienDocuments) {
-    val demande by lien.fenetre.collectAsState()
-    demande?.let { d -> key(d) { FenetreDeChoix(d, lien) } }
-}
-
-@Composable
-private fun FenetreDeChoix(demande: DemandeChoix, lien: LienDocuments) {
-    // Word et PowerPoint cherchent ce titre pour montrer la fenêtre
-    val titre = translate("documents.fenetre.titre")
-    // Jamais plus grande que l'écran
-    val taille = remember {
-        val ecran = Toolkit.getDefaultToolkit().screenSize
-        DpSize(minOf(if (demande.mode == ModeChoix.ANIMAL) 460 else 1180, ecran.width - 40).dp, minOf(800, ecran.height - 80).dp)
-    }
-    Window(
-        onCloseRequest = { demande.reponse.complete(null) },
-        title = titre,
-        icon = painterResource("icon.png"),
-        state = rememberWindowState(size = taille, position = WindowPosition(Alignment.Center)),
-        // Demandée depuis un document : elle passe devant lui
-        alwaysOnTop = demande.mode != ModeChoix.LIBRE,
-        onKeyEvent = { e ->
-            (e.key == Key.Escape && e.type == KeyEventType.KeyDown).also { if (it) demande.reponse.complete(null) }
-        }
-    ) {
-        LaunchedEffect(Unit) {
-            window.toFront()
-            window.requestFocus()
-        }
-        val viewModel = rememberViewModel(demande) { ChoixModulesViewModel(demande, lien::nouvelleSource, lien.comparaisons) }
-        // La fiche ouverte à côté a pu changer
-        val devant = LocalWindowInfo.current.isWindowFocused
-        LaunchedEffect(devant) { if (devant) viewModel.relire() }
-        VetNutriTheme {
-            ContenuFenetre(viewModel) { pdf ->
-                FileDialog(window, translate("documents.fenetre.enregistrer"), FileDialog.SAVE).run {
-                    val extension = if (pdf) ".pdf" else ".png"
-                    file = viewModel.nomDeFichier() + extension
-                    isVisible = true
-                    // Le système confirme lui-même un remplacement
-                    file?.let { File(directory, if (it.endsWith(extension, ignoreCase = true)) it else it + extension) }
-                }?.let { viewModel.enregistrerFigure(it) }
-            }
-        }
-    }
-}
-
-/** [enregistrer] : demande où écrire le graphique, en PDF ou en PNG. */
-@Composable
-internal fun ContenuFenetre(viewModel: ChoixModulesViewModel, enregistrer: (pdf: Boolean) -> Unit) {
+internal fun ContenuFenetre(viewModel: ChoixModulesViewModel, barre: @Composable (EtatChoix) -> Unit) {
     val etat by viewModel.etat.collectAsState()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colors.background) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                ColonneAnimaux(etat, viewModel, if (etat.mode == ModeChoix.ANIMAL) Modifier.weight(1f) else Modifier.width(300.dp))
-                if (etat.mode != ModeChoix.ANIMAL) PanneauElements(etat, viewModel, Modifier.weight(1f))
+            BoxWithConstraints(Modifier.weight(1f)) {
+                if (maxWidth < AppSizes.breakpointCompact && etat.mode != ModeChoix.ANIMAL) EnDeuxTemps(etat, viewModel)
+                else Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    ColonneAnimaux(etat, viewModel, if (etat.mode == ModeChoix.ANIMAL) Modifier.weight(1f) else Modifier.width(300.dp))
+                    if (etat.mode != ModeChoix.ANIMAL) PanneauElements(etat, viewModel, Modifier.weight(1f))
+                }
             }
             etat.erreur?.let { erreur ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -162,8 +103,23 @@ internal fun ContenuFenetre(viewModel: ChoixModulesViewModel, enregistrer: (pdf:
                     IconButton(onClick = viewModel::oublierErreur) { Icon(Icons.Default.Close, contentDescription = translate("general.close")) }
                 }
             }
-            BarreActions(etat, viewModel, enregistrer)
+            barre(etat)
         }
+    }
+}
+
+/** Écran étroit : l'animal et la consultation d'un côté, le contenu de l'autre. */
+@Composable
+private fun EnDeuxTemps(etat: EtatChoix, viewModel: ChoixModulesViewModel) {
+    var animaux by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val nom = etat.animaux?.firstOrNull { it.id == etat.animal }?.nom.orEmpty()
+        val date = etat.consultations.firstOrNull { it.id == etat.consultation }?.date?.let { dateCourte(it) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(listOfNotNull(nom, date).filter { it.isNotBlank() }.joinToString(", "), Modifier.weight(1f), style = MaterialTheme.typography.subtitle1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextButton(onClick = { animaux = !animaux }) { Text(translate(if (animaux) "documents.fenetre.versContenu" else "documents.fenetre.versAnimal")) }
+        }
+        if (animaux) ColonneAnimaux(etat, viewModel, Modifier.fillMaxWidth().weight(1f)) else PanneauElements(etat, viewModel, Modifier.fillMaxWidth().weight(1f))
     }
 }
 
@@ -197,7 +153,7 @@ private fun ColonneAnimaux(etat: EtatChoix, viewModel: ChoixModulesViewModel, mo
         // « Toujours la dernière » suit l'animal : un modèle de lettre se remplit ainsi à chaque visite
         val choix = etat.consultations.map { c ->
             Triple(c.id, dateCourte(c.date).takeIf { c.date != null } ?: translate("documents.fenetre.sansDate"), c.objet.replace(Regex("\\s+"), " "))
-        } + if (etat.consultations.isEmpty()) emptyList() else listOf(Triple("", translate("documents.fenetre.toujoursDerniere"), translate("documents.fenetre.toujoursDerniere.aide")))
+        } + if (etat.consultations.isEmpty() || etat.mode == ModeChoix.COPIE) emptyList() else listOf(Triple("", translate("documents.fenetre.toujoursDerniere"), translate("documents.fenetre.toujoursDerniere.aide")))
         Liste(choix, etat.consultation, { it.first }, { viewModel.choisirConsultation(it.first) }, Modifier.weight(1f)) { (_, date, objet) -> DeuxLignes(date, objet) }
     }
 }
@@ -242,9 +198,9 @@ private fun Encadre(modifier: Modifier, contenu: @Composable androidx.compose.fo
 @Composable
 private fun PanneauElements(etat: EtatChoix, viewModel: ChoixModulesViewModel, modifier: Modifier) {
     Column(modifier.fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TabRow(etat.onglet.ordinal, backgroundColor = Color.Transparent, contentColor = VetNutriColors.PrimaryVariant) {
+        AdaptiveTabRow(etat.onglet.ordinal, OngletChoix.entries.size, backgroundColor = Color.Transparent, contentColor = VetNutriColors.PrimaryVariant, minTabWidth = 100.dp) {
             OngletChoix.entries.forEach { o ->
-                Tab(etat.onglet == o, onClick = { viewModel.choisirOnglet(o) }, text = { Text(translate("documents.fenetre.onglet.${o.name.lowercase()}")) })
+                Tab(etat.onglet == o, onClick = { viewModel.choisirOnglet(o) }, text = { Text(translate("documents.fenetre.onglet.${o.name.lowercase()}"), maxLines = 1) })
             }
         }
         when (etat.onglet) {
@@ -298,7 +254,7 @@ private fun Largeur(etat: EtatChoix, viewModel: ChoixModulesViewModel) {
     Column(Modifier.width(220.dp)) {
         Text(translate("documents.fenetre.largeur", valeur), style = MaterialTheme.typography.caption)
         Slider(
-            etat.largeur.toFloat(), { viewModel.choisirLargeur(Math.round(it * 2) / 2.0) }, valueRange = 6f..viewModel.largeurMax.toFloat(),
+            etat.largeur.toFloat(), { viewModel.choisirLargeur((it * 2).roundToInt() / 2.0) }, valueRange = 6f..viewModel.largeurMax.toFloat(),
             modifier = Modifier.height(24.dp)
         )
     }
@@ -412,8 +368,8 @@ private fun ChoixDesValeurs(libelle: String, proposees: List<ValeurProposee>, ch
         title = { Text(libelle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                BasicAppTextField(recherche, { recherche = it }, Modifier.width(360.dp), placeholder = translate("documents.fenetre.chercherValeur"), leadingIcon = Icons.Default.Search)
-                LazyColumn(Modifier.width(360.dp).height(380.dp)) {
+                BasicAppTextField(recherche, { recherche = it }, Modifier.widthIn(max = 360.dp).fillMaxWidth(), placeholder = translate("documents.fenetre.chercherValeur"), leadingIcon = Icons.Default.Search)
+                LazyColumn(Modifier.widthIn(max = 360.dp).fillMaxWidth().heightIn(max = 380.dp)) {
                     items(index.filter { (_, texte) -> Recherche.correspond(mots, texte) }.map { it.first }, key = { it.cle }) { v ->
                         val cochee = v.cle in choisies
                         val possible = cochee || maximum == 1 || choisies.size < maximum
@@ -440,7 +396,7 @@ private fun ChoixDesValeurs(libelle: String, proposees: List<ValeurProposee>, ch
 
 // ---- Groupes de rations -------------------------------------------------------------------------------------
 
-private fun couleurDuGroupe(rang: Int): Color = PALETTE[rang % PALETTE.size].let { Color(it.red, it.green, it.blue) }
+private fun couleurDuGroupe(rang: Int): Color = PALETTE[rang % PALETTE.size]
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -510,7 +466,7 @@ private fun RationsARanger(etat: EtatChoix, viewModel: ChoixModulesViewModel, mo
         BasicAppTextField(etat.rechercheRation, viewModel::chercherRation, Modifier.fillMaxWidth(), placeholder = translate("documents.fenetre.groupes.chercher"), leadingIcon = Icons.Default.Search)
         val defilement = rememberLazyListState()
         Encadre(Modifier.weight(1f)) {
-            if (proposees.isEmpty()) Text(translate("documents.fenetre.groupes.aucuneRation"), Modifier.align(Alignment.Center), style = MaterialTheme.typography.caption, color = Color.Gray)
+            if (proposees.isEmpty()) Text(translate(if (etat.rations == null) "documents.fenetre.lecture" else "documents.fenetre.groupes.aucuneRation"), Modifier.align(Alignment.Center), style = MaterialTheme.typography.caption, color = Color.Gray)
             LazyColumn(Modifier.fillMaxSize().padding(end = 8.dp), state = defilement) {
                 items(proposees, key = { it.id }) { r ->
                     val groupe = ou[r.id]
@@ -552,36 +508,6 @@ private fun LigneGroupe(rang: Int, groupe: GroupeRations, actif: Boolean, viewMo
         Text(groupe.rations.size.toString(), style = MaterialTheme.typography.caption)
         IconButton(onClick = { viewModel.retirerGroupe(rang) }, modifier = Modifier.size(32.dp)) {
             Icon(Icons.Default.Close, contentDescription = translate("documents.fenetre.groupes.retirer", groupe.nom), modifier = Modifier.size(16.dp))
-        }
-    }
-}
-
-// ---- Bas de la fenêtre --------------------------------------------------------------------------------------
-
-@Composable
-private fun BarreActions(etat: EtatChoix, viewModel: ChoixModulesViewModel, enregistrer: (pdf: Boolean) -> Unit) {
-    val choix = etat.choix
-    var message by remember(choix) { mutableStateOf("") }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (etat.mode == ModeChoix.LIBRE) {
-            val copie = translate("documents.fenetre.copie")
-            val occupe = translate("documents.fenetre.pressePapiersOccupe")
-            OutlinedButton(enabled = choix != null, onClick = { viewModel.codeLatex()?.let { message = if (runCatching { PressePapiers.texte(it) }.isSuccess) copie else occupe } }) {
-                Text(translate("documents.fenetre.copierLatex"))
-            }
-            OutlinedButton(enabled = choix != null, onClick = { message = if (viewModel.copier()) copie else occupe }) {
-                Text(translate("documents.fenetre.copier.${if (etat.apercu is Apercu.Image) "image" else if (etat.apercu is Apercu.Tableau) "tableau" else "texte"}"))
-            }
-            if (choix != null && etat.apercu is Apercu.Image) {
-                TextButton(onClick = { enregistrer(false) }) { Text("PNG") }
-                TextButton(onClick = { enregistrer(true) }) { Text("PDF") }
-            }
-            Text(message, style = MaterialTheme.typography.caption, color = VetNutriColors.PrimaryVariant)
-        }
-        Spacer(Modifier.weight(1f))
-        TextButton(onClick = viewModel::fermer) { Text(translate(if (etat.mode == ModeChoix.LIBRE) "general.close" else "general.cancel")) }
-        if (etat.mode != ModeChoix.LIBRE) Button(onClick = viewModel::valider, enabled = choix != null) {
-            Text(translate(if (etat.mode == ModeChoix.ANIMAL) "documents.fenetre.remplacer.action" else "documents.macro.inserer"))
         }
     }
 }

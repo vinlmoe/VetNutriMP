@@ -71,7 +71,7 @@ fun SettingsTabs(
                             section = SettingsSection.SYNCHRONISATION
                     ),
                     // Toujours le dernier : il n'existe que sur ordinateur
-                    if (LocalOutilDocuments.current == null) null
+                    if (LocalOutilDocuments.current?.aDesReglages != true) null
                     else TabInfo(
                             title = translate("settings.tabDocuments"),
                             icon = Icons.Default.Description,

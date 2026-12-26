@@ -5479,6 +5479,23 @@
         "documents.reglages.libre.titre": "Without an add-in",
         "documents.reglages.libre": "Choose a chart, a value or a table, or compare diets by groups, then copy or save the result.",
         "documents.reglages.libre.ouvrir": "Choose…",
-        "documents.outil.ouvrir": "Copy to Word, LaTeX…"
+        "documents.outil.ouvrir": "Copy to Word, LaTeX…",
+        "documents.fenetre.versAnimal": "Change animal",
+        "documents.fenetre.versContenu": "Choose content",
+        "documents.copie.pour": "Copy for:",
+        "documents.copie.office": "Word, PowerPoint, spreadsheet",
+        "documents.copie.latex": "LaTeX",
+        "documents.copie.r": "R",
+        "documents.copie.refuse": "The browser refused the copy. Allow clipboard access for this site, then try again.",
+        "documents.copie.preambule": "To put in the preamble: %1$s",
+        "documents.copie.groupe": "Group",
+        "documents.copie.minimum": "minimum",
+        "documents.copie.colonne.groupe": "group",
+        "documents.copie.colonne.animal": "animal",
+        "documents.copie.colonne.date": "date",
+        "documents.copie.colonne.ration": "diet",
+        "documents.copie.colonne.mesure": "measure",
+        "documents.copie.colonne.unite": "unit",
+        "documents.copie.colonne.valeur": "value"
     }
 }

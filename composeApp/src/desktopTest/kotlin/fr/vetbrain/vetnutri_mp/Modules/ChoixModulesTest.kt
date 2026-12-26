@@ -29,7 +29,7 @@ import kotlinx.datetime.LocalDate
 /** Fenêtre où choisir un graphique, une valeur, un tableau ou des groupes de rations. */
 class ChoixModulesTest {
     private val dossier = BaseDocuments.dossier("choix-${System.nanoTime()}")
-    private val comparaisons = Comparaisons(File(dossier, "comparaisons.json"))
+    private val comparaisons = Comparaisons(CarnetFichier(File(dossier, "comparaisons.json")))
     private val travail = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     @BeforeTest
@@ -41,7 +41,7 @@ class ChoixModulesTest {
         dossier.deleteRecursively()
     }
 
-    private fun fenetre(demande: DemandeChoix) = ChoixModulesViewModel(demande, { SourceModules(BaseDocuments.base) }, comparaisons, travail)
+    private fun fenetre(demande: DemandeChoix) = ChoixModulesViewModel(demande, { SourceBureau(BaseDocuments.base) }, comparaisons, travail)
 
     private fun demande(mode: ModeChoix, animal: String? = null, consultation: String? = null, documents: List<DossierDocument> = emptyList()) =
         DemandeChoix(mode, animal, consultation, documents)
@@ -71,7 +71,7 @@ class ChoixModulesTest {
 
     @Test
     fun depuisLaFicheLaFenetreMontreSaRationEtLaSuit() = essai {
-        val rations = SourceModules(BaseDocuments.base).dossier("ex-rex", "ex-rex-c2").rations
+        val rations = SourceBureau(BaseDocuments.base).dossier("ex-rex", "ex-rex-c2").rations
         val seconde = rations[1]
         val f = fenetre(DemandeChoix(ModeChoix.LIBRE, "ex-rex", "ex-rex-c2", ration = seconde.uuid, onglet = OngletChoix.TABLEAU))
         val etat = f.attendre { it.apercu is Apercu.Tableau }
@@ -137,8 +137,10 @@ class ChoixModulesTest {
     fun desRationsSeRangentEnGroupes() = essai {
         val d = demande(ModeChoix.POWERPOINT)
         val f = fenetre(d)
-        f.attendre { it.contenu != null && it.rations.isNotEmpty() }
+        f.attendre { it.contenu != null }
+        assertNull(f.etat.value.rations, "Lues seulement pour les groupes")
         f.choisirOnglet(OngletChoix.GROUPES)
+        f.attendre { it.rations != null }
         f.montrerRationsTrouvees(true)
         val rations = f.etat.value.rationsProposees.map { it.id }
         assertTrue(rations.size >= 3)
@@ -176,12 +178,12 @@ class ChoixModulesTest {
     fun leCodeLatexDesigneLAnimalSansAmbiguite() = essai {
         val f = fenetre(demande(ModeChoix.LIBRE, "ex-rex", "ex-rex-c1"))
         val date = f.attendre { it.apercu is Apercu.Image }.consultations.first { it.id == "ex-rex-c1" }.date
-        assertEquals("\\vnanimal[$date]{Rex}\n\\vnfigure[width=14cm]{poids}", f.codeLatex())
+        assertEquals("\\vnanimal[$date]{Rex}\n\\vnfigure[width=14cm]{poids}", f.etat.value.codeLatex())
         f.choisirOnglet(OngletChoix.VALEUR)
         f.choisirConsultation("")
         f.attendre { it.contenu != null && it.choix != null }
         f.choisirValeur("besoin")
-        assertEquals("\\vnanimal{Rex} \\vnvaleur{besoin}", f.codeLatex())
+        assertEquals("\\vnanimal{Rex} \\vnvaleur{besoin}", f.etat.value.codeLatex())
 
         fun animal(id: String, nom: String, numero: String) = AnimalResume(id, nom, numero, "", "", false, 1, null)
         val tous = listOf(animal("a", "Médor", "12"), animal("b", "medor", "13"), animal("c", "Tom & Co", ""), animal("d", "12", ""))
@@ -210,7 +212,7 @@ class ChoixModulesTest {
         val sortie = System.getenv("VETNUTRI_MODULES_SORTIE")?.let { File(it) }
         suspend fun montrer(nom: String, f: ChoixModulesViewModel, largeur: Int = 1180) {
             delay(400)
-            val scene = ImageComposeScene(largeur, 770, Density(1f), fil) { VetNutriTheme { ContenuFenetre(f) {} } }
+            val scene = ImageComposeScene(largeur, 770, Density(1f), fil) { VetNutriTheme { ContenuBureau(f) {} } }
             try {
                 repeat(8) { scene.render(it * 100_000_000L); delay(40) }
                 val image = scene.render(1_000_000_000L)

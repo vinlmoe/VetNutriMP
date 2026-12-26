@@ -32,7 +32,7 @@ import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Localization.translateEnum
 import fr.vetbrain.vetnutri_mp.Modules.BilanRation
 import fr.vetbrain.vetnutri_mp.Modules.LigneAnalyse
-import fr.vetbrain.vetnutri_mp.Modules.SourceModules
+import fr.vetbrain.vetnutri_mp.Modules.SourceBureau
 import fr.vetbrain.vetnutri_mp.Modules.analyserRation
 import fr.vetbrain.vetnutri_mp.Modules.nutrimentsDeLApplication
 import fr.vetbrain.vetnutri_mp.Modules.uniteDe
@@ -290,7 +290,7 @@ object ExportPaquetR {
 
     /** Valeurs de chaque consultation, écrites comme dans un document : même texte par R et par l'application. L'ordonnance n'existe pas dans R. */
     private suspend fun valeurs(database: AppDatabase, fichiers: MutableMap<String, String>) {
-        val source = SourceModules(database)
+        val source = SourceBureau(database)
         val inconnue = translate("documents.statut.nonRenseigne")
         val lignes = source.animaux().flatMap { a ->
             source.consultations(a.id).flatMap { c ->

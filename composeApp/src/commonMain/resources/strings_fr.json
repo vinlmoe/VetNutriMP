@@ -5479,6 +5479,23 @@
         "documents.reglages.libre.titre": "Sans module",
         "documents.reglages.libre": "Choisissez un graphique, une valeur ou un tableau, ou comparez des rations par groupes, puis copiez le résultat ou enregistrez-le.",
         "documents.reglages.libre.ouvrir": "Choisir…",
-        "documents.outil.ouvrir": "Copier vers Word, LaTeX…"
+        "documents.outil.ouvrir": "Copier vers Word, LaTeX…",
+        "documents.fenetre.versAnimal": "Changer d'animal",
+        "documents.fenetre.versContenu": "Choisir le contenu",
+        "documents.copie.pour": "Copier pour :",
+        "documents.copie.office": "Word, PowerPoint, tableur",
+        "documents.copie.latex": "LaTeX",
+        "documents.copie.r": "R",
+        "documents.copie.refuse": "Le navigateur a refusé la copie. Autorisez le presse-papiers pour ce site, puis recommencez.",
+        "documents.copie.preambule": "À mettre dans le préambule : %1$s",
+        "documents.copie.groupe": "Groupe",
+        "documents.copie.minimum": "minimum",
+        "documents.copie.colonne.groupe": "groupe",
+        "documents.copie.colonne.animal": "animal",
+        "documents.copie.colonne.date": "date",
+        "documents.copie.colonne.ration": "ration",
+        "documents.copie.colonne.mesure": "mesure",
+        "documents.copie.colonne.unite": "unité",
+        "documents.copie.colonne.valeur": "valeur"
     }
 }

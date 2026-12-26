@@ -1,9 +1,9 @@
 package fr.vetbrain.vetnutri_mp.Modules
 
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import fr.vetbrain.vetnutri_mp.Data.estFicheDeLecture
 import fr.vetbrain.vetnutri_mp.Data.estNutrimentAnalysisRatio
 import fr.vetbrain.vetnutri_mp.Data.nomTraduitNutriment
 import fr.vetbrain.vetnutri_mp.Localization.translate
@@ -12,7 +12,6 @@ import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Utils.Recherche
 import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
-import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -42,9 +41,11 @@ internal class ContenuDossier(
 internal sealed interface Apercu {
     data object Attente : Apercu
     data class Message(val texte: String) : Apercu
-    data class Image(val image: ImageBitmap, val figure: FigureModule) : Apercu
-    data class Tableau(val tableau: TableauModule) : Apercu
-    data class Texte(val texte: String) : Apercu
+
+    /** [donnees] : les mêmes valeurs en tableau, pour un logiciel de calcul ; null s'il n'y en a pas. */
+    data class Image(val image: ImageBitmap, val figure: FigureModule, val donnees: TableauModule? = null) : Apercu
+    data class Tableau(val tableau: TableauModule, val donnees: TableauModule? = null) : Apercu
+    data class Texte(val texte: String, val valeur: Double? = null) : Apercu
 }
 
 internal data class EtatChoix(
@@ -75,7 +76,8 @@ internal data class EtatChoix(
     val groupe: Int = 0,
     val tousLesTrouves: Boolean = false,
     val rechercheRation: String = "",
-    val rations: List<RationResume> = emptyList(),
+    /** Null tant que l'onglet des groupes n'a pas été ouvert. */
+    val rations: List<RationResume>? = null,
     val valeursGroupes: List<String> = listOf("PROTEINE", "LIPIDE", "CAL"),
     val expression: Expression = Expression.DENSITE,
     val groupesEnTableau: Boolean = false,
@@ -90,6 +92,15 @@ internal data class EtatChoix(
             figure == NomFigure.EVOLUTION -> "evolution.${suivie.orEmpty()}"
             figure.parRation -> prefixe + figure.cle + if (nutriments.isEmpty()) "" else nutriments.joinToString("+", ".")
             else -> figure.cle
+        }
+
+    /** Tableau qui porte les valeurs du graphique choisi. */
+    val nomDonnees: String?
+        get() = when (figure) {
+            NomFigure.POIDS -> NomTableau.PESEES.cle
+            NomFigure.COUVERTURE -> prefixe + NomTableau.APPORTS.cle
+            NomFigure.ENERGIE -> NomTableau.ENERGIE.cle
+            else -> null
         }
     val nomTableau: String get() = (if (tableau.parRation) prefixe else "") + tableau.cle
 
@@ -113,7 +124,7 @@ internal data class EtatChoix(
         get() {
             val mots = Recherche.mots(rechercheRation)
             val animaux = if (tousLesTrouves) trouves.mapTo(HashSet()) { it.id } else setOfNotNull(animal)
-            return rations.filter { it.animalId in animaux && Recherche.correspond(mots, Recherche.indexer(it.nom, it.animal, it.aliments)) }
+            return rations.orEmpty().filter { it.animalId in animaux && Recherche.correspond(mots, Recherche.indexer(it.nom, it.animal, it.aliments)) }
         }
 
     /** Ce que la fenêtre rendra ; null tant que rien n'est à insérer. */
@@ -192,8 +203,7 @@ internal class ChoixModulesViewModel(
             _etat.update { it.copy(erreur = e.message) }
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            AppLog.w("Modules", "Fenêtre de choix : ${e.message}", e)
-            _etat.update { it.copy(erreur = e.messageLisible()) }
+            signaler(e)
         }
     }
 
@@ -201,12 +211,21 @@ internal class ChoixModulesViewModel(
     private suspend fun <T> lire(faire: suspend SourceModules.() -> T): T = withContext(AppDispatchers.IO) { lecture.withLock { source.faire() } }
 
     private suspend fun lireListes(): List<AnimalResume> {
-        val tous = lire { animaux() }.filter { it.consultations > 0 }.sortedWith(compareByDescending(nullsFirst()) { it.derniere })
+        val tous = lire { animaux() }.filter { it.consultations > 0 && (!estFicheDeLecture(it.id) || it.id == demande.animal) }.sortedWith(compareByDescending(nullsFirst()) { it.derniere })
         index = tous.associate { it.id to Recherche.indexer(it.nom, it.dossier, it.race, it.proprietaire) }
-        val rations = lire { rations() }
-        _etat.update { it.copy(animaux = tous, trouves = trouver(tous, it.recherche), rations = rations) }
-        relireComparaisons()
+        _etat.update { it.copy(animaux = tous, trouves = trouver(tous, it.recherche)) }
+        if (_etat.value.onglet == OngletChoix.GROUPES || rationsLues) lireRations()
         return tous
+    }
+
+    /** Lues à la première ouverture de l'onglet des groupes : il y en a autant que de rations dans la base. */
+    private var rationsLues = false
+
+    private suspend fun lireRations() {
+        rationsLues = true
+        val rations = lire { rations() }
+        _etat.update { it.copy(rations = rations) }
+        relireComparaisons()
     }
 
     private fun trouver(animaux: List<AnimalResume>, texte: String): List<AnimalResume> =
@@ -232,6 +251,12 @@ internal class ChoixModulesViewModel(
                 charger(e.animal, choisie)
             }
         }
+    }
+
+    /** Échec d'une commande de la fenêtre. */
+    fun signaler(e: Exception) {
+        AppLog.w("Modules", "Fenêtre de choix : ${e.message}", e)
+        _etat.update { it.copy(erreur = e.messageLisible()) }
     }
 
     fun oublierErreur() = _etat.update { it.copy(erreur = null) }
@@ -312,7 +337,10 @@ internal class ChoixModulesViewModel(
         dessiner()
     }
 
-    fun choisirOnglet(onglet: OngletChoix) = changer { copy(onglet = onglet, apercu = Apercu.Attente).avecUneValeur() }
+    fun choisirOnglet(onglet: OngletChoix) {
+        changer { copy(onglet = onglet, apercu = Apercu.Attente).avecUneValeur() }
+        if (onglet == OngletChoix.GROUPES && !rationsLues) lancer { lireRations() }
+    }
     fun choisirFigure(figure: NomFigure) = changer { copy(figure = figure) }
     fun choisirRation(rang: Int) = changer { copy(ration = rang).avecUneValeur() }
     fun choisirSuivie(cle: String) = changer { copy(suivie = cle) }
@@ -332,9 +360,9 @@ internal class ChoixModulesViewModel(
                 when (e.onglet) {
                     OngletChoix.FIGURE -> {
                         val c = e.contenu ?: return@lancer
-                        if (e.figure !in c.figures) sansDonnees else image(lire { c.dossier.figure(e.nomFigure) { historique(c.dossier) } }) ?: sansDonnees
+                        if (e.figure !in c.figures) sansDonnees else image(lire { c.dossier.figure(e.nomFigure) { historique(c.dossier) } }, e.nomDonnees?.let { c.dossier.tableau(it) }) ?: sansDonnees
                     }
-                    OngletChoix.VALEUR -> e.contenu?.valeurs?.firstOrNull { it.cle == e.valeur }?.let { Apercu.Texte(it.texte.orEmpty()) } ?: sansDonnees
+                    OngletChoix.VALEUR -> e.contenu?.valeurs?.firstOrNull { it.cle == e.valeur }?.let { Apercu.Texte(it.texte.orEmpty(), it.valeur) } ?: sansDonnees
                     OngletChoix.TABLEAU -> {
                         val c = e.contenu ?: return@lancer
                         lire { c.dossier.tableau(e.nomTableau) }?.let { Apercu.Tableau(it) } ?: sansDonnees
@@ -344,7 +372,7 @@ internal class ChoixModulesViewModel(
                         e.valeursGroupes.isEmpty() -> Apercu.Message(translate("documents.fenetre.groupes.sansValeur"))
                         else -> {
                             val donnees = lire { donneesGroupes(e.comparaison, ValeurComparee.lire(e.valeursComparees())) }
-                            if (e.groupesEnTableau) donnees.tableau()?.let { Apercu.Tableau(it) } ?: sansDonnees else image(donnees.figure()) ?: sansDonnees
+                            if (e.groupesEnTableau) donnees.tableau()?.let { Apercu.Tableau(it, donnees.brutes()) } ?: sansDonnees else image(donnees.figure(), donnees.brutes()) ?: sansDonnees
                         }
                     }
                 }
@@ -355,8 +383,8 @@ internal class ChoixModulesViewModel(
         }
     }
 
-    private suspend fun image(figure: FigureModule?): Apercu.Image? =
-        figure?.let { f -> withContext(AppDispatchers.IO) { Apercu.Image(f.image(150).toComposeImageBitmap(), f) } }
+    private suspend fun image(figure: FigureModule?, donnees: TableauModule?): Apercu.Image? =
+        figure?.let { f -> withContext(AppDispatchers.IO) { Apercu.Image(f.enImage(150), f, donnees) } }
 
     // ---- Groupes de rations ---------------------------------------------------------------------------------
 
@@ -365,7 +393,7 @@ internal class ChoixModulesViewModel(
         tousLesNutriments().filter { it.label != "ENERGIE" }.map { ValeurProposee(it.label, nomTraduitNutriment(it)) }
 
     private suspend fun relireComparaisons() {
-        val connues = _etat.value.rations.mapTo(HashSet()) { it.id }
+        val connues = _etat.value.rations.orEmpty().mapTo(HashSet()) { it.id }
         // Celles d'une autre base ne servent à rien ici
         val toutes = withContext(AppDispatchers.IO) { comparaisons.lire() }.filter { c -> c.groupes.any { g -> g.rations.any { it in connues } } }
         _etat.update { it.copy(comparaisons = toutes) }
@@ -489,39 +517,6 @@ internal class ChoixModulesViewModel(
         demande.reponse.complete(null)
     }
 
-    /** Commande à écrire dans un document LaTeX. */
-    fun codeLatex(): String? {
-        val e = _etat.value
-        fun commande(genre: Genre, nom: String) = when (genre) {
-            Genre.VALEUR -> "\\vnvaleur{$nom}"
-            Genre.TABLEAU -> "\\vntableau{$nom}"
-            Genre.FIGURE -> "\\vnfigure[width=${nombreBrut(e.largeur)}cm]{$nom}"
-        }
-        return when (val c = e.choix) {
-            is Choix.Element -> {
-                val animal = e.animaux.orEmpty().let { tous -> designerAnimal(tous, tous.first { it.id == c.animal }) }
-                val consultation = designerConsultation(e.consultations, c.consultation)
-                "\\vnanimal${if (consultation.isEmpty()) "" else "[$consultation]"}{$animal}" + (if (c.genre == Genre.VALEUR) " " else "\n") + commande(c.genre, c.nom)
-            }
-            is Choix.Groupes -> commande(c.genre, c.nom)
-            is Choix.Animal, null -> null
-        }
-    }
-
-    /** Copie l'image, le tableau ou le texte montré, pour le coller où l'on veut. Rend faux si le presse-papiers est occupé. */
-    fun copier(): Boolean = try {
-        when (val a = _etat.value.apercu) {
-            is Apercu.Image -> PressePapiers.image(a.figure.image(300))
-            is Apercu.Tableau -> PressePapiers.tableau(a.tableau)
-            is Apercu.Texte -> PressePapiers.texte(a.texte)
-            else -> Unit
-        }
-        true
-    } catch (e: IllegalStateException) {
-        AppLog.d("Modules", "Presse-papiers occupé : ${e.message}")
-        false
-    }
-
     /** « rex-couverture » : sans accent ni signe qu'un système refuse. */
     fun nomDeFichier(): String {
         val e = _etat.value
@@ -529,31 +524,7 @@ internal class ChoixModulesViewModel(
         return Recherche.normaliser(nom).replace(Regex("[^a-z0-9]+"), "-").trim('-').take(80).ifEmpty { "figure" }
     }
 
-    /** Écrit le graphique montré, en PDF ou en PNG selon l'extension de [fichier]. */
-    fun enregistrerFigure(fichier: File) {
-        val figure = (_etat.value.apercu as? Apercu.Image)?.figure ?: return
-        lancer { withContext(AppDispatchers.IO) { if (fichier.extension.equals("pdf", ignoreCase = true)) figure.ecrirePdf(fichier) else figure.ecrirePng(fichier) } }
-    }
-
     private companion object {
         val SANS_SUIVI = setOf("nombre_rations", "poids_calcul")
     }
-}
-
-/** Façon la plus lisible de désigner un animal sans ambiguïté dans un document : nom, numéro de dossier, sinon identifiant. */
-internal fun designerAnimal(animaux: List<AnimalResume>, animal: AnimalResume): String {
-    fun lisible(x: String) = x.isNotBlank() && x.none { it in "[]{}%#\\$&_^~" }
-    fun seul(x: String, champ: (AnimalResume) -> String) = Recherche.normaliser(x).let { n -> animaux.count { Recherche.normaliser(champ(it)) == n } == 1 }
-    return when {
-        // Un numéro de dossier est cherché avant un nom
-        lisible(animal.nom) && seul(animal.nom) { it.nom } && animaux.none { Recherche.normaliser(it.dossier) == Recherche.normaliser(animal.nom) } -> animal.nom
-        lisible(animal.dossier) && seul(animal.dossier) { it.dossier } -> animal.dossier
-        else -> animal.id
-    }
-}
-
-/** Sa date, ou son identifiant si deux consultations la partagent ; vide pour la dernière. */
-internal fun designerConsultation(consultations: List<ConsultationResume>, id: String): String {
-    val date = consultations.firstOrNull { it.id == id }?.date
-    return if (id.isEmpty()) "" else if (date == null || consultations.count { it.date == date } > 1) id else date.toString()
 }

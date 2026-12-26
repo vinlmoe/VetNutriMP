@@ -9,8 +9,9 @@ import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Localization.translateEnum
 import fr.vetbrain.vetnutri_mp.Utils.Recherche
 import fr.vetbrain.vetnutri_mp.View.nomVariable
-import java.time.LocalDate as DateJava
-import kotlinx.datetime.toKotlinLocalDate
+import kotlin.time.Clock
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.todayIn
 
 /**
  * Valeur d'une consultation, sous le nom ([cle]) qui l'appelle dans un document : « poids »,
@@ -73,7 +74,7 @@ internal fun DossierConsultation.valeurs(): List<ValeurModule> = buildList {
     texte("referentiels_maladie", translate("documents.valeur.referentielsMaladie"), referentielsMaladie.joinToString(" ; "))
     texte("mots_cles", translate("documents.valeur.motsCles"), motsCles.joinToString(" ; "))
     add(nombreDe("nombre_rations", translate("documents.valeur.nombreRations"), rations.size.toDouble(), "", 0))
-    texte("aujourdhui", translate("documents.valeur.aujourdhui"), dateLongue(DateJava.now().toKotlinLocalDate()))
+    texte("aujourdhui", translate("documents.valeur.aujourdhui"), dateLongue(Clock.System.todayIn(TimeZone.currentSystemDefault())))
     if (rations.isNotEmpty()) addAll(valeursRation(0))
     rations.indices.forEach { i ->
         valeursRation(i).mapTo(this) {

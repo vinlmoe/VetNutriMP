@@ -40,6 +40,12 @@ kotlin {
                 withJvm()
                 group("ios") { withIos() }
             }
+            // « documents » : valeurs, tableaux et graphiques à mettre dans Word, PowerPoint, LaTeX ou R
+            // (bureau : reliés au document ; web : copiés), absents des applications mobiles.
+            group("documents") {
+                withJvm()
+                withWasmJs()
+            }
         }
     }
 

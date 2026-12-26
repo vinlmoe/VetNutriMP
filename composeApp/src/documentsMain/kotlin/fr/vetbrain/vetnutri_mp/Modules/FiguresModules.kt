@@ -1,12 +1,12 @@
 package fr.vetbrain.vetnutri_mp.Modules
 
+import androidx.compose.ui.graphics.Color
 import fr.vetbrain.vetnutri_mp.Data.determinerCategorieNutriment
 import fr.vetbrain.vetnutri_mp.Data.nomTraduitNutriment
 import fr.vetbrain.vetnutri_mp.Data.obtenirTitreCategorie
 import fr.vetbrain.vetnutri_mp.Enumer.Nutrient
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
 import fr.vetbrain.vetnutri_mp.Localization.translate
-import java.awt.Color
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.log10
@@ -135,12 +135,12 @@ private fun courbe(points: List<PointCourbe>, titre: String, axe: String, ideal:
     if (ideal != null) {
         ligne(gauche, y(ideal), zone.droite, y(ideal), ENCRE_2, 0.8, tirets = true)
         val nom = translate("documents.figure.poidsIdeal", nombre(ideal, 2, false) + "${INSECABLE}kg")
-        rectangle(gauche + 2, y(ideal) - 13, largeurDe(nom) + 4, 10.0, Color.WHITE)
+        rectangle(gauche + 2, y(ideal) - 13, largeurDe(nom) + 4, 10.0, Color.White)
         texte(gauche + 4, y(ideal) - 8, nom, couleur = ENCRE_2)
     }
     if (points.size > 1) ligneBrisee(points.map { x(it.date) to y(it.valeur) }, PALETTE[0], 1.7)
     points.forEach { p ->
-        if (p.minimum) rond(x(p.date), y(p.valeur), 3.4, Color.WHITE, PALETTE[0], 1.4) else rond(x(p.date), y(p.valeur), 4.2, PALETTE[0], Color.WHITE, 1.2)
+        if (p.minimum) rond(x(p.date), y(p.valeur), 3.4, Color.White, PALETTE[0], 1.4) else rond(x(p.date), y(p.valeur), 4.2, PALETTE[0], Color.White, 1.2)
     }
     // Premier texte à l'opposé de la courbe ; dernier texte à droite
     val premier = points.first()
@@ -170,12 +170,12 @@ private fun reperesDates(debut: LocalDate, fin: LocalDate): List<Pair<LocalDate,
 }
 
 private enum class EtatSeuil(val cle: String, val couleur: Color) {
-    CONFORME("conforme", Color(0x0AAC23)), OPTIMUM("horsOptimum", Color(0xF18A59)), MINMAX("horsMinMax", Color(0xDC3C3D));
+    CONFORME("conforme", couleur(0x0AAC23)), OPTIMUM("horsOptimum", couleur(0xF18A59)), MINMAX("horsMinMax", couleur(0xDC3C3D));
 
     fun marquer(t: Toile, x: Double, y: Double) = when (this) {
-        CONFORME -> t.rond(x, y, 3.9, couleur, Color.WHITE)
-        OPTIMUM -> t.triangle(x, y, 3.9, couleur, Color.WHITE)
-        MINMAX -> t.carre(x, y, 3.9, couleur, Color.WHITE)
+        CONFORME -> t.rond(x, y, 3.9, couleur, Color.White)
+        OPTIMUM -> t.triangle(x, y, 3.9, couleur, Color.White)
+        MINMAX -> t.carre(x, y, 3.9, couleur, Color.White)
     }
 }
 
@@ -256,7 +256,7 @@ private fun DossierConsultation.figureCouverture(i: Int, choix: List<Nutrient>?)
             rectangle(x(de), centre - 3.6, x(vers) - x(de), 7.2, BANDE)
         }
         ligne(x(100.0), zone.haut, x(100.0), fond, ENCRE_2, 0.8, tirets = true)
-        positions.forEach { (m, centre) -> m.etat?.marquer(this, x(m.pct), centre) ?: rond(x(m.pct), centre, 3.2, Color.WHITE, ENCRE_2, 1.2) }
+        positions.forEach { (m, centre) -> m.etat?.marquer(this, x(m.pct), centre) ?: rond(x(m.pct), centre, 3.2, Color.White, ENCRE_2, 1.2) }
     }
 }
 
@@ -283,7 +283,7 @@ private fun DossierConsultation.figureEnergie(): FigureModule? {
             texte(gauche - 7, centre + h / 2 - 5, details[i], couleur = ENCRE_2, cale = Cale.DROITE)
             rectangle(gauche, centre - pas * 0.225, x(couverture) - gauche, pas * 0.45, PALETTE[0])
             val dedans = couverture > 20
-            texte(x(couverture) + if (dedans) -5 else 5, centre, pour100(couverture), 9.0, if (dedans) Color.WHITE else ENCRE, true, if (dedans) Cale.DROITE else Cale.GAUCHE)
+            texte(x(couverture) + if (dedans) -5 else 5, centre, pour100(couverture), 9.0, if (dedans) Color.White else ENCRE, true, if (dedans) Cale.DROITE else Cale.GAUCHE)
         }
         ligne(x(100.0), zone.haut, x(100.0), fond, ENCRE_2, 0.9, tirets = true)
     }
@@ -366,7 +366,7 @@ private fun barresEmpilees(
         var cumul = 0.0
         b.parts.forEachIndexed { k, part ->
             if (part > 0) {
-                rectangle(x(cumul), centre - pas * 0.31, x(cumul + part) - x(cumul), pas * 0.62, couleurs[k], Color.WHITE, 1.2)
+                rectangle(x(cumul), centre - pas * 0.31, x(cumul + part) - x(cumul), pas * 0.62, couleurs[k], Color.White, 1.2)
                 if (part >= 7) texte((x(cumul) + x(cumul + part)) / 2, centre, pour100(part), couleur = couleurs[k].encreDessus(), cale = Cale.CENTRE)
                 cumul += part
             }

@@ -4,9 +4,9 @@ import fr.vetbrain.vetnutri_mp.Data.ConformiteStatus
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationManager
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Utils.enTexte
-import java.math.BigDecimal
-import java.math.RoundingMode
 import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.roundToLong
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.number
@@ -31,15 +31,16 @@ internal fun nombre(x: Double, decimales: Int? = null, zeros: Boolean = true): S
         else -> 4
     }
     // Une somme de décimaux tombe à un cheveu de sa valeur : 0,765 s'écrit 0,77, comme dans le paquet R
-    val arrondi = BigDecimal(x * (1 + 1e-12)).setScale(d, RoundingMode.HALF_EVEN)
-    var texte = arrondi.abs().toPlainString()
+    val arrondi = (a * (1 + 1e-12) * 10.0.pow(d)).roundToLong()
+    val chiffres = arrondi.toString().padStart(d + 1, '0')
+    var texte = if (d == 0) chiffres else chiffres.dropLast(d) + "." + chiffres.takeLast(d)
     if (!zeros && '.' in texte) texte = texte.trimEnd('0').trimEnd('.')
     if (a >= 10000) {
         val entier = texte.substringBefore('.')
         texte = entier.reversed().chunked(3).joinToString(INSECABLE).reversed() + texte.removePrefix(entier)
     }
     if (LocalizationManager.currentLocale == "fr") texte = texte.replace('.', ',')
-    return if (arrondi.signum() < 0) "−$texte" else texte
+    return if (x < 0 && arrondi > 0) "−$texte" else texte
 }
 
 internal fun avecUnite(texte: String, unite: String): String = if (unite.isBlank()) texte else texte + INSECABLE + unite

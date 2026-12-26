@@ -1,20 +1,18 @@
 package fr.vetbrain.vetnutri_mp.Modules
 
-import androidx.room.useReaderConnection
-import androidx.sqlite.SQLiteStatement
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
 import fr.vetbrain.vetnutri_mp.Data.ConsultationEv
-import fr.vetbrain.vetnutri_mp.Data.EquationSource
 import fr.vetbrain.vetnutri_mp.Data.Ration
 import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
-import fr.vetbrain.vetnutri_mp.DataBase.AppDatabase
 import fr.vetbrain.vetnutri_mp.Export.HtmlSection
 import fr.vetbrain.vetnutri_mp.Localization.translate
-import fr.vetbrain.vetnutri_mp.RoomRepositories
-import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
+import fr.vetbrain.vetnutri_mp.Repository.AnimalRepository
+import fr.vetbrain.vetnutri_mp.Repository.ConseilRepository
+import fr.vetbrain.vetnutri_mp.Repository.ConsultationRepository
+import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
+import fr.vetbrain.vetnutri_mp.Repository.FoodRepository
+import fr.vetbrain.vetnutri_mp.Repository.ReferenceEvRepositoryInterface
 import fr.vetbrain.vetnutri_mp.Utils.Recherche
-import java.io.File
-import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 
 /** Un animal de la base, pour le choisir dans une liste ou le retrouver par son nom. */
@@ -54,10 +52,14 @@ internal class DossierConsultation(
     fun rang(numero: Int?): Int? = ((numero ?: 1) - 1).takeIf { it in rations.indices }
 }
 
+/** Dépôts où lire ce qu'un document montre. */
+internal class DepotsDocuments(
+    val animaux: AnimalRepository, val consultations: ConsultationRepository, val aliments: FoodRepository,
+    val referentiels: ReferenceEvRepositoryInterface, val equations: EquationRepository, val conseils: ConseilRepository
+)
+
 /** Lecture d'une base pour les documents ; ne la modifie jamais. À refaire quand la base change. */
-internal class SourceModules(private val database: AppDatabase) {
-    private val depots = RoomRepositories(database)
-    private val equations: EquationSource = depots.equationRepository
+internal abstract class SourceModules(val depots: DepotsDocuments) {
     private val animauxLus = mutableMapOf<String, Pair<AnimalEv, List<ConsultationEv>>>()
     private val references = mutableMapOf<String, ReferenceEv?>()
     private val dossiers = mutableMapOf<String, DossierConsultation>()
@@ -65,47 +67,21 @@ internal class SourceModules(private val database: AppDatabase) {
     private var conseilsActifs: List<HtmlSection>? = null
     private var listeRations: List<RationResume>? = null
 
-    private suspend fun <T> lire(sql: String, vararg parametres: String, ligne: (SQLiteStatement) -> T): List<T> =
-        withContext(AppDispatchers.IO) {
-            database.useReaderConnection { connexion ->
-                connexion.usePrepared(sql) { s ->
-                    parametres.forEachIndexed { i, p -> s.bindText(i + 1, p) }
-                    buildList { while (s.step()) add(ligne(s)) }
-                }
-            }
-        }
+    /** Ce qui change à chaque écriture ; null si la base ne le dit pas. */
+    abstract suspend fun etat(): String?
 
-    private fun SQLiteStatement.texte(i: Int): String = if (isNull(i)) "" else getText(i)
-    private fun SQLiteStatement.date(i: Int): LocalDate? = texte(i).take(10).let { if (it.isBlank()) null else LocalDate.parseOrNull(it) }
-    private fun LocalDate.Companion.parseOrNull(t: String): LocalDate? = LocalDate.Formats.ISO.parseOrNull(t)
-
-    /** Fichier de la base et ce qui y change à chaque écriture ; null pour une base en mémoire. */
-    suspend fun etat(): String? {
-        val base = lire("PRAGMA database_list") { s -> s.texte(1) to s.texte(2) }.firstOrNull { it.first == "main" }?.second.orEmpty()
-        if (base.isEmpty()) return null
-        return listOf(base, "$base-wal").map { File(it) }.filter { it.length() > 0 }.joinToString("\n", "$base\n") { "${it.length()} ${it.lastModified()}" }
-    }
-
-    suspend fun animaux(): List<AnimalResume> = listeAnimaux ?: lire(
-        """SELECT a.uuid, a.nom, a.id, a.race, a.ownerName, a.herdTypesJson IS NOT NULL, COUNT(c.uuid), MAX(NULLIF(c.date, ''))
-           FROM ANIMALS a LEFT JOIN CONSULTATIONS c ON c.idAnim = a.uuid GROUP BY a.uuid ORDER BY a.rowid"""
-    ) { s ->
-        AnimalResume(s.texte(0), s.texte(1), s.texte(2), s.texte(3), s.texte(4), s.getLong(5) == 1L, s.getLong(6).toInt(), s.date(7))
-    }.sortedBy { Recherche.normaliser(it.nom) }.also { listeAnimaux = it }
-
-    suspend fun consultations(animalId: String): List<ConsultationResume> = lire(
-        """SELECT c.uuid, c.date, c.objectConsult, (SELECT COUNT(*) FROM RATIONS r WHERE r.idConsult = c.uuid)
-           FROM CONSULTATIONS c WHERE c.idAnim = ? ORDER BY c.rowid""", animalId
-    ) { s -> ConsultationResume(s.texte(0), s.date(1), s.texte(2), s.getLong(3).toInt()) }.parDate { it.date }
+    protected abstract suspend fun lireAnimaux(): List<AnimalResume>
+    protected abstract suspend fun lireConsultations(animalId: String): List<ConsultationResume>
 
     /** Rations analysables : celles d'un troupeau n'en sont pas. */
-    suspend fun rations(): List<RationResume> = listeRations ?: lire(
-        """SELECT r.uuid, c.uuid, a.uuid, a.nom, c.date, r.name, GROUP_CONCAT(f.nameDef, ' ')
-           FROM RATIONS r JOIN CONSULTATIONS c ON c.uuid = r.idConsult JOIN ANIMALS a ON a.uuid = c.idAnim
-                LEFT JOIN ALIMENTS l ON l.refRation = r.uuid LEFT JOIN FOOD f ON f.uuid = l.refAlimUnif
-           WHERE a.herdTypesJson IS NULL GROUP BY r.uuid ORDER BY r.rowid"""
-    ) { s -> RationResume(s.texte(0), s.texte(1), s.texte(2), s.texte(3), s.date(4), s.texte(5), s.texte(6)) }
-        .parDate { it.date }.sortedBy { Recherche.normaliser(it.animal) }.also { listeRations = it }
+    protected abstract suspend fun lireRations(): List<RationResume>
+
+    suspend fun animaux(): List<AnimalResume> = listeAnimaux ?: lireAnimaux().sortedBy { Recherche.normaliser(it.nom) }.also { listeAnimaux = it }
+
+    suspend fun consultations(animalId: String): List<ConsultationResume> = lireConsultations(animalId).parDate { it.date }
+
+    suspend fun rations(): List<RationResume> =
+        listeRations ?: lireRations().parDate { it.date }.sortedBy { Recherche.normaliser(it.animal) }.also { listeRations = it }
 
     /** Animal désigné par son identifiant, son numéro de dossier ou son nom. */
     suspend fun trouver(animal: String): AnimalResume {
@@ -154,8 +130,8 @@ internal class SourceModules(private val database: AppDatabase) {
     }
 
     private suspend fun lireAnimal(id: String): Pair<AnimalEv, List<ConsultationEv>>? = animauxLus[id] ?: run {
-        val animal = depots.animalRepository.getAnimalById(id) ?: return null
-        (animal to depots.consultationRepository.getConsultationsForAnimal(id).parDate { it.date }).also { animauxLus[id] = it }
+        val animal = depots.animaux.getAnimalById(id) ?: return null
+        (animal to depots.consultations.getConsultationsForAnimal(id).parDate { it.date }).also { animauxLus[id] = it }
     }
 
     private suspend fun construire(animal: AnimalEv, c: ConsultationEv, toutes: List<ConsultationEv>): DossierConsultation {
@@ -163,11 +139,11 @@ internal class SourceModules(private val database: AppDatabase) {
         val maladies = c.referencesMaladies.mapNotNull { reference(it) }
         val rations = ranger(c.rations)
         val motsCles = if (c.keywordIds.isEmpty()) emptyList() else {
-            val tous = depots.consultationRepository.getAllKeywords().associate { it.uuid to it.label }
+            val tous = depots.consultations.getAllKeywords().associate { it.uuid to it.label }
             c.keywordIds.mapNotNull { tous[it] }
         }
         val analyses = if (animal.typesTroupeau != null) emptyList()
-        else rations.map { analyserRation(c, it, generale ?: maladies.firstOrNull(), maladies, equations) }
+        else rations.map { analyserRation(c, it, generale ?: maladies.firstOrNull(), maladies, depots.equations) }
         // Le poids d'une consultation est aussi une pesée ; la pesée saisie ce jour-là l'emporte
         val pesees = (animal.weightHistory.map { Pesee(it.date, it.value) } +
             toutes.mapNotNull { x -> x.date?.let { date -> x.weight?.let { Pesee(date, it) } } })
@@ -179,12 +155,12 @@ internal class SourceModules(private val database: AppDatabase) {
 
     private suspend fun conseils(c: ConsultationEv): List<HtmlSection> {
         val choisis = if (c.prescriptionSelectedConseilIds.isEmpty()) emptyList()
-        else (conseilsActifs ?: depots.conseilRepository.getConseilsActifs().getOrThrow().also { conseilsActifs = it })
+        else (conseilsActifs ?: depots.conseils.getConseilsActifs().getOrThrow().also { conseilsActifs = it })
             .filter { it.id in c.prescriptionSelectedConseilIds }
         return choisis + c.prescriptionLocalHtmlSections
     }
 
-    private suspend fun reference(id: String): ReferenceEv? = references.getOrPut(id) { depots.referenceRepository.getReferenceEvById(id) }
+    private suspend fun reference(id: String): ReferenceEv? = references.getOrPut(id) { depots.referentiels.getReferenceEvById(id) }
 
     /** Ration actuelle d'abord, puis par nom, chaque étape d'un plan évolutif derrière sa ration. */
     private fun ranger(rations: List<Ration>): List<Ration> {
@@ -197,3 +173,6 @@ internal class SourceModules(private val database: AppDatabase) {
 
     private fun <T> List<T>.parDate(date: (T) -> LocalDate?): List<T> = sortedWith(compareBy(nullsLast()) { date(it) })
 }
+
+/** Date d'une ligne de la base ; null si elle est vide ou illisible. */
+internal fun dateDe(texte: String): LocalDate? = texte.take(10).takeIf { it.isNotBlank() }?.let { LocalDate.Formats.ISO.parseOrNull(it) }

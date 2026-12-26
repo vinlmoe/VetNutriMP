@@ -36,7 +36,7 @@ internal object BaseDocuments {
 
 /** Valeurs, tableaux et graphiques qu'un document Word, PowerPoint ou LaTeX demande au logiciel. */
 class DocumentsModulesTest {
-    private val source = SourceModules(BaseDocuments.base)
+    private val source = SourceBureau(BaseDocuments.base)
     private val dossier = BaseDocuments.dossier("figures")
 
     @BeforeTest
@@ -85,7 +85,7 @@ class DocumentsModulesTest {
         )
         for (langue in listOf("fr", "en")) {
             LocalizationManager.initialize(langue)
-            val lecture = SourceModules(BaseDocuments.base)
+            val lecture = SourceBureau(BaseDocuments.base)
             for (animal in listOf("ex-rex", "ex-mina")) {
                 val d = lecture.dossier(animal)
                 noms.forEach { nom ->
@@ -116,7 +116,7 @@ class DocumentsModulesTest {
         for (langue in listOf("fr", "en")) {
             LocalizationManager.initialize(langue)
             source.animaux().forEach { a ->
-                val d = SourceModules(BaseDocuments.base).dossier(a.id)
+                val d = SourceBureau(BaseDocuments.base).dossier(a.id)
                 (NomTableau.entries.map { it.cle } + "ration2.aliments" + "ration9.apports").forEach { nom ->
                     val t = d.tableau(nom) ?: return@forEach
                     assertTrue(t.lignes.all { it.cellules.size == t.colonnes.size }, "$nom, ${a.nom}")
@@ -182,7 +182,7 @@ class DocumentsModulesTest {
     @Test
     fun lesRationsSeComparentParGroupes() = runBlocking {
         val fichier = File(dossier, "comparaisons.json")
-        val comparaisons = Comparaisons(fichier)
+        val comparaisons = Comparaisons(CarnetFichier(fichier))
         val rations = source.rations()
         val (avant, apres) = rations.partition { it.date.toString() < "2025-07-01" }
         val cle = comparaisons.nouvelleCle("Avant / après l'été")
@@ -190,7 +190,7 @@ class DocumentsModulesTest {
         val c = Comparaison(cle, "Avant / après l'été", listOf(GroupeRations("Avant l'été", avant.map { it.id }), GroupeRations("Après", apres.map { it.id } + "absente")))
         comparaisons.enregistrer(c)
         assertEquals("$cle-2", comparaisons.nouvelleCle("avant apres l ete"))
-        assertEquals(c, Comparaisons(fichier).trouver("AVANT-APRES-L-ETE"))
+        assertEquals(c, Comparaisons(CarnetFichier(fichier)).trouver("AVANT-APRES-L-ETE"))
         val nom = assertNotNull(lireNomGroupes("groupes.$cle.energie+PROTEINE.densite+CAL.1000kcal+coefficient"))
         val donnees = source.donneesGroupes(nom, comparaisons)
         assertEquals(4, donnees.panneaux.size)

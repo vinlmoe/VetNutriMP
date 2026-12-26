@@ -85,11 +85,15 @@ internal fun htmlEnTexte(html: String): String = html
         val nom = m.groupValues[1]
         val code = if (nom.startsWith("#x", ignoreCase = true)) nom.drop(2).toIntOrNull(16) else if (nom[0] == '#') nom.drop(1).toIntOrNull() else null
         when {
-            code != null && Character.isValidCodePoint(code) && code >= 32 -> String(Character.toChars(code))
+            code != null && code in 32..0x10FFFF -> caractere(code)
             else -> ENTITES[nom] ?: m.value
         }
     }
     .lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+
+private fun caractere(code: Int): String =
+    if (code < 0x10000) code.toChar().toString()
+    else charArrayOf((0xD800 + ((code - 0x10000) shr 10)).toChar(), (0xDC00 + ((code - 0x10000) and 0x3FF)).toChar()).concatToString()
 
 private val ENTITES = mapOf(
     "nbsp" to "\u00a0", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "eacute" to "é", "egrave" to "è", "agrave" to "à", "ecirc" to "ê",

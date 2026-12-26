@@ -1,5 +1,6 @@
 package fr.vetbrain.vetnutri_mp.Modules
 
+import androidx.compose.ui.graphics.Color
 import fr.vetbrain.vetnutri_mp.Data.StatistiquesBoite
 import fr.vetbrain.vetnutri_mp.Data.estNutrimentAnalysisRatio
 import fr.vetbrain.vetnutri_mp.Data.nomTraduitNutriment
@@ -8,10 +9,6 @@ import fr.vetbrain.vetnutri_mp.Localization.deuxPoints
 import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Utils.Recherche
-import java.awt.Color
-import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlinx.serialization.Serializable
@@ -25,16 +22,41 @@ internal data class GroupeRations(val nom: String, val rations: List<String>)
 @Serializable
 internal data class Comparaison(val cle: String, val nom: String, val groupes: List<GroupeRations>)
 
+/** Où garder un texte : un fichier sur l'ordinateur, la mémoire de la page dans le navigateur. */
+internal interface Carnet {
+    /** Null : encore rien. */
+    fun lire(): String?
+    fun ecrire(texte: String)
+
+    /** Change à chaque écriture. */
+    fun date(): Long
+
+    /** Nom à montrer si le contenu est illisible. */
+    val nom: String
+}
+
+/** Rien n'est gardé après la fermeture de la page : la version web n'écrit pas sur le poste. */
+internal class CarnetEnMemoire : Carnet {
+    private var texte: String? = null
+    private var ecritures = 0L
+    override val nom = ""
+    override fun lire(): String? = texte
+    override fun date(): Long = ecritures
+    override fun ecrire(texte: String) {
+        this.texte = texte
+        ecritures++
+    }
+}
+
 /** Comparaisons de rations par groupes, gardées à côté de la base et jamais dedans. */
-internal class Comparaisons(private val fichier: File) {
-    @Synchronized
+internal class Comparaisons(private val carnet: Carnet) {
     fun lire(): List<Comparaison> {
-        if (!fichier.isFile) return emptyList()
+        val texte = carnet.lire() ?: return emptyList()
         return try {
-            JSON.decodeFromString<List<Comparaison>>(fichier.readText())
+            JSON.decodeFromString<List<Comparaison>>(texte)
         } catch (e: IllegalArgumentException) {
-            AppLog.w("Comparaisons", "Fichier des comparaisons illisible : ${e.message}")
-            throw ErreurModule(translate("documents.erreur.comparaisonsIllisibles", fichier.path))
+            AppLog.w("Comparaisons", "Comparaisons illisibles : ${e.message}")
+            throw ErreurModule(translate("documents.erreur.comparaisonsIllisibles", carnet.nom))
         }
     }
 
@@ -46,36 +68,29 @@ internal class Comparaisons(private val fichier: File) {
     }
 
     /** Remplace celle de même clé, ou l'ajoute. */
-    @Synchronized
     fun enregistrer(comparaison: Comparaison) {
         val toutes = lire()
         ecrire(if (toutes.any { it.cle == comparaison.cle }) toutes.map { if (it.cle == comparaison.cle) comparaison else it } else toutes + comparaison)
     }
 
-    @Synchronized
     fun oublier(cle: String) = ecrire(lire().filter { it.cle != cle })
 
-    /** Clé libre tirée du nom : « Croquettes / ménagère » donne « croquettes-menagere ». */
-    fun nouvelleCle(nom: String): String {
-        val base = Recherche.normaliser(nom).replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40).trim('-').ifEmpty { "comparaison" }
-        val prises = lire().map { it.cle }
-        return generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { it !in prises }
-    }
+    fun nouvelleCle(nom: String): String = cleLibre(nom, "comparaison", lire().map { it.cle })
 
-    /** Date du fichier : une figure écrite avant n'est plus à jour. */
-    fun date(): Long = fichier.lastModified()
+    /** Une figure écrite avant n'est plus à jour. */
+    fun date(): Long = carnet.date()
 
-    private fun ecrire(comparaisons: List<Comparaison>) {
-        fichier.absoluteFile.parentFile.mkdirs()
-        // À côté puis à sa place : une coupure ne laisse pas un fichier à moitié écrit
-        val provisoire = File(fichier.path + ".nouveau")
-        provisoire.writeText(JSON.encodeToString(comparaisons))
-        Files.move(provisoire.toPath(), fichier.toPath(), StandardCopyOption.REPLACE_EXISTING)
-    }
+    private fun ecrire(comparaisons: List<Comparaison>) = carnet.ecrire(JSON.encodeToString(comparaisons))
 
     private companion object {
         val JSON = Json { prettyPrint = true; ignoreUnknownKeys = true }
     }
+}
+
+/** Clé libre tirée du nom : « Croquettes / ménagère » donne « croquettes-menagere ». */
+internal fun cleLibre(nom: String, defaut: String, prises: List<String>): String {
+    val base = Recherche.normaliser(nom).replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40).trim('-').ifEmpty { defaut }
+    return generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { it !in prises }
 }
 
 internal val GROUPES_MAX = PALETTE.size
@@ -228,7 +243,7 @@ private fun Toile.panneau(p: PanneauGroupes, statistiques: List<Pair<List<Donnee
         texte(centre, fond + 9, noms[g], cale = Cale.CENTRE)
         val effectif = "n${INSECABLE}=$INSECABLE${donnees.size}"
         // Fond blanc : une ligne de la grille ne barre pas l'effectif
-        rectangle(centre - largeurDe(effectif, 7.5) / 2 - 2, fond - 11, largeurDe(effectif, 7.5) + 4, 9.5, Color.WHITE)
+        rectangle(centre - largeurDe(effectif, 7.5) / 2 - 2, fond - 11, largeurDe(effectif, 7.5) + 4, 9.5, Color.White)
         texte(centre, fond - 6, effectif, 7.5, ENCRE_2, cale = Cale.CENTRE)
         if (boite != null) {
             ligne(centre, y(boite.moustacheHaute), centre, y(boite.q3), couleur, 1.0)
@@ -238,7 +253,7 @@ private fun Toile.panneau(p: PanneauGroupes, statistiques: List<Pair<List<Donnee
         }
         decalages(donnees, etendue).forEach { (d, decalage) ->
             val x = centre + decalage * minOf(pas, 100.0)
-            if (d.complet) rond(x, y(d.valeur), 3.0, couleur, Color.WHITE, 0.7) else rond(x, y(d.valeur), 2.6, Color.WHITE, couleur, 1.2)
+            if (d.complet) rond(x, y(d.valeur), 3.0, couleur, Color.White, 0.7) else rond(x, y(d.valeur), 2.6, Color.White, couleur, 1.2)
         }
     }
 }
@@ -249,6 +264,17 @@ private fun decalages(donnees: List<DonneeGroupe>, etendue: Double): List<Pair<D
         val ecart = minOf(0.11, 0.56 / maxOf(1, voisins.size - 1))
         voisins.mapIndexed { i, d -> d to (i - (voisins.size - 1) / 2.0) * ecart }
     }
+
+/** Une ligne par ration et par valeur : ce qu'un logiciel de statistiques attend. */
+internal fun DonneesGroupes.brutes(): TableauModule = TableauModule(
+    nom.ifBlank { translate("documents.groupes.titre") },
+    listOf("groupe", "animal", "date", "ration", "mesure", "unite", "valeur").map { Colonne(translate("documents.copie.colonne.$it"), it == "valeur") },
+    panneaux.flatMap { p ->
+        p.donnees.map { d ->
+            LigneTableau(listOf(groupes[d.groupe], d.ration.animal, d.ration.date?.toString() ?: ABSENT, d.ration.nom, p.description, p.unite, (if (d.complet) "" else "≥") + d.valeur))
+        }
+    }, notes
+)
 
 /** Effectif, médiane, quartiles et étendue de chaque groupe. */
 internal fun DonneesGroupes.tableau(): TableauModule? {
