@@ -13,9 +13,10 @@ vn_consultations(animal = NULL, base = NULL)
 }
 \value{
 Un \code{data.frame}, une ligne par consultation, la plus ancienne d'abord : date, objet,
-observation, compte rendu, poids et poids idéal (kg), note d'état corporel (\code{nec}), score
+observation, compte rendu, anamnèse, examen clinique, facteur nutritionnel clé et notes de
+l'ordonnance, poids et poids idéal (kg), note d'état corporel (\code{nec}), score
 musculaire (\code{mcs}), masse grasse (\%), coefficients \code{k1} à \code{k5} et \code{coefficient_ajustement},
-référentiels, mots-clés. \code{variables} réunit les variables saisies (« D = 12 ; CW = 2 »).
+référentiels, mots-clés. \code{variables} réunit les variables saisies (« Distance parcourue = 12 ; Poids porté (kg) = 2 »).
 }
 \description{
 Consultations

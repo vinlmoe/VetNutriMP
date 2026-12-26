@@ -23,7 +23,7 @@ fun getDatabasePath(): String {
  * poste partagé, les droits par défaut laissaient les autres comptes le lire. Sans droits POSIX
  * (Windows), le dossier du profil est déjà privé.
  */
-private fun restreindreAuCompte(dossier: File) {
+internal fun restreindreAuCompte(dossier: File) {
     try {
         val chemin = dossier.toPath()
         if (java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {

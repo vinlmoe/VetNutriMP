@@ -62,3 +62,15 @@ test_that("la part de chaque aliment est celle de l'application", {
   expect_setequal(cle(obtenu, "aliment_id"), cle(a, "aliment"))
   expect_equal(obtenu$apport[match(cle(a, "aliment"), cle(obtenu, "aliment_id"))], a$contribution, tolerance = 1e-10)
 })
+
+test_that("les valeurs d'un document sont écrites comme par l'application", {
+  base <- vn_exemple()
+  on.exit(vn_fermer(base))
+  a <- attendu("valeurs")
+  obtenu <- do.call(rbind, lapply(unique(a$consultation), function(c) {
+    animal <- DBI::dbGetQuery(base$con, "SELECT idAnim FROM CONSULTATIONS WHERE uuid = ?", list(c))$idAnim
+    cbind(consultation = c, suppressMessages(vn_valeurs(animal, consultation = c, base = base))[c("cle", "texte")])
+  }))
+  t <- obtenu$texte[match(paste(a$consultation, a$cle), paste(obtenu$consultation, obtenu$cle))]
+  expect_identical(t, a$texte)
+})

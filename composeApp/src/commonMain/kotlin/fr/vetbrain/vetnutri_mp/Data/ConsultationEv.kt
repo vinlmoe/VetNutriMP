@@ -146,3 +146,7 @@ data class ConsultationEv(
                 return keywordIds.contains(keywordId)
         }
 }
+
+/** Rations de l'ordonnance : celles qui y sont cochées ; rien de coché encore, les rations proposées. */
+fun ConsultationEv.rationsDeLOrdonnance(): Set<String> =
+        prescriptionSelectedRationIds.ifEmpty { rations.filter { !it.actual }.map { it.uuid } }.toSet()

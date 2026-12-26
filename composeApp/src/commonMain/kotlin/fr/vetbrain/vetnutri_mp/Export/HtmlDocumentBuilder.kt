@@ -50,7 +50,7 @@ object HtmlDocumentBuilder {
                 .replace("'", "&#39;")
     }
 
-    private fun formatAlimentDisplayName(aliment: fr.vetbrain.vetnutri_mp.Data.AlimentEv?): String {
+    internal fun formatAlimentDisplayName(aliment: fr.vetbrain.vetnutri_mp.Data.AlimentEv?): String {
         if (aliment == null) return "?"
         fun debugChars(input: String): String =
             input.map { c -> "${c.code.toString(16).padStart(4, '0')}(${c})" }.joinToString(" ")
@@ -102,10 +102,12 @@ object HtmlDocumentBuilder {
     /**
      * Calcule la quantité en unités (sachet, cuillère, etc.) pour un aliment ration
      * @param alimentRation L'aliment ration
+     * @param ecrire Écriture d'un nombre, avec tant de décimales au plus
      * @return Une chaîne de caractères représentant la quantité en unités ou null si non applicable
      */
-    private fun calculerQuantiteEnUnites(
-            alimentRation: fr.vetbrain.vetnutri_mp.Data.AlimentRation
+    internal fun calculerQuantiteEnUnites(
+            alimentRation: fr.vetbrain.vetnutri_mp.Data.AlimentRation,
+            ecrire: (Double, Int) -> String = { x, decimales -> if (decimales == 1) NumberUtils.format(x, 1) else x.toString() }
     ): String? {
         val alim = alimentRation.aliment ?: return null
         val cont = alim.cont ?: return null
@@ -117,10 +119,9 @@ object HtmlDocumentBuilder {
         // Calculer le nombre d'unités
         val nombreUnites = alimentRation.quantite / quantInt
 
-        val nombre = NumberUtils.format(nombreUnites.toDouble(), 1)
         return when (cont) {
             ContEnum.SACHET, ContEnum.CAN, ContEnum.ML, ContEnum.COMP, ContEnum.BOUCH, ContEnum.DOSETTE,
-            ContEnum.GEL, ContEnum.PRESSION -> translate("doc.unite.${cont.name}", nombre, quantInt.toString())
+            ContEnum.GEL, ContEnum.PRESSION -> translate("doc.unite.${cont.name}", ecrire(nombreUnites, 1), ecrire(quantInt, 3))
             else -> null
         }
     }

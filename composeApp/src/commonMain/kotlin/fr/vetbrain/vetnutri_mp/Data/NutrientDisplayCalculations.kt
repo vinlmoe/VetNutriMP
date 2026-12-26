@@ -204,7 +204,7 @@ fun calculerBulletGraphData(
 }
 
 /** Bande synthétique ±10% autour du BEE pour NutrientMain.ENERGIE quand aucune référence explicite n'existe. */
-private fun defaultEnergyNeed(
+internal fun defaultEnergyNeed(
     nutrient: Nutrient,
     level: Reflevel,
     besoinEnergetiqueEntretien: Double?

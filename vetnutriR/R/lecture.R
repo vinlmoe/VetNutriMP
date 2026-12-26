@@ -111,9 +111,10 @@ vn_pesees <- function(animal = NULL, base = NULL) {
 #'
 #' @inheritParams vn_pesees
 #' @return Un `data.frame`, une ligne par consultation, la plus ancienne d'abord : date, objet,
-#'   observation, compte rendu, poids et poids idéal (kg), note d'état corporel (`nec`), score
+#'   observation, compte rendu, anamnèse, examen clinique, facteur nutritionnel clé et notes de
+#'   l'ordonnance, poids et poids idéal (kg), note d'état corporel (`nec`), score
 #'   musculaire (`mcs`), masse grasse (%), coefficients `k1` à `k5` et `coefficient_ajustement`,
-#'   référentiels, mots-clés. `variables` réunit les variables saisies (« D = 12 ; CW = 2 »).
+#'   référentiels, mots-clés. `variables` réunit les variables saisies (« Distance parcourue = 12 ; Poids porté (kg) = 2 »).
 #' @examples
 #' vn_exemple()
 #' vn_consultations("Rex")[, c("date", "objet", "poids", "nec")]
@@ -129,11 +130,14 @@ vn_consultations <- function(animal = NULL, base = NULL) {
   mots <- DBI::dbGetQuery(base$con, "SELECT uuid, label FROM CONSULTATION_KEYWORDS")
   noms_ref <- stats::setNames(r$nom, r$uuid)
   v <- DBI::dbGetQuery(base$con, "SELECT idConsult, variableKind, value FROM SUPPLEMENTAL_VARIABLES ORDER BY rowid")
-  v$texte <- paste(nom_variable(v$variableKind), "=", format(v$value, trim = TRUE, digits = 15, drop0trailing = TRUE))
+  v$texte <- paste(nom_variable(v$variableKind, "nom_fr"), "=", nombre(v$value, 4, zeros = FALSE))
+  v <- v[order(normaliser(v$texte)), ]
   v <- tapply(v$texte, factor(v$idConsult, unique(v$idConsult)), paste, collapse = " ; ")
   c <- data.frame(
     id = d$uuid, animal_id = d$idAnim, animal = vide_na(d$nomAnimal), date = en_date(d$date),
     objet = vide_na(d$objectConsult), observation = vide_na(d$observation), compte_rendu = vide_na(d$cRendu),
+    anamnese = vide_na(d$prescriptionAnamnese), examen_clinique = vide_na(d$prescriptionExamenClinique),
+    facteur_cle = vide_na(d$prescriptionFacteurNutritionnelClef), notes = vide_na(d$prescriptionAdditionalText),
     poids = zero_na(d$weight), poids_ideal = zero_na(d$idealWeight), nec = zero_na(d$BCS), mcs = zero_na(d$MCS),
     masse_grasse = zero_na(d$bodyFat), eau = zero_na(d$water),
     k1 = zero_na(d$k1Value), k2 = zero_na(d$k2Value), k3 = zero_na(d$k3Value), k4 = zero_na(d$k4Value),
@@ -148,12 +152,10 @@ vn_consultations <- function(animal = NULL, base = NULL) {
   ranger(c, order(normaliser(c$animal), c$animal_id, c$date, na.last = TRUE))
 }
 
-# Nom court d'une variable (D, CW…) ; un numéro inconnu est lu « AW », comme dans l'application.
-nom_variable <- function(id) {
+# Nom court d'une variable dans les équations (D, CW…) ; un numéro inconnu est lu « AW », comme dans l'application.
+nom_variable <- function(id, colonne = "variable") {
   d <- dictionnaire("variables")
-  v <- d$variable[match(id, d$id)]
-  v[is.na(v)] <- "AW"
-  v
+  d[[colonne]][match(id, d$id, match("AW", d$variable))]
 }
 
 #' Rations

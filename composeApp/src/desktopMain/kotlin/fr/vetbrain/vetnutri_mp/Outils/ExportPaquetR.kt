@@ -4,21 +4,9 @@ import androidx.room.Room
 import androidx.room.useReaderConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import fr.vetbrain.vetnutri_mp.Data.ApiEnvelope
-import fr.vetbrain.vetnutri_mp.Data.CalculMetabolique
-import fr.vetbrain.vetnutri_mp.Data.ConformiteResult
-import fr.vetbrain.vetnutri_mp.Data.ConsultationEv
 import fr.vetbrain.vetnutri_mp.Data.EquationSource
 import fr.vetbrain.vetnutri_mp.Data.Labelable
-import fr.vetbrain.vetnutri_mp.Data.Ration
-import fr.vetbrain.vetnutri_mp.Data.RationAnalysisCalculations
-import fr.vetbrain.vetnutri_mp.Data.ReferenceEv
-import fr.vetbrain.vetnutri_mp.Data.ValeurNutritionnelle
-import fr.vetbrain.vetnutri_mp.Data.VariablesEtape
-import fr.vetbrain.vetnutri_mp.Data.analyserValeursNutritionnellesRationAvecEquations
-import fr.vetbrain.vetnutri_mp.Data.calculerBesoinAbsolu
-import fr.vetbrain.vetnutri_mp.Data.calculerConformite
 import fr.vetbrain.vetnutri_mp.Data.calculerContributionsIngredients
-import fr.vetbrain.vetnutri_mp.Data.calculerPositionsReferences
 import fr.vetbrain.vetnutri_mp.Data.determinerCategorieNutriment
 import fr.vetbrain.vetnutri_mp.Data.estNutrimentAnalysisRatio
 import fr.vetbrain.vetnutri_mp.Data.nomTraduitNutriment
@@ -29,12 +17,10 @@ import fr.vetbrain.vetnutri_mp.Enumer.AAEnum
 import fr.vetbrain.vetnutri_mp.Enumer.Espece
 import fr.vetbrain.vetnutri_mp.Enumer.FoodKind
 import fr.vetbrain.vetnutri_mp.Enumer.Nutrient
-import fr.vetbrain.vetnutri_mp.Enumer.NutrientAnalysis
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientLipid
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientMacro
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientMain
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientMin
-import fr.vetbrain.vetnutri_mp.Enumer.NutrientOther
 import fr.vetbrain.vetnutri_mp.Enumer.NutrientVitam
 import fr.vetbrain.vetnutri_mp.Enumer.Reflevel
 import fr.vetbrain.vetnutri_mp.Enumer.Sex
@@ -42,7 +28,15 @@ import fr.vetbrain.vetnutri_mp.Enumer.StadePhysio
 import fr.vetbrain.vetnutri_mp.Enumer.UnitReqEnum
 import fr.vetbrain.vetnutri_mp.Enumer.VariableKind
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationManager
+import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Localization.translateEnum
+import fr.vetbrain.vetnutri_mp.Modules.BilanRation
+import fr.vetbrain.vetnutri_mp.Modules.LigneAnalyse
+import fr.vetbrain.vetnutri_mp.Modules.SourceModules
+import fr.vetbrain.vetnutri_mp.Modules.analyserRation
+import fr.vetbrain.vetnutri_mp.Modules.nutrimentsDeLApplication
+import fr.vetbrain.vetnutri_mp.Modules.uniteDe
+import fr.vetbrain.vetnutri_mp.Modules.valeurs
 import fr.vetbrain.vetnutri_mp.RoomRepositories
 import fr.vetbrain.vetnutri_mp.Utils.AppDispatchers
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
@@ -86,22 +80,14 @@ object ExportPaquetR {
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
     /** Écrit tous les fichiers dans [dossier] ; [source] est le JSON d'initialisation. */
-    @OptIn(ExperimentalSerializationApi::class)
     suspend fun export(source: File, dossier: File): List<File> {
-        val init = withContext(AppDispatchers.IO) {
-            source.inputStream().buffered().use { json.decodeFromStream(ApiEnvelope.serializer(), it) }
-        }
         val fichiers = LinkedHashMap<String, String>()
         dictionnaires(fichiers)
-        val database = Room.inMemoryDatabaseBuilder<AppDatabase>()
-            .setDriver(BundledSQLiteDriver())
-            .setQueryCoroutineContext(AppDispatchers.IO)
-            .build()
+        val database = baseExemple(source)
         try {
-            val depots = RoomRepositories(database)
-            remplir(depots, init)
             fichiers["exemple/base.sql"] = scriptSql(database)
-            resultats(depots, fichiers)
+            resultats(RoomRepositories(database), fichiers)
+            valeurs(database, fichiers)
         } finally {
             database.close()
         }
@@ -113,10 +99,6 @@ object ExportPaquetR {
     }
 
     // ---- Dictionnaires -------------------------------------------------------------------------
-
-    private fun nutriments(): List<Nutrient> =
-        NutrientMain.entries + NutrientMacro.entries + NutrientMin.entries + NutrientVitam.entries +
-            NutrientLipid.entries + AAEnum.entries + NutrientAnalysis.entries + NutrientOther.entries
 
     /** Évalue [bloc] en français et en anglais ; laisse l'application en français. */
     private fun <T> deuxLangues(bloc: () -> T): Pair<T, T> {
@@ -132,7 +114,7 @@ object ExportPaquetR {
     }
 
     private fun dictionnaires(fichiers: MutableMap<String, String>) {
-        val tous = nutriments()
+        val tous = nutrimentsDeLApplication()
         val nomsNutriments = noms(tous) { nomTraduitNutriment(it) }
         fichiers["dictionnaires/nutriments.csv"] = csv(
             listOf("etiquette", "alias", "nom_fr", "nom_en", "unite", "categorie", "rapport", "acide_amine", "variable"),
@@ -141,7 +123,7 @@ object ExportPaquetR {
                     n.label,
                     (n as? NutrientVitam)?.altLabels.orEmpty().joinToString(" "),
                     nomsNutriments[i].first, nomsNutriments[i].second,
-                    n.ue.displayName.ifBlank { n.unite },
+                    uniteDe(n),
                     determinerCategorieNutriment(n.label, n),
                     estNutrimentAnalysisRatio(n), n is AAEnum,
                     // Nutriments fournis comme variables aux équations par EquationEvaluator
@@ -179,6 +161,25 @@ object ExportPaquetR {
 
     // ---- Base d'exemple ------------------------------------------------------------------------
 
+    /** Base fictive en mémoire, à fermer. [source] : JSON d'initialisation, d'où viennent quelques aliments. */
+    @OptIn(ExperimentalSerializationApi::class)
+    internal suspend fun baseExemple(source: File): AppDatabase {
+        val init = withContext(AppDispatchers.IO) {
+            source.inputStream().buffered().use { json.decodeFromStream(ApiEnvelope.serializer(), it) }
+        }
+        val database = Room.inMemoryDatabaseBuilder<AppDatabase>()
+            .setDriver(BundledSQLiteDriver())
+            .setQueryCoroutineContext(AppDispatchers.IO)
+            .build()
+        try {
+            remplir(RoomRepositories(database), init)
+        } catch (e: Exception) {
+            database.close()
+            throw e
+        }
+        return database
+    }
+
     private suspend fun remplir(depots: RoomRepositories, init: ApiEnvelope) {
         val references = init.references.filter { it.uuid in ExemplePaquetR.REFERENCES }
         check(references.size == ExemplePaquetR.REFERENCES.size) { "Référentiel d'exemple absent du catalogue" }
@@ -192,6 +193,7 @@ object ExportPaquetR {
         ).requireComplete()
         ExemplePaquetR.aliments().forEach { depots.foodRepository.insertFood(it) }
         ExemplePaquetR.motsCles.forEach { depots.consultationRepository.saveKeyword(it) }
+        ExemplePaquetR.conseils.forEach { depots.conseilRepository.saveConseil(it).getOrThrow() }
         ExemplePaquetR.animaux().forEach { depots.animalRepository.saveAnimal(it) }
         ExemplePaquetR.consultations().forEach { depots.consultationRepository.saveConsultation(it) }
     }
@@ -250,9 +252,9 @@ object ExportPaquetR {
                             it.copy(aliment = it.aliment ?: depots.foodRepository.getFood(it.refAlimUnif!!))
                         }.toMutableList()
                     )
-                    val analyse = analyser(consultation, complete, reference, maladies, equations)
-                    bilans.add(listOf(consultation.uuid, ration.uuid, reference.uuid) + analyse.bilan)
-                    valeurs.addAll(analyse.nutriments)
+                    val analyse = analyserRation(consultation, complete, reference, maladies, equations)
+                    bilans.add(listOf(consultation.uuid, ration.uuid, reference.uuid) + colonnes(analyse.bilan))
+                    analyse.lignes.forEach { valeurs.add(listOf(ration.uuid) + colonnes(it)) }
                     for (n in CONTRIBUTIONS) {
                         calculerContributionsIngredients(complete, n, reference, equations).forEach {
                             contributions.add(listOf(ration.uuid, n.label, complete.alimentMutableList[it.index].refAlimUnif, it.contribution))
@@ -286,60 +288,29 @@ object ExportPaquetR {
         )
     }
 
-    private class Analyse(val bilan: List<Any?>, val nutriments: List<List<Any?>>)
-
-    /** Même enchaînement que l'écran d'analyse et que `BilanPlanEvolutif`. */
-    private suspend fun analyser(
-        consultation: ConsultationEv, ration: Ration, reference: ReferenceEv, maladies: List<ReferenceEv>,
-        equations: EquationSource
-    ): Analyse {
-        val vue = VariablesEtape.consultationPourEtape(consultation, ration)
-        val poids = vue.effectiveWeight
-        val mw = poids?.let { CalculMetabolique.poidsMetabolique(it, reference, vue.suppVarp) }
-        val bee = poids?.let { CalculMetabolique.besoinEnergetiqueStandard(it, reference, vue.suppVarp) }
-        val k = RationAnalysisCalculations.calculerCoefficientGlobal(vue)
-        val apresK = RationAnalysisCalculations.calculerBesoinApresK(bee, k)
-        val additionnelle = if (poids != null && bee != null && apresK != null && mw != null) {
-            EquationEvaluator.calculerEnergieAdditionnelle(
-                referencesMaladies = maladies, poidsCorps = poids, besoinEnergetiqueApresK = apresK,
-                besoinEnergetiqueStandard = bee, poidsMetabolique = mw, variablesSupp = vue.suppVarp, ration = ration,
-                referenceEv = reference, equationRepository = equations
-            )
-        } else 0.0
-        val total = RationAnalysisCalculations.calculerBesoinTotal(apresK, additionnelle)
-        val apport = EquationEvaluator.calculerApportEnergetiqueRation(ration, equations, reference)
-        val bilan = listOf(
-            poids, mw, bee, k, apresK, additionnelle, total, apport,
-            RationAnalysisCalculations.calculerPourcentageCouverture(apport, total)
-        )
-
-        val valeurs = analyserValeursNutritionnellesRationAvecEquations(ration, equations, reference)
-        val (basses, hautes) = calculerPositionsReferences(valeurs.values, reference, bee, poids, mw, maladies)
-        val lignes = (nutriments().map { it.label } + "GLUCOSAMINE").mapNotNull { etiquette ->
-            val v = valeurs[etiquette] ?: return@mapNotNull null
-            val conformite = calculerConformite(v, reference, bee, poids, mw, maladies, total)
-            fun seuil(r: ReferenceEv, niveau: Reflevel): Double? {
-                if (!r.contientNutriment(v.nutriment, niveau)) return null
-                val quantite = r.obtenirNutriment(v.nutriment, niveau)
-                return if (estNutrimentAnalysisRatio(v.nutriment)) quantite
-                else calculerBesoinAbsolu(quantite, UnitReqEnum.getById(r.obtenirUniteNutriment(v.nutriment, niveau)), bee, poids, mw)
+    /** Valeurs de chaque consultation, écrites comme dans un document : même texte par R et par l'application. L'ordonnance n'existe pas dans R. */
+    private suspend fun valeurs(database: AppDatabase, fichiers: MutableMap<String, String>) {
+        val source = SourceModules(database)
+        val inconnue = translate("documents.statut.nonRenseigne")
+        val lignes = source.animaux().flatMap { a ->
+            source.consultations(a.id).flatMap { c ->
+                source.dossier(a.id, c.id).valeurs()
+                    .filter { !it.cle.startsWith("ration") && it.cle !in listOf("aujourdhui", "ordonnance", "conseils") && it.texte != null && it.texte != inconnue }
+                    .map { listOf(c.id, it.cle, it.texte) }
             }
-            val seuils = listOf(Reflevel.MIN, Reflevel.OPTIMIN, Reflevel.OPTIMAX, Reflevel.MAX).map { seuil(reference, it) }
-            val seuilsMaladies = listOf(
-                maladies.mapNotNull { seuil(it, Reflevel.MIN) }.maxOrNull(),
-                maladies.mapNotNull { seuil(it, Reflevel.MAX) }.minOrNull()
-            )
-            if (v.valeur == 0.0 && !v.complete && (seuils + seuilsMaladies).all { it == null }) return@mapNotNull null
-            ligne(ration, v, conformite, seuils + seuilsMaladies) + listOf(
-                basses[etiquette]?.pourcentage, basses[etiquette]?.niveau?.name,
-                hautes[etiquette]?.pourcentage, hautes[etiquette]?.niveau?.name
-            )
         }
-        return Analyse(bilan, lignes)
+        fichiers["exemple/attendu_valeurs.csv"] = csv(listOf("consultation", "cle", "texte"), lignes)
     }
 
-    private fun ligne(ration: Ration, v: ValeurNutritionnelle, c: ConformiteResult?, seuils: List<Double?>): List<Any?> =
-        listOf(ration.uuid, v.nutriment.label, v.valeur, v.complete, c?.status?.name, c?.isCritical) + seuils
+    private fun colonnes(b: BilanRation): List<Any?> = listOf(
+        b.poids, b.poidsMetabolique, b.besoinEntretien, b.coefficient, b.besoinApresK, b.energieAdditionnelle, b.besoin,
+        b.apport, b.couverture ?: 0.0
+    )
+
+    private fun colonnes(l: LigneAnalyse): List<Any?> = listOf(
+        l.etiquette, l.valeur, l.complet, l.statut?.name, l.critique, l.min, l.optimin, l.optimax, l.max, l.maladieMin,
+        l.maladieMax, l.pctBas, l.niveauBas?.name, l.pctHaut, l.niveauHaut?.name
+    )
 
     // ---- CSV -----------------------------------------------------------------------------------
 

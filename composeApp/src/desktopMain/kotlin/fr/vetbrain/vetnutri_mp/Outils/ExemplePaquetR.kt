@@ -10,6 +10,7 @@ import fr.vetbrain.vetnutri_mp.Data.Ration
 import fr.vetbrain.vetnutri_mp.Data.SupplementalvariableP
 import fr.vetbrain.vetnutri_mp.Data.TypeAnimalTroupeau
 import fr.vetbrain.vetnutri_mp.Data.WeightDate
+import fr.vetbrain.vetnutri_mp.Enumer.ContEnum
 import fr.vetbrain.vetnutri_mp.Enumer.CustomNutrient
 import fr.vetbrain.vetnutri_mp.Enumer.CustomNutrientRegistry
 import fr.vetbrain.vetnutri_mp.Enumer.Espece
@@ -19,6 +20,11 @@ import fr.vetbrain.vetnutri_mp.Enumer.NutrientResolver
 import fr.vetbrain.vetnutri_mp.Enumer.Sex
 import fr.vetbrain.vetnutri_mp.Enumer.UnitEnum
 import fr.vetbrain.vetnutri_mp.Enumer.VariableKind
+import fr.vetbrain.vetnutri_mp.Export.HtmlSection
+import fr.vetbrain.vetnutri_mp.Export.RichTextContent
+import fr.vetbrain.vetnutri_mp.Export.SectionCategory
+import fr.vetbrain.vetnutri_mp.Export.TextBlock
+import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
 
 /**
@@ -50,6 +56,9 @@ internal object ExemplePaquetR {
     val ALIMENTS_DU_CATALOGUE = setOf(POULET, RIZ, COURGETTE, COLZA, SEL)
 
     private const val DATE_FICHES = "2026-01-15"
+
+    /** Date fixe des conseils : le fichier d'exemple ne change pas à chaque export. */
+    private val EPOQUE = Instant.fromEpochMilliseconds(0)
 
     private fun nutriment(etiquette: String): Nutrient = NutrientResolver.resolveStoredLabel(etiquette)
 
@@ -90,7 +99,7 @@ internal object ExemplePaquetR {
                     "ENA" to 3.6, "CAL" to 0.26, "PHOS" to 0.22, "NA" to 0.11, "K" to 0.21, "MG" to 0.019,
                     "ZN" to 2.4, "CU" to 0.2, "TAURINE" to 0.07, "LYSINE" to 7.0
                 )
-            ),
+            ).copy(cont = ContEnum.SACHET, quantInt = 60.0),
             // Énergie donnée pour le chien : pour un chat, l'application la calcule par l'équation.
             // Base « VF24 » : ses acides aminés ne sont jamais utilisés.
             aliment(
@@ -167,6 +176,15 @@ internal object ExemplePaquetR {
         )
     )
 
+    val conseils = listOf(
+        HtmlSection(
+            "ex-conseil-pesee", "Pesées",
+            RichTextContent(listOf(
+                TextBlock.Paragraph("ex-conseil-pesee-1", "Peser Rex à jeun."), TextBlock.ListBlock("ex-conseil-pesee-2", listOf("chaque semaine", "sur la même balance"))
+            )), SectionCategory.CONSEIL_NUTRITIONNEL, createdAt = EPOQUE, updatedAt = EPOQUE
+        )
+    )
+
     fun consultations(): List<ConsultationEv> = listOf(
         // Poids idéal, K1 et coefficient d'ajustement
         ConsultationEv(
@@ -189,6 +207,12 @@ internal object ExemplePaquetR {
             observation = "Perte de poids régulière.", weight = 35.4, idealWeight = 32.0, BCS = 7, coefficientAjustement = 0.8,
             referenceGeneraleId = REF_CHIEN_GRAND, referencesMaladies = mutableListOf(REF_CKD_CHIEN),
             keywordIds = mutableListOf("ex-mot-obesite", "ex-mot-renal"),
+            prescriptionAnamnese = "Stérilisé à 1 an.\nBoit davantage depuis deux mois.", prescriptionExamenClinique = "Bon état général.",
+            prescriptionFacteurNutritionnelClef = "Phosphore et protéines", prescriptionAdditionalText = "Prochaine visite dans 3 mois.",
+            prescriptionSelectedRationIds = mutableListOf("ex-rex-c2-r1"), prescriptionSelectedConseilIds = mutableListOf("ex-conseil-pesee"),
+            prescriptionLocalHtmlSections = mutableListOf(
+                HtmlSection("ex-local", "Transition", RichTextContent(listOf(TextBlock.RawHtml("ex-local-1", "<p>Sur <b>7&nbsp;jours</b>.</p><ul><li>25 %</li><li>50 %</li></ul>"))), createdAt = EPOQUE, updatedAt = EPOQUE)
+            ),
             rations = mutableListOf(
                 ration(
                     "ex-rex-c2-r1", "Ration ménagère", true, 1, Espece.CHIEN,
@@ -224,7 +248,7 @@ internal object ExemplePaquetR {
         ConsultationEv(
             uuid = "ex-mina-c2", idAnim = "ex-mina", date = LocalDate(2025, 5, 6), objectConsult = "Maladie rénale, stade 2",
             weight = 4.3, BCS = 5, referenceGeneraleId = REF_CHAT, referencesMaladies = mutableListOf(REF_CKD_CHAT),
-            keywordIds = mutableListOf("ex-mot-renal"),
+            keywordIds = mutableListOf("ex-mot-renal"), prescriptionSelectedRationIds = mutableListOf("ex-mina-c2-r1"),
             rations = mutableListOf(
                 ration(
                     "ex-mina-c2-r1", "Pâtée et croquettes", true, 1, Espece.CHAT,

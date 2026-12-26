@@ -1,0 +1,176 @@
+% vetnutri.sty — valeurs, tableaux et figures de VetNutri MP dans un document LaTeX.
+% Écrit par le logiciel (Paramètres > Documents) à côté du document. Rien à compiler avec -shell-escape.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{vetnutri}[2026/12/26 v1.0 Valeurs, tableaux et figures de VetNutri MP]
+\RequirePackage{iftex}
+\RequirePackage{graphicx}
+\RequirePackage{array,booktabs,tabularx,longtable}
+\RequirePackage{textcomp}
+% Figures : PDF 1.7
+\ifdefined\pdfminorversion \ifnum\pdfminorversion<7 \pdfminorversion=7 \fi\fi
+
+% --- Demandes au logiciel -----------------------------------------------------------------------------------------------
+% Tout se passe par fichiers, dans le dossier du document. Le document écrit vetnutri-demande.txt ; le logiciel ouvert le lit, prépare
+% le dossier « vetnutri », puis y écrit dans reponse.txt le numéro de la demande : négatif dès qu'il l'a vue, positif quand
+% tout est prêt. À la fin, il y remet 0, pour que latexmk ne croie pas à un changement. Logiciel fermé : le document
+% se compile avec ce que contient déjà le dossier, donc aussi sur Overleaf ou sur un autre ordinateur.
+\newif\ifvn@relie
+\newif\ifvn@attend
+\newcount\vn@numero
+\newcount\vn@recu
+\newcount\vn@fin
+\newcount\vn@pas
+\newread\vn@lecture
+\newwrite\vn@ecriture
+\IfFileExists{vetnutri/lien.txt}{\vn@relietrue}{}
+% \vn@temps : horloge, 65536 par seconde
+\ifdefined\pdfelapsedtime
+  \def\vn@temps{\pdfelapsedtime}
+\else\ifdefined\elapsedtime
+  \def\vn@temps{\elapsedtime}
+\else\ifdefined\directlua
+  \directlua{vetnutri_depart = os.gettimeofday()}
+  \def\vn@temps{\directlua{tex.write(math.floor((os.gettimeofday() - vetnutri_depart) * 65536))}}
+\else
+  \vn@reliefalse
+\fi\fi\fi
+% Dernière réponse, dans \vn@recu
+\newcommand*{\vn@lire}{%
+  \global\vn@recu=-1000000
+  \openin\vn@lecture=vetnutri/reponse.txt\relax
+  \ifeof\vn@lecture\else
+    \begingroup \endlinechar=-1 \global\read\vn@lecture to \vn@ligne \endgroup
+    \xdef\vn@ligne{\detokenize\expandafter{\vn@ligne}}%
+    \ifx\vn@ligne\@empty\else \global\vn@recu=\vn@ligne\relax \fi
+  \fi
+  \closein\vn@lecture}
+% \vn@attendre{test}{secondes} : \test{oui}{non} ; délai passé, plus rien n'est demandé
+\newcommand*{\vn@attendre}[2]{%
+  \global\vn@fin=\numexpr\vn@temps+#2*65536\relax
+  \global\vn@attendtrue
+  \@whilesw\ifvn@attend\fi{%
+    \vn@lire
+    #1{\global\vn@attendfalse}{%
+      \ifnum\vn@temps>\vn@fin
+        \global\vn@attendfalse
+        \global\vn@reliefalse
+      \else
+        \global\vn@pas=\numexpr\vn@temps+655\relax
+        \@whilenum\vn@temps<\vn@pas\do{}%
+      \fi}}}
+\newcommand*{\vn@vue}{\ifnum\ifnum\vn@recu<0 -\fi\vn@recu=\vn@numero \expandafter\@firstoftwo\else\expandafter\@secondoftwo\fi}
+\newcommand*{\vn@prete}{\ifnum\vn@recu=\vn@numero \expandafter\@firstoftwo\else\expandafter\@secondoftwo\fi}
+% \vn@ecrire{numéro}{animal}{date}{figure=nom}
+\newcommand*{\vn@ecrire}[4]{%
+  \immediate\openout\vn@ecriture=vetnutri-demande.txt\relax
+  \immediate\write\vn@ecriture{demande=\number#1}%
+  \immediate\write\vn@ecriture{animal=#2}%
+  \immediate\write\vn@ecriture{consultation=#3}%
+  \immediate\write\vn@ecriture{#4}%
+  \immediate\write\vn@ecriture{fin=}%
+  \immediate\closeout\vn@ecriture}
+\newcommand*{\vn@demander}[3]{%
+  \ifvn@relie
+    % Première demande : un numéro que la réponse ne porte pas déjà
+    \ifnum\vn@numero=0 \vn@lire \ifnum\vn@recu>-1000000 \global\vn@numero=\ifnum\vn@recu<0 -\fi\vn@recu\relax\fi\fi
+    \global\advance\vn@numero by 1
+    \vn@ecrire{\vn@numero}{#1}{#2}{#3}%
+    \vn@attendre{\vn@vue}{2}%
+    \ifvn@relie \vn@attendre{\vn@prete}{120}\fi
+    \ifvn@relie \vn@charger{vetnutri/erreur.tex}\else
+      \PackageWarningNoLine{vetnutri}{{{documents.latex.sty.ferme}}}\fi
+  \fi}
+\AtEndDocument{\ifvn@relie\ifnum\vn@numero>0
+  \global\vn@numero=0 \vn@ecrire{0}{}{}{}\vn@attendre{\vn@prete}{2}\fi\fi}
+
+% --- Animal -------------------------------------------------------------------------------------------------------------
+% \vnanimal{Rex} ou \vnanimal[2025-06-16]{Rex} : nom ou numéro de dossier ; les commandes qui suivent parlent de lui, jusqu'au
+% \vnanimal suivant. Sans date : la dernière consultation.
+\newcommand*{\vn@animal}{}
+\newcommand*{\vn@date}{}
+\newcommand*{\vnanimal}[2][]{%
+  \@bsphack
+  \vn@demander{\detokenize{#2}}{\detokenize{#1}}{}%
+  \vn@charger{vetnutri/index.tex}%
+  \ifcsname vn@d@\detokenize{#2}@\detokenize{#1}\endcsname
+    \edef\vn@lu{vetnutri/\csname vn@d@\detokenize{#2}@\detokenize{#1}\endcsname}%
+    \expandafter\vndossier\expandafter{\vn@lu}%
+    \gdef\vn@animal{\detokenize{#2}}\gdef\vn@date{\detokenize{#1}}%
+  \else
+    \gdef\vn@dossier{}\gdef\vn@animal{}%
+    \PackageWarning{vetnutri}{{{documents.latex.sty.pasLu}}}%
+  \fi
+  \@esphack}
+% Fichier de définitions : ses fins de ligne ne laissent aucune espace dans le texte
+\newcommand*{\vn@charger}[1]{\begingroup\endlinechar=-1 \InputIfFileExists{#1}{}{}\endgroup}
+% Écrits par le logiciel dans vetnutri/index.tex et vetnutri/erreur.tex
+\newcommand*{\vnassocier}[3]{\expandafter\gdef\csname vn@d@\detokenize{#1}@\detokenize{#2}\endcsname{#3}}
+\newcommand*{\vnerreur}[1]{\PackageError{vetnutri}{\detokenize{#1}}{{{documents.latex.sty.corriger}}}}
+
+% \vndossier{chemin} : dossier écrit par vn_exporter_latex() (paquet R vetnutriR), à la place de \vnanimal. Un second appel passe
+% à un autre dossier sans oublier le premier.
+\newcommand*{\vn@dossier}{}
+\newcommand*{\vndossier}[1]{%
+  \@bsphack
+  \gdef\vn@dossier{#1/}\gdef\vn@animal{}%
+  \IfFileExists{#1/valeurs.tex}{\vn@charger{#1/valeurs.tex}}{%
+    \PackageError{vetnutri}{{{documents.latex.sty.sansValeurs}}}{}}%
+  \@esphack}
+
+% --- Appels -------------------------------------------------------------------------------------------------------------
+% \vndefinir{clé}{texte}{nombre} : une ligne de valeurs.tex
+\newcommand{\vndefinir}[3]{%
+  \expandafter\gdef\csname vn@t@\vn@dossier @#1\endcsname{#2}%
+  \expandafter\gdef\csname vn@n@\vn@dossier @#1\endcsname{#3}}
+
+% \vnvaleur{poids} : « 32,9 kg » ; tiret si la valeur n'est pas renseignée
+\newcommand*{\vnvaleur}[1]{%
+  \ifcsname vn@t@\vn@dossier @#1\endcsname
+    \vnsi{#1}{\csname vn@t@\vn@dossier @#1\endcsname}{---}%
+  \else
+    \textbf{??}\PackageWarning{vetnutri}{{{documents.latex.sty.valeurInconnue}}}%
+  \fi}
+% \vnnombre{poids} : 32.9, pour un calcul ou \qty{\vnnombre{poids}}{kg} (siunitx) ; développable
+\newcommand*{\vnnombre}[1]{\csname vn@n@\vn@dossier @#1\endcsname}
+% \vnsi{clé}{si renseignée}{sinon} ; « sinon » aussi pour une ration que la consultation n'a pas
+\newcommand{\vnsi}[3]{%
+  \ifcsname vn@t@\vn@dossier @#1\endcsname
+    \expandafter\ifx\csname vn@t@\vn@dossier @#1\endcsname\@empty #3\else #2\fi
+  \else #3\fi}
+
+% Dossier d'une figure ou d'un tableau, dans \vn@ou : celui de l'animal en cours. Une comparaison de rations par groupes,
+% « groupes.<comparaison>.<valeurs> », ne parle d'aucun animal : elle est directement dans vetnutri/.
+\def\vn@debut#1.#2\@nil{#1}
+\edef\vn@groupes{\detokenize{groupes}}
+\newcommand*{\vn@ou}{}
+% \vn@situer{figure ou tableau}{nom}{fichier}
+\newcommand*{\vn@situer}[3]{%
+  \let\vn@ou\vn@dossier
+  \edef\vn@type{\expandafter\vn@debut\detokenize{#2}.\@nil}%
+  \ifx\vn@type\vn@groupes
+    \IfFileExists{\vn@dossier #3}{}{%
+      \def\vn@ou{vetnutri/}%
+      \vn@demander{}{}{#1=\detokenize{#2}}}%
+  \fi}
+
+% \vntableau{apports}, \vntableau{ration2.aliments}, \vntableau{groupes.croquettes.PROTEINE.densite+energie}
+\newcommand*{\vntableau}[1]{%
+  \vn@situer{tableau}{#1}{tableaux/#1.tex}%
+  \IfFileExists{\vn@ou tableaux/#1.tex}{\input{\vn@ou tableaux/#1.tex}}{%
+    \textbf{??}\PackageWarning{vetnutri}{{{documents.latex.sty.sansTableau}}}}}
+
+% \vnfigure[width=10cm]{poids}, \vnfigure{ration2.couverture} ; largeur du texte par défaut
+% \vnfigure{couverture.CAL+PHOS}, \vnfigure{evolution.besoin} : figures avec un choix, faites à la première demande
+% \vnfigure{groupes.croquettes.PROTEINE.densite+energie} : boîtes à moustaches d'une comparaison
+\newcommand*{\vnfigure}[2][width=\linewidth]{%
+  \vn@situer{figure}{#2}{figures/#2.pdf}%
+  \IfFileExists{\vn@ou figures/#2.pdf}{}{%
+    \ifx\vn@animal\@empty\else \vn@demander{\vn@animal}{\vn@date}{figure=\detokenize{#2}}\fi}%
+  \IfFileExists{\vn@ou figures/#2.pdf}{\includegraphics[#1]{\vn@ou figures/#2.pdf}}{%
+    \textbf{??}\PackageWarning{vetnutri}{{{documents.latex.sty.sansFigure}}}}}
+
+% Caractère hors de l'alphabet latin (émoji…) : écrit par LuaLaTeX et XeLaTeX, « ? » avec pdfLaTeX
+\newcommand*{\vncaractere}[1]{%
+  \iftutex\char"#1\relax\else ?\PackageWarning{vetnutri}{{{documents.latex.sty.caractere}}}\fi}
+
+\endinput

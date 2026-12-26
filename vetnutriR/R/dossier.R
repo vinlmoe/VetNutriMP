@@ -99,7 +99,8 @@ nombre <- function(x, decimales = NULL, zeros = TRUE) {
     if (is.na(v)) return(NA_character_)
     a <- abs(v)
     d <- if (!is.null(decimales)) decimales else if (a == 0 || a >= 100) 0 else if (a >= 10) 1 else if (a >= 0.1) 2 else if (a >= 0.01) 3 else 4
-    t <- formatC(round(v, d), format = "f", digits = d, big.mark = if (a >= 10000) INSECABLE else "", decimal.mark = ",")
+    # Une somme de décimaux tombe à un cheveu de sa valeur : 0,765 s'écrit 0,77, comme dans l'application
+    t <- formatC(v * (1 + 1e-12), format = "f", digits = d, big.mark = if (a >= 10000) INSECABLE else "", decimal.mark = ",")
     if (!zeros && grepl(",", t)) t <- sub(",?0+$", "", t)
     sub("^-", "\u2212", t)
   }, "", USE.NAMES = FALSE)

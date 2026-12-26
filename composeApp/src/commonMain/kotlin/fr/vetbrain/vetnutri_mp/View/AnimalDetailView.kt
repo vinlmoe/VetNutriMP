@@ -43,6 +43,7 @@ import fr.vetbrain.vetnutri_mp.Components.RichTextEditor
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
 import fr.vetbrain.vetnutri_mp.Data.Ration
+import fr.vetbrain.vetnutri_mp.Data.rationsDeLOrdonnance
 import fr.vetbrain.vetnutri_mp.Export.DocumentType
 import fr.vetbrain.vetnutri_mp.Export.ExportData
 import fr.vetbrain.vetnutri_mp.Export.HtmlDocumentBuilder
@@ -439,12 +440,7 @@ private fun AnimalDetailLayout(
         var practitionerContact by remember { mutableStateOf(PractitionerContact()) }
         val selectedConsultation by viewModel.selectedConsultation.collectAsState()
         var selectedRationIdsForPrescription by remember(selectedConsultation?.uuid) {
-                val initialSelection: Set<String> =
-                        selectedConsultation?.rations
-                                ?.filter { ration: Ration -> !ration.actual }
-                                ?.map { ration: Ration -> ration.uuid }
-                                ?.toSet() ?: emptySet()
-                mutableStateOf(initialSelection)
+                mutableStateOf(selectedConsultation?.rationsDeLOrdonnance() ?: emptySet())
         }
         var savePrescriptionJob by remember(selectedConsultation?.uuid) {
                 mutableStateOf<Job?>(null)
@@ -496,10 +492,7 @@ private fun AnimalDetailLayout(
                 facteurNutritionnelClefText = consultation.prescriptionFacteurNutritionnelClef
                 additionalText = consultation.prescriptionAdditionalText
                 localHtmlSections = consultation.prescriptionLocalHtmlSections
-                if (consultation.prescriptionSelectedRationIds.isNotEmpty()) {
-                        selectedRationIdsForPrescription =
-                                consultation.prescriptionSelectedRationIds.toSet()
-                }
+                selectedRationIdsForPrescription = consultation.rationsDeLOrdonnance()
                 val selectedConseilIds =
                         consultation.prescriptionSelectedConseilIds.toSet()
                 selectedConseils =

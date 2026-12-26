@@ -32,7 +32,9 @@ vn_valeurs <- function(dossier, ...) {
     val("proprietaire", "Propri\u00e9taire", a$proprietaire), val("resume", "R\u00e9sum\u00e9 de la fiche", a$resume),
     val("date", "Date de la consultation", date_longue(c$date)), val("date_courte", "Date de la consultation", if (!is.na(c$date)) date_courte(c$date)),
     val("objet", "Objet de la consultation", c$objet), val("observation", "Observation", c$observation),
-    val("compte_rendu", "Compte rendu", c$compte_rendu),
+    val("compte_rendu", "Compte rendu", c$compte_rendu), val("anamnese", "Anamn\u00e8se", c$anamnese),
+    val("examen_clinique", "Examen clinique", c$examen_clinique), val("facteur_cle", "Facteur nutritionnel cl\u00e9", c$facteur_cle),
+    val("notes", "Notes de l'ordonnance", c$notes),
     num("poids", "Poids", c$poids, "kg", 2), num("poids_ideal", "Poids id\u00e9al", c$poids_ideal, "kg", 2),
     num("nec", "Note d'\u00e9tat corporel", c$nec, "", 0, "/9"), num("mcs", "Score musculaire", c$mcs, "", 0),
     num("masse_grasse", "Masse grasse", c$masse_grasse, "%", 1),
@@ -54,7 +56,7 @@ vn_valeurs <- function(dossier, ...) {
 }
 
 val <- function(cle, description, texte) {
-  data.frame(cle = cle, description = description, texte = if (length(texte)) as.character(texte) else NA_character_, valeur = NA_real_, unite = "")
+  data.frame(cle = cle, description = description, texte = if (length(texte)) vide_na(trimws(as.character(texte))) else NA_character_, valeur = NA_real_, unite = "")
 }
 num <- function(cle, description, x, unite, decimales = NULL, suffixe = "") {
   t <- nombre(x, decimales, zeros = is.null(decimales) || decimales < 2)
