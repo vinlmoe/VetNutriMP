@@ -4,17 +4,29 @@ import fr.vetbrain.vetnutri_mp.Localization.translate
 import fr.vetbrain.vetnutri_mp.Utils.messageLisible
 import fr.vetbrain.vetnutri_mp.Utils.rethrowIfCancellation
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import fr.vetbrain.vetnutri_mp.Components.LocalOutilDocuments
 import fr.vetbrain.vetnutri_mp.DataBase.getDatabaseBuilder
 import fr.vetbrain.vetnutri_mp.DataBase.getDatabasePath
 import fr.vetbrain.vetnutri_mp.DataBase.getRoomDatabase
 import fr.vetbrain.vetnutri_mp.DataBase.setAsideDatabaseFiles
 import fr.vetbrain.vetnutri_mp.ExcelPlatform.runSwingDialog
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationManager
+import fr.vetbrain.vetnutri_mp.Modules.FenetreModules
+import fr.vetbrain.vetnutri_mp.Modules.InstallationModules
+import fr.vetbrain.vetnutri_mp.Modules.LienDocuments
+import fr.vetbrain.vetnutri_mp.Modules.OutilBureau
 import fr.vetbrain.vetnutri_mp.Repository.DatabaseAnimalRepository
 import fr.vetbrain.vetnutri_mp.Repository.DatabaseFoodRepository
 import fr.vetbrain.vetnutri_mp.Utils.FileUtils
@@ -35,8 +47,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.encodeToStream
 import kotlin.system.exitProcess
@@ -202,6 +216,12 @@ suspend fun main(args: Array<String> = emptyArray()) {
         // Lancement normal de l'application avec interface graphique
         appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
 
+        // Word, PowerPoint et LaTeX demandent leurs valeurs à la base de l'espace ouvert, jamais à une autre
+        val lienDocuments = LienDocuments(LienDocuments.dossierParDefaut()) { basesDesEspaces.courante.value }
+        val installationModules = InstallationModules()
+        val reponseAuxDocuments = appScope?.launch { lienDocuments.surveiller() }
+        val outilDocuments = OutilBureau(lienDocuments, installationModules) { faire -> appScope?.launch { faire() } }
+
         application {
             // Vérification de l'existence du fichier d'importation par défaut
             val defaultImportFile = File("animaux_import.json")
@@ -215,15 +235,33 @@ suspend fun main(args: Array<String> = emptyArray()) {
                 }
             }
 
+            // Les modules installés suivent la version et la langue du logiciel
+            LaunchedEffect(LocalizationManager.currentLocale) { withContext(Dispatchers.IO) { installationModules.mettreAJour() } }
+            val fermeture = rememberCoroutineScope()
+            var ferme by remember { mutableStateOf(false) }
+
             Window(
                     onCloseRequest = {
-                        appScope?.cancel()
-                        exitApplication()
+                        if (!ferme) {
+                            ferme = true
+                            fermeture.launch {
+                                // Un document qui attend une réponse la reçoit avant l'arrêt
+                                withTimeoutOrNull(2_000) { reponseAuxDocuments?.cancelAndJoin() }
+                                appScope?.cancel()
+                                exitApplication()
+                            }
+                        }
                     },
+                    visible = !ferme,
                     icon = painterResource("icon.png"),
                     title = "VetNutri",
                     state = rememberWindowState(width = 1200.dp, height = 800.dp)
-            ) { App(appDatabase, basesDesEspaces) }
+            ) {
+                CompositionLocalProvider(LocalOutilDocuments provides outilDocuments) {
+                    App(appDatabase, basesDesEspaces)
+                }
+            }
+            if (!ferme) FenetreModules(lienDocuments)
         }
     }
 }

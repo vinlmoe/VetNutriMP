@@ -231,6 +231,42 @@ jobs:
         run: vendor/bin/phpunit
 
   # ---------------------------------------------------------------------------
+  # Paquet R (vetnutriR/) : R CMD check, tests compris. Ses résultats sont comparés
+  # à ceux que l'application a écrits (inst/extdata) ; un document LaTeX est compilé.
+  # Paquets R et LaTeX d'Ubuntu, déjà compilés. Indépendant de Gradle.
+  # ---------------------------------------------------------------------------
+  paquet-r:
+    name: Paquet R — R CMD check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    steps:
+      - name: Checkout
+        # Pas de LFS : le paquet ne contient aucun binaire suivi par LFS.
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Installer R et LaTeX
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            r-base-dev r-cran-dbi r-cran-rsqlite r-cran-ggplot2 r-cran-jsonlite \
+            r-cran-testthat r-cran-knitr r-cran-officer r-cran-flextable r-cran-xml2 r-cran-tinytex \
+            r-cran-shiny r-cran-rstudioapi \
+            texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-lang-french \
+            lmodern poppler-utils fonts-liberation
+
+      - name: R CMD check
+        run: |
+          R CMD build vetnutriR
+          R CMD check --no-manual vetnutriR_*.tar.gz
+
+      - name: Montrer le détail d'un échec
+        if: failure()
+        run: cat vetnutriR.Rcheck/00check.log vetnutriR.Rcheck/tests/*.Rout.fail 2>/dev/null || true
+
+  # ---------------------------------------------------------------------------
   # iOS : runner macOS facturé 10× — on ne le déclenche pas sur chaque PR.
   # Sur une PR, poser le label `ci:ios` pour forcer la compilation.
   # ---------------------------------------------------------------------------
@@ -308,7 +344,7 @@ jobs:
     name: Résultat CI
     runs-on: ubuntu-latest
     if: always()
-    needs: [tests-jvm, build-android, build-ios, package-deb, server-php]
+    needs: [tests-jvm, build-android, build-ios, package-deb, server-php, paquet-r]
     steps:
       - name: Contrôler le résultat des jobs
         run: |
@@ -318,6 +354,7 @@ jobs:
             [build-ios]="${{ needs.build-ios.result }}"
             [package-deb]="${{ needs.package-deb.result }}"
             [server-php]="${{ needs.server-php.result }}"
+            [paquet-r]="${{ needs.paquet-r.result }}"
           )
           status=0
           for job in "${!results[@]}"; do

@@ -8,6 +8,8 @@ import fr.vetbrain.vetnutri_mp.EnLigne.ConteneurWeb
 import fr.vetbrain.vetnutri_mp.EnLigne.InstantaneNavigateur
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationManager
 import fr.vetbrain.vetnutri_mp.Localization.RessourcesWeb
+import fr.vetbrain.vetnutri_mp.Modules.OutilEnLigne
+import fr.vetbrain.vetnutri_mp.Modules.PolicesFigures
 import fr.vetbrain.vetnutri_mp.Sync.configurerClientSync
 import fr.vetbrain.vetnutri_mp.Utils.AppLog
 import fr.vetbrain.vetnutri_mp.Utils.corrigerSelectionDesChamps
@@ -123,7 +125,8 @@ fun main() {
                 }
             }
             if (!policesPretes) return@ComposeViewport
-            if (fr.vetbrain.vetnutri_mp.Essai.galerieDemandee()) fr.vetbrain.vetnutri_mp.Essai.GalerieGraphique() else AppWeb(conteneur)
+            PolicesFigures.resolveur = polices
+            if (fr.vetbrain.vetnutri_mp.Essai.galerieDemandee()) fr.vetbrain.vetnutri_mp.Essai.GalerieGraphique() else AppWeb(conteneur, ::OutilEnLigne)
         }
         masquerAttente()
     }

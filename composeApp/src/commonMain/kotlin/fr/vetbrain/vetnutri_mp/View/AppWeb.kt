@@ -1,5 +1,7 @@
 package fr.vetbrain.vetnutri_mp.View
 
+import fr.vetbrain.vetnutri_mp.Components.LocalOutilDocuments
+import fr.vetbrain.vetnutri_mp.Components.OutilDocuments
 import fr.vetbrain.vetnutri_mp.Components.ConnexionNavigateur
 import fr.vetbrain.vetnutri_mp.Components.EtatFormulaireConnexion
 import fr.vetbrain.vetnutri_mp.Compte.PagesLegales
@@ -35,6 +37,7 @@ import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -73,7 +76,7 @@ import vetnutrimp.composeapp.generated.resources.logo_vetnutri
  * liste des animaux et Paramètres > Compte (aucun bandeau).
  */
 @Composable
-fun AppWeb(conteneur: ConteneurWeb) {
+fun AppWeb(conteneur: ConteneurWeb, outilDocuments: ((ConteneurWeb) -> OutilDocuments)? = null) {
     VetNutriTheme {
         val session = rememberViewModel {
             SessionWebViewModel(conteneur.api, conteneur.magasin, finDeSession = conteneur::oublierPreferences)
@@ -113,7 +116,7 @@ fun AppWeb(conteneur: ConteneurWeb) {
                 is EtatSessionWeb.ConnexionExterne -> ConnexionExterneWebView(e, conteneur.api.origine, session)
                 is EtatSessionWeb.Inscription -> InscriptionWebView(e, conteneur.api.origine, session::inscrire, session::retourConnexion)
                 is EtatSessionWeb.ChoixEspace -> ChoixEspaceWebView(e, session::choisirEspace, session::deconnecter)
-                is EtatSessionWeb.EspaceOuvert -> EspaceWebView(conteneur, e, session)
+                is EtatSessionWeb.EspaceOuvert -> EspaceWebView(conteneur, e, session, outilDocuments)
             }
         }
         // Espace ouvert : l'application commune monte déjà le dialogue (un seul à la fois).
@@ -414,7 +417,9 @@ private fun AttenteLigneWeb(texte: String) {
 }
 
 @Composable
-private fun EspaceWebView(conteneur: ConteneurWeb, etat: EtatSessionWeb.EspaceOuvert, session: SessionWebViewModel) {
+private fun EspaceWebView(
+        conteneur: ConteneurWeb, etat: EtatSessionWeb.EspaceOuvert, session: SessionWebViewModel, outilDocuments: ((ConteneurWeb) -> OutilDocuments)?
+) {
     // Un conteneur par espace ouvert : changer d'espace repart d'une application neuve.
     key(etat.espace.id) {
         val scope = rememberCoroutineScope()
@@ -447,7 +452,10 @@ private fun EspaceWebView(conteneur: ConteneurWeb, etat: EtatSessionWeb.EspaceOu
             OptionsApplication(enLigne = true, compteEnLigne = compte, changements = conteneur.magasin.version, actionsCompte = actions,
                     site = conteneur.api.origine)
         }
-        Box(Modifier.fillMaxSize()) { AppPrincipale(application, options) }
+        val outil = remember { outilDocuments?.invoke(conteneur) }
+        CompositionLocalProvider(LocalOutilDocuments provides outil) {
+            Box(Modifier.fillMaxSize()) { AppPrincipale(application, options) }
+        }
         // Conditions d'utilisation pas encore acceptées dans leur version publiée.
         val rappel by session.rappelConditions.collectAsState()
         if (rappel) RappelConditionsWeb(conteneur.api.origine, session::accepterConditions, session::reporterConditions)

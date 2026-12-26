@@ -1,0 +1,7 @@
+code,id,nom_fr,nom_en
+"PERKG",0,"par kg poids vif","per kg body weight"
+"PERKCAL",1,"par 1000 kcal","per 1000 kcal"
+"PERMS",2,"par kg poids métabolique","per kg metabolic weight"
+"PERKJ",4,"par 1000 kJ","per 1000 kJ"
+"RATIO",5,"ratio","ratio"
+"ABSOLUTE",6,"valeur absolue","absolute value"

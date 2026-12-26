@@ -1,0 +1,5 @@
+code,id,nom_fr,nom_en
+"MALE_ENTIER",0,"Mâle entier","Intact male"
+"MALE_CASTRE",1,"Mâle castré","Neutered male"
+"FEMELLE_ENTIERE",2,"Femelle entière","Intact female"
+"FEMELLE_STERILISEE",3,"Femelle stérilisée","Spayed female"

@@ -456,6 +456,7 @@ fun AppPrincipale(appContainer: AppContainer, options: OptionsApplication = Opti
 
             // Erreurs signalées par UserErrors (donnée manquante au moment d'agir)
             fr.vetbrain.vetnutri_mp.Components.UserErrorDialog()
+            fr.vetbrain.vetnutri_mp.Components.LocalOutilDocuments.current?.Fenetre()
 
             AppOverlayDialogs(
                 showAnimalImportResult = showAnimalImportResult,

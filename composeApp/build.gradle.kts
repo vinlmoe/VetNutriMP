@@ -40,6 +40,12 @@ kotlin {
                 withJvm()
                 group("ios") { withIos() }
             }
+            // « documents » : valeurs, tableaux et graphiques à mettre dans Word, PowerPoint, LaTeX ou R
+            // (bureau : reliés au document ; web : copiés), absents des applications mobiles.
+            group("documents") {
+                withJvm()
+                withWasmJs()
+            }
         }
     }
 
@@ -350,6 +356,28 @@ tasks.register<JavaExec>("exportCatalogRows") {
     outputs.file(sortie)
     argumentProviders.add(CommandLineArgumentProvider {
         listOf(source.asFile.absolutePath, sortie.get().absolutePath)
+    })
+}
+
+// Données de référence du paquet R vetnutriR (dictionnaires, base d'exemple, résultats attendus) :
+// ./gradlew :composeApp:exportPaquetR, puis commiter vetnutriR/inst/extdata.
+tasks.register<JavaExec>("exportPaquetR") {
+    group = "vetnutri"
+    description = "Écrit les dictionnaires, la base d'exemple et les résultats attendus du paquet R vetnutriR."
+    dependsOn("desktopJar")
+    mainClass.set("fr.vetbrain.vetnutri_mp.Outils.ExportPaquetRKt")
+    jvmArgs("-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8")
+    classpath = files(
+        tasks.named<Jar>("desktopJar").flatMap { it.archiveFile },
+        configurations.getByName("desktopRuntimeClasspath")
+    )
+    val source = initialDataFile
+    val dossier = rootProject.layout.projectDirectory.dir("vetnutriR/inst/extdata")
+    inputs.file(source)
+    // Des fichiers écrits à la main peuvent vivre dans ce dossier : pas de sortie déclarée.
+    outputs.upToDateWhen { false }
+    argumentProviders.add(CommandLineArgumentProvider {
+        listOf(source.asFile.absolutePath, dossier.asFile.absolutePath)
     })
 }
 

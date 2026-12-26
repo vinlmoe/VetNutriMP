@@ -8,6 +8,14 @@ Données initiales **3.4.2.2** (3.4.2, numéro aligné sur celui de l'applicatio
 `--allow-in-place-update`). **Les analyses des rations qui citent les aliments corrigés changent.** Vérification complète,
 valeurs corrigées et points à décider : `docs/VERIFICATION_FONCTIONS_ET_BASE_2026-12-23.tex`.
 
+### Ajouté
+
+- **Valeurs et graphiques dans LaTeX, Word, PowerPoint et R** : paquet R `vetnutriR`, qui lit la base de l'application de bureau
+  en lecture seule. Une fenêtre fait choisir l'animal, la consultation, puis le graphique, la valeur ou le tableau à placer dans le
+  document. Un module LaTeX (`\vnvaleur{poids}`, `\vnfigure{poids}`) et des macros Word et PowerPoint les insèrent et les mettent à
+  jour ; modèles à repères et comptes rendus complets. Des rations se comparent par groupes, avec des boîtes à moustaches. Le calcul
+  est comparé à celui de l'application. Mode d'emploi : `docs/PAQUET_R_LATEX_WORD.tex`.
+
 ### Modifié
 
 - **Retour** : le Retour d'un téléphone Android et la flèche du navigateur font la même chose que la flèche de l'écran. Ils

@@ -1,0 +1,67 @@
+\documentclass[11pt,a4paper]{article}
+\ifdefined\pdfminorversion\pdfminorversion=7 \fi % figures de vetnutriR : PDF 1.7
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{vetnutri}
+\usepackage[hidelinks]{hyperref}
+
+% Compte rendu type, à modifier librement : un nouvel export ne le remplace pas.
+% Clés disponibles pour \vnvaleur{...} : fichier valeurs.csv.
+\vndossier{.}
+
+\title{Consultation de nutrition --- \vnvaleur{animal}}
+\author{}
+\date{\vnvaleur{date}}
+
+\begin{document}
+\maketitle
+
+\section{Consultation}
+
+\vntableau{animal}
+
+\vnsi{observation}{\paragraph{Observation} \vnvaleur{observation}}{}
+
+\vnsi{compte_rendu}{\paragraph{Compte rendu} \vnvaleur{compte_rendu}}{}
+
+%<poids>
+\section{Suivi du poids}
+
+\begin{center}
+  \vnfigure{poids}
+\end{center}
+
+\vntableau{pesees}
+
+%</poids>
+%<energie>
+\section{Énergie}
+
+Le besoin est calculé pour un poids de \vnvaleur{poids_calcul}, soit \vnvaleur{besoin_entretien} par jour à l'entretien
+et \vnvaleur{besoin} avec les coefficients.
+
+\medskip
+\vntableau{energie}
+
+\begin{center}
+  \vnfigure{energie}
+
+  \vnfigure{origine}
+\end{center}
+
+%</energie>
+%<rations>
+\section{Rations}
+
+%RATIONS%
+%<comparaison>
+\subsection{Comparaison}
+
+\vntableau{comparaison}
+
+%</comparaison>
+%</rations>
+\end{document}

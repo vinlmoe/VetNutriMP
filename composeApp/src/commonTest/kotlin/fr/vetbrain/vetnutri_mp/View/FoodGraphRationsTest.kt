@@ -43,4 +43,25 @@ class FoodGraphRationsTest {
         assertEquals("R1", individual.graphLabel)
         assertEquals(100.0, individual.aliment.getNutrient(NutrientMain.HUMIDITE)!! + 50.0)
     }
+
+    /** Un acide aminé est gardé en g pour 100 g de protéines ; les graphiques le montrent en g pour 1000 kcal. */
+    @Test
+    fun aminoAcidsFollowTheProteinContentOfEachFood() = runTest {
+        fun aliment(proteines: Double) = AlimentEv(uuid = "p$proteines", nom = "").apply {
+            setNutrient(NutrientMain.PROTEINE, proteines)
+            setNutrient(NutrientMain.ENERGIE, 200.0)
+            setNutrient(NutrientMain.HUMIDITE, 50.0)
+            setNutrient(AAEnum.LYSINE, 8.0)
+        }
+        fun analyse(a: AlimentEv) = AlimentAnalyseData(a, 1, 200.0, 0.0, 0.0, energyAsFed = 200.0)
+        assertEquals(8.0, analyse(aliment(20.0)).getNutrimentValue("lysine", null, null), 1e-9)
+        assertEquals(4.0, analyse(aliment(10.0)).getNutrimentValue("lysine", null, null), 1e-9)
+        assertEquals(3.2, analyse(aliment(20.0)).getNutrimentValue("lysine", null, null, true), 1e-9)
+        assertNull(analyse(aliment(20.0)).valeurNutriment(AAEnum.ARGININE, null, null, false))
+        // Moitié-moitié : la moyenne des quantités, pas celle des parts de protéines
+        val ration = Ration(uuid = "r", actual = true, alimentMutableList = listOf(20.0, 10.0).map {
+            AlimentRation(aliment = aliment(it), uuidUnif = "$it", quantite = 100.0)
+        }.toMutableList())
+        assertEquals(6.0, rationFoodGraphData(ration, 1, false, ReferenceEv(), null, false)!!.getNutrimentValue("lysine", null, null), 1e-9)
+    }
 }

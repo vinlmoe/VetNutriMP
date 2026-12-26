@@ -115,6 +115,9 @@ fun fichesDeLectureRestees(animalIds: Collection<String>, casIds: Set<String>, l
     return animalIds.filter { id -> remiseDeLAnimal(id) in casIds && numeroDeLaFicheDeCas(id) in miens }
 }
 
+/** Vrai pour la fiche de lecture d'un cas reçu, retirée quand on la quitte. */
+fun estFicheDeLecture(animalId: String?): Boolean = numeroDeLaFicheDeCas(animalId)?.let { it % 2 == 0 } == true
+
 /** Vrai pour le duplicata d'un cas reçu (numéro impair), faux pour une fiche de lecture. */
 fun estDuplicataDeCas(animalId: String?): Boolean = numeroDeLaFicheDeCas(animalId)?.let { it % 2 == 1 } == true
 

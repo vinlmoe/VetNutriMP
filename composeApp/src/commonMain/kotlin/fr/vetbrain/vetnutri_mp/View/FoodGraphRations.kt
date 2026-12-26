@@ -7,6 +7,8 @@ import fr.vetbrain.vetnutri_mp.Enumer.*
 import fr.vetbrain.vetnutri_mp.Repository.EquationRepository
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriColors
 import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.RationPossibilityAreas
+import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.estSommeGraphique
+import fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.prepareGraphConsultations
 import io.github.koalaplot.core.util.ExperimentalKoalaPlotApi
 import io.github.koalaplot.core.xygraph.Point
 import io.github.koalaplot.core.xygraph.XYGraphScope
@@ -35,7 +37,9 @@ internal suspend fun rationFoodGraphData(
     for (nutrient in nutrients) {
         var amount = 0.0
         for (ingredient in ingredients) {
-            amount += (ingredient.getNutrientWithComplementary(nutrient, repository, reference) ?: 0.0) * ingredient.quantite / mass
+            val per100g = if (nutrient is AAEnum) ingredient.acideAminePour100g(nutrient, repository, reference)
+                else ingredient.getNutrientWithComplementary(nutrient, repository, reference)
+            amount += (per100g ?: 0.0) * ingredient.quantite / mass
         }
         food.setNutrient(nutrient, amount)
     }
@@ -60,6 +64,21 @@ internal suspend fun rationFoodGraphData(
         rationActual = ration.actual, isRationSum = isSum,
         energyAsFed = energyPer100g
     )
+}
+
+/** Rations de la consultation, puis somme des actuelles et somme des proposées, à placer parmi les aliments. */
+internal suspend fun rationsParmiLesAliments(
+    consultation: ConsultationEv,
+    reference: ReferenceEv?,
+    repository: EquationRepository?,
+    dryMatter: Boolean
+): List<AlimentAnalyseData> {
+    var number = 0
+    return prepareGraphConsultations(emptyList(), consultation, currentOnly = true, includeSums = true).single().rations.mapNotNull { ration ->
+        val isSum = estSommeGraphique(ration.uuid)
+        if (!isSum) number++
+        rationFoodGraphData(ration, number, isSum, reference, repository, dryMatter)
+    }
 }
 
 @OptIn(ExperimentalKoalaPlotApi::class)

@@ -38,11 +38,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import fr.vetbrain.vetnutri_mp.Components.ConfirmDialog
+import fr.vetbrain.vetnutri_mp.Components.LocalOutilDocuments
 import fr.vetbrain.vetnutri_mp.Components.RetourSysteme
 import fr.vetbrain.vetnutri_mp.Components.RichTextEditor
 import fr.vetbrain.vetnutri_mp.Data.AlimentEv
 import fr.vetbrain.vetnutri_mp.Data.AnimalEv
 import fr.vetbrain.vetnutri_mp.Data.Ration
+import fr.vetbrain.vetnutri_mp.Data.rationsDeLOrdonnance
 import fr.vetbrain.vetnutri_mp.Export.DocumentType
 import fr.vetbrain.vetnutri_mp.Export.ExportData
 import fr.vetbrain.vetnutri_mp.Export.HtmlDocumentBuilder
@@ -439,12 +441,7 @@ private fun AnimalDetailLayout(
         var practitionerContact by remember { mutableStateOf(PractitionerContact()) }
         val selectedConsultation by viewModel.selectedConsultation.collectAsState()
         var selectedRationIdsForPrescription by remember(selectedConsultation?.uuid) {
-                val initialSelection: Set<String> =
-                        selectedConsultation?.rations
-                                ?.filter { ration: Ration -> !ration.actual }
-                                ?.map { ration: Ration -> ration.uuid }
-                                ?.toSet() ?: emptySet()
-                mutableStateOf(initialSelection)
+                mutableStateOf(selectedConsultation?.rationsDeLOrdonnance() ?: emptySet())
         }
         var savePrescriptionJob by remember(selectedConsultation?.uuid) {
                 mutableStateOf<Job?>(null)
@@ -496,10 +493,7 @@ private fun AnimalDetailLayout(
                 facteurNutritionnelClefText = consultation.prescriptionFacteurNutritionnelClef
                 additionalText = consultation.prescriptionAdditionalText
                 localHtmlSections = consultation.prescriptionLocalHtmlSections
-                if (consultation.prescriptionSelectedRationIds.isNotEmpty()) {
-                        selectedRationIdsForPrescription =
-                                consultation.prescriptionSelectedRationIds.toSet()
-                }
+                selectedRationIdsForPrescription = consultation.rationsDeLOrdonnance()
                 val selectedConseilIds =
                         consultation.prescriptionSelectedConseilIds.toSet()
                 selectedConseils =
@@ -656,6 +650,27 @@ private fun AnimalDetailLayout(
                                 )
                                 Spacer(modifier = Modifier.width(AppSizes.paddingSmall))
                                 Text(text = translate(AnimalDetail.EXPORT_ANIMAL))
+                        }
+
+                        // Graphiques, tableaux et valeurs de la consultation affichée, pour Word, PowerPoint ou LaTeX (ordinateur)
+                        val outilDocuments = LocalOutilDocuments.current
+                        if (outilDocuments != null && !casSansExport && animalDetails.consultations.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(AppSizes.paddingSmall))
+                                val rationAffichee by viewModel.selectedRation.collectAsState()
+                                OutlinedButton(
+                                        onClick = {
+                                                outilDocuments.montrerAnimal(
+                                                        animalDetails.uuid, consultationExamens?.uuid, rationAffichee?.uuid,
+                                                        enTableau = currentSection == AnimalDetailSection.RATIONS
+                                                )
+                                                apresNavigation()
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                ) {
+                                        Icon(imageVector = Icons.Default.Description, contentDescription = null)
+                                        Spacer(modifier = Modifier.width(AppSizes.paddingSmall))
+                                        Text(text = translate("documents.outil.ouvrir"))
+                                }
                         }
                         
                         // Bouton partager en ligne (jsonbin : indisponible dans la version web)

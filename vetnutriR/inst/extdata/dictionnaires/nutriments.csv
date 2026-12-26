@@ -1,0 +1,109 @@
+etiquette,alias,nom_fr,nom_en,unite,categorie,rapport,acide_amine,variable
+"HUMIDITE","","Humidité","Moisture","g","BASE",FALSE,FALSE,TRUE
+"PROTEINE","","Protéines","Proteins","g","BASE",FALSE,FALSE,TRUE
+"LIPIDE","","Lipides","Lipids","g","BASE",FALSE,FALSE,TRUE
+"GLUCIDE","","Glucides","Carbohydrates","g","BASE",FALSE,FALSE,TRUE
+"ENA","","ENA","NFE","g","BASE",FALSE,FALSE,TRUE
+"CELLULOSE","","Cellulose brute","Crude fibre","g","BASE",FALSE,FALSE,TRUE
+"CENDRE","","Cendres","Ash","g","BASE",FALSE,FALSE,TRUE
+"ENERGIE","","Énergie","Energy","kcal","BASE",FALSE,FALSE,TRUE
+"SUCRE","","Sucres","Sugars","g","BASE",FALSE,FALSE,TRUE
+"AMIDON","","Amidon","Starch","g","BASE",FALSE,FALSE,TRUE
+"FIBRESOL","","Fibre soluble","Soluble fibre","g","BASE",FALSE,FALSE,TRUE
+"FIBRETOT","","Fibre totale","Total fibre","g","BASE",FALSE,FALSE,TRUE
+"NDF","","NDF","NDF","g","BASE",FALSE,FALSE,TRUE
+"ADF","","ADF","ADF","g","BASE",FALSE,FALSE,TRUE
+"DM","","Matière sèche","Dry matter","g","BASE",FALSE,FALSE,TRUE
+"CAL","","Calcium","Calcium","g","MACRO",FALSE,FALSE,TRUE
+"PHOS","","Phosphore","Phosphorus","g","MACRO",FALSE,FALSE,TRUE
+"MG","","Magnésium","Magnesium","g","MACRO",FALSE,FALSE,TRUE
+"NA","","Sodium","Sodium","g","MACRO",FALSE,FALSE,TRUE
+"K","","Potassium","Potassium","g","MACRO",FALSE,FALSE,TRUE
+"CHL","","Chlore","Chlorine","g","MACRO",FALSE,FALSE,TRUE
+"FE","","Fer","Iron","mg","MIN",FALSE,FALSE,TRUE
+"CU","","Cuivre","Copper","mg","MIN",FALSE,FALSE,TRUE
+"ZN","","Zinc","Zinc","mg","MIN",FALSE,FALSE,TRUE
+"MN","","Manganèse","Manganese","mg","MIN",FALSE,FALSE,TRUE
+"I","","Iode","Iodine","µg","MIN",FALSE,FALSE,TRUE
+"SE","","Sélénium","Selenium","µg","MIN",FALSE,FALSE,TRUE
+"VITA","VIT_A VITAMINE_A","Vitamine A","Vitamin A","UI","VITAM",FALSE,FALSE,TRUE
+"VITC","VIT_C VITAMINE_C","Vitamine C","Vitamin C","mg","VITAM",FALSE,FALSE,TRUE
+"VITD","VIT_D VITAMINE_D","Vitamine D","Vitamin D","UI","VITAM",FALSE,FALSE,TRUE
+"VITE","VIT_E VITAMINE_E","Vitamine E","Vitamin E","UI","VITAM",FALSE,FALSE,TRUE
+"VITK","VIT_K VITAMINE_K","Vitamine K","Vitamin K","mg","VITAM",FALSE,FALSE,TRUE
+"VITB1","VIT_B1 VITAMINE_B1","Thiamine (B1)","Thiamine (B1)","mg","VITAM",FALSE,FALSE,TRUE
+"VITB2","VIT_B2 VITAMINE_B2","Riboflavine (B2)","Riboflavin (B2)","mg","VITAM",FALSE,FALSE,TRUE
+"VITB3","VIT_B3 VITAMINE_B3","Nicotinamide, Niacine (B3/PP)","Nicotinamide, niacin (B3/PP)","mg","VITAM",FALSE,FALSE,TRUE
+"VITB5","VIT_B5 VITAMINE_B5","Acide pantothénique (B5)","Pantothenic acid (B5)","mg","VITAM",FALSE,FALSE,TRUE
+"VITB6","VIT_B6 VITAMINE_B6","Pyridoxine (B6)","Pyridoxine (B6)","mg","VITAM",FALSE,FALSE,TRUE
+"VITB8","VIT_B8 VITAMINE_B8","Biotine (B8)","Biotin (B8)","µg","VITAM",FALSE,FALSE,TRUE
+"VITB9","VIT_B9 VITAMINE_B9","Acide folique (B9)","Folic acid (B9)","µg","VITAM",FALSE,FALSE,TRUE
+"VITB12","VIT_B12 VITAMINE_B12","Cyanocobalamine (B12)","Cyanocobalamin (B12)","µg","VITAM",FALSE,FALSE,TRUE
+"CHOLINE","","Choline","Choline","mg","VITAM",FALSE,FALSE,TRUE
+"RETINOL","","Rétinol","Retinol","µg","VITAM",FALSE,FALSE,TRUE
+"BETACAR","","Bêta-carotène","Beta-carotene","µg","VITAM",FALSE,FALSE,TRUE
+"AGSATURE","","Acides gras saturés","Saturated fatty acids","g","LIPID",FALSE,FALSE,TRUE
+"AGMONO","","Acides gras mono-insaturés","Monounsaturated fatty acids","g","LIPID",FALSE,FALSE,TRUE
+"AGPOLY","","Acides gras poly-insaturés","Polyunsaturated fatty acids","g","LIPID",FALSE,FALSE,TRUE
+"AG40","","C4:0","C4:0","g","LIPID",FALSE,FALSE,TRUE
+"AG60","","C6:0","C6:0","g","LIPID",FALSE,FALSE,TRUE
+"AG80","","C8:0","C8:0","g","LIPID",FALSE,FALSE,TRUE
+"AG100","","C10:0","C10:0","g","LIPID",FALSE,FALSE,TRUE
+"AG120","","C12:0","C12:0","g","LIPID",FALSE,FALSE,TRUE
+"AG140","","C14:0","C14:0","g","LIPID",FALSE,FALSE,TRUE
+"AG160","","C16:0","C16:0","g","LIPID",FALSE,FALSE,TRUE
+"AG180","","C18:0","C18:0","g","LIPID",FALSE,FALSE,TRUE
+"AG181","","C18:1-n9","C18:1-n9","g","LIPID",FALSE,FALSE,TRUE
+"AG182","","C18:2-n6","C18:2-n6","g","LIPID",FALSE,FALSE,TRUE
+"AG183","","C18:3-n3","C18:3-n3","g","LIPID",FALSE,FALSE,TRUE
+"AG204","","C20:4-n6","C20:4-n6","g","LIPID",FALSE,FALSE,TRUE
+"AG205","","EPA","EPA","g","LIPID",FALSE,FALSE,TRUE
+"AG226","","DHA","DHA","g","LIPID",FALSE,FALSE,TRUE
+"CHOLES","","Cholestérol","Cholesterol","g","LIPID",FALSE,FALSE,TRUE
+"O3","","Oméga 3","Omega 3","g","LIPID",FALSE,FALSE,TRUE
+"O6","","Oméga 6","Omega 6","g","LIPID",FALSE,FALSE,TRUE
+"EPADHA","","EPA et DHA","EPA and DHA","g","LIPID",FALSE,FALSE,TRUE
+"ALANINE","","Alanine","Alanine","g","AMA",FALSE,TRUE,FALSE
+"ARGININE","","Arginine","Arginine","g","AMA",FALSE,TRUE,FALSE
+"ASPARAGINE","","Asparagine","Asparagine","g","AMA",FALSE,TRUE,FALSE
+"ASPARATE","","Aspartate","Aspartate","g","AMA",FALSE,TRUE,FALSE
+"CYSTEINE","","Cystéine","Cysteine","g","AMA",FALSE,TRUE,FALSE
+"GLUTAMATE","","Glutamate","Glutamate","g","AMA",FALSE,TRUE,FALSE
+"GLUTAMINE","","Glutamine","Glutamine","g","AMA",FALSE,TRUE,FALSE
+"GLYCINE","","Glycine","Glycine","g","AMA",FALSE,TRUE,FALSE
+"HISTIDINE","","Histidine","Histidine","g","AMA",FALSE,TRUE,FALSE
+"ISOLEUCINE","","Isoleucine","Isoleucine","g","AMA",FALSE,TRUE,FALSE
+"LEUCINE","","Leucine","Leucine","g","AMA",FALSE,TRUE,FALSE
+"LYSINE","","Lysine","Lysine","g","AMA",FALSE,TRUE,FALSE
+"METHIONINE","","Méthionine","Methionine","g","AMA",FALSE,TRUE,FALSE
+"PHENYLALANINE","","Phénylalanine","Phenylalanine","g","AMA",FALSE,TRUE,FALSE
+"PROLINE","","Proline","Proline","g","AMA",FALSE,TRUE,FALSE
+"PYRROLYSINE","","Pyrrolysine","Pyrrolysine","g","AMA",FALSE,TRUE,FALSE
+"SELENOCYSTEINE","","Sélénocystéine","Selenocysteine","g","AMA",FALSE,TRUE,FALSE
+"SERINE","","Sérine","Serine","g","AMA",FALSE,TRUE,FALSE
+"THREONINE","","Thréonine","Threonine","g","AMA",FALSE,TRUE,FALSE
+"TRYPTOPHANE","","Tryptophane","Tryptophan","g","AMA",FALSE,TRUE,FALSE
+"TYROSINE","","Tyrosine","Tyrosine","g","AMA",FALSE,TRUE,FALSE
+"VALINE","","Valine","Valine","g","AMA",FALSE,TRUE,FALSE
+"KNA","","Rapport K/Na","K/Na ratio","","ANA",TRUE,FALSE,FALSE
+"CAP","","Rapport Ca/P","Ca/P ratio","","ANA",TRUE,FALSE,FALSE
+"O6O3","","Rapport O6/O3","O6/O3 ratio","","ANA",TRUE,FALSE,FALSE
+"ZNCU","","Rapport Zn/Cu","Zn/Cu ratio","","ANA",TRUE,FALSE,FALSE
+"nonOsPhos","","Phosphore non osseux","Non-bone phosphorus","%","ANA",FALSE,FALSE,FALSE
+"nonOsProt","","Protéine non osseuse","Non-bone protein","%","ANA",FALSE,FALSE,FALSE
+"nonOsPP","","Rapport protéines/phosphore non osseux","Protein/non-bone phosphorus ratio","","ANA",TRUE,FALSE,FALSE
+"PROTP","","Rapport protéines/phosphore","Protein/phosphorus ratio","","ANA",TRUE,FALSE,FALSE
+"METHCYS","","Méthionine+cystéine","Methionine+cysteine","g","ANA",FALSE,FALSE,FALSE
+"PHENTYR","","Phénylalanine+tyrosine","Phenylalanine+tyrosine","g","ANA",FALSE,FALSE,FALSE
+"TAURINE","","Taurine","Taurine","g","OTHER",FALSE,FALSE,FALSE
+"CARNITINE","","L-Carnitine","L-Carnitine","mg","OTHER",FALSE,FALSE,FALSE
+"FOS","","FOS","FOS","g","OTHER",FALSE,FALSE,FALSE
+"MOS","","MOS","MOS","g","OTHER",FALSE,FALSE,FALSE
+"SACC","","Saccharose","Sucrose","g","OTHER",FALSE,FALSE,FALSE
+"FRUCT","","Fructose","Fructose","g","OTHER",FALSE,FALSE,FALSE
+"LACTO","","Lactose","Lactose","g","OTHER",FALSE,FALSE,FALSE
+"MALT","","Maltose","Maltose","g","OTHER",FALSE,FALSE,FALSE
+"AcOx","","Acide oxalique","Oxalic acid","mg","OTHER",FALSE,FALSE,FALSE
+"GAL","","Galactose","Galactose","g","OTHER",FALSE,FALSE,FALSE
+"GLUCOSE","","Glucose","Glucose","g","OTHER",FALSE,FALSE,FALSE
+"DEXTROSE","","Dextrose","Dextrose","g","OTHER",FALSE,FALSE,FALSE
