@@ -15,7 +15,7 @@
   xleftmargin=1em,framexleftmargin=.6em,aboveskip=.8em,belowskip=.8em,showstringspaces=false,
   literate={é}{{\'e}}1 {è}{{\`e}}1 {ê}{{\^e}}1 {à}{{\`a}}1 {ç}{{\c c}}1 {É}{{\'E}}1 {ô}{{\^o}}1 {î}{{\^i}}1}
 
-\title{VetNutriMP --- Valeurs et graphiques dans LaTeX, Word et R}
+\title{VetNutriMP --- Valeurs et graphiques dans LaTeX, Word, PowerPoint et R}
 \author{Paquet R \code{vetnutriR} (dossier \code{vetnutriR/} du dépôt)}
 \date{26 décembre 2026}
 
@@ -28,11 +28,14 @@ L'application de bureau garde ses données dans une base locale. Le paquet \code
 ses valeurs et ses graphiques dans un document, sans recopie ni export à la main. Il comprend :
 
 \begin{itemize}
+  \item une \textbf{fenêtre de choix} : l'animal, la consultation, puis le graphique ou la valeur à placer
+        (section~\ref{sec:fenetre}) ;
   \item un \textbf{module LaTeX} : \cmd{vnvaleur\{poids\}} et \cmd{vnfigure\{poids\}} dans le texte (section~\ref{sec:latex}) ;
-  \item un \textbf{module Word} : des macros qui insèrent une valeur ou un graphique à l'endroit du curseur, puis les mettent à
-        jour (section~\ref{sec:word}) ;
-  \item des fonctions R pour le reste : tableaux de données, modèle Word à repères, rapport complet (sections~\ref{sec:modele}
-        et~\ref{sec:r}).
+  \item des \textbf{modules Word et PowerPoint} : des macros qui insèrent une valeur ou un graphique, puis les mettent à jour
+        (section~\ref{sec:word}) ;
+  \item des \textbf{modèles à repères} Word et PowerPoint, sans macro (section~\ref{sec:modele}) ;
+  \item la \textbf{comparaison de rations} réparties en groupes, par des boîtes à moustaches (section~\ref{sec:groupes}) ;
+  \item des fonctions R pour le reste : tableaux de données, rapport complet (section~\ref{sec:r}).
 \end{itemize}
 
 La base s'ouvre toujours en \textbf{lecture seule} : rien n'y est écrit, et l'application peut rester ouverte. Seule la base de
@@ -44,18 +47,41 @@ Il faut R~4.2 ou plus récent. Dans R, une seule fois :
 
 \begin{lstlisting}
 install.packages(c("DBI", "RSQLite", "ggplot2", "jsonlite",
-                   "officer", "flextable", "xml2", "knitr"))
+                   "shiny", "rstudioapi", "officer", "flextable", "xml2", "knitr"))
 install.packages("chemin/vers/VetNutriMP/vetnutriR", repos = NULL, type = "source")
 
 vetnutriR::vn_installer_latex()             # module LaTeX
-vetnutriR::vn_installer_word("Documents")   # module Word : écrit VetNutri.bas
+vetnutriR::vn_installer_word("Documents")   # module Word : VetNutri.bas
+vetnutriR::vn_installer_powerpoint("Documents")   # PowerPoint : VetNutriPowerPoint.bas
 \end{lstlisting}
 
-Les quatre paquets de la deuxième ligne ne servent qu'aux documents Word et à R Markdown. Après une mise à jour de
-\code{vetnutriR}, relancer les deux dernières commandes.
+Dans la deuxième ligne, \code{shiny} sert à la fenêtre de choix, \code{rstudioapi} à RStudio, et les quatre autres aux modèles
+Word et PowerPoint et à R~Markdown. Après une mise à jour de \code{vetnutriR}, relancer les trois dernières commandes et importer de
+nouveau les modules Word et PowerPoint.
 
 Pour essayer sans toucher à ses données, une base fictive est livrée avec le paquet : \cmd{vnbase\{exemple\}} dans LaTeX,
 \code{vn\_exemple()} dans R.
+
+\section{Fenêtre de choix}\label{sec:fenetre}
+
+Il n'est pas nécessaire de connaître les commandes. Une fenêtre fait chercher l'animal, choisir la consultation, puis un graphique,
+une valeur, un tableau ou une comparaison de rations, avec son aperçu. Elle s'ouvre :
+
+\begin{description}[style=nextline]
+  \item[Dans Word et PowerPoint] par le bouton \lib{VetNutri : insérer} (section~\ref{sec:word}).
+  \item[Dans RStudio] par le menu \lib{Addins}, \lib{Insérer un graphique ou une valeur VetNutri}. Le code s'écrit à l'endroit du
+        curseur, selon le document : LaTeX, Sweave, R~Markdown, Quarto ou script~R.
+  \item[Ailleurs] par \code{vetnutriR::vn\_choisir()} dans R. Le bouton \lib{Copier} donne au choix la commande LaTeX, l'image, le
+        texte, le repère d'un modèle ou l'appel~R ; la fenêtre reste ouverte à côté du document. Dans TeXstudio, une commande
+        utilisateur (\lib{Options}, \lib{Configurer TeXstudio}, \lib{Production}) l'ouvre sans passer par R :
+\begin{lstlisting}
+Rscript -e "vetnutriR::vn_choisir()"
+\end{lstlisting}
+\end{description}
+
+Pour \code{couverture} et \code{contributions}, la fenêtre laisse choisir les nutriments. Pour \code{evolution}, elle laisse choisir la
+valeur à suivre d'une consultation à l'autre. \lib{Toujours la dernière consultation} fait suivre les nouvelles consultations à la
+mise à jour. La fenêtre n'est visible que de l'ordinateur qui l'ouvre.
 
 \section{Module LaTeX}\label{sec:latex}
 
@@ -107,35 +133,49 @@ changé. Le document et ce dossier suffisent pour compiler ailleurs, chez un col
 Un exemple complet est dans \code{vetnutriR/inst/exemples/consultation.tex}, et le même avec knitr dans
 \code{consultation.Rnw}.
 
-\section{Module Word}\label{sec:word}
+\section{Modules Word et PowerPoint}\label{sec:word}
 
-\code{vn\_installer\_word()} écrit le fichier \code{VetNutri.bas}. Dans Word (Windows) : Alt+F11, clic droit sur \lib{Normal},
-\lib{Importer un fichier}, choisir ce fichier. Les macros se lancent ensuite par Alt+F8, ou par un bouton ajouté au ruban
-(\lib{Personnaliser le ruban}, \lib{Macros}).
+Ces modules sont des macros, pour Windows.
+
+\begin{description}[style=nextline]
+  \item[Word] \code{vn\_installer\_word()} écrit \code{VetNutri.bas}. Dans Word : Alt+F11, clic droit sur \lib{Normal},
+        \lib{Importer un fichier}, choisir ce fichier. Lancer une fois la macro \code{VetNutri\_Boutons} (Alt+F8) : les trois
+        commandes deviennent des boutons de l'onglet \lib{Compléments}.
+  \item[PowerPoint] \code{vn\_installer\_powerpoint()} écrit \code{VetNutriPowerPoint.bas}. Dans une présentation vide : Alt+F11,
+        \lib{Fichier}, \lib{Importer un fichier}, choisir ce fichier ; enregistrer la présentation sous le type
+        \lib{Complément PowerPoint (*.ppam)} ; puis \lib{Fichier}, \lib{Options}, \lib{Compléments},
+        \lib{Gérer : Compléments PowerPoint}, \lib{Ajouter}. Les boutons sont dans l'onglet \lib{Compléments}.
+\end{description}
 
 \begin{center}
-\begin{tabular}{@{}>{\raggedright\arraybackslash}p{.36\linewidth}>{\raggedright\arraybackslash}p{.58\linewidth}@{}}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{.30\linewidth}>{\raggedright\arraybackslash}p{.64\linewidth}@{}}
 \toprule
 \textbf{Macro} & \textbf{Effet} \\
 \midrule
-\code{VetNutri\_ChoisirAnimal} & demande l'animal et la date de la consultation ; le document s'en souvient \\
-\code{VetNutri\_InsererValeur} & insère une valeur ; il suffit de taper \lib{poids}, \lib{besoin}, \lib{proteines}\ldots{} et de
-  choisir dans la liste \\
-\code{VetNutri\_InsererGraphique} & insère un graphique \\
+\code{VetNutri\_Inserer} & ouvre la fenêtre de choix (section~\ref{sec:fenetre}) et place le graphique ou la valeur choisi \\
 \code{VetNutri\_Actualiser} & relit la base et met à jour tout ce qui a été inséré \\
+\code{VetNutri\_ChangerAnimal} & reprend le document pour un autre animal ou une autre consultation \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-Une valeur insérée est un contrôle de contenu : on peut la déplacer et la mettre en forme, elle reste à jour. Une figure garde sa
-place et sa largeur. Un document préparé pour un animal sert donc pour un autre : \code{VetNutri\_ChoisirAnimal} remplace toutes
-les valeurs et toutes les figures. Une valeur que la nouvelle consultation n'a pas est laissée telle quelle et signalée.
+Un document peut parler de plusieurs animaux ou de plusieurs consultations. Une valeur que la nouvelle consultation n'a pas est
+remplacée par un tiret, et le bilan affiché à la fin la nomme : la valeur d'un autre animal ne reste jamais en place.
 
-Sur Mac, Word n'autorise pas une macro à lancer R : employer un modèle à repères.
+Dans Word, une valeur est un contrôle de contenu : on peut la déplacer et la mettre en forme. Une figure garde sa largeur ;
+laisser son habillage \lib{aligné sur le texte}, sinon elle n'est plus mise à jour.
 
-\section{Modèle Word à repères}\label{sec:modele}
+Dans PowerPoint, une valeur s'écrit à l'endroit du curseur, ou dans un nouveau cadre si aucun texte n'est en cours de
+modification. À la mise à jour, la macro retrouve la valeur par le texte qu'elle avait écrit. Si ce texte a été retouché, ou si
+deux valeurs égales du même cadre deviennent différentes, elle ne change rien et le signale dans une liste \lib{À corriger à la
+main}. Une figure garde sa place, sa largeur, son plan et son animation.
 
-Sans macro, sur tous les systèmes. Taper des repères dans n'importe quel document Word, l'enregistrer, puis le remplir depuis R :
+Sur Mac, ces logiciels n'autorisent pas une macro à lancer R : employer un modèle à repères.
+
+\section{Modèle à repères}\label{sec:modele}
+
+Sans macro, sur tous les systèmes. Taper des repères dans n'importe quel document Word ou n'importe quelle présentation
+PowerPoint, l'enregistrer, puis le remplir depuis R :
 
 \begin{lstlisting}
 {{animal}} pèse {{poids}}, soit {{couverture}} du besoin couvert.
@@ -146,10 +186,60 @@ Sans macro, sur tous les systèmes. Taper des repères dans n'importe quel docum
 \begin{lstlisting}
 vn_modele_word("modele.docx")                          # un modèle pour commencer
 vn_remplir_word("modele.docx", "Rex", "rex.docx")
+
+vn_modele_powerpoint("modele.pptx")
+vn_remplir_powerpoint("modele.pptx", "Rex", "rex.pptx")
 \end{lstlisting}
 
-Les repères se placent aussi dans un tableau, un en-tête ou un pied de page. Un tableau ou une figure est seul dans son
-paragraphe. Un repère inconnu est laissé et signalé, avec le nom le plus proche.
+Les repères de texte se placent aussi dans un tableau, et dans Word dans un en-tête ou un pied de page. Un tableau ou une figure
+est seul dans son paragraphe (Word) ou dans sa zone de texte (PowerPoint), dont il prend la place. Un repère inconnu est laissé et
+signalé, avec le nom le plus proche.
+
+\section{Comparer des rations par groupes}\label{sec:groupes}
+
+Des rations, d'un ou de plusieurs animaux, se répartissent en groupes : avant et après un changement, croquettes et rations
+ménagères, chiens et chats\ldots{} Chaque valeur a son graphique, avec une boîte à moustaches par groupe.
+
+\begin{enumerate}
+  \item Dans la fenêtre de choix, ouvrir l'onglet \lib{Groupes}.
+  \item Choisir des rations dans la liste (de l'animal, ou de tous les animaux trouvés ; Ctrl pour en prendre plusieurs), puis
+        \lib{Ajouter}. Recommencer avec \lib{Nouveau groupe}. Un nom de groupe se modifie en cliquant dessus. Une ration n'est que
+        dans un groupe : l'ajouter ailleurs la déplace.
+  \item Choisir les valeurs, douze au plus, et la façon d'exprimer les nutriments : pour 1000~kcal de ration, pour 1000~kcal du
+        besoin d'entretien (comme dans l'application), par jour, par kilogramme de poids ou de poids métabolique.
+  \item Copier ou insérer, en graphique ou en tableau (effectif, médiane, quartiles, étendue).
+\end{enumerate}
+
+La comparaison s'enregistre à mesure et se retrouve dans la liste \lib{Comparaison}. Un document l'appelle par son nom et se met à
+jour comme pour une autre figure, sans \cmd{vnanimal} :
+
+\begin{lstlisting}
+\vnfigure{groupes.croquettes-menagere.PROTEINE.densite+CAL.densite}
+\vntableau{groupes.croquettes-menagere.energie}
+\end{lstlisting}
+
+La même chose dans R :
+
+\begin{lstlisting}
+r <- vn_rations()
+c <- vn_comparer(list("Avant" = subset(r, date < as.Date("2025-07-01")),
+                      "Après" = subset(r, date >= as.Date("2025-07-01"))),
+                 nom = "Avant et après")   # facultatif : enregistre la comparaison
+vn_graphique_groupes(c, c("energie", "PROTEINE.densite", "CAL.densite"))
+vn_tableau_groupes(c, "energie")
+vn_donnees_groupes(c, "PROTEINE.densite")   # une ligne par ration
+\end{lstlisting}
+
+\begin{description}[style=nextline]
+  \item[Lecture] La boîte va du premier au troisième quartile, le trait est la médiane, et les moustaches vont jusqu'aux rations
+        situées à moins de 1,5~fois la hauteur de la boîte. Chaque ration a son point. Un groupe de moins de trois rations n'a que
+        ses points : des quartiles n'y auraient pas de sens. Un cercle vide est un minimum, la teneur d'un aliment au moins étant
+        inconnue.
+  \item[Limites] Huit groupes au plus. Les rations d'un troupeau ne sont pas proposées, car elles ne sont pas analysées. Aucun test
+        statistique n'est fait ; dans un test, tenir compte du fait que deux rations d'un même animal ne sont pas indépendantes.
+  \item[Ce qui est gardé] Les noms de la comparaison et des groupes, et les identifiants des rations, dans le dossier de données de R
+        de l'utilisateur. Un document envoyé à un collègue garde ses figures, mais ne s'y met pas à jour.
+\end{description}
 
 \section{Dans R}\label{sec:r}
 
@@ -161,7 +251,7 @@ vn_bilans()                           # énergie de toutes les rations de la bas
 vn_apports("Rex")                     # apports, seuils et statut de chaque nutriment
 vn_valeur("Rex", "poids")             # dans un document R Markdown ou Quarto
 vn_figure("Rex", "poids")             # graphique ggplot2, à modifier librement
-vn_rapport("Rex", "rex.docx")         # compte rendu complet, ou rex.pdf
+vn_rapport("Rex", "rex.docx")         # compte rendu complet, ou .pptx, ou .pdf
 vn_exporter_latex("Rex", "rex")       # dossier LaTeX avec un compte rendu à modifier
 \end{lstlisting}
 
@@ -184,9 +274,12 @@ Les clés sont les mêmes partout. La liste complète pour un animal est donnée
   \item[Nutriments] leur étiquette : \code{PROTEINE}, \code{LIPIDE}, \code{CAL}, \code{PHOS}\ldots{} (\code{vn\_nutriments()}).
         \code{PROTEINE.1000kcal} rapporte l'apport à 1000~kcal, \code{PROTEINE.statut} le compare aux seuils.
   \item[Autre ration] \code{ration1.}, \code{ration2.}\ldots{} devant la clé : \code{ration2.energie}.
-  \item[Graphiques] \code{poids}, \code{couverture}, \code{energie}, \code{origine}, \code{contributions}.
+  \item[Graphiques] \code{poids}, \code{couverture}, \code{energie}, \code{origine}, \code{contributions}, et \code{evolution.} suivi
+        d'une clé : \code{evolution.besoin}. Avec un choix de nutriments : \code{couverture.CAL+PHOS}.
   \item[Tableaux] \code{animal}, \code{energie}, \code{aliments}, \code{apports}, \code{ecarts} (seulement les apports hors des
         seuils), \code{comparaison}, \code{pesees}, \code{consultations}.
+  \item[Comparaison de rations] \code{groupes.}, la clé de la comparaison (\code{vn\_comparaisons()}), puis des valeurs séparées
+        par~\code{+} (section~\ref{sec:groupes}).
 \end{description}
 
 Un apport précédé de~$\ge$ est un minimum : la teneur d'un aliment au moins est inconnue.
@@ -203,14 +296,15 @@ calcul changée dans l'application se change donc aussi dans \code{vetnutriR/R/a
 \begin{itemize}
   \item \textbf{Troupeau} : la fiche, les consultations et les aliments des rations se lisent, mais l'analyse (besoin, apports, seuils)
         reste à faire dans l'application, groupe par groupe.
-  \item \textbf{Module Word} : il n'a pas encore été essayé dans Word. La lecture des fichiers, la recherche et la mise à jour des
-        valeurs ont été vérifiées dans LibreOffice ; l'insertion et les images, non, car LibreOffice ne les permet pas à une macro
-        de Word.
+  \item \textbf{Modules Word et PowerPoint} : ils n'ont pas encore été essayés dans Word ni dans PowerPoint. L'échange avec R et la
+        mise à jour des valeurs ont été vérifiés dans LibreOffice (pour PowerPoint, sur des objets simulés) ; l'insertion, les images
+        et les boutons ne l'ont pas été.
   \item \textbf{Windows et Mac} : les modules n'ont été exécutés que sous Linux.
   \item \textbf{Version de la base} : le paquet lit le schéma~44. Une base plus ancienne s'ouvre d'abord une fois avec
         l'application à jour ; une base plus récente est lue avec un avertissement.
-  \item \textbf{Données personnelles} : les documents et le dossier \code{vetnutri/} contiennent des données de clients. Le module
-        Word garde les siennes dans \code{\%TEMP\%\textbackslash VetNutri} jusqu'à la lecture suivante.
+  \item \textbf{Données personnelles} : les documents et le dossier \code{vetnutri/} contiennent des données de clients. Pendant
+        une action, Word et PowerPoint échangent avec R par un dossier \code{vetnutri-\ldots} de \code{\%TEMP\%}, effacé à la
+        fin, ou lors d'une action suivante si celle-ci est abandonnée.
 \end{itemize}
 
 \end{document}

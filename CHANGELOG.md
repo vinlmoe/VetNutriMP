@@ -10,10 +10,11 @@ valeurs corrigées et points à décider : `docs/VERIFICATION_FONCTIONS_ET_BASE_
 
 ### Ajouté
 
-- **Valeurs et graphiques dans LaTeX, Word et R** : paquet R `vetnutriR`, qui lit la base de l'application de bureau en lecture
-  seule. Un module LaTeX (`\vnvaleur{poids}`, `\vnfigure{poids}`) et un module Word (macros) appellent les valeurs et les
-  graphiques d'une consultation depuis le document ; modèles Word à repères et comptes rendus complets. Le calcul est comparé à
-  celui de l'application. Mode d'emploi : `docs/PAQUET_R_LATEX_WORD.tex`.
+- **Valeurs et graphiques dans LaTeX, Word, PowerPoint et R** : paquet R `vetnutriR`, qui lit la base de l'application de bureau
+  en lecture seule. Une fenêtre fait choisir l'animal, la consultation, puis le graphique, la valeur ou le tableau à placer dans le
+  document. Un module LaTeX (`\vnvaleur{poids}`, `\vnfigure{poids}`) et des macros Word et PowerPoint les insèrent et les mettent à
+  jour ; modèles à repères et comptes rendus complets. Des rations se comparent par groupes, avec des boîtes à moustaches. Le calcul
+  est comparé à celui de l'application. Mode d'emploi : `docs/PAQUET_R_LATEX_WORD.tex`.
 
 ### Modifié
 
