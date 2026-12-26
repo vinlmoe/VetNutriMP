@@ -15,9 +15,9 @@ vn_rapport(
 \arguments{
 \item{dossier}{Dossier de \code{\link[=vn_dossier]{vn_dossier()}}, ou nom de l'animal.}
 
-\item{fichier}{Fichier à écrire, en \code{.docx} ou \code{.pdf}.}
+\item{fichier}{Fichier à écrire, en \code{.docx}, \code{.pptx} ou \code{.pdf}.}
 
-\item{modele}{Modèle Word à repères (voir \code{\link[=vn_remplir_word]{vn_remplir_word()}}).}
+\item{modele}{Modèle Word ou PowerPoint à repères (voir \code{\link[=vn_remplir_word]{vn_remplir_word()}}, \code{\link[=vn_remplir_powerpoint]{vn_remplir_powerpoint()}}).}
 
 \item{expression}{Unité des apports dans les tableaux (voir \code{\link[=vn_apports]{vn_apports()}}).}
 
@@ -33,6 +33,7 @@ de chaque ration, figures. Le format suit l'extension du fichier.
 \details{
 \itemize{
 \item \code{.docx} : document Word, à partir du modèle du paquet ou du vôtre (\code{modele}) ;
+\item \code{.pptx} : présentation PowerPoint, à partir du modèle du paquet ou du vôtre ;
 \item \code{.pdf} : document LaTeX compilé. LaTeX doit être installé (\code{tinytex::install_tinytex()} suffit).
 Pour garder et modifier la source, voir \code{\link[=vn_exporter_latex]{vn_exporter_latex()}}.
 }

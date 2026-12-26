@@ -5,7 +5,7 @@
 \title{Tableau prêt à placer dans un document}
 \usage{
 vn_tableau(
-  dossier,
+  dossier = NULL,
   nom,
   expression = c("jour", "kg", "kg_metabolique", "1000kcal"),
   tous = FALSE,
@@ -38,6 +38,7 @@ met en forme seul dans un document knitr ; \verb{$donnees} en donne le \code{dat
    \code{comparaison} \tab apports des rations de la consultation côte à côte \cr
    \code{pesees} \tab pesées et variation de poids par semaine \cr
    \code{consultations} \tab historique des consultations \cr
+   \verb{groupes.…} \tab rations réparties en groupes (voir \code{\link[=vn_comparer]{vn_comparer()}}) \cr
 }
 }
 \examples{

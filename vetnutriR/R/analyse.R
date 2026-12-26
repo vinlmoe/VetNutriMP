@@ -368,13 +368,13 @@ vn_apports <- function(animal = NULL, expression = c("jour", "kg", "kg_metaboliq
   d
 }
 
-# Apports et seuils rapportés au poids ou au besoin d'entretien ; rapports et énergie inchangés.
+# Apports et seuils rapportés au poids, au besoin d'entretien ou à l'énergie de la ration (« densite ») ; rapports et énergie inchangés.
 exprimer <- function(analyse, expression) {
   t <- analyse$nutriments
   if (expression == "jour") return(t)
   b <- analyse$bilan
-  par <- switch(expression, kg = b$poids, kg_metabolique = b$poids_metabolique, `1000kcal` = b$besoin_entretien / 1000)
-  suffixe <- switch(expression, kg = "/kg", kg_metabolique = "/kg de poids m\u00e9tabolique", `1000kcal` = "/1000 kcal")
+  par <- switch(expression, kg = b$poids, kg_metabolique = b$poids_metabolique, `1000kcal` = b$besoin_entretien / 1000, densite = b$apport / 1000)
+  suffixe <- switch(expression, kg = "/kg", kg_metabolique = "/kg de poids m\u00e9tabolique", `1000kcal` = "/1000 kcal", densite = "/1000 kcal de ration")
   i <- !t$rapport & t$etiquette != "ENERGIE"
   colonnes <- c("valeur", "min", "optimin", "optimax", "max", "maladie_min", "maladie_max")
   t[i, colonnes] <- t[i, colonnes] / par

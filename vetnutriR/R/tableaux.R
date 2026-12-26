@@ -14,6 +14,7 @@ TABLEAUX <- c("animal", "energie", "aliments", "apports", "ecarts", "comparaison
 #' | `comparaison` | apports des rations de la consultation côte à côte |
 #' | `pesees` | pesées et variation de poids par semaine |
 #' | `consultations` | historique des consultations |
+#' | `groupes.…` | rations réparties en groupes (voir [vn_comparer()]) |
 #'
 #' @inheritParams vn_valeurs
 #' @param nom Nom du tableau ; `"ration2.apports"` pour une autre ration que la principale.
@@ -26,7 +27,8 @@ TABLEAUX <- c("animal", "energie", "aliments", "apports", "ecarts", "comparaison
 #' vn_tableau("Rex", "energie")
 #' vn_tableau("Mina", "ecarts", expression = "1000kcal")
 #' @export
-vn_tableau <- function(dossier, nom, expression = c("jour", "kg", "kg_metabolique", "1000kcal"), tous = FALSE, ...) {
+vn_tableau <- function(dossier = NULL, nom, expression = c("jour", "kg", "kg_metabolique", "1000kcal"), tous = FALSE, ...) {
+  if (est_groupes(nom)) return(appel_groupes(nom, base_du(dossier, ...), vn_tableau_groupes))
   d <- en_dossier(dossier, ...)
   expression <- match.arg(expression)
   n <- decomposer(nom, TABLEAUX, "Tableau")
@@ -172,13 +174,22 @@ tableau_consultations <- function(d) {
                   c("Date", "Objet", "Poids (kg)", "NEC (/9)"), c("l", "l", "r", "r"), "Consultations")
 }
 
+rle_rang <- function(x) cumsum(c(TRUE, x[-1] != x[-length(x)]))
+
 #' @export
 print.vn_tableau <- function(x, ...) {
   cat(x$titre, "\n\n", sep = "")
   t <- as.matrix(x$donnees)
   if (!is.null(x$entetes)) t <- rbind(x$entetes, t)
   for (j in seq_len(ncol(t))) t[, j] <- formatC(t[, j], width = max(nchar(t[, j])) * if (x$alignement[j] == "l") -1 else 1)
-  cat(apply(t, 1, function(l) sub(" +$", "", paste(l, collapse = "  "))), sep = "\n")
+  lignes <- apply(t, 1, function(l) sub(" +$", "", paste(l, collapse = "  ")))
+  if (!is.null(x$groupes)) {
+    # Un intertitre avant chaque groupe de lignes
+    debut <- which(!duplicated(rle_rang(x$groupes)))
+    k <- debut + length(lignes) - length(x$groupes)
+    lignes[k] <- paste0("\n", x$groupes[debut], "\n", lignes[k])
+  }
+  cat(lignes, sep = "\n")
   if (length(x$note)) cat("\n", paste(x$note, collapse = "\n"), "\n", sep = "")
   invisible(x)
 }

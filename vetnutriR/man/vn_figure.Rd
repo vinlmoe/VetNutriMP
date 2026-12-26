@@ -10,7 +10,7 @@
 \alias{vn_graphique_contributions}
 \title{Figures}
 \usage{
-vn_figure(dossier, nom, ...)
+vn_figure(dossier = NULL, nom, ...)
 
 vn_graphique_poids(dossier, ...)
 
@@ -49,7 +49,9 @@ Un objet \code{ggplot}, ou \code{NULL} si les données manquent (aucune pesée, 
 \item \code{origine} : origine de l'énergie de chaque ration (protéines, lipides, glucides) ;
 \item \code{contributions} : part de chaque aliment dans les principaux apports ;
 \item \code{evolution.} suivi d'une clé de \code{\link[=vn_valeurs]{vn_valeurs()}} : cette valeur à chaque consultation
-(\code{evolution.besoin}, \code{evolution.PROTEINE.1000kcal}).
+(\code{evolution.besoin}, \code{evolution.PROTEINE.1000kcal}) ;
+\item \code{groupes.} suivi d'une comparaison enregistrée et de valeurs : boîtes à moustaches de rations réparties
+en groupes (voir \code{\link[=vn_comparer]{vn_comparer()}}).
 }
 
 \code{couverture} et \code{contributions} acceptent un choix de nutriments, \code{couverture.CAL+PHOS}.

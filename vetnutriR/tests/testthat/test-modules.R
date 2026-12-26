@@ -1,4 +1,4 @@
-# Modules LaTeX et Word : ce qu'ils demandent, ce que R leur répond.
+# Modules LaTeX, Word et PowerPoint : ce qu'ils demandent, ce que R leur répond.
 
 document <- function(...) {
   dossier <- tempfile("module-")
@@ -7,21 +7,6 @@ document <- function(...) {
   writeLines(c("\\documentclass{article}", "\\usepackage[T1]{fontenc}", "\\usepackage[utf8]{inputenc}", "\\usepackage{vetnutri}", "\\begin{document}", ..., "\\end{document}"), fichier, useBytes = TRUE)
   fichier
 }
-lire <- function(...) readLines(file.path(...), encoding = "UTF-8", warn = FALSE)
-lire_utf16 <- function(fichier) {
-  o <- readBin(fichier, "raw", file.size(fichier))
-  expect_identical(o[1:2], as.raw(c(0xff, 0xfe)))
-  strsplit(iconv(list(o[-(1:2)]), "UTF-16LE", "UTF-8"), "\r\n", fixed = TRUE)[[1]]
-}
-demande_word <- function(...) {
-  dossier <- tempfile("word-")
-  dir.create(dossier)
-  texte <- paste0("module=word\r\n", paste0(c(...), collapse = "\r\n"), "\r\n")
-  # Comme le module : UTF-16 avec repère
-  writeBin(c(as.raw(c(0xff, 0xfe)), iconv(texte, "UTF-8", "UTF-16LE", toRaw = TRUE)[[1]]), file.path(dossier, "demande.txt"))
-  dossier
-}
-
 test_that("vn_actualiser lit les animaux du document, sans les commentaires", {
   f <- document("\\vnbase{exemple}", "\\vnanimal[16/06/2025]{Rex} \\vnvaleur{poids}", "% \\vnanimal{Inconnu}", "\\vnanimal{Mina}\\vnfigure[width=5cm]{evolution.poids}", "100\\% \\vnanimal {Pixel}")
   d <- vn_actualiser(f)
@@ -88,19 +73,12 @@ test_that("un document compilé avec -shell-escape lit la base tout seul", {
   expect_true(file.exists(file.path("vetnutri", "mina-2025-05-06", "figures", "evolution.besoin.pdf")))
 })
 
-# Lignes de la réponse, par sorte
-reponse_word <- function(dossier) {
-  r <- lire_utf16(file.path(dossier, "reponse.txt"))
-  l <- strsplit(r[-1], "\t", fixed = TRUE)
-  list(etat = r[1], lignes = split(l, vapply(l, `[`, "", 1)))
-}
-
 test_that("Actualiser rend à Word ce que le document contient, et rien d'autre", {
-  d <- demande_word("action=actualiser", "base=exemple", "dossier=aaaa\tex-rex\tex-rex-c2\tRex", "dossier=bbbb\tex-mina\t\tMina", "dossier=cccc\tparti\t\tDisparu",
+  d <- demande_office("word", "action=actualiser", "base=exemple", "dossier=aaaa\tex-rex\tex-rex-c2\tRex", "dossier=bbbb\tex-mina\t\tMina", "dossier=cccc\tparti\t\tDisparu",
                     "element=aaaa\tvaleur\tpoids", "element=aaaa\tvaleur\tpoids", "element=aaaa\tfigure\tcouverture.CAL+PHOS", "element=bbbb\tvaleur\tpoids",
                     "element=bbbb\tvaleur\tration2.energie", "element=bbbb\tfigure\tzzz", "element=cccc\tvaleur\tpoids", "element=dddd\tvaleur\tpoids")
   expect_true(vn_demande(file.path(d, "demande.txt")))
-  r <- reponse_word(d)
+  r <- reponse_office(d)
   expect_equal(r$etat, "OK")
   expect_equal(vapply(r$lignes$dossier, `[`, "", 5), c("Rex, 16/06/2025", "Mina, derni\u00e8re consultation, 06/05/2025"))
   expect_equal(lapply(r$lignes$valeur, `[`, c(2, 3, 5)), list(c("aaaa", "poids", "35,4\u00a0kg"), c("bbbb", "poids", "4,3\u00a0kg"), c("bbbb", "ration2.energie", "\u2014")))
@@ -119,22 +97,22 @@ test_that("Insérer rend à Word le choix fait dans la fenêtre", {
     recu <<- list(mode, animal, consultation)
     list(genre = "figure", nom = "evolution.poids", description = "Poids, Rex", largeur = 12.5, animal_id = "ex-rex", consultation_id = "")
   })
-  d <- demande_word("action=choisir", "base=exemple", "courant=aaaa", "dossier=aaaa\tex-mina\t\tMina")
+  d <- demande_office("word", "action=choisir", "base=exemple", "courant=aaaa", "dossier=aaaa\tex-mina\t\tMina")
   expect_true(vn_demande(file.path(d, "demande.txt")))
   expect_equal(recu, list("word", "ex-mina", ""))
-  r <- reponse_word(d)
+  r <- reponse_office(d)
   code <- r$lignes$courant[[1]][2]
   expect_match(code, "^[a-z0-9]{4}$")
   expect_equal(r$lignes$dossier[[1]], c("dossier", code, "ex-rex", "", "Rex, derni\u00e8re consultation, 22/09/2025"))
   expect_equal(r$lignes$figure[[1]][c(2, 3, 6)], c(code, "evolution.poids", "12.5"))
   expect_true(file.exists(file.path(d, r$lignes$figure[[1]][5])))
   # Animal et consultation déjà dans le document : même code
-  d <- demande_word("action=choisir", "base=exemple", "dossier=aaaa\tex-rex\t\tRex")
+  d <- demande_office("word", "action=choisir", "base=exemple", "dossier=aaaa\tex-rex\t\tRex")
   vn_demande(file.path(d, "demande.txt"))
-  expect_equal(reponse_word(d)$lignes$courant[[1]][2], "aaaa")
+  expect_equal(reponse_office(d)$lignes$courant[[1]][2], "aaaa")
   local_mocked_bindings(fenetre = function(...) NULL)
   vn_demande(file.path(d, "demande.txt"))
-  expect_equal(reponse_word(d)$etat, "ANNULE")
+  expect_equal(reponse_office(d)$etat, "ANNULE")
 })
 
 test_that("Changer d'animal remplace celui choisi et relit tout le document", {
@@ -143,16 +121,16 @@ test_that("Changer d'animal remplace celui choisi et relit tout le document", {
     proposes <<- documents
     list(animal_id = "ex-mina", consultation_id = "", remplace = "bbbb")
   })
-  d <- demande_word("action=animal", "base=exemple", "courant=bbbb", "dossier=aaaa\tex-pixel\t\tPixel", "dossier=bbbb\tex-rex\t\tRex", "element=aaaa\tvaleur\tespece", "element=bbbb\tvaleur\tpoids")
+  d <- demande_office("word", "action=animal", "base=exemple", "courant=bbbb", "dossier=aaaa\tex-pixel\t\tPixel", "dossier=bbbb\tex-rex\t\tRex", "element=aaaa\tvaleur\tespece", "element=bbbb\tvaleur\tpoids")
   expect_true(vn_demande(file.path(d, "demande.txt")))
   expect_equal(proposes, c(Rex = "bbbb", Pixel = "aaaa"))
-  r <- reponse_word(d)
+  r <- reponse_office(d)
   expect_equal(r$lignes$dossier[[2]][2:4], c("bbbb", "ex-mina", ""))
   expect_equal(r$lignes$valeur[[2]][5], "4,3\u00a0kg")
 })
 
 test_that("une erreur arrive jusqu'à Word, et les échanges abandonnés sont retirés", {
-  d <- demande_word("action=zzz", "base=exemple")
+  d <- demande_office("word", "action=zzz", "base=exemple")
   expect_false(vn_demande(file.path(d, "demande.txt")))
   expect_equal(lire_utf16(file.path(d, "reponse.txt"))[1], "ERREUR")
   racine <- tempfile("temp-")
@@ -176,4 +154,41 @@ test_that("le module Word s'écrit dans l'alphabet que lit l'éditeur de macros"
   expect_false(grepl("@RSCRIPT@", t, fixed = TRUE))
   # VBA refuse une ligne de plus de 1023 caractères
   expect_lt(max(nchar(strsplit(t, "\r\n", fixed = TRUE)[[1]])), 1023)
+})
+
+test_that("le module PowerPoint s'écrit avec la partie commune, et la même demande lui répond", {
+  d <- tempfile("bas-")
+  f <- suppressMessages(vn_installer_powerpoint(d))
+  t <- iconv(rawToChar(readBin(f, "raw", file.size(f))), "CP1252", "UTF-8")
+  lignes <- strsplit(t, "\r\n", fixed = TRUE)[[1]]
+  expect_lt(max(nchar(lignes)), 1023)
+  expect_match(t, "module=powerpoint", fixed = TRUE)
+  expect_no_match(t, "@[A-Z]+@")
+  # Une procédure n'est écrite qu'une fois, dans les deux modules
+  w <- suppressMessages(vn_installer_word(d))
+  for (x in list(lignes, strsplit(iconv(rawToChar(readBin(w, "raw", file.size(w))), "CP1252", "UTF-8"), "\r\n", fixed = TRUE)[[1]])) {
+    noms <- sub("^(Private|Public) (Sub|Function) ([A-Za-z_]+).*", "\\3", grep("^(Private|Public) (Sub|Function) ", x, value = TRUE))
+    expect_equal(anyDuplicated(noms), 0)
+    expect_true(all(c("VetNutri_Inserer", "VetNutri_Actualiser", "VetNutri_ChangerAnimal") %in% noms))
+  }
+  recu <- NULL
+  local_mocked_bindings(fenetre = function(mode, ...) {
+    recu <<- mode
+    list(genre = "valeur", nom = "poids", description = "Poids", texte = "35,4\u00a0kg", animal_id = "ex-rex", consultation_id = "ex-rex-c2")
+  })
+  e <- demande_office("powerpoint", "action=choisir", "base=exemple")
+  expect_true(vn_demande(file.path(e, "demande.txt")))
+  expect_equal(recu, "powerpoint")
+  expect_equal(reponse_office(e)$lignes$valeur[[1]][3:5], c("poids", "Poids", "35,4\u00a0kg"))
+})
+
+test_that("Insérer une comparaison ne retient aucun animal", {
+  local_mocked_bindings(fenetre = function(...) list(genre = "figure", groupes = TRUE, nom = "groupes.essai.energie", description = "Essai : \u00e9nergie", largeur = 14))
+  suppressMessages(vn_comparer(list(A = "Rex", B = "Mina"), nom = "essai", base = vn_exemple()))
+  d <- demande_office("word", "action=choisir", "base=exemple", "courant=aaaa", "dossier=aaaa\tex-mina\t\tMina")
+  expect_true(vn_demande(file.path(d, "demande.txt")))
+  r <- reponse_office(d)
+  expect_equal(r$lignes$figure[[1]][c(2, 3, 4, 6)], c("groupes", "groupes.essai.energie", "Essai : \u00e9nergie", "14"))
+  expect_null(r$lignes$dossier)
+  expect_null(r$lignes$courant)
 })

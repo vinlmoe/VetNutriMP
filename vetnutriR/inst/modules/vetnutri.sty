@@ -19,13 +19,13 @@
 \newcommand*{\vn@rscript}{Rscript}
 \InputIfFileExists{vetnutri.cfg}{}{}
 \newwrite\vn@demande
-% \vn@demander{animal}{date}{figure} : question posée à R, figure vide pour les valeurs
+% \vn@demander{animal}{date}{figure=nom} : question posée à R, troisième partie vide pour les valeurs
 \newcommand*{\vn@demander}[3]{%
   \immediate\openout\vn@demande=vetnutri-demande.txt\relax
   \immediate\write\vn@demande{module=latex}%
   \immediate\write\vn@demande{animal=#1}%
   \immediate\write\vn@demande{consultation=#2}%
-  \immediate\write\vn@demande{figure=#3}%
+  \immediate\write\vn@demande{#3}%
   \immediate\write\vn@demande{base=\vn@base}%
   \immediate\closeout\vn@demande
   \ShellEscape{\vn@rscript\space -e "vetnutriR::vn_demande()"}%
@@ -83,17 +83,35 @@
     \expandafter\ifx\csname vn@t@\vn@dossier @#1\endcsname\@empty #3\else #2\fi
   \else #3\fi}
 
-% \vntableau{apports}, \vntableau{ration2.aliments}
+% Dossier d'une figure ou d'un tableau, dans \vn@ou : celui de l'animal en cours. Une comparaison de rations par groupes,
+% « groupes.<comparaison>.<valeurs> », ne parle d'aucun animal : R l'écrit directement dans vetnutri/.
+\def\vn@debut#1.#2\@nil{#1}
+\edef\vn@groupes{\detokenize{groupes}}
+\newcommand*{\vn@ou}{}
+% \vn@situer{figure ou tableau}{nom}{fichier}
+\newcommand*{\vn@situer}[3]{%
+  \let\vn@ou\vn@dossier
+  \edef\vn@type{\expandafter\vn@debut\detokenize{#2}.\@nil}%
+  \ifx\vn@type\vn@groupes
+    \IfFileExists{\vn@dossier #3}{}{%
+      \def\vn@ou{vetnutri/}%
+      \ifnum\ShellEscapeStatus=1 \vn@demander{}{}{#1=\detokenize{#2}}\fi}%
+  \fi}
+
+% \vntableau{apports}, \vntableau{ration2.aliments}, \vntableau{groupes.croquettes.PROTEINE.densite+energie}
 \newcommand*{\vntableau}[1]{%
-  \IfFileExists{\vn@dossier tableaux/#1.tex}{\input{\vn@dossier tableaux/#1.tex}}{%
+  \vn@situer{tableau}{#1}{tableaux/#1.tex}%
+  \IfFileExists{\vn@ou tableaux/#1.tex}{\input{\vn@ou tableaux/#1.tex}}{%
     \textbf{??}\PackageWarning{vetnutri}{Pas de tableau « #1 » dans \vn@dossier}}}
 
 % \vnfigure[width=10cm]{poids}, \vnfigure{ration2.couverture} ; largeur du texte par défaut
 % \vnfigure{couverture.CAL+PHOS}, \vnfigure{evolution.besoin} : figures avec un choix, faites par R à la première demande
+% \vnfigure{groupes.croquettes.PROTEINE.densite+energie} : boîtes à moustaches d'une comparaison (vn_comparer())
 \newcommand*{\vnfigure}[2][width=\linewidth]{%
-  \IfFileExists{\vn@dossier figures/#2.pdf}{}{%
-    \ifnum\ShellEscapeStatus=1 \ifx\vn@animal\@empty\else \vn@demander{\vn@animal}{\vn@date}{\detokenize{#2}}\fi\fi}%
-  \IfFileExists{\vn@dossier figures/#2.pdf}{\includegraphics[#1]{\vn@dossier figures/#2.pdf}}{%
+  \vn@situer{figure}{#2}{figures/#2.pdf}%
+  \IfFileExists{\vn@ou figures/#2.pdf}{}{%
+    \ifnum\ShellEscapeStatus=1 \ifx\vn@animal\@empty\else \vn@demander{\vn@animal}{\vn@date}{figure=\detokenize{#2}}\fi\fi}%
+  \IfFileExists{\vn@ou figures/#2.pdf}{\includegraphics[#1]{\vn@ou figures/#2.pdf}}{%
     \textbf{??}\PackageWarning{vetnutri}{Pas de figure « #2 » dans \vn@dossier}}}
 
 % Caractère hors de l'alphabet latin (émoji…) : écrit par LuaLaTeX et XeLaTeX, « ? » avec pdfLaTeX

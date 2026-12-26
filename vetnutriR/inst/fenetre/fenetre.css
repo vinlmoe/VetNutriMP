@@ -22,6 +22,28 @@ main > .tabbable { display: flex; flex-direction: column; flex: 1; min-height: 0
 .tab-content > .active { display: flex; flex-direction: column; height: 100%; }
 .tab-pane .form-group:has(select[size]) { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .reglages { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: flex-start; flex: none; }
+.repartition { display: grid; grid-template: 100% / 1fr 1fr; gap: 16px; height: 212px; flex: none; margin: 4px 0 12px; }
+.repartition .reglages { flex-wrap: nowrap; gap: 8px; }
+.repartition .reglages .form-group { flex: 1; margin-bottom: 8px; }
+.repartition .reglages .form-group:first-child { flex: 1.4; }
+.sans-consultation aside .form-group:has(#consultation) { display: none; }
+.rations { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.ajout { display: flex; gap: 8px; align-items: center; }
+.ajout { padding-top: 8px; }
+.ajout .form-group, .ajout .note { margin: 0; white-space: nowrap; }
+.ajout .form-group { flex: 1; }
+.groupes { overflow: auto; border: 1px solid #dcdfe4; border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.groupe { margin-bottom: 8px; }
+.entete, .ration { display: flex; align-items: center; gap: 6px; }
+.entete .note { margin: 0; }
+.pastille { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.nom-groupe { flex: 1; min-width: 0; font-weight: 600; border: 1px solid transparent; border-radius: 4px; padding: 1px 4px; background: none; }
+.nom-groupe:hover, .nom-groupe:focus { border-color: #c4c9d1; background: #fff; }
+.ration { padding-left: 23px; font-size: 13px; }
+.ration span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.retirer { border: 0; background: none; color: #5f6670; font-size: 16px; line-height: 1; padding: 3px 7px; border-radius: 4px; }
+.retirer:hover, .retirer:focus-visible { background: #e8eaee; color: #191919; }
+#oublier { margin-top: 23px; padding-left: 0; }
 .apercu { flex: 1; min-height: 0; overflow: auto; border: 1px solid #dcdfe4; border-radius: 8px; padding: 12px; margin-bottom: 14px; }
 .apercu img { display: block; margin: 0 auto; max-width: 100%; }
 .apercu .recalculating { opacity: .4; }

@@ -182,9 +182,9 @@ preparer_latex <- function(d, sortie, expression) {
 }
 
 # Figures à la demande : celles qui portent un choix, ou que le dossier n'a pas pu remplir (elles le disent).
-figures_latex <- function(d, sortie, noms) {
+figures_latex <- function(d, sortie, noms, base = NULL) {
   for (n in noms) {
-    g <- vn_figure(d, n)
+    g <- vn_figure(d, n, base = base)
     ecrire_figure(if (is.null(g)) figure_vide() else g, file.path(sortie, "figures", paste0(n, ".pdf")))
   }
 }

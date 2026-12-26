@@ -1,5 +1,5 @@
 # Fenêtre de choix (paquet shiny) : l'animal, la consultation, puis un graphique, une valeur ou un tableau avec son
-# aperçu. Ouverte par le module Word, par RStudio ou par vn_choisir(). Rien n'y est modifié dans la base.
+# aperçu. Ouverte par les modules Word et PowerPoint, par RStudio ou par vn_choisir(). Rien n'y est modifié dans la base.
 
 TYPES_FIGURES <- c("Suivi du poids" = "poids", "\u00c9volution d'une valeur" = "evolution", "Apports face aux seuils" = "couverture",
                    "\u00c9nergie des rations" = "energie", "Origine de l'\u00e9nergie" = "origine", "Part de chaque aliment" = "contributions")
@@ -9,13 +9,14 @@ TYPES_TABLEAUX <- c("Aliments de la ration" = "aliments", "Apports et seuils" = 
 #' Fenêtre de choix
 #'
 #' Ouvre une fenêtre pour chercher un animal, choisir une consultation, puis un graphique, une valeur ou
-#' un tableau, avec son aperçu. « Copier » donne au choix la commande LaTeX, l'image ou le texte à coller
-#' dans Word, le repère d'un modèle Word, ou l'appel R. La fenêtre reste ouverte à côté du document.
+#' un tableau, avec son aperçu, ou répartir des rations en groupes pour les comparer (onglet « Groupes », voir
+#' [vn_comparer()]). « Copier » donne au choix la commande LaTeX, l'image ou le texte à coller
+#' dans Word ou PowerPoint, le repère d'un modèle, ou l'appel R. La fenêtre reste ouverte à côté du document.
 #'
 #' Dans RStudio, le menu *Addins*, « Insérer un graphique ou une valeur VetNutri » (`vn_inserer()`), ouvre
 #' la même fenêtre et écrit directement à l'endroit du curseur, selon le document : LaTeX, Sweave,
-#' R Markdown, Quarto ou script R. Dans Word, c'est la macro `VetNutri_Inserer` (voir
-#' [vn_installer_word()]).
+#' R Markdown, Quarto ou script R. Dans Word et PowerPoint, c'est la macro `VetNutri_Inserer` (voir
+#' [vn_installer_word()] et [vn_installer_powerpoint()]).
 #'
 #' La fenêtre demande le paquet `shiny`. Elle s'affiche dans Edge ou Chrome sans barre de navigation, à
 #' défaut dans le navigateur, et n'est visible que de cet ordinateur. `options(vetnutriR.fenetre = )`
@@ -42,7 +43,7 @@ vn_inserer <- function() {
   exiger("shiny", "rstudioapi")
   document <- rstudioapi::getActiveDocumentContext()
   format <- format_document(document$path, document$contents)
-  r <- fenetre("editeur", base = la_base(), ouvrir = shiny::dialogViewer("VetNutri", width = 1040, height = 760))
+  r <- fenetre("editeur", base = la_base(), ouvrir = shiny::dialogViewer("VetNutri", width = 1060, height = 840))
   if (is.null(r)) return(invisible(NULL))
   if (format == "latex" && !any(grepl("\\{vetnutri\\}", document$contents))) message("Dans le pr\u00e9ambule du document : \\usepackage{vetnutri}")
   # Le texte qui précède le curseur dit de quel animal on parle déjà
@@ -64,6 +65,7 @@ format_document <- function(chemin, contenu) {
 code_document <- function(choix, format, avant = NULL) {
   if (format == "latex") {
     animal <- code_animal(choix)
+    if (isTRUE(choix$groupes)) return(code_latex(choix))
     deja <- unlist(regmatches(avant, gregexpr("\\\\vnanimal\\s*(\\[[^]]*\\])?\\s*\\{[^}]*\\}", avant)))
     appel <- code_latex(choix)
     return(if (length(deja) && identical(deja[length(deja)], animal)) appel else paste0(animal, if (choix$genre == "valeur") " " else "\n", appel))
@@ -84,6 +86,10 @@ code_latex <- function(choix) {
          figure = paste0("\\vnfigure[width=", format(choix$largeur), "cm]{", choix$nom, "}"))
 }
 code_r <- function(choix) {
+  if (isTRUE(choix$groupes)) {
+    parts <- regmatches(choix$nom, regexec("^groupes\\.([^.]+)\\.(.+)$", choix$nom))[[1]]
+    return(paste0("vetnutriR::", c(tableau = "vn_tableau_groupes", figure = "vn_graphique_groupes")[[choix$genre]], "(", deparse(parts[2]), ", ", deparse(parts[3]), ")"))
+  }
   paste0("vetnutriR::", c(valeur = "vn_valeur", tableau = "vn_tableau", figure = "vn_figure")[[choix$genre]], "(", deparse(enc2utf8(choix$animal)), ", ", deparse(choix$nom),
          if (nzchar(choix$consultation)) paste0(", consultation = ", deparse(choix$consultation)), ")")
 }
@@ -111,8 +117,8 @@ designer_consultation <- function(consultations, id) {
   if (is.na(date) || sum(consultations$date == date, na.rm = TRUE) > 1) id else format(date)
 }
 
-# Ouvre la fenêtre et attend. Modes : « libre » (copier), « editeur » et « word » (un choix, puis la fenêtre se ferme),
-# « animal » (changer l'animal d'un document Word ; `documents` : ceux qu'il contient déjà). `ouverte` est appelée quand
+# Ouvre la fenêtre et attend. Modes : « libre » (copier), « editeur », « word » et « powerpoint » (un choix, puis la fenêtre se ferme),
+# « animal » (changer l'animal d'un document ; `documents` : ceux qu'il contient déjà). `ouverte` est appelée quand
 # la page est affichée.
 fenetre <- function(mode, animal = NULL, consultation = NULL, base, documents = NULL, ouvrir = getOption("vetnutriR.fenetre", ouvrir_fenetre), ouverte = NULL) {
   exiger("shiny")
@@ -134,9 +140,12 @@ mot_au_hasard <- function(longueur) {
   paste(sample(c(letters, 0:9), longueur, replace = TRUE), collapse = "")
 }
 
+# Largeur du texte d'une page A4, ou d'une diapositive 16:9 (cm).
+largeur_max <- function(mode) if (mode == "powerpoint") 33 else 17
+
 # Fenêtre sans barre de navigation (Edge ou Chrome), à défaut le navigateur habituel.
 ouvrir_fenetre <- function(url) {
-  options <- c(paste0("--app=", url), "--window-size=1060,780")
+  options <- c(paste0("--app=", url), "--window-size=1080,880")
   if (.Platform$OS.type == "windows") {
     dossiers <- Sys.getenv(c("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"))
     programmes <- c(file.path(dossiers, "Microsoft/Edge/Application/msedge.exe"), file.path(dossiers, "Google/Chrome/Application/chrome.exe"))
@@ -168,8 +177,9 @@ page_choix <- function(mode, base, documents) {
   t <- shiny::tags
   liste <- function(id, titre, n) shiny::selectInput(id, titre, NULL, selectize = FALSE, size = n, width = "100%")
   ressource <- function(f) shiny::HTML(paste(readLines(system.file("fenetre", f, package = "vetnutriR", mustWork = TRUE), encoding = "UTF-8", warn = FALSE), collapse = "\n"))
+  largeur <- function(id, w) shiny::sliderInput(id, if (mode == "powerpoint") "Largeur sur la page" else "Largeur", 6, largeur_max(mode), if (mode == "powerpoint") 22 else 14, 0.5, post = "\u00a0cm", ticks = FALSE, width = w)
   choix <- mode != "animal"
-  principal <- switch(mode, word = , editeur = "Ins\u00e9rer", animal = "Remplacer", NULL)
+  principal <- switch(mode, word = , powerpoint = , editeur = "Ins\u00e9rer", animal = "Remplacer", NULL)
   colonne <- t$aside(
     if (length(documents) > 1) shiny::selectInput("remplace", "Dans ce document, remplacer", documents, selectize = FALSE, width = "100%"),
     shiny::textInput("cherche", "Animal", placeholder = "Nom, dossier, race ou propri\u00e9taire", width = "100%"),
@@ -184,7 +194,7 @@ page_choix <- function(mode, base, documents) {
                               shiny::selectizeInput("nutriments", "Nutriments", NULL, multiple = TRUE, width = "300px", options = list(placeholder = "Les principaux", plugins = list("remove_button")))),
       shiny::conditionalPanel("output.plusieurs && (input.figure == 'couverture' || input.figure == 'contributions')",
                               shiny::selectInput("ration_figure", "Ration", NULL, selectize = FALSE, width = "200px")),
-      shiny::sliderInput("largeur", "Largeur dans le document", 6, 17, 14, 0.5, post = "\u00a0cm", ticks = FALSE, width = "190px")
+      largeur("largeur", "190px")
     ),
     t$div(class = "apercu", shiny::imageOutput("apercu", width = "100%", height = "auto"))
   )
@@ -202,8 +212,36 @@ page_choix <- function(mode, base, documents) {
     ),
     t$div(class = "apercu", shiny::uiOutput("apercu_tableau"))
   )
-  # Un tableau inséré dans Word par une macro ne se mettrait pas à jour : il se colle, ou se place par un repère
-  onglets <- c(list(figure, valeur), if (mode != "word") list(tableau))
+  # Un tableau inséré par une macro ne se mettrait pas à jour : il se colle, ou se place par un repère
+  office <- mode %in% c("word", "powerpoint")
+  groupes <- shiny::tabPanel("Groupes", value = "groupes",
+    t$div(class = "reglages",
+      shiny::selectInput("comparaison", "Comparaison", c("Nouvelle comparaison" = ""), selectize = FALSE, width = "185px"),
+      shiny::textInput("titre_groupes", "Titre", placeholder = "Comparaison de rations", width = "200px"),
+      largeur("largeur_groupes", "150px"),
+      shiny::conditionalPanel("input.comparaison", t$button(id = "oublier", type = "button", class = "btn btn-link", "Supprimer"))
+    ),
+    t$div(class = "repartition",
+      t$div(class = "rations",
+        t$div(class = "reglages",
+          shiny::selectInput("portee", NULL, c("Rations de l'animal" = "animal", "Rations des animaux trouv\u00e9s" = "trouves"), selectize = FALSE, width = "100%"),
+          shiny::textInput("cherche_ration", NULL, placeholder = "Ration ou aliment", width = "100%")),
+        shiny::selectInput("rations", NULL, NULL, selectize = FALSE, multiple = TRUE, size = 5, width = "100%"),
+        t$div(class = "ajout", shiny::selectInput("groupe", NULL, NULL, selectize = FALSE, width = "100%"),
+              shiny::actionButton("ajouter", "Ajouter"), t$span(class = "note", shiny::textOutput("compte_rations", inline = TRUE)))
+      ),
+      shiny::uiOutput("groupes", class = "groupes")
+    ),
+    t$div(class = "reglages",
+      shiny::selectizeInput("valeurs_groupes", "Valeurs", NULL, multiple = TRUE, width = "310px", options = list(maxItems = VALEURS_MAX, plugins = list("remove_button"))),
+      shiny::selectInput("expression", "Nutriments exprim\u00e9s", EXPRESSIONS_GROUPES, selectize = FALSE, width = "205px"),
+      if (!office) shiny::selectInput("presentation", "Pr\u00e9sentation", c("Graphique" = "figure", "Tableau" = "tableau"), selectize = FALSE, width = "115px")
+    ),
+    t$div(class = "apercu", shiny::uiOutput("apercu_groupes_vide"),
+          shiny::conditionalPanel("output.groupes_remplis && input.presentation != 'tableau'", shiny::imageOutput("apercu_groupes", width = "100%", height = "auto")),
+          shiny::conditionalPanel("output.groupes_remplis && input.presentation == 'tableau'", shiny::uiOutput("apercu_groupes_tableau")))
+  )
+  onglets <- c(list(figure, valeur), if (!office) list(tableau), list(groupes))
   shiny::bootstrapPage(
     title = "VetNutri : choisir", lang = "fr", t$head(t$link(rel = "icon", href = "data:,"), t$style(ressource("fenetre.css")), t$script(ressource("fenetre.js"))),
     t$div(class = paste("fenetre", mode), colonne, if (choix) t$main(do.call(shiny::tabsetPanel, c(list(id = "genre", type = "tabs"), onglets))),
@@ -211,7 +249,7 @@ page_choix <- function(mode, base, documents) {
         t$div(class = "code", if (mode == "libre") list(
           t$label(`for` = "format", "Copier pour"),
           t$select(id = "format", class = "form-control", t$option(value = "latex", "LaTeX"), t$option(value = "direct", "Word, PowerPoint\u2026 (image ou texte)"),
-                   t$option(value = "repere", "Mod\u00e8le Word (rep\u00e8re)"), t$option(value = "r", "R")),
+                   t$option(value = "repere", "Mod\u00e8le Word ou PowerPoint (rep\u00e8re)"), t$option(value = "r", "R")),
           t$button(id = "copier", type = "button", class = "btn btn-default", "Copier"),
           t$span(class = "enregistrer", shiny::downloadLink("png", "PNG"), shiny::downloadLink("pdf", "PDF"))
         )),
@@ -362,7 +400,7 @@ serveur_choix <- function(mode, animal, consultation, base, jeton, etat, ouverte
       if (is.null(g)) g <- figure_vide()
       f <- tempfile(fileext = ".png")
       ecrire_figure(g, f)
-      list(src = f, contentType = "image/png", alt = names(TYPES_FIGURES)[TYPES_FIGURES == input$figure], id = "image", style = paste0("width:", input$largeur / 17 * 100, "%"))
+      list(src = f, contentType = "image/png", alt = names(TYPES_FIGURES)[TYPES_FIGURES == input$figure], id = "image", style = paste0("width:", input$largeur / largeur_max(mode) * 100, "%"))
     }, deleteFile = TRUE)
     nom_tableau <- shiny::reactive(paste0(if (shiny::req(input$tableau) %in% c("aliments", "apports", "ecarts")) ou_vide(c(input$ration_tableau, NA)[1]), input$tableau))
     output$apercu_tableau <- shiny::renderUI({
@@ -370,10 +408,16 @@ serveur_choix <- function(mode, animal, consultation, base, jeton, etat, ouverte
       if (is.null(t)) shiny::tags$p(class = "note", "Pas de donn\u00e9es pour ce tableau.") else shiny::HTML(tableau_html(t))
     })
 
+    comparaison <- groupes_serveur(input, output, session, permis, base, consultations, shiny::reactive(animaux()$id[trouves()]), mode)
+
     choix <- shiny::reactive({
+      genre <- shiny::req(input$genre)
+      if (genre == "groupes") {
+        c <- comparaison$choix()
+        return(c(c, list(largeur = input$largeur_groupes, taille = attr(c$objet, "vn_taille"), animal = c$cle, consultation = "")))
+      }
       a <- animaux()
       d <- dossier()
-      genre <- shiny::req(input$genre)
       c <- list(genre = genre, animal_id = d$animal$id, consultation_id = sub("^derniere$", "", input$consultation), animal = designer_animal(a, match(d$animal$id, a$id)),
                 largeur = input$largeur)
       c$consultation <- designer_consultation(d$consultations, c$consultation_id)
@@ -397,13 +441,18 @@ serveur_choix <- function(mode, animal, consultation, base, jeton, etat, ouverte
     output$codes <- shiny::renderUI({
       c <- choix()
       code <- function(format, texte) shiny::tags$pre(`data-format` = format, texte)
-      list(code("latex", paste0(code_animal(c), if (c$genre == "valeur") " " else "\n", code_latex(c))), code("repere", code_repere(c)), code("r", code_r(c)),
+      list(code("latex", paste0(if (!isTRUE(c$groupes)) paste0(code_animal(c), if (c$genre == "valeur") " " else "\n"), code_latex(c))), code("repere", code_repere(c)), code("r", code_r(c)),
            code("direct", if (c$genre == "valeur") c$texte else ""))
     })
     shiny::observeEvent(input$valider, terminer(session, choix()))
     telecharger <- function(ext) shiny::downloadHandler(
-      function() paste0(paste(c(gsub("[^A-Za-z0-9]+", "-", normaliser(choix()$animal)), gsub("[^A-Za-z0-9]+", "-", nom_figure())), collapse = "-"), ".", ext),
-      function(fichier) { f <- tempfile(fileext = paste0(".", ext)); ecrire_figure(shiny::req(figure()), f); file.copy(f, fichier); unlink(f) }
+      function() paste0(paste(c(gsub("[^A-Za-z0-9]+", "-", normaliser(choix()$animal)), gsub("[^A-Za-z0-9]+", "-", sub("^groupes\\.[^.]*\\.", "", choix()$nom))), collapse = "-"), ".", ext),
+      function(fichier) {
+        f <- tempfile(fileext = paste0(".", ext))
+        ecrire_figure(shiny::req(if (input$genre == "groupes") comparaison$figure() else figure()), f)
+        file.copy(f, fichier)
+        unlink(f)
+      }
     )
     output$png <- telecharger("png")
     output$pdf <- telecharger("pdf")

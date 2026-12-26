@@ -2,7 +2,7 @@
 % Please edit documentation in R/modules.R
 \name{vn_demande}
 \alias{vn_demande}
-\title{Répondre à un module LaTeX ou Word}
+\title{Répondre à un module LaTeX, Word ou PowerPoint}
 \usage{
 vn_demande(fichier = "vetnutri-demande.txt")
 }

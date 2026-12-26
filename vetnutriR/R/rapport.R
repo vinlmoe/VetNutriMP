@@ -4,12 +4,13 @@
 #' de chaque ration, figures. Le format suit l'extension du fichier.
 #'
 #' * `.docx` : document Word, à partir du modèle du paquet ou du vôtre (`modele`) ;
+#' * `.pptx` : présentation PowerPoint, à partir du modèle du paquet ou du vôtre ;
 #' * `.pdf` : document LaTeX compilé. LaTeX doit être installé (`tinytex::install_tinytex()` suffit).
 #'   Pour garder et modifier la source, voir [vn_exporter_latex()].
 #'
 #' @inheritParams vn_exporter_latex
-#' @param fichier Fichier à écrire, en `.docx` ou `.pdf`.
-#' @param modele Modèle Word à repères (voir [vn_remplir_word()]).
+#' @param fichier Fichier à écrire, en `.docx`, `.pptx` ou `.pdf`.
+#' @param modele Modèle Word ou PowerPoint à repères (voir [vn_remplir_word()], [vn_remplir_powerpoint()]).
 #' @return Le chemin du fichier, invisible.
 #' @examples
 #' \dontrun{
@@ -21,16 +22,17 @@
 vn_rapport <- function(dossier, fichier, modele = NULL, expression = c("jour", "kg", "kg_metabolique", "1000kcal"), ...) {
   expression <- match.arg(expression)
   type <- tolower(sub(".*\\.", "", basename(fichier)))
-  if (!type %in% c("docx", "pdf")) stop("`fichier` finit par .docx (Word) ou .pdf.", call. = FALSE)
-  if (type == "pdf" && !is.null(modele)) stop("Un mod\u00e8le Word ne sert qu'\u00e0 un fichier .docx.", call. = FALSE)
+  if (!type %in% c("docx", "pptx", "pdf")) stop("`fichier` finit par .docx (Word), .pptx (PowerPoint) ou .pdf.", call. = FALSE)
+  if (!is.null(modele) && type != tolower(sub(".*\\.", "", basename(modele)))) stop("Le mod\u00e8le et le fichier \u00e0 \u00e9crire sont du m\u00eame type, .docx ou .pptx.", call. = FALSE)
   d <- en_dossier(dossier, ...)
-  if (type == "docx") {
+  if (type != "pdf") {
     if (is.null(modele)) {
-      modele <- tempfile(fileext = ".docx")
+      modele <- tempfile(fileext = paste0(".", type))
       on.exit(unlink(modele))
-      suppressMessages(vn_modele_word(modele, max(1, nrow(d$rations))))
+      suppressMessages(if (type == "docx") vn_modele_word(modele, max(1, nrow(d$rations))) else vn_modele_powerpoint(modele))
     }
-    return(invisible(vn_remplir_word(modele, d, fichier, expression = expression)))
+    remplir <- if (type == "docx") vn_remplir_word else vn_remplir_powerpoint
+    return(invisible(remplir(modele, d, fichier, expression = expression)))
   }
   dossier_tex <- tempfile("vetnutri-")
   on.exit(unlink(dossier_tex, recursive = TRUE))

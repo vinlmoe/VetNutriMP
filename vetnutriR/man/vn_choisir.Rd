@@ -21,14 +21,15 @@ vn_inserer()
 }
 \description{
 Ouvre une fenêtre pour chercher un animal, choisir une consultation, puis un graphique, une valeur ou
-un tableau, avec son aperçu. « Copier » donne au choix la commande LaTeX, l'image ou le texte à coller
-dans Word, le repère d'un modèle Word, ou l'appel R. La fenêtre reste ouverte à côté du document.
+un tableau, avec son aperçu, ou répartir des rations en groupes pour les comparer (onglet « Groupes », voir
+\code{\link[=vn_comparer]{vn_comparer()}}). « Copier » donne au choix la commande LaTeX, l'image ou le texte à coller
+dans Word ou PowerPoint, le repère d'un modèle, ou l'appel R. La fenêtre reste ouverte à côté du document.
 }
 \details{
 Dans RStudio, le menu \emph{Addins}, « Insérer un graphique ou une valeur VetNutri » (\code{vn_inserer()}), ouvre
 la même fenêtre et écrit directement à l'endroit du curseur, selon le document : LaTeX, Sweave,
-R Markdown, Quarto ou script R. Dans Word, c'est la macro \code{VetNutri_Inserer} (voir
-\code{\link[=vn_installer_word]{vn_installer_word()}}).
+R Markdown, Quarto ou script R. Dans Word et PowerPoint, c'est la macro \code{VetNutri_Inserer} (voir
+\code{\link[=vn_installer_word]{vn_installer_word()}} et \code{\link[=vn_installer_powerpoint]{vn_installer_powerpoint()}}).
 
 La fenêtre demande le paquet \code{shiny}. Elle s'affiche dans Edge ou Chrome sans barre de navigation, à
 défaut dans le navigateur, et n'est visible que de cet ordinateur. \code{options(vetnutriR.fenetre = )}

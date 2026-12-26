@@ -213,19 +213,21 @@ vn_remplir_word <- function(modele, dossier, fichier, absent = "\u2014", express
   images <- tempfile("vn-images-")
   dir.create(images)
   on.exit(unlink(images, recursive = TRUE))
-  contexte <- new.env()
-  contexte$d <- d
-  contexte$valeurs <- vn_valeurs(d)
-  contexte$absent <- absent
-  contexte$expression <- expression
-  contexte$images <- images
+  contexte <- nouveau_contexte(d, absent, expression, images)
   contexte$police <- police_du(doc)
   contexte$largeur <- largeur_utile(doc)
-  contexte$problemes <- character()
   parties <- c(list(doc$doc_obj), doc$headers, doc$footers)
   for (partie in parties) remplir_partie(partie$get(), contexte)
-  if (length(contexte$problemes)) warning("Rep\u00e8res laiss\u00e9s dans le document :\n", paste0("  ", unique(contexte$problemes), collapse = "\n"), call. = FALSE)
+  dire_problemes(contexte)
   ecrire_docx(doc, fichier)
+}
+
+# Ce qu'il faut pour remplacer les repères d'un document Word ou PowerPoint.
+nouveau_contexte <- function(d, absent, expression, images) {
+  list2env(list(d = d, valeurs = vn_valeurs(d), absent = absent, expression = expression, images = images, problemes = character()), parent = emptyenv())
+}
+dire_problemes <- function(contexte) {
+  if (length(contexte$problemes)) warning("Rep\u00e8res laiss\u00e9s dans le document :\n", paste0("  ", unique(contexte$problemes), collapse = "\n"), call. = FALSE)
 }
 
 # Largeur du texte (cm) ; une section sans format de page est lue comme un A4 à marges de 2,5 cm.
@@ -255,22 +257,28 @@ remplir_partie <- function(xml, contexte) {
       remplacer_bloc(p, t, reperes, contexte)
       next
     }
-    # Du dernier au premier, pour garder les positions ; un repère peut courir sur plusieurs morceaux
-    debuts <- cumsum(c(0, nchar(textes)))[seq_along(textes)]
-    for (k in rev(seq_along(reperes))) {
-      nouveau <- if (est_bloc(reperes[k])) signaler(contexte, reperes[k], " : doit \u00eatre seul dans son paragraphe") else texte_repere(reperes[k], contexte)
-      if (is.null(nouveau)) next
-      a <- m[k] - debuts                          # position du repère dans chaque morceau
-      b <- a + longueurs[k] - 1
-      touches <- which(b >= 1 & a <= nchar(textes))
-      for (i in touches) {
-        avant <- substr(textes[i], 1, max(0, a[i] - 1))
-        apres <- substr(textes[i], b[i] + 1, nchar(textes[i]))
-        textes[i] <- paste0(avant, if (i == touches[1]) nouveau, apres)
-      }
-    }
+    textes <- remplacer_textes(textes, m, longueurs, reperes, contexte)
     for (i in seq_along(t)) ecrire_texte(t[[i]], textes[i], ns)
   }
+}
+
+# Remplace les repères d'un paragraphe, écrit en plusieurs morceaux (`m`, `longueurs` : place de chaque repère dans l'ensemble).
+remplacer_textes <- function(textes, m, longueurs, reperes, contexte) {
+  # Du dernier au premier, pour garder les positions ; un repère peut courir sur plusieurs morceaux
+  debuts <- cumsum(c(0, nchar(textes)))[seq_along(textes)]
+  for (k in rev(seq_along(reperes))) {
+    nouveau <- if (est_bloc(reperes[k])) signaler(contexte, reperes[k], " : doit \u00eatre seul dans son paragraphe") else texte_repere(reperes[k], contexte)
+    if (is.null(nouveau)) next
+    a <- m[k] - debuts                          # position du repère dans chaque morceau
+    b <- a + longueurs[k] - 1
+    touches <- which(b >= 1 & a <= nchar(textes))
+    for (i in touches) {
+      avant <- substr(textes[i], 1, max(0, a[i] - 1))
+      apres <- substr(textes[i], b[i] + 1, nchar(textes[i]))
+      textes[i] <- paste0(avant, if (i == touches[1]) nouveau, apres)
+    }
+  }
+  textes
 }
 
 # « {{ Tableau : apports }} » -> « Tableau:apports » (Word ajoute une espace insécable devant « : »).
@@ -310,18 +318,31 @@ ecrire_texte <- function(noeud, texte, ns) {
   }
 }
 
-remplacer_bloc <- function(p, t, repere, contexte) {
+# « {{figure:poids 8cm}} » : sorte, objet (NULL si rien à montrer), largeur demandée (NA sinon), `connu` faux si le nom ne l'est pas.
+lire_bloc <- function(repere, contexte) {
   nom <- strsplit(nom_repere(repere), ":", fixed = TRUE)[[1]]
   sorte <- tolower(nom[1])
   reste <- strsplit(nom[2], " ", fixed = TRUE)[[1]]
   # Largeur demandée : « 8cm », « 8,5 cm »
   largeur <- suppressWarnings(as.numeric(sub(",", ".", sub("cm$", "", paste(reste[-1], collapse = "")))))
+  connu <- TRUE
   objet <- tryCatch(
     if (sorte == "tableau") vn_tableau(contexte$d, tolower(reste[1]), expression = contexte$expression) else vn_figure(contexte$d, tolower(reste[1])),
-    error = function(e) signaler(contexte, repere, paste0(" : ", conditionMessage(e)))
+    error = function(e) { connu <<- FALSE; signaler(contexte, repere, paste0(" : ", conditionMessage(e))) }
   )
+  list(sorte = sorte, objet = objet, largeur = largeur, connu = connu)
+}
+
+# Texte de remplacement d'une figure.
+texte_figure <- function(objet, contexte) echapper_xml(if (is.null(objet$data$panneau)) paste(objet$labels$title, "-", contexte$d$animal$nom) else objet$labels$title)
+
+remplacer_bloc <- function(p, t, repere, contexte) {
+  bloc <- lire_bloc(repere, contexte)
+  sorte <- bloc$sorte
+  objet <- bloc$objet
+  largeur <- bloc$largeur
   if (is.null(objet)) {
-    if (!any(startsWith(contexte$problemes, repere))) {
+    if (bloc$connu) {
       # Nom connu, rien à montrer (aucune pesée, pas d'analyse…)
       xml2::xml_text(t[[1]]) <- contexte$absent
       for (x in t[-1]) xml2::xml_text(x) <- ""
@@ -336,7 +357,7 @@ remplacer_bloc <- function(p, t, repere, contexte) {
     l <- if (is.na(largeur)) min(dims[1], place) else largeur
     image <- tempfile("figure-", contexte$images, ".png")
     ecrire_figure(objet, image)
-    dessin <- officer::external_img(image, width = l / 2.54, height = l / 2.54 * dims[2] / dims[1], alt = echapper_xml(paste(objet$labels$title, "-", contexte$d$animal$nom)))
+    dessin <- officer::external_img(image, width = l / 2.54, height = l / 2.54 * dims[2] / dims[1], alt = texte_figure(objet, contexte))
     run <- xml2::read_xml(officer::to_wml(dessin, add_ns = TRUE))
     xml2::xml_add_sibling(xml2::xml_parent(t[[1]]), run)
     for (x in t) xml2::xml_remove(x)

@@ -61,6 +61,9 @@ vn_dossier <- function(animal, consultation = NULL, ration = NULL, base = NULL) 
 # Dossier donné, ou construit pour l'animal nommé.
 en_dossier <- function(x, ...) if (inherits(x, "vn_dossier")) x else vn_dossier(x, ...)
 
+# Base d'un dossier, ou celle donnée à part : une comparaison de rations ne dépend d'aucun animal.
+base_du <- function(x, ..., base = NULL) la_base(if (inherits(x, "vn_dossier")) attr(x, "base") else base)
+
 # Rang d'une ration, à partir de « 2 » ou de NULL (ration principale) ; NA si elle n'existe pas.
 rang_ration <- function(d, ration) {
   i <- if (is.null(ration)) d$principale else as.integer(ration)

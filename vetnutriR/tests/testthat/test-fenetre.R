@@ -65,10 +65,11 @@ test_that("chaque type de graphique et de tableau de la fenêtre existe", {
   d <- vn_dossier("Rex", "2025-06-16", base = vn_exemple())
   expect_setequal(TYPES_FIGURES, c(FIGURES, "evolution"))
   expect_setequal(TYPES_TABLEAUX, TABLEAUX)
-  for (mode in c("libre", "editeur", "word", "animal")) {
+  for (mode in c("libre", "editeur", "word", "powerpoint", "animal")) {
     page <- as.character(page_choix(mode, attr(d, "base"), c(Rex = "a", Mina = "b")))
     expect_match(page, "Consultation", fixed = TRUE)
     expect_equal(grepl("data-value=\"tableau\"", page, fixed = TRUE), mode %in% c("libre", "editeur"))
+    expect_equal(grepl("data-value=\"groupes\"", page, fixed = TRUE), mode != "animal")
     expect_equal(grepl("id=\"copier\"", page, fixed = TRUE), mode == "libre")
   }
   expect_match(tableau_html(vn_tableau(d, "aliments")), "Poulet")
@@ -131,4 +132,45 @@ test_that("ouvrir la fenêtre ne change pas le tirage au hasard de l'utilisateur
   expect_equal(nchar(mot_au_hasard(32)), 32)
   expect_false(mot_au_hasard(32) == mot_au_hasard(32))
   expect_equal(c(premier, stats::runif(1)), attendu)
+})
+
+test_that("l'onglet Groupes répartit les rations et enregistre la comparaison à mesure", {
+  unlink(fichier_comparaisons())
+  r <- vn_rations(base = vn_exemple())
+  r <- r[r$animal == "Rex", "id"]
+  shiny::testServer(serveur(), {
+    session$setInputs(cherche = "", animal = "ex-rex", consultation = "ex-rex-c2", genre = "groupes", portee = "trouves", cherche_ration = "", comparaison = "", titre_groupes = "Mon essai",
+                      valeurs_groupes = c("energie", "PROTEINE", "CAP"), expression = "densite", presentation = "figure", largeur_groupes = 15)
+    expect_error(choix(), class = "shiny.silent.error")
+    session$setInputs(rations = r[1:3], groupe = "\u00a0nouveau", ajouter = 1)
+    expect_equal(vn_comparaisons()$cle, "mon-essai")
+    session$setInputs(rations = r[4:5], groupe = "\u00a0nouveau", ajouter = 2)
+    # Les rations d'un troupeau, qui ne s'analysent pas, ne sont pas proposées
+    expect_equal(output$compte_rations, "8 rations")
+    session$setInputs(cherche_ration = "croquettes mina")
+    expect_equal(output$compte_rations, "1 ration")
+    # Un rapport ne s'exprime que d'une façon
+    expect_equal(choix()[c("genre", "groupes", "nom", "largeur")], list(genre = "figure", groupes = TRUE, nom = "groupes.mon-essai.energie+PROTEINE.densite+CAP", largeur = 15))
+    expect_equal(code_latex(choix()), "\\vnfigure[width=15cm]{groupes.mon-essai.energie+PROTEINE.densite+CAP}")
+    # Ajouter ailleurs déplace
+    session$setInputs(rations = r[3], groupe = "Groupe 2", ajouter = 3)
+    expect_equal(vn_comparaison("mon-essai", vn_exemple())$groupes, list("Groupe 1" = r[1:2], "Groupe 2" = r[c(4, 5, 3)]))
+    # Renommer garde la clé ; un nom déjà pris est refusé
+    session$setInputs(renommer = list(groupe = 1, nom = "Avant"))
+    session$setInputs(renommer = list(groupe = 2, nom = "Avant"))
+    session$setInputs(retirer = list(groupe = 2, ration = r[3]))
+    session$setInputs(titre_groupes = "Autre titre")
+    session$elapse(1000)
+    expect_equal(vn_comparaisons()[c("cle", "nom", "rations")], data.frame(cle = "mon-essai", nom = "Autre titre", rations = 4L))
+    expect_named(vn_comparaison("mon-essai", vn_exemple())$groupes, c("Avant", "Groupe 2"))
+    session$setInputs(presentation = "tableau")
+    expect_equal(code_r(choix()), "vetnutriR::vn_tableau_groupes(\"mon-essai\", \"energie+PROTEINE.densite+CAP\")")
+    # Une nouvelle comparaison du même nom ne remplace pas la première
+    session$setInputs(comparaison = "mon-essai")
+    session$setInputs(comparaison = "", titre_groupes = "Mon essai")
+    session$setInputs(rations = r[1], groupe = "\u00a0nouveau", ajouter = 4)
+    expect_equal(vn_comparaisons()$cle, c("mon-essai", "mon-essai-2"))
+    session$setInputs(oublier = 1)
+    expect_equal(vn_comparaisons()$cle, "mon-essai")
+  })
 })

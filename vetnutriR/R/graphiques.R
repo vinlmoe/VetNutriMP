@@ -39,7 +39,9 @@ couper <- function(x, n) vapply(x, function(t) paste(strwrap(t, n), collapse = "
 #' * `origine` : origine de l'énergie de chaque ration (protéines, lipides, glucides) ;
 #' * `contributions` : part de chaque aliment dans les principaux apports ;
 #' * `evolution.` suivi d'une clé de [vn_valeurs()] : cette valeur à chaque consultation
-#'   (`evolution.besoin`, `evolution.PROTEINE.1000kcal`).
+#'   (`evolution.besoin`, `evolution.PROTEINE.1000kcal`) ;
+#' * `groupes.` suivi d'une comparaison enregistrée et de valeurs : boîtes à moustaches de rations réparties
+#'   en groupes (voir [vn_comparer()]).
 #'
 #' `couverture` et `contributions` acceptent un choix de nutriments, `couverture.CAL+PHOS`.
 #'
@@ -53,7 +55,8 @@ couper <- function(x, n) vapply(x, function(t) paste(strwrap(t, n), collapse = "
 #' vn_figure("Rex", "poids")
 #' vn_graphique_couverture("Rex", consultation = "2025-06-16")
 #' @export
-vn_figure <- function(dossier, nom, ...) {
+vn_figure <- function(dossier = NULL, nom, ...) {
+  if (est_groupes(nom)) return(appel_groupes(nom, base_du(dossier, ...), vn_graphique_groupes))
   d <- en_dossier(dossier, ...)
   n <- decomposer(nom, c(FIGURES, "evolution"), "Figure", FIGURES_A_CHOIX)
   nutriments <- if (n$nom != "evolution" && !is.null(n$choix)) nutriments_choisis(n$choix, attr(d, "base"))
