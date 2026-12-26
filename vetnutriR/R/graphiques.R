@@ -2,6 +2,8 @@
 # cet ordre ; couleurs d'état réservées au respect des seuils, toujours doublées d'une forme.
 
 FIGURES <- c("poids", "couverture", "energie", "origine", "contributions")
+# Figures dont le nom porte un choix : « couverture.CAL+PHOS », « evolution.PROTEINE ». Elles se font à la demande.
+FIGURES_A_CHOIX <- c("couverture", "contributions", "evolution")
 PALETTE <- c("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
 ENCRE <- "#191919"
 ENCRE_2 <- "#666666"
@@ -35,7 +37,11 @@ couper <- function(x, n) vapply(x, function(t) paste(strwrap(t, n), collapse = "
 #' * `couverture` : apport de chaque nutriment face aux seuils du référentiel ;
 #' * `energie` : part du besoin énergétique couverte par chaque ration ;
 #' * `origine` : origine de l'énergie de chaque ration (protéines, lipides, glucides) ;
-#' * `contributions` : part de chaque aliment dans les principaux apports.
+#' * `contributions` : part de chaque aliment dans les principaux apports ;
+#' * `evolution.` suivi d'une clé de [vn_valeurs()] : cette valeur à chaque consultation
+#'   (`evolution.besoin`, `evolution.PROTEINE.1000kcal`).
+#'
+#' `couverture` et `contributions` acceptent un choix de nutriments, `couverture.CAL+PHOS`.
 #'
 #' Ce sont des objets ggplot2 : on y ajoute ce qu'on veut avec `+`.
 #'
@@ -49,11 +55,25 @@ couper <- function(x, n) vapply(x, function(t) paste(strwrap(t, n), collapse = "
 #' @export
 vn_figure <- function(dossier, nom, ...) {
   d <- en_dossier(dossier, ...)
-  n <- decomposer(nom, FIGURES, "Figure")
+  n <- decomposer(nom, c(FIGURES, "evolution"), "Figure", FIGURES_A_CHOIX)
+  nutriments <- if (n$nom != "evolution" && !is.null(n$choix)) nutriments_choisis(n$choix, attr(d, "base"))
   switch(n$nom,
-    poids = vn_graphique_poids(d), couverture = graphique_couverture(d, n$ration), energie = vn_graphique_energie(d),
-    origine = vn_graphique_origine(d), contributions = graphique_contributions(d, n$ration, NULL)
+    poids = vn_graphique_poids(d), couverture = graphique_couverture(d, n$ration, nutriments), energie = vn_graphique_energie(d),
+    origine = vn_graphique_origine(d), contributions = graphique_contributions(d, n$ration, nutriments),
+    evolution = {
+      if (is.null(n$choix)) stop("Pr\u00e9cisez la valeur \u00e0 suivre, par exemple \u00ab evolution.besoin \u00bb.", call. = FALSE)
+      vn_graphique_evolution(d, n$choix)
+    }
   )
+}
+
+# « CAL+PHOS » : étiquettes des nutriments, quelle que soit la casse.
+nutriments_choisis <- function(choix, base) {
+  demandes <- trimws(strsplit(choix, "+", fixed = TRUE)[[1]])
+  connus <- les_nutriments(base)$etiquette
+  i <- match(toupper(demandes), toupper(connus))
+  if (anyNA(i)) stop("Nutriment inconnu : ", paste(demandes[is.na(i)], collapse = ", "), " (voir vn_nutriments()).", call. = FALSE)
+  connus[i]
 }
 
 #' @rdname vn_figure
@@ -62,24 +82,70 @@ vn_graphique_poids <- function(dossier, ...) {
   d <- en_dossier(dossier, ...)
   p <- d$pesees
   if (!nrow(p)) return(NULL)
-  ideal <- d$consultation$poids_ideal
+  courbe(data.frame(date = p$date, valeur = p$poids, texte = paste0(poids_lisible(p$poids), "\u00a0kg"), minimum = FALSE),
+         paste("Poids de", d$animal$nom), "Poids (kg)", d$consultation$poids_ideal)
+}
+
+#' @rdname vn_figure
+#' @param cle Clé de la valeur à suivre (voir [vn_valeurs()]) ; celle de la première ration de chaque consultation.
+#' @export
+vn_graphique_evolution <- function(dossier, cle, ...) {
+  d <- en_dossier(dossier, ...)
+  graphique_evolution(d, cle, historique(d))
+}
+
+# Valeurs de chaque consultation de l'animal.
+historique <- function(d) {
+  lapply(d$consultations$id, function(id) {
+    vn_valeurs(if (id == d$consultation$id) d else suppressMessages(vn_dossier(d$animal$id, id, base = attr(d, "base"))))
+  })
+}
+
+graphique_evolution <- function(d, cle, historique) {
+  # Une consultation sans ration n'a pas toutes les clés
+  rangs <- vapply(historique, rang_cle, 0L, cle)
+  if (all(is.na(rangs))) stop("Valeur inconnue : \u00ab ", cle, " \u00bb.", suggestion(cle, unique(unlist(lapply(historique, `[[`, "cle")))), call. = FALSE)
+  v <- do.call(rbind, Map(function(v, i) v[i, ], historique, rangs))
+  v$description <- stats::na.omit(v$description)[1]
+  v$unite <- ou_vide(v$unite)
+  p <- data.frame(date = d$consultations$date, valeur = v$valeur, texte = v$texte, minimum = startsWith(ou_vide(v$texte), "\u2265"))
+  p <- p[!is.na(p$date) & !is.na(p$valeur), ]
+  p <- p[order(p$date), ]
+  if (!nrow(p)) return(NULL)
+  unite <- v$unite[nzchar(v$unite)][1]
+  if (!is.na(unite)) {
+    # L'unité est sur l'axe
+    p$texte <- trimws(sub(unite, "", p$texte, fixed = TRUE), whitespace = "[\\s\u00a0]")
+    unite <- sub("/1000[ \u00a0]kcal$", "", unite)
+  }
+  courbe(p, paste0(v$description[1], ", ", d$animal$nom), paste0(v$description[1], if (!is.na(unite)) paste0(" (", unite, ")")), NA)
+}
+
+ou_vide <- function(x) ifelse(is.na(x), "", x)
+
+# Une valeur (`date`, `valeur`, `texte`, `minimum`) au fil du temps, avec un repère horizontal facultatif.
+courbe <- function(p, titre, axe, ideal) {
   # Premier poids au-dessus ou au-dessous du point, à l'opposé de la courbe ; dernier poids à droite
   bouts <- p[unique(c(1, nrow(p))), ]
-  bouts$texte <- paste0("\u00a0", poids_lisible(bouts$poids), "\u00a0kg")
+  bouts$texte <- paste0("\u00a0", bouts$texte)
   bouts$h <- c(0.5, -0.12)[seq_len(nrow(bouts))]
-  bouts$v <- c(if (nrow(p) > 1 && p$poids[2] > p$poids[1]) 2 else -1.1, 0.4)[seq_len(nrow(bouts))]
-  g <- ggplot2::ggplot(p, ggplot2::aes(.data$date, .data$poids))
+  bouts$v <- c(if (nrow(p) > 1 && p$valeur[2] > p$valeur[1]) 2 else -1.1, 0.4)[seq_len(nrow(bouts))]
+  g <- ggplot2::ggplot(p, ggplot2::aes(.data$date, .data$valeur))
   if (!is.na(ideal)) {
     g <- g + ggplot2::geom_hline(yintercept = ideal, colour = ENCRE_2, linetype = "dashed", linewidth = 0.5) +
       ggplot2::annotate("label", x = min(p$date), y = ideal, label.size = 0, label.padding = ggplot2::unit(1, "pt"), fill = "white", label = paste0("Poids id\u00e9al : ", nombre(ideal, 2, FALSE), "\u00a0kg"), hjust = 0,
                         vjust = -0.35, size = 3, colour = ENCRE_2)
   }
+  # Une seule valeur, ou des valeurs presque égales : l'axe ne grossit pas un écart sans portée
+  if (diff(range(p$valeur)) < 0.05 * max(abs(p$valeur))) g <- g + ggplot2::expand_limits(y = mean(p$valeur) * c(0.9, 1.1))
   if (nrow(p) > 1) g <- g + ggplot2::geom_line(colour = PALETTE[1], linewidth = 0.8)
-  g <- g + ggplot2::geom_point(shape = 21, size = 2.8, fill = PALETTE[1], colour = "white", stroke = 0.8) +
+  g <- g + ggplot2::geom_point(data = p[!p$minimum, ], shape = 21, size = 2.8, fill = PALETTE[1], colour = "white", stroke = 0.8) +
+    ggplot2::geom_point(data = p[p$minimum, ], shape = 21, size = 2.4, fill = "white", colour = PALETTE[1], stroke = 0.9) +
     ggplot2::geom_text(data = bouts, ggplot2::aes(label = .data$texte, hjust = .data$h, vjust = .data$v), size = 3, colour = ENCRE) +
-    ggplot2::scale_y_continuous(labels = function(x) nombre(x, 2, FALSE), expand = ggplot2::expansion(mult = c(0.08, 0.15))) +
-    ggplot2::scale_x_date(labels = etiquettes_dates, expand = ggplot2::expansion(mult = c(0.06, if (nrow(p) > 1) 0.13 else 0.06))) +
-    ggplot2::labs(title = paste("Poids de", d$animal$nom), x = NULL, y = "Poids (kg)") + theme_vn("y")
+    ggplot2::scale_y_continuous(labels = function(x) nombre(x, if (max(abs(p$valeur)) < 1) 3 else 2, FALSE), expand = ggplot2::expansion(mult = c(0.08, 0.15))) +
+    ggplot2::scale_x_date(labels = etiquettes_dates, expand = ggplot2::expansion(mult = c(max(0.06, 0.008 * nchar(p$texte[1])), if (nrow(p) > 1) 0.03 + 0.016 * nchar(p$texte[nrow(p)]) else 0.06))) +
+    ggplot2::labs(title = titre, x = NULL, y = axe,
+                  caption = if (any(p$minimum)) "Cercle vide : minimum, la teneur d'un aliment au moins est inconnue.") + theme_vn("y")
   taille(g, 16, 8)
 }
 
@@ -91,13 +157,14 @@ etiquettes_dates <- function(x) {
 
 #' @rdname vn_figure
 #' @export
-vn_graphique_couverture <- function(dossier, ...) graphique_couverture(en_dossier(dossier, ...), NULL)
+vn_graphique_couverture <- function(dossier, nutriments = NULL, ...) graphique_couverture(en_dossier(dossier, ...), NULL, nutriments)
 
-graphique_couverture <- function(d, ration) {
+graphique_couverture <- function(d, ration, nutriments = NULL) {
   a <- analyse_du(d, ration)
   if (is.null(a)) return(NULL)
   t <- a$nutriments
   t <- t[t$etiquette != "ENERGIE" & (!is.na(t$pct_bas) | !is.na(t$pct_haut)), ]
+  if (!is.null(nutriments)) t <- t[t$etiquette %in% nutriments, ]
   vides <- t$nutriment[sans_donnee(t) | t$valeur <= 0]
   t <- t[!sans_donnee(t) & t$valeur > 0, ]
   if (!nrow(t)) return(NULL)

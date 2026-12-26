@@ -253,6 +253,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             r-base-dev r-cran-dbi r-cran-rsqlite r-cran-ggplot2 r-cran-jsonlite \
             r-cran-testthat r-cran-knitr r-cran-officer r-cran-flextable r-cran-xml2 r-cran-tinytex \
+            r-cran-shiny r-cran-rstudioapi \
             texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-lang-french \
             lmodern poppler-utils fonts-liberation
 

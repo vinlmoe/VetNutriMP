@@ -1,0 +1,4 @@
+Name: Insérer un graphique ou une valeur VetNutri
+Description: Choisir un animal, une consultation et un graphique, une valeur ou un tableau, puis l'insérer à l'endroit du curseur.
+Binding: vn_inserer
+Interactive: true

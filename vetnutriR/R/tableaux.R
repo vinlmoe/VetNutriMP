@@ -39,13 +39,13 @@ vn_tableau <- function(dossier, nom, expression = c("jour", "kg", "kg_metaboliqu
   )
 }
 
-# « ration2.apports » : rang de la ration et nom de l'élément.
-decomposer <- function(nom, connus, quoi) {
-  m <- regmatches(nom, regexec("^(ration([0-9]+)\\.)?(.+)$", nom))[[1]]
-  if (!length(m) || !m[4] %in% connus) {
-    stop(quoi, " inconnu : \u00ab ", nom, " \u00bb. Possibles : ", paste(connus, collapse = ", "), ".", call. = FALSE)
+# « ration2.couverture.CAL+PHOS » : rang de la ration, nom de l'élément et choix (seulement pour les noms de `a_choix`).
+decomposer <- function(nom, connus, quoi, a_choix = character()) {
+  m <- regmatches(nom, regexec("^(ration([0-9]+)\\.)?([^.]+)(\\.(.+))?$", nom))[[1]]
+  if (!length(m) || !m[4] %in% connus || (nzchar(m[6]) && !m[4] %in% a_choix)) {
+    stop(quoi, if (quoi == "Figure") " inconnue : " else " inconnu : ", "\u00ab ", nom, " \u00bb. Possibles : ", paste(connus, collapse = ", "), ".", call. = FALSE)
   }
-  list(ration = if (nzchar(m[3])) as.integer(m[3]), nom = m[4])
+  list(ration = if (nzchar(m[3])) as.integer(m[3]), nom = m[4], choix = if (nzchar(m[6])) m[6])
 }
 
 # `entetes` NULL : pas de ligne d'en-tête ; `groupes` : intertitre de chaque ligne ; `gras` : lignes en gras.

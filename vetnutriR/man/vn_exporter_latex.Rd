@@ -8,6 +8,7 @@ vn_exporter_latex(
   dossier,
   sortie,
   expression = c("jour", "kg", "kg_metabolique", "1000kcal"),
+  figures = NULL,
   ...
 )
 }
@@ -17,6 +18,9 @@ vn_exporter_latex(
 \item{sortie}{Dossier à écrire, créé au besoin.}
 
 \item{expression}{Unité des apports dans les tableaux (voir \code{\link[=vn_apports]{vn_apports()}}).}
+
+\item{figures}{Figures à ajouter, avec leur choix : \code{"couverture.CAL+PHOS"}, \code{"evolution.besoin"} (voir
+\code{\link[=vn_figure]{vn_figure()}}).}
 
 \item{...}{Paramètres de \code{\link[=vn_dossier]{vn_dossier()}} si \code{dossier} est un nom (\code{consultation}, \code{ration}…).}
 }

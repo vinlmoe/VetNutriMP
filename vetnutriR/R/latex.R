@@ -135,16 +135,19 @@ cellules_entete <- function(entetes, alignement) {
 #' @inheritParams vn_valeurs
 #' @param sortie Dossier à écrire, créé au besoin.
 #' @param expression Unité des apports dans les tableaux (voir [vn_apports()]).
+#' @param figures Figures à ajouter, avec leur choix : `"couverture.CAL+PHOS"`, `"evolution.besoin"` (voir
+#'   [vn_figure()]).
 #' @return Le chemin du dossier, invisible.
 #' @examples
 #' vn_exemple()
 #' sortie <- vn_exporter_latex("Rex", tempfile("rex-"))
 #' list.files(sortie, recursive = TRUE)
 #' @export
-vn_exporter_latex <- function(dossier, sortie, expression = c("jour", "kg", "kg_metabolique", "1000kcal"), ...) {
+vn_exporter_latex <- function(dossier, sortie, expression = c("jour", "kg", "kg_metabolique", "1000kcal"), figures = NULL, ...) {
   d <- en_dossier(dossier, ...)
   expression <- match.arg(expression)
   preparer_latex(d, sortie, expression)
+  figures_latex(d, sortie, figures)
   copier_module_latex(sortie)
   document <- file.path(sortie, "document.tex")
   if (!file.exists(document)) ecrire(document_latex(d), document)
@@ -156,8 +159,9 @@ vn_exporter_latex <- function(dossier, sortie, expression = c("jour", "kg", "kg_
 preparer_latex <- function(d, sortie, expression) {
   for (s in c("tableaux", "figures")) dir.create(file.path(sortie, s), recursive = TRUE, showWarnings = FALSE)
   # Restes d'un export précédent (une ration de moins, une autre consultation) : retirés
-  unlink(list.files(file.path(sortie, "tableaux"), "^(ration[0-9]+\\.)?[a-z]+\\.tex$", full.names = TRUE))
-  unlink(list.files(file.path(sortie, "figures"), "^(ration[0-9]+\\.)?[a-z]+\\.pdf$", full.names = TRUE))
+  ecrits <- function(noms, ext) paste0("^(ration[0-9]+\\.)?(", paste(noms, collapse = "|"), ")(\\..+)?\\.", ext, "$")
+  unlink(list.files(file.path(sortie, "tableaux"), ecrits(TABLEAUX, "tex"), full.names = TRUE))
+  unlink(list.files(file.path(sortie, "figures"), ecrits(c(FIGURES, "evolution"), "pdf"), full.names = TRUE))
   v <- vn_valeurs(d)
   brut <- ifelse(is.na(v$valeur), "", vapply(v$valeur, format, "", digits = 10, scientific = FALSE))
   ecrire(c(
@@ -175,6 +179,14 @@ preparer_latex <- function(d, sortie, expression) {
     if (!is.null(g)) ecrire_figure(g, file.path(sortie, "figures", paste0(n, ".pdf")))
   }
   vn_bibliographie(file.path(sortie, "bibliographie.bib"), attr(d, "base"))
+}
+
+# Figures à la demande : celles qui portent un choix, ou que le dossier n'a pas pu remplir (elles le disent).
+figures_latex <- function(d, sortie, noms) {
+  for (n in noms) {
+    g <- vn_figure(d, n)
+    ecrire_figure(if (is.null(g)) figure_vide() else g, file.path(sortie, "figures", paste0(n, ".pdf")))
+  }
 }
 
 # Compte rendu type : seulement les parties que ce dossier peut remplir.

@@ -10,7 +10,7 @@ vn_demande(fichier = "vetnutri-demande.txt")
 \item{fichier}{Fichier de demande écrit par le module.}
 }
 \value{
-\code{TRUE} si l'animal a été lu, invisible.
+\code{TRUE} si la demande a reçu sa réponse, invisible.
 }
 \description{
 Appelée par les modules eux-mêmes, par \code{Rscript}. Lit la demande, prépare les valeurs et les figures

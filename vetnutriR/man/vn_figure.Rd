@@ -3,6 +3,7 @@
 \name{vn_figure}
 \alias{vn_figure}
 \alias{vn_graphique_poids}
+\alias{vn_graphique_evolution}
 \alias{vn_graphique_couverture}
 \alias{vn_graphique_energie}
 \alias{vn_graphique_origine}
@@ -13,7 +14,9 @@ vn_figure(dossier, nom, ...)
 
 vn_graphique_poids(dossier, ...)
 
-vn_graphique_couverture(dossier, ...)
+vn_graphique_evolution(dossier, cle, ...)
+
+vn_graphique_couverture(dossier, nutriments = NULL, ...)
 
 vn_graphique_energie(dossier, ...)
 
@@ -27,6 +30,8 @@ vn_graphique_contributions(dossier, nutriments = NULL, ...)
 \item{nom}{Nom de la figure ; \code{"ration2.couverture"} pour une autre ration que la principale.}
 
 \item{...}{Paramètres de \code{\link[=vn_dossier]{vn_dossier()}} si \code{dossier} est un nom (\code{consultation}, \code{ration}…).}
+
+\item{cle}{Clé de la valeur à suivre (voir \code{\link[=vn_valeurs]{vn_valeurs()}}) ; celle de la première ration de chaque consultation.}
 
 \item{nutriments}{Étiquettes des nutriments à montrer (voir \code{\link[=vn_nutriments]{vn_nutriments()}}).}
 }
@@ -42,8 +47,12 @@ Un objet \code{ggplot}, ou \code{NULL} si les données manquent (aucune pesée, 
 \item \code{couverture} : apport de chaque nutriment face aux seuils du référentiel ;
 \item \code{energie} : part du besoin énergétique couverte par chaque ration ;
 \item \code{origine} : origine de l'énergie de chaque ration (protéines, lipides, glucides) ;
-\item \code{contributions} : part de chaque aliment dans les principaux apports.
+\item \code{contributions} : part de chaque aliment dans les principaux apports ;
+\item \code{evolution.} suivi d'une clé de \code{\link[=vn_valeurs]{vn_valeurs()}} : cette valeur à chaque consultation
+(\code{evolution.besoin}, \code{evolution.PROTEINE.1000kcal}).
 }
+
+\code{couverture} et \code{contributions} acceptent un choix de nutriments, \code{couverture.CAL+PHOS}.
 
 Ce sont des objets ggplot2 : on y ajoute ce qu'on veut avec \code{+}.
 }

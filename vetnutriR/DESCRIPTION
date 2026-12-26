@@ -24,8 +24,12 @@ Imports:
     utils
 Suggests:
     flextable,
+    htmltools,
     knitr,
+    later,
     officer (>= 0.6.0),
+    rstudioapi,
+    shiny (>= 1.7.0),
     testthat (>= 3.0.0),
     tinytex,
     xml2

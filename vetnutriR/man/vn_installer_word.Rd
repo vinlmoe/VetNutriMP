@@ -18,14 +18,17 @@ macros :
 }
 \details{
 \itemize{
-\item \code{VetNutri_ChoisirAnimal} : l'animal et la consultation dont parle le document ;
-\item \code{VetNutri_InsererValeur} : insère une valeur (poids, besoin, protéines…) à l'endroit du curseur ;
-\item \code{VetNutri_InsererGraphique} : insère une figure ;
-\item \code{VetNutri_Actualiser} : relit la base et met à jour toutes les valeurs et figures insérées.
+\item \code{VetNutri_Inserer} : ouvre une fenêtre où choisir l'animal, la consultation, puis un graphique ou une
+valeur, et l'insère à l'endroit du curseur ;
+\item \code{VetNutri_Actualiser} : relit la base et met à jour toutes les valeurs et figures insérées ;
+\item \code{VetNutri_ChangerAnimal} : reprend le document pour un autre animal ou une autre consultation ;
+\item \code{VetNutri_Boutons} : à lancer une fois, met ces trois commandes en boutons dans l'onglet « Compléments ».
 }
 
+Un document peut parler de plusieurs animaux ou de plusieurs consultations.
+
 Pour l'importer : dans Word, Alt+F11, clic droit sur « Normal », \emph{Importer un fichier}, choisir
-\code{VetNutri.bas}. Les macros se lancent par Alt+F8, ou par un bouton du ruban.
+\code{VetNutri.bas}. Les macros se lancent par Alt+F8. La fenêtre demande le paquet R \code{shiny}.
 
 Sur Mac, Word n'autorise pas une macro à lancer R : employer un modèle à repères
 (\code{\link[=vn_remplir_word]{vn_remplir_word()}}).

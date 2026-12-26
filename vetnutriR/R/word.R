@@ -184,7 +184,8 @@ simplifier_styles <- function(d) {
 #'   les clés de [vn_valeurs()] conviennent, y compris dans un tableau, un en-tête ou un pied de page ;
 #' * `{{tableau:apports}}` : un tableau de [vn_tableau()] ;
 #' * `{{figure:couverture}}` : une figure de [vn_figure()], à la largeur de la page ou de la cellule ;
-#'   `{{figure:poids 8cm}}` en fixe la largeur (un tableau aussi).
+#'   `{{figure:poids 8cm}}` en fixe la largeur (un tableau aussi), `{{figure:couverture.CAL+PHOS}}` choisit
+#'   les nutriments.
 #'
 #' Un repère de tableau ou de figure est seul dans son paragraphe. Un repère inconnu reste dans le
 #' document et un avertissement le nomme. Le modèle n'est jamais modifié.
@@ -275,7 +276,7 @@ remplir_partie <- function(xml, contexte) {
 # « {{ Tableau : apports }} » -> « Tableau:apports » (Word ajoute une espace insécable devant « : »).
 nom_repere <- function(repere) {
   x <- gsub("[\u00a0\u202f\\s]+", " ", substr(repere, 3, nchar(repere) - 2), perl = TRUE)
-  trimws(gsub(" ?: ?", ":", x))
+  trimws(gsub(" ?([:+]) ?", "\\1", x))
 }
 est_bloc <- function(repere) grepl("^(tableau|figure):", nom_repere(repere), ignore.case = TRUE)
 

@@ -38,7 +38,8 @@ Remplace les repères d'un document Word :
 les clés de \code{\link[=vn_valeurs]{vn_valeurs()}} conviennent, y compris dans un tableau, un en-tête ou un pied de page ;
 \item \code{{{tableau:apports}}} : un tableau de \code{\link[=vn_tableau]{vn_tableau()}} ;
 \item \code{{{figure:couverture}}} : une figure de \code{\link[=vn_figure]{vn_figure()}}, à la largeur de la page ou de la cellule ;
-\verb{\{\{figure:poids 8cm\}\}} en fixe la largeur (un tableau aussi).
+\verb{\{\{figure:poids 8cm\}\}} en fixe la largeur (un tableau aussi), \code{{{figure:couverture.CAL+PHOS}}} choisit
+les nutriments.
 }
 
 Un repère de tableau ou de figure est seul dans son paragraphe. Un repère inconnu reste dans le
