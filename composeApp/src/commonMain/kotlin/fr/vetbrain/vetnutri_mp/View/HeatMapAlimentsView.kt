@@ -463,6 +463,27 @@ internal suspend fun tableauHeatMap(
 }
 
 /**
+ * Apport d'un nutriment par chaque aliment (identifiant), rapporté au besoin du référentiel quand l'aliment couvre à lui
+ * seul le besoin d'entretien. [optimum] : besoin pris à l'optimum minimum, sinon au minimum.
+ */
+internal class ApportsAuBesoin(val nutriment: Nutrient, val optimum: Boolean, val besoin: String, val rapports: Map<String, Double>)
+
+internal suspend fun apportsAuxBesoins(
+        alimentsAnalyses: List<AlimentAnalyseData>,
+        referenceEv: ReferenceEv?,
+        equationRepository: EquationRepository?,
+        besoinEnergetiqueEntretien: Double?,
+        poidsAnimal: Double?,
+        poidsMetabolique: Double?,
+        utiliserSeulementMin: Boolean
+): List<ApportsAuBesoin> {
+    val donnees = calculerHeatMapData(
+            alimentsAnalyses, referenceEv, equationRepository, besoinEnergetiqueEntretien, poidsAnimal, poidsMetabolique, utiliserSeulementMin
+    )
+    return donnees.nutriments.map { ApportsAuBesoin(it.nutriment, it.niveau == Reflevel.OPTIMIN, it.valeurReferenceDisplay, donnees.valeurs[it.nutriment].orEmpty()) }
+}
+
+/**
  * Données pour la HeatMap
  */
 private data class HeatMapData(
@@ -727,7 +748,8 @@ private suspend fun calculerHeatMapData(
                     besoinEnergetiqueEntretien = besoinEnergetiqueEntretien,
                     poidsAnimal = poidsAnimal,
                     poidsMetabolique = poidsMetabolique,
-                    densiteEnergetique = alimentData.densiteEnergetique
+                    // Teneurs pour 100 g d'aliment tel quel : son énergie aussi, même en matière sèche ailleurs
+                    densiteEnergetique = alimentData.energyAsFed ?: alimentData.densiteEnergetique
             )
             valeursAliment[alimentData.aliment.uuid] = ratio
         }

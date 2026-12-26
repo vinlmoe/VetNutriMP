@@ -175,49 +175,47 @@ data class NutrimentOption(
                 else nutrimentDeCle(key)?.let { nomTraduitNutriment(it) } ?: libelle
 }
 
-/** Récupère la valeur d'un nutriment depuis AlimentAnalyseData */
+/** Valeur du nutriment [key] d'une option de graphique ; 0 sans nutriment ou sans donnée. */
 internal suspend fun AlimentAnalyseData.getNutrimentValue(
     key: String?,
     referenceEv: ReferenceEv?,
     equationRepository: EquationRepository?,
     useDryMatterPer100g: Boolean = false
 ): Double {
-    if (key.isNullOrEmpty()) return 0.0
-    
-    // Créer un AlimentRation temporaire pour utiliser getNutrientWithComplementary
-    val alimentRation = AlimentRation(
-        aliment = this.aliment,
-        quantite = 100.0, // 100g pour les calculs
-        proportion = 100.0,
-        weight = 100.0,
-        densiteEnergetique = 0.0
-    )
-    
-    val nutrient = nutrimentDeCle(key) ?: return 0.0
-    val baseValue = if (rationActual != null) aliment.getNutrient(nutrient) ?: 0.0
-        else alimentRation.getNutrientWithComplementary(nutrient, equationRepository, referenceEv) ?: 0.0
-    
-    // Convertir selon le mode d'affichage
-    return if (useDryMatterPer100g) {
-        // Mode /100g MS : convertir de g/100g as fed vers g/100g MS
-        // Obtenir l'humidité pour calculer la matière sèche
-        val humidite = if (rationActual != null) aliment.getNutrient(NutrientMain.HUMIDITE) ?: 0.0
-            else alimentRation.getNutrientWithComplementary(NutrientMain.HUMIDITE, equationRepository, referenceEv) ?: 0.0
-        val matiereSeche = 100.0 - humidite
-        if (matiereSeche > 0) {
-            // Convertir : valeur_MS = (valeur_as_fed * 100) / matière_sèche
-            (baseValue * 100.0) / matiereSeche
-        } else {
-            baseValue // Fallback si pas de matière sèche
-        }
-    } else {
-        // Mode /1000 kcal : convertir en valeur par 1000 kcal
-        if ((energyAsFed ?: densiteEnergetique) > 0) {
-            (baseValue * 1000.0) / (energyAsFed ?: densiteEnergetique)
-        } else {
-            0.0
-        }
+    val nutrient = key?.let { nutrimentDeCle(it) } ?: return 0.0
+    return valeurNutriment(nutrient, referenceEv, equationRepository, useDryMatterPer100g) ?: 0.0
+}
+
+/** Valeur de [nutrient] pour 1000 kcal, ou pour 100 g de matière sèche ; null si elle n'est pas connue. */
+internal suspend fun AlimentAnalyseData.valeurNutriment(
+    nutrient: Nutrient,
+    referenceEv: ReferenceEv?,
+    equationRepository: EquationRepository?,
+    useDryMatterPer100g: Boolean
+): Double? {
+    val portion = AlimentRation(aliment = aliment, quantite = 100.0, weight = 100.0)
+    // Une ration porte déjà ses sommes ; un aliment se complète par les équations du référentiel
+    suspend fun pour100g(n: Nutrient): Double? =
+        if (rationActual != null) aliment.getNutrient(n)
+        else if (n is AAEnum) portion.acideAminePour100g(n, equationRepository, referenceEv)
+        else portion.getNutrientWithComplementary(n, equationRepository, referenceEv)
+    val valeur = pour100g(nutrient) ?: return null
+    if (useDryMatterPer100g) {
+        val matiereSeche = 100.0 - (pour100g(NutrientMain.HUMIDITE) ?: 0.0)
+        return if (matiereSeche > 0) valeur * 100.0 / matiereSeche else valeur
     }
+    val energie = energyAsFed ?: densiteEnergetique
+    return if (energie > 0) valeur * 1000.0 / energie else null
+}
+
+/** Acide aminé en g pour 100 g d'aliment : la base le garde en g pour 100 g de protéines. */
+internal suspend fun AlimentRation.acideAminePour100g(
+    acideAmine: AAEnum,
+    equationRepository: EquationRepository?,
+    referenceEv: ReferenceEv?
+): Double? {
+    val partDesProteines = getNutrientWithComplementary(acideAmine, equationRepository, referenceEv) ?: return null
+    return partDesProteines * (getNutrientWithComplementary(NutrientMain.PROTEINE, equationRepository, referenceEv) ?: 0.0) / 100.0
 }
 
 /** Nutriment correspondant à la clé d'une option de graphique (null : aucune ou inconnue). */

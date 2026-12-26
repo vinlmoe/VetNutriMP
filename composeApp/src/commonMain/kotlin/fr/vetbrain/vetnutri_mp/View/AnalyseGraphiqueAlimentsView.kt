@@ -165,18 +165,7 @@ fun AnalyseGraphiqueAlimentsView(
         val consultation = selectedConsultation ?: return@LaunchedEffect
         calculRations = true
         try {
-        val prepared = fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.prepareGraphConsultations(
-            emptyList(), consultation, true, true
-        ).single()
-        val result = mutableListOf<AlimentAnalyseData>()
-        var number = 0
-        for (ration in prepared.rations) {
-            val isSum = fr.vetbrain.vetnutri_mp.View.AnalyseGraphique.graphRationLabel(ration.uuid, 0) == "Σ"
-            if (!isSum) number++
-            rationFoodGraphData(ration, number, isSum, referenceEv, equationRepository, useDryMatterPer100g)
-                ?.let { result.add(it) }
-        }
-        rationGraphData = result
+        rationGraphData = rationsParmiLesAliments(consultation, referenceEv, equationRepository, useDryMatterPer100g)
         } finally {
             calculRations = false
         }
