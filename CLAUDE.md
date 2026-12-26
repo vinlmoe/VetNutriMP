@@ -405,6 +405,20 @@ l'application) et relit chaque table du catalogue telle quelle (`DataBase/Lecteu
 fichier `vetnutri-room-rows` importé par `server/bin/import-catalog.php`. Test : `ExportLignesCatalogueTest`.
 Voir `server/README.md` (« Catalogue partagé »).
 
+### Paquet R `vetnutriR` (LaTeX, Word, R)
+Mode d'emploi et limites : `docs/PAQUET_R_LATEX_WORD.tex`. Paquet R à la racine (`vetnutriR/`), sans lien avec le build Gradle :
+lit la base locale de l'application de bureau (`~/.vetnutri_mp/data`, SQLite ouvert en `SQLITE_RO`, jamais d'écriture).
+Modules : `inst/modules/vetnutri.sty` (`\vnanimal`, `\vnvaleur`, `\vnfigure`, `\vntableau`) et `inst/modules/VetNutri.bas` (macros
+Word) écrivent une demande, lancent `vn_demande()` par `Rscript` et lisent la réponse (`R/modules.R`) ; installés par
+`vn_installer_latex()` / `vn_installer_word()`. `VetNutri.bas` est en UTF-8 dans le dépôt, converti en CP1252 à l'installation.
+**Calcul** : `R/equations.R` et `R/analyse.R` refont `EquationEvaluator`, `RationNutrientAnalyzer` et le besoin de
+`AnimalDetailViewModel`. Une règle de calcul, une unité ou un nutriment changé dans l'application : lancer
+`./gradlew :composeApp:exportPaquetR` (outil desktop `Outils/ExportPaquetR.kt` : base d'exemple fictive, dictionnaires et résultats
+attendus dans `inst/extdata/`), corriger le paquet jusqu'à ce que ses tests passent, commiter les deux. `ExportPaquetRTest` échoue si
+ces fichiers ne sont plus ceux que l'application produit. Un changement de schéma Room : `VN_SCHEMA` (`R/base.R`) aussi.
+`NAMESPACE` et `man/` sont générés (`roxygen2::roxygenise()`). Tests : `tests/testthat`, job CI `paquet-r` ; ni PNG ni autre format
+suivi par Git LFS dans le paquet.
+
 ### Synchronisation (applications installées)
 Moteur dans `Sync/` (décisions : `docs/SYNCHRONISATION_CLIENT.md`), compte facultatif.
 Point d'entrée : `SyncManager`, typé par l'interface `SynchronisationService` (`etat: StateFlow<EtatSynchronisation>`, `definirServeur`,

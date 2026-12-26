@@ -1,0 +1,43 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{booktabs,tabularx,longtable,array,graphicx}
+\begin{document}
+
+<<preparation, include=FALSE>>=
+library(vetnutriR)
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, fig.width = 6.3, fig.height = 3.2, out.width = "\\linewidth")
+# Base d'exemple du paquet. Pour vos animaux : remplacer cette ligne par vn_ouvrir()
+vn_exemple()
+d <- vn_dossier("Rex", consultation = "2025-06-16")
+@
+
+\section*{\Sexpr{vn_valeur(d, "animal")}, consultation du \Sexpr{vn_valeur(d, "date")}}
+
+\Sexpr{vn_valeur(d, "animal")} pèse \Sexpr{vn_valeur(d, "poids")} pour un poids idéal de \Sexpr{vn_valeur(d, "poids_ideal")}.
+La ration couvre \Sexpr{vn_valeur(d, "couverture")} du besoin, soit \Sexpr{vn_valeur(d, "energie")} par jour.
+
+<<poids>>=
+vn_figure(d, "poids")
+@
+
+\subsection*{Aliments}
+<<aliments>>=
+vn_tableau(d, "aliments")
+@
+
+\subsection*{Apports hors des seuils}
+<<ecarts>>=
+vn_tableau(d, "ecarts", expression = "1000kcal")
+@
+
+% Tout calcul R est possible : ici, la perte de poids depuis la première pesée
+<<perte, include=FALSE>>=
+p <- d$pesees
+perte <- (1 - d$consultation$poids / p$poids[1]) * 100
+@
+Perte de poids depuis la première pesée : \Sexpr{format(perte, digits = 3, decimal.mark = ",")}~\%.
+
+\end{document}

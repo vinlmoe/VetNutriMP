@@ -1,0 +1,34 @@
+Package: vetnutriR
+Type: Package
+Title: Consultations, valeurs et graphiques de VetNutri MP pour R, LaTeX et Word
+Version: 0.1.0
+Authors@R: person(given = "VetNutri", family = "Team", role = c("aut", "cre"), email = "noreply@example.com")
+Description: Lit en lecture seule la base locale de l'application VetNutri MP (SQLite)
+    et donne ses animaux, consultations, rations et aliments sous forme de tableaux R.
+    Refait l'analyse de ration de l'application (besoins, apports, seuils, conformite),
+    et trace les graphiques. Un module LaTeX et un module Word appellent ces valeurs
+    et ces graphiques depuis le document lui-meme ; rapports complets et modeles Word
+    a reperes sont aussi fournis.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Language: fr
+Depends:
+    R (>= 4.2)
+Imports:
+    DBI,
+    RSQLite,
+    ggplot2 (>= 3.4.0),
+    grDevices,
+    jsonlite,
+    stats,
+    utils
+Suggests:
+    flextable,
+    knitr,
+    officer (>= 0.6.0),
+    testthat (>= 3.0.0),
+    tinytex,
+    xml2
+Config/testthat/edition: 3
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.1

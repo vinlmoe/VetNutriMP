@@ -1,0 +1,6 @@
+code,rang,nom_fr,nom_en
+"ALL",0,"Tous types","All types"
+"COMPLET",1,"Complet","Complete"
+"COMPLEMENTAIRE",2,"Complémentaire","Complementary"
+"MEN",3,"Ménager","Household"
+"BARF",4,"BARF","BARF"

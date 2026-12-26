@@ -208,6 +208,7 @@ cd server && composer install && vendor/bin/phpunit
 | `CHANGELOG.md` | Historique des versions |
 | `server/README.md` | Serveur : installation, déploiement OVH pas à pas, sauvegardes, API |
 | `docs/guide_utilisateur/` | Guides utilisateur (LaTeX, français et anglais) |
+| `docs/PAQUET_R_LATEX_WORD.tex` | Valeurs et graphiques de la base locale dans LaTeX, Word et R (`vetnutriR/`) |
 | `docs/POLITIQUE_CONFIDENTIALITE_ET_CGU.tex` | Politique de confidentialité et CGU (à faire relire) |
 | `docs/RECETTE_3.4.0.tex` | Recette de la version 3.4.0 |
 | `docs/SYNCHRONISATION_CLIENT.md` | Décisions de la synchronisation |

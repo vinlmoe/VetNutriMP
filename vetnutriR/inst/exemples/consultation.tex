@@ -1,0 +1,41 @@
+% Exemple : appeler les valeurs et les graphiques d'une consultation dans un document LaTeX.
+%
+% Une fois, dans R :      vetnutriR::vn_installer_latex()
+% Compiler :              pdflatex -shell-escape consultation.tex
+% Sans -shell-escape :    vetnutriR::vn_actualiser("consultation.tex") dans R, puis compiler normalement
+%
+% !TeX TXS-program:compile = txs:///pdflatex/[--shell-escape]
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{vetnutri}
+
+\vnbase{exemple}               % base fictive du paquet : retirer cette ligne pour lire vos animaux
+
+\begin{document}
+
+\vnanimal[2025-06-16]{Rex}     % \vnanimal{Rex} : dernière consultation
+
+\section*{\vnvaleur{animal}, consultation du \vnvaleur{date}}
+
+\vnvaleur{animal} (\vnvaleur{race}, \vnvaleur{age}) pèse \vnvaleur{poids} pour un poids idéal de
+\vnvaleur{poids_ideal}. Son besoin est de \vnvaleur{besoin} par jour ; la ration en apporte
+\vnvaleur{energie}, soit \vnvaleur{couverture} du besoin, avec \vnvaleur{PROTEINE} de protéines.
+
+\begin{center}
+  \vnfigure[width=12cm]{poids}
+
+  \vnfigure[width=13cm]{couverture}
+\end{center}
+
+\vntableau{aliments}
+
+\vnanimal{Mina}                % un autre animal dans le même document
+
+\section*{\vnvaleur{animal}}
+
+\vnvaleur{animal} pèse \vnvaleur{poids}\vnsi{poids_ideal}{ (idéal : \vnvaleur{poids_ideal})}{}.
+
+\end{document}

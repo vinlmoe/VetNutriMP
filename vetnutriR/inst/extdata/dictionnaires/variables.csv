@@ -1,0 +1,12 @@
+code,id,variable,nom_fr,nom_en
+"AdultWeight",0,"AW","Poids adulte (kg)","Adult weight (kg)"
+"LitterSize",1,"L","Nombre de petits","Litter size"
+"WeekGestation",2,"wG","Semaine de gestation","Week of gestation"
+"WeekLactation",3,"wL","Semaine de lactation","Week of lactation"
+"BEE",4,"BEE","Besoin énergétique d'entretien (kcal)","Maintenance energy requirement (kcal)"
+"BE",5,"BE","Besoin énergétique total (kcal)","Total energy requirement (kcal)"
+"BW",6,"BW","Poids (kg)","Body weight (kg)"
+"iBW",7,"iBW","Poids idéal (kg)","Ideal weight (kg)"
+"MW",8,"MW","Poids métabolique (kg^0,75)","Metabolic weight (kg^0.75)"
+"CW",9,"CW","Poids porté (kg)","Carried weight (kg)"
+"D",10,"D","Distance parcourue","Distance covered"
