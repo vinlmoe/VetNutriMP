@@ -1212,6 +1212,7 @@ fun SettingsView(
                                                 Text(translate("sync.indisponible"))
                                         }
                                 }
+                                7 -> fr.vetbrain.vetnutri_mp.Components.LocalOngletDocuments.current?.invoke()
                         }
                 }
         }
@@ -1262,5 +1263,6 @@ enum class SettingsSection {
         EXCEL,
         RECIPES,
         ADMINISTRATION,
-        SYNCHRONISATION
+        SYNCHRONISATION,
+        DOCUMENTS
 }

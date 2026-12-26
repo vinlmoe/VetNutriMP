@@ -1,6 +1,7 @@
 package fr.vetbrain.vetnutri_mp.View.SettingsComponents
 
 import fr.vetbrain.vetnutri_mp.Components.AdaptiveTabRow
+import fr.vetbrain.vetnutri_mp.Components.LocalOngletDocuments
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -33,7 +34,7 @@ fun SettingsTabs(
         isExamMode: Boolean = false
 ) {
     val tabs =
-            listOf(
+            listOfNotNull(
                     TabInfo(
                             title = translate(Settings.TAB_INTERFACE),
                             icon = Icons.Default.Settings,
@@ -68,6 +69,13 @@ fun SettingsTabs(
                             title = translate("settings.tabSync"),
                             icon = Icons.Default.Sync,
                             section = SettingsSection.SYNCHRONISATION
+                    ),
+                    // Toujours le dernier : il n'existe que sur ordinateur
+                    if (LocalOngletDocuments.current == null) null
+                    else TabInfo(
+                            title = translate("settings.tabDocuments"),
+                            icon = Icons.Default.Description,
+                            section = SettingsSection.DOCUMENTS
                     )
             )
 

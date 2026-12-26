@@ -154,9 +154,11 @@
   \fi}
 
 % \vntableau{apports}, \vntableau{ration2.aliments}, \vntableau{groupes.croquettes.PROTEINE.densite+energie}
+% Toujours sur sa propre ligne, même appelé au milieu d'un paragraphe
+\newcommand*{\vn@seul}{\ifhmode\ifinner\else\par\fi\fi}
 \newcommand*{\vntableau}[1]{%
   \vn@situer{tableau}{#1}{tableaux/#1.tex}%
-  \IfFileExists{\vn@ou tableaux/#1.tex}{\input{\vn@ou tableaux/#1.tex}}{%
+  \IfFileExists{\vn@ou tableaux/#1.tex}{\vn@seul\input{\vn@ou tableaux/#1.tex}\vn@seul}{%
     \textbf{??}\PackageWarning{vetnutri}{{{documents.latex.sty.sansTableau}}}}}
 
 % \vnfigure[width=10cm]{poids}, \vnfigure{ration2.couverture} ; largeur du texte par défaut

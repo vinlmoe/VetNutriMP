@@ -408,7 +408,6 @@ internal class LienDocuments(private val dossier: File, private val base: () -> 
 
         private fun nouveauCode(): String = String(CharArray(4) { "abcdefghijklmnopqrstuvwxyz0123456789".random(Random) })
 
-        private fun nombreBrut(x: Double): String = x.toBigDecimal().stripTrailingZeros().toPlainString()
 
         /** Une ligne de la réponse : ni tabulation ni saut de ligne dans un texte (saut de ligne d'Office : caractère 11). */
         private fun ligne(vararg colonnes: String): String =
@@ -496,3 +495,6 @@ internal class DocumentsLatex(private val fichier: File) {
         const val NOM = "vetnutri-demande.txt"
     }
 }
+
+/** « 12.5 », « 14 » : pour un programme, pas pour un lecteur. */
+internal fun nombreBrut(x: Double): String = x.toBigDecimal().stripTrailingZeros().toPlainString()
