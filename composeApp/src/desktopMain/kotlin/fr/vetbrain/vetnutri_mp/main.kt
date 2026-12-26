@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import fr.vetbrain.vetnutri_mp.Components.LocalOngletDocuments
+import fr.vetbrain.vetnutri_mp.Components.LocalOutilDocuments
 import fr.vetbrain.vetnutri_mp.DataBase.getDatabaseBuilder
 import fr.vetbrain.vetnutri_mp.DataBase.getDatabasePath
 import fr.vetbrain.vetnutri_mp.DataBase.getRoomDatabase
@@ -26,7 +26,7 @@ import fr.vetbrain.vetnutri_mp.Localization.LocalizationManager
 import fr.vetbrain.vetnutri_mp.Modules.FenetreModules
 import fr.vetbrain.vetnutri_mp.Modules.InstallationModules
 import fr.vetbrain.vetnutri_mp.Modules.LienDocuments
-import fr.vetbrain.vetnutri_mp.Modules.OngletDocuments
+import fr.vetbrain.vetnutri_mp.Modules.OutilBureau
 import fr.vetbrain.vetnutri_mp.Repository.DatabaseAnimalRepository
 import fr.vetbrain.vetnutri_mp.Repository.DatabaseFoodRepository
 import fr.vetbrain.vetnutri_mp.Utils.FileUtils
@@ -220,6 +220,7 @@ suspend fun main(args: Array<String> = emptyArray()) {
         val lienDocuments = LienDocuments(LienDocuments.dossierParDefaut()) { basesDesEspaces.courante.value }
         val installationModules = InstallationModules()
         val reponseAuxDocuments = appScope?.launch { lienDocuments.surveiller() }
+        val outilDocuments = OutilBureau(lienDocuments, installationModules) { faire -> appScope?.launch { faire() } }
 
         application {
             // Vérification de l'existence du fichier d'importation par défaut
@@ -256,7 +257,7 @@ suspend fun main(args: Array<String> = emptyArray()) {
                     title = "VetNutri",
                     state = rememberWindowState(width = 1200.dp, height = 800.dp)
             ) {
-                CompositionLocalProvider(LocalOngletDocuments provides { OngletDocuments(lienDocuments, installationModules) }) {
+                CompositionLocalProvider(LocalOutilDocuments provides outilDocuments) {
                     App(appDatabase, basesDesEspaces)
                 }
             }

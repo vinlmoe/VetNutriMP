@@ -144,11 +144,18 @@ internal data class EtatChoix(
  */
 internal class ChoixModulesViewModel(
     private val demande: DemandeChoix,
-    private val source: SourceModules,
+    private val nouvelleSource: () -> SourceModules,
     private val comparaisons: Comparaisons,
     travail: CoroutineScope? = null
 ) : ViewModel() {
     private val travail = travail ?: viewModelScope
+    private var source = nouvelleSource()
+
+    /** État de la base que montre la fenêtre. */
+    private var lu: String? = null
+
+    /** Ration à montrer d'abord, tant que sa consultation n'est pas lue. */
+    private var rationDemandee = demande.ration
     private val lecture = Mutex()
     private val enregistrement = Mutex()
     private var selection: Job? = null
@@ -157,7 +164,10 @@ internal class ChoixModulesViewModel(
     private var index: Map<String, String> = emptyMap()
 
     private val _etat = MutableStateFlow(
-        EtatChoix(demande.mode, largeur = if (demande.mode == ModeChoix.POWERPOINT) 22.0 else 14.0, remplace = demande.documents.firstOrNull()?.code.orEmpty())
+        EtatChoix(
+            demande.mode, largeur = if (demande.mode == ModeChoix.POWERPOINT) 22.0 else 14.0, remplace = demande.documents.firstOrNull()?.code.orEmpty(),
+            onglet = demande.onglet
+        )
     )
     val etat: StateFlow<EtatChoix> = _etat.asStateFlow()
     val documents: List<DossierDocument> get() = demande.documents
@@ -167,11 +177,8 @@ internal class ChoixModulesViewModel(
 
     init {
         lancer {
-            val tous = lire { animaux() }.filter { it.consultations > 0 }.sortedWith(compareByDescending(nullsFirst()) { it.derniere })
-            index = tous.associate { it.id to Recherche.indexer(it.nom, it.dossier, it.race, it.proprietaire) }
-            val rations = lire { rations() }
-            _etat.update { it.copy(animaux = tous, trouves = tous, rations = rations) }
-            relireComparaisons()
+            lu = lire { etat() }
+            val tous = lireListes()
             val depart = demande.animal?.takeIf { id -> tous.any { it.id == id } }
             choisirAnimal(depart ?: tous.firstOrNull()?.id, demande.consultation.takeIf { depart != null })
         }
@@ -193,13 +200,46 @@ internal class ChoixModulesViewModel(
     /** Une lecture à la fois : la source garde ce qu'elle a déjà lu. */
     private suspend fun <T> lire(faire: suspend SourceModules.() -> T): T = withContext(AppDispatchers.IO) { lecture.withLock { source.faire() } }
 
+    private suspend fun lireListes(): List<AnimalResume> {
+        val tous = lire { animaux() }.filter { it.consultations > 0 }.sortedWith(compareByDescending(nullsFirst()) { it.derniere })
+        index = tous.associate { it.id to Recherche.indexer(it.nom, it.dossier, it.race, it.proprietaire) }
+        val rations = lire { rations() }
+        _etat.update { it.copy(animaux = tous, trouves = trouver(tous, it.recherche), rations = rations) }
+        relireComparaisons()
+        return tous
+    }
+
+    private fun trouver(animaux: List<AnimalResume>, texte: String): List<AnimalResume> =
+        Recherche.mots(texte).let { mots -> animaux.filter { Recherche.correspond(mots, index[it.id].orEmpty()) } }
+
+    /** Relit la base si elle a changé depuis, sans rien changer à ce qui est choisi. */
+    fun relire() {
+        if (_etat.value.animaux == null) return
+        lancer {
+            val neuve = nouvelleSource()
+            val etat = withContext(AppDispatchers.IO) { neuve.etat() }
+            if (etat != null && etat == lu) return@lancer
+            lecture.withLock { source = neuve }
+            lu = etat
+            val tous = lireListes()
+            val e = _etat.value
+            if (e.animal == null || tous.none { it.id == e.animal }) return@lancer choisirAnimal(tous.firstOrNull()?.id)
+            selection?.cancel()
+            selection = lancer {
+                val toutes = lire { consultations(e.animal) }.sortedWith(compareByDescending(nullsFirst()) { it.date })
+                val choisie = e.consultation.takeIf { id -> toutes.any { it.id == id } }.orEmpty()
+                _etat.update { it.copy(consultations = toutes, consultation = choisie) }
+                charger(e.animal, choisie)
+            }
+        }
+    }
+
     fun oublierErreur() = _etat.update { it.copy(erreur = null) }
 
     // ---- Animal et consultation -----------------------------------------------------------------------------
 
     fun chercher(texte: String) {
-        val mots = Recherche.mots(texte)
-        _etat.update { e -> e.copy(recherche = texte, trouves = e.animaux.orEmpty().filter { Recherche.correspond(mots, index[it.id].orEmpty()) }) }
+        _etat.update { e -> e.copy(recherche = texte, trouves = trouver(e.animaux.orEmpty(), texte)) }
         // Un seul animal reste : c'est lui
         _etat.value.trouves.singleOrNull()?.takeIf { it.id != _etat.value.animal }?.let { choisirAnimal(it.id) }
     }
@@ -231,9 +271,12 @@ internal class ChoixModulesViewModel(
 
     private suspend fun charger(animal: String, consultation: String) {
         val contenu = lire { contenu(dossier(animal, consultation)) }
+        val demandee = rationDemandee
+        rationDemandee = null
         _etat.update { e ->
             e.copy(
                 contenu = contenu,
+                ration = contenu.dossier.rations.indexOfFirst { it.uuid == demandee }.takeIf { it >= 0 } ?: e.ration.coerceIn(0, maxOf(0, contenu.dossier.rations.lastIndex)),
                 // Un choix qui existe aussi ici est gardé d'un animal à l'autre
                 figure = e.figure.takeIf { it in contenu.figures } ?: contenu.figures.firstOrNull() ?: e.figure,
                 tableau = e.tableau.takeIf { it in contenu.tableaux } ?: contenu.tableaux.firstOrNull() ?: e.tableau,

@@ -54,8 +54,11 @@ internal sealed interface Choix {
     data class Animal(val animal: String, val consultation: String, val remplace: String) : Choix
 }
 
-/** Fenêtre à montrer ; [reponse] reçoit le choix, null si l'utilisateur renonce. */
-internal class DemandeChoix(val mode: ModeChoix, val animal: String? = null, val consultation: String? = null, val documents: List<DossierDocument> = emptyList()) {
+/** Fenêtre à montrer ; [reponse] reçoit le choix, null si l'utilisateur renonce. [ration] et [onglet] : ce qu'elle montre d'abord. */
+internal class DemandeChoix(
+    val mode: ModeChoix, val animal: String? = null, val consultation: String? = null, val documents: List<DossierDocument> = emptyList(),
+    val ration: String? = null, val onglet: OngletChoix = OngletChoix.FIGURE
+) {
     val reponse = CompletableDeferred<Choix?>()
 }
 

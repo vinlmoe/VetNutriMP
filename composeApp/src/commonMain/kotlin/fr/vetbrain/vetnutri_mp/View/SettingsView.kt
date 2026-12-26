@@ -1212,7 +1212,7 @@ fun SettingsView(
                                                 Text(translate("sync.indisponible"))
                                         }
                                 }
-                                7 -> fr.vetbrain.vetnutri_mp.Components.LocalOngletDocuments.current?.invoke()
+                                7 -> fr.vetbrain.vetnutri_mp.Components.LocalOutilDocuments.current?.Reglages()
                         }
                 }
         }

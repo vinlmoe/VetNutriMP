@@ -5478,6 +5478,7 @@
         "documents.reglages.latex.oublie": "%1$s n'est plus relié. Le fichier n'a pas changé.",
         "documents.reglages.libre.titre": "Sans module",
         "documents.reglages.libre": "Choisissez un graphique, une valeur ou un tableau, ou comparez des rations par groupes, puis copiez le résultat ou enregistrez-le.",
-        "documents.reglages.libre.ouvrir": "Choisir…"
+        "documents.reglages.libre.ouvrir": "Choisir…",
+        "documents.outil.ouvrir": "Copier vers Word, LaTeX…"
     }
 }

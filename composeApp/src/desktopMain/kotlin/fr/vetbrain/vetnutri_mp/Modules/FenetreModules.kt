@@ -68,6 +68,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -127,7 +128,10 @@ private fun FenetreDeChoix(demande: DemandeChoix, lien: LienDocuments) {
             window.toFront()
             window.requestFocus()
         }
-        val viewModel = rememberViewModel(demande) { ChoixModulesViewModel(demande, lien.nouvelleSource(), lien.comparaisons) }
+        val viewModel = rememberViewModel(demande) { ChoixModulesViewModel(demande, lien::nouvelleSource, lien.comparaisons) }
+        // La fiche ouverte à côté a pu changer
+        val devant = LocalWindowInfo.current.isWindowFocused
+        LaunchedEffect(devant) { if (devant) viewModel.relire() }
         VetNutriTheme {
             ContenuFenetre(viewModel) { pdf ->
                 FileDialog(window, translate("documents.fenetre.enregistrer"), FileDialog.SAVE).run {

@@ -2,6 +2,7 @@ package fr.vetbrain.vetnutri_mp.Modules
 
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
+import androidx.room.useWriterConnection
 import fr.vetbrain.vetnutri_mp.Localization.LocalizationManager
 import fr.vetbrain.vetnutri_mp.Theme.VetNutriTheme
 import java.io.File
@@ -40,7 +41,7 @@ class ChoixModulesTest {
         dossier.deleteRecursively()
     }
 
-    private fun fenetre(demande: DemandeChoix) = ChoixModulesViewModel(demande, SourceModules(BaseDocuments.base), comparaisons, travail)
+    private fun fenetre(demande: DemandeChoix) = ChoixModulesViewModel(demande, { SourceModules(BaseDocuments.base) }, comparaisons, travail)
 
     private fun demande(mode: ModeChoix, animal: String? = null, consultation: String? = null, documents: List<DossierDocument> = emptyList()) =
         DemandeChoix(mode, animal, consultation, documents)
@@ -66,6 +67,29 @@ class ChoixModulesTest {
         f.attendre { it.choix != null && it.nomFigure == "couverture.CAL+PHOS" && it.apercu is Apercu.Image }
         f.valider()
         assertEquals(Choix.Element("ex-rex", "ex-rex-c1", Genre.FIGURE, "couverture.CAL+PHOS", 12.5), d.reponse.await())
+    }
+
+    @Test
+    fun depuisLaFicheLaFenetreMontreSaRationEtLaSuit() = essai {
+        val rations = SourceModules(BaseDocuments.base).dossier("ex-rex", "ex-rex-c2").rations
+        val seconde = rations[1]
+        val f = fenetre(DemandeChoix(ModeChoix.LIBRE, "ex-rex", "ex-rex-c2", ration = seconde.uuid, onglet = OngletChoix.TABLEAU))
+        val etat = f.attendre { it.apercu is Apercu.Tableau }
+        assertEquals("ration2.aliments", etat.nomTableau)
+        f.choisirTableau(NomTableau.APPORTS)
+        suspend fun renommer(nom: String) = BaseDocuments.base.useWriterConnection { c ->
+            c.usePrepared("UPDATE RATIONS SET name = ? WHERE uuid = ?") { it.bindText(1, nom); it.bindText(2, seconde.uuid); it.step() }
+        }
+        // La ration change dans la fiche, puis l'utilisateur revient à la fenêtre
+        renommer(seconde.name + " bis")
+        try {
+            f.relire()
+            val relu = f.attendre { it.contenu?.dossier?.rations?.any { r -> r.name == seconde.name + " bis" } == true && it.apercu is Apercu.Tableau }
+            assertEquals(seconde.uuid, relu.contenu!!.dossier.rations[relu.ration].uuid)
+            assertEquals("ration2.apports", relu.nomTableau)
+        } finally {
+            renommer(seconde.name)
+        }
     }
 
     @Test

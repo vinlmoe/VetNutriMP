@@ -5478,6 +5478,7 @@
         "documents.reglages.latex.oublie": "%1$s is no longer linked. The file has not changed.",
         "documents.reglages.libre.titre": "Without an add-in",
         "documents.reglages.libre": "Choose a chart, a value or a table, or compare diets by groups, then copy or save the result.",
-        "documents.reglages.libre.ouvrir": "Choose…"
+        "documents.reglages.libre.ouvrir": "Choose…",
+        "documents.outil.ouvrir": "Copy to Word, LaTeX…"
     }
 }
